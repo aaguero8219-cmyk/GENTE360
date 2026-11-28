@@ -1,0 +1,90 @@
+<div class="app">
+  <aside class="side">
+    <div class="side-marca">
+      <span class="logo-sim">
+        <svg viewBox="0 0 32 32" width="30" height="30" fill="none" aria-hidden="true">
+          <path d="M16 3l11 6.2v13.6L16 29 5 22.8V9.2z" stroke="#0b1f4b" stroke-width="1.4"/>
+          <circle cx="16" cy="11" r="2.3" fill="#1e4fd8"/><circle cx="10.5" cy="20" r="2.3" fill="#0b1f4b"/>
+          <circle cx="21.5" cy="20" r="2.3" fill="#6d4bd8"/>
+          <path d="M16 11L10.5 20M16 11l5.5 9M10.5 20h11" stroke="#1e4fd8" stroke-width="1.3"/>
+        </svg>
+      </span>
+      <span class="logo-txt">gente<b>360</b><small>InnovaSoft.cr</small></span>
+    </div>
+    <nav class="nav" aria-label="Navegación principal">
+      @for (grupo of nav; track grupo.g) {
+        <div class="nav-grupo">{{ grupo.g }}</div>
+        @for (it of grupo.items; track it.ruta) {
+          <a class="nav-i" [routerLink]="it.ruta" routerLinkActive="on" (click)="toggleMenu(false)">
+            <g360-icono [nombre]="it.i" /><span>{{ it.t }}</span>
+            @if (it.tag) { <b class="tag">{{ it.tag }}</b> }
+          </a>
+        }
+      }
+    </nav>
+    <div class="side-pie">
+      <div class="org-sel">
+        <span class="org-ava">{{ iniOrg() }}</span>
+        <span class="org-info"><b>{{ ctx.organizacion() }}</b><span>{{ ctx.orgEtiqueta() }}</span></span>
+        <span class="chev"><g360-icono nombre="chevd" /></span>
+      </div>
+    </div>
+  </aside>
+
+  <header class="top">
+    <button type="button" class="burg" aria-label="Menú" (click)="toggleMenu()"><g360-icono nombre="burg" /></button>
+    <div class="migas">
+      @for (m of ctx.migas(); track $index; let ult = $last) {
+        @if ($index > 0) { <span class="sep"><g360-icono nombre="chev" /></span> }
+        @if (ult) { <b>{{ m }}</b> } @else { <span>{{ m }}</span> }
+      }
+    </div>
+    <div class="top-busca hide-sm"><g360-icono nombre="busca" /><input placeholder="Buscar persona, documento, folio…" aria-label="Buscar"></div>
+    <button type="button" class="top-ico" title="Notificaciones" aria-label="Notificaciones"><g360-icono nombre="campana" /><span class="pt"></span></button>
+    <div class="top-user">
+      <span class="ava">{{ iniciales() }}</span>
+      <span class="nm hide-sm"><b>{{ ctx.usuario() }}</b><span>{{ ctx.rol() }}</span></span>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="wrap"><router-outlet /></div>
+    <footer class="foot">
+      <span class="fl">Gente 360</span>
+      <span class="fsep">·</span><span>Gestión Humana y Expediente Electrónico</span>
+      <span class="fr">© 2026 InnovaSoft.cr · Todos los derechos reservados</span>
+    </footer>
+  </main>
+</div>
+
+<div class="side-ov" (click)="toggleMenu(false)"></div>
+
+<button type="button" class="tema-fab" title="Personalizar tema" aria-label="Personalizar tema" (click)="panelAbierto.set(!panelAbierto())">
+  <g360-icono nombre="tema" />
+</button>
+<div class="tema-panel" [class.open]="panelAbierto()" id="temaPanel">
+  <h4><g360-icono nombre="tema" /> Personalizar</h4>
+  <div class="tp-sec">Color de marca</div>
+  <div class="tp-sw" id="tpColor">
+    @for (m of marcas; track m.v) {
+      <button type="button" [style.background]="m.fondo" [title]="m.titulo" [attr.aria-label]="m.titulo"
+              [class.on]="tema.marca() === m.v" (click)="setMarca(m.v)"></button>
+    }
+  </div>
+  <div class="tp-sec">Apariencia</div>
+  <div class="tp-opt" id="tpModo">
+    <button type="button" data-modo="" [class.on]="tema.modo() === ''" (click)="setModo('')"><g360-icono nombre="sol" /><span>Claro</span></button>
+    <button type="button" data-modo="oscuro" [class.on]="tema.modo() === 'oscuro'" (click)="setModo('oscuro')"><g360-icono nombre="luna" /><span>Oscuro</span></button>
+  </div>
+  <div class="tp-sec">Esquinas</div>
+  <div class="tp-opt" id="tpRadio">
+    <button type="button" [class.on]="tema.radio() === 'r-recto'" (click)="setRadio('r-recto')">Rectas</button>
+    <button type="button" [class.on]="tema.radio() === ''" (click)="setRadio('')">Suaves</button>
+    <button type="button" [class.on]="tema.radio() === 'r-redondo'" (click)="setRadio('r-redondo')">Redondas</button>
+  </div>
+  <div class="tp-sec">Densidad</div>
+  <div class="tp-opt" id="tpDensidad">
+    <button type="button" [class.on]="tema.densidad() === ''" (click)="setDensidad('')">Cómoda</button>
+    <button type="button" [class.on]="tema.densidad() === 'densa'" (click)="setDensidad('densa')">Compacta</button>
+  </div>
+</div>

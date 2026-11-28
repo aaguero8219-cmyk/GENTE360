@@ -1,0 +1,88 @@
+import { ChangeDetectionStrategy, Component, HostListener, inject, signal } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { TemaService, Marca, Modo, Radio, Densidad } from '@core/tema/tema.service';
+import { IconoComponent } from './icono';
+import { ShellService } from './shell.service';
+
+interface ItemNav { t: string; i: string; ruta: string; tag?: string }
+interface GrupoNav { g: string; items: ItemNav[] }
+
+/** Cascaron de las rutas protegidas: sidebar + topbar + pie + panel de tema. */
+@Component({
+  selector: 'g360-shell',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconoComponent],
+  templateUrl: './shell.html',
+  styleUrl: './shell.scss',
+})
+export class ShellComponent {
+  protected readonly tema = inject(TemaService);
+  protected readonly ctx = inject(ShellService);
+  protected readonly panelAbierto = signal(false);
+  protected readonly menuAbierto = signal(false);
+
+  protected readonly marcas: { v: Marca; fondo: string; titulo: string }[] = [
+    { v: '', fondo: 'linear-gradient(135deg,#1e4fd8,#6d4bd8)', titulo: 'InnovaSoft' },
+    { v: 'tema-ifam', fondo: 'linear-gradient(135deg,#13346e,#c9a84c)', titulo: 'IFAM institucional' },
+    { v: 'tema-esmeralda', fondo: 'linear-gradient(135deg,#0f8f6f,#2fb98c)', titulo: 'Esmeralda' },
+    { v: 'tema-uva', fondo: 'linear-gradient(135deg,#7a3ed6,#b23a94)', titulo: 'Uva' },
+  ];
+
+  protected readonly nav: GrupoNav[] = [
+    { g: 'Trabajo', items: [
+      { t: 'Inicio', i: 'inicio', ruta: '/inicio' },
+      { t: 'Mi bandeja', i: 'flujo', ruta: '/bandeja' },
+    ] },
+    { g: 'Gestión Humana', items: [
+      { t: 'Personas', i: 'personas', ruta: '/personas' },
+      { t: 'Expediente 360', i: 'exp', ruta: '/expediente' },
+      { t: 'Documentos', i: 'doc', ruta: '/documentos' },
+      { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones' },
+      { t: 'Reportes', i: 'rep', ruta: '/reportes' },
+    ] },
+    { g: 'Autoservicio', items: [
+      { t: 'Mi portal', i: 'auto', ruta: '/portal' },
+      { t: 'Asistente IA', i: 'ia', ruta: '/asistente' },
+    ] },
+    { g: 'Administración', items: [
+      { t: 'Parametrización', i: 'param', ruta: '/parametrizacion' },
+      { t: 'Seguridad y bitácora', i: 'seg', ruta: '/seguridad' },
+    ] },
+  ];
+
+  constructor() {
+    this.tema.aplicar();
+  }
+
+  protected iniciales(): string {
+    return this.ctx.usuario().split(' ').map((s) => s[0]).slice(0, 2).join('');
+  }
+
+  protected iniOrg(): string {
+    return this.ctx.organizacion().slice(0, 2).toUpperCase();
+  }
+
+  /** En <=1024 abre/cierra el cajon; en escritorio compacta el menu. */
+  toggleMenu(forzar?: boolean): void {
+    const movil = window.matchMedia?.('(max-width:1024px)').matches ?? false;
+    if (movil) {
+      const abrir = forzar ?? !document.body.classList.contains('menu-open');
+      document.body.classList.toggle('menu-open', abrir);
+      this.menuAbierto.set(abrir);
+    } else if (forzar === undefined) {
+      document.body.classList.toggle('menu-mini');
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  protected escape(): void {
+    document.body.classList.remove('menu-open');
+    this.menuAbierto.set(false);
+    this.panelAbierto.set(false);
+  }
+
+  protected setMarca(v: Marca) { this.tema.setMarca(v); }
+  protected setModo(v: Modo) { this.tema.setModo(v); }
+  protected setRadio(v: Radio) { this.tema.setRadio(v); }
+  protected setDensidad(v: Densidad) { this.tema.setDensidad(v); }
+}

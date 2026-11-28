@@ -1,0 +1,50 @@
+import { TestBed } from '@angular/core/testing';
+import { TemaService } from './tema.service';
+
+const CLAVE = 'g360-prefs';
+
+describe('TemaService', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    document.body.className = '';
+    TestBed.resetTestingModule();
+  });
+
+  it('setear modo oscuro aplica la clase al body y persiste', () => {
+    const svc = TestBed.inject(TemaService);
+    svc.setModo('oscuro');
+    expect(document.body.classList.contains('oscuro')).toBe(true);
+    expect(svc.modo()).toBe('oscuro');
+    expect(JSON.parse(localStorage.getItem(CLAVE)!).modo).toBe('oscuro');
+    svc.setModo('');
+    expect(document.body.classList.contains('oscuro')).toBe(false);
+  });
+
+  it('lee las preferencias guardadas al iniciar y las aplica', () => {
+    localStorage.setItem(CLAVE, JSON.stringify({ marca: 'tema-uva', modo: 'oscuro', densidad: 'densa', radio: 'r-recto' }));
+    const svc = TestBed.inject(TemaService);
+    svc.aplicar();
+    expect(svc.marca()).toBe('tema-uva');
+    const c = document.body.classList;
+    expect(c.contains('tema-uva') && c.contains('oscuro') && c.contains('densa') && c.contains('r-recto')).toBe(true);
+  });
+
+  it('cambiar marca reemplaza la clase anterior', () => {
+    const svc = TestBed.inject(TemaService);
+    svc.setMarca('tema-uva');
+    svc.setMarca('tema-ifam');
+    expect(document.body.classList.contains('tema-uva')).toBe(false);
+    expect(document.body.classList.contains('tema-ifam')).toBe(true);
+  });
+
+  it('tolera localStorage con JSON invalido o que lanza error', () => {
+    localStorage.setItem(CLAVE, '{no-json');
+    expect(TestBed.inject(TemaService).modo()).toBe('');
+    TestBed.resetTestingModule();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('privado'); });
+    const svc = TestBed.inject(TemaService);
+    expect(() => svc.setModo('oscuro')).not.toThrow();
+    expect(document.body.classList.contains('oscuro')).toBe(true);
+    vi.restoreAllMocks();
+  });
+});
