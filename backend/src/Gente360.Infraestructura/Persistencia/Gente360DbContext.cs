@@ -1,6 +1,7 @@
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Atestados;
+using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +32,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Capacitacion> Capacitaciones => Set<Capacitacion>();
     public DbSet<ExperienciaLaboral> ExperienciasLaborales => Set<ExperienciaLaboral>();
     public DbSet<Idioma> Idiomas => Set<Idioma>();
+    public DbSet<PeriodoNoComputable> PeriodosNoComputables => Set<PeriodoNoComputable>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -191,6 +193,30 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.VigenciaDesde });
+        });
+
+        mb.Entity<PeriodoNoComputable>(e =>
+        {
+            e.ToTable("periodo_no_computable", t =>
+            {
+                t.HasCheckConstraint("ck_periodo_no_computable_tipo", "tipo IN ('licencia_sin_goce')");
+                t.HasCheckConstraint("ck_periodo_no_computable_fechas", "hasta IS NULL OR hasta >= desde");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasMaxLength(50);
+            e.Property(x => x.Desde).HasColumnName("desde");
+            e.Property(x => x.Hasta).HasColumnName("hasta");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            // FK compuesta: la persona debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
         });
 
         mb.Entity<Cese>(e =>

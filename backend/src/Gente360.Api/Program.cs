@@ -62,6 +62,7 @@ builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
 builder.Services.AddScoped<INombramientoRepositorio, NombramientoRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.Antiguedad.IPeriodoNoComputableRepositorio, PeriodoNoComputableRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Atestados.IAtestadoRepositorio, AtestadoRepositorio>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IReloj, RelojCR>();
@@ -141,6 +142,7 @@ app.MapParametrizacion();
 app.MapPersonas();
 app.MapNombramientos();
 app.MapAtestados();
+app.MapAntiguedad();
 
 app.Run();
 
