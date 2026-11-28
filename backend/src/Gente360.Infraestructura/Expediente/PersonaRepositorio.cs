@@ -9,6 +9,8 @@ namespace Gente360.Infraestructura.Expediente;
 
 public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositorio
 {
+    public const int MaxPalabras = 5;
+
     public async Task<PaginaPersonas> BuscarAsync(long institucionId, FiltroPersonas f, CancellationToken ct = default)
     {
         var q = db.Personas.AsNoTracking().Where(p => p.InstitucionId == institucionId);
@@ -16,7 +18,7 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         if (f.UnidadId is { } unidad) q = q.Where(p => p.UnidadId == unidad);
 
         // Cada palabra debe aparecer en nombre, apellidos o identificacion. Siempre parametrizado (ILIKE con escape).
-        foreach (var palabra in (f.Texto ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var palabra in (f.Texto ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(MaxPalabras))
         {
             var patron = "%" + palabra.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
             q = q.Where(p => EF.Functions.ILike(p.Nombre, patron, "\\")
@@ -35,48 +37,64 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         db.Personas.AsNoTracking().FirstOrDefaultAsync(p => p.InstitucionId == institucionId && p.Id == id, ct);
 
     public async Task<(ResultadoAlta Resultado, Persona? Persona)> AltaOReingresoAsync(
-        long institucionId, long? usuarioId, Persona datos, CancellationToken ct = default)
+        long institucionId, long? usuarioId, Persona datos, DateOnly? fechaBaseAntiguedad, CancellationToken ct = default)
     {
+        datos.NumeroIdentificacion = Normalizar(datos.NumeroIdentificacion);
+        if (datos.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == institucionId, ct))
+            return (ResultadoAlta.UnidadInvalida, null);
+
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var existente = await db.Personas.FirstOrDefaultAsync(p => p.InstitucionId == institucionId
-            && p.TipoIdentificacion == datos.TipoIdentificacion
-            && p.NumeroIdentificacion == datos.NumeroIdentificacion, ct);
-
-        Persona persona;
-        ResultadoAlta resultado;
-        string? anterior = null;
-        if (existente is null)
-        {
-            persona = datos;
-            persona.InstitucionId = institucionId;
-            persona.FechaCreacion = DateTimeOffset.UtcNow;
-            db.Personas.Add(persona);
-            resultado = ResultadoAlta.Creada;
-        }
-        else if (existente.Estado == EstadoPersona.Pasivo)
-        {
-            anterior = "{\"estado\":\"Pasivo\"}";
-            persona = existente;
-            persona.Nombre = datos.Nombre; persona.PrimerApellido = datos.PrimerApellido;
-            persona.SegundoApellido = datos.SegundoApellido; persona.FechaNacimiento = datos.FechaNacimiento;
-            persona.Correo = datos.Correo; persona.Telefono = datos.Telefono; persona.Direccion = datos.Direccion;
-            persona.UnidadId = datos.UnidadId;
-            persona.ContactosEmergenciaJson = datos.ContactosEmergenciaJson;
-            persona.BeneficiariosJson = datos.BeneficiariosJson;
-            persona.CamposAdicionalesJson = datos.CamposAdicionalesJson;
-            persona.FechaIngreso = datos.FechaIngreso;
-            persona.FechaBaseAntiguedad = datos.FechaBaseAntiguedad;
-            persona.Estado = EstadoPersona.Activo;
-            resultado = ResultadoAlta.Reabierta;
-        }
-        else
-        {
-            return (ResultadoAlta.Duplicada, null);
-        }
-
         try
         {
-            await db.SaveChangesAsync(ct); // asigna el Id (altas)
+            var existente = await db.Personas.AsNoTracking().FirstOrDefaultAsync(p => p.InstitucionId == institucionId
+                && p.TipoIdentificacion == datos.TipoIdentificacion
+                && p.NumeroIdentificacion == datos.NumeroIdentificacion, ct);
+
+            Persona persona;
+            ResultadoAlta resultado;
+            string? anterior = null;
+            if (existente is null)
+            {
+                persona = datos;
+                persona.InstitucionId = institucionId;
+                persona.FechaBaseAntiguedad = fechaBaseAntiguedad ?? datos.FechaIngreso;
+                persona.FechaCreacion = DateTimeOffset.UtcNow;
+                db.Personas.Add(persona);
+                await db.SaveChangesAsync(ct); // asigna el Id
+                resultado = ResultadoAlta.Creada;
+            }
+            else if (existente.Estado == EstadoPersona.Pasivo)
+            {
+                // Reapertura CONDICIONAL: solo una peticion concurrente ve la fila aun Pasiva (el UPDATE espera
+                // el bloqueo de fila y reevalua el WHERE); las demas afectan 0 filas.
+                var baseAnt = fechaBaseAntiguedad ?? existente.FechaBaseAntiguedad;
+                var filas = await db.Personas
+                    .Where(p => p.Id == existente.Id && p.InstitucionId == institucionId && p.Estado == EstadoPersona.Pasivo)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(p => p.Nombre, datos.Nombre)
+                        .SetProperty(p => p.PrimerApellido, datos.PrimerApellido)
+                        .SetProperty(p => p.SegundoApellido, datos.SegundoApellido)
+                        .SetProperty(p => p.FechaNacimiento, datos.FechaNacimiento)
+                        .SetProperty(p => p.Correo, datos.Correo)
+                        .SetProperty(p => p.Telefono, datos.Telefono)
+                        .SetProperty(p => p.Direccion, datos.Direccion)
+                        .SetProperty(p => p.UnidadId, datos.UnidadId)
+                        .SetProperty(p => p.ContactosEmergenciaJson, datos.ContactosEmergenciaJson)
+                        .SetProperty(p => p.BeneficiariosJson, datos.BeneficiariosJson)
+                        .SetProperty(p => p.CamposAdicionalesJson, datos.CamposAdicionalesJson)
+                        .SetProperty(p => p.FechaIngreso, datos.FechaIngreso)
+                        .SetProperty(p => p.FechaBaseAntiguedad, baseAnt)
+                        .SetProperty(p => p.Estado, EstadoPersona.Activo), ct);
+                if (filas == 0) return (ResultadoAlta.Duplicada, null); // perdio la carrera
+                anterior = "{\"estado\":\"Pasivo\"}";
+                resultado = ResultadoAlta.Reabierta;
+                persona = existente;
+            }
+            else
+            {
+                return (ResultadoAlta.Duplicada, null);
+            }
+
             db.Bitacora.Add(new Bitacora
             {
                 InstitucionId = institucionId,
@@ -85,16 +103,26 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
                 Entidad = "persona",
                 EntidadId = persona.Id.ToString(CultureInfo.InvariantCulture),
                 ValorAnterior = anterior,
-                ValorNuevo = "{\"estado\":\"" + persona.Estado + "\"}",
+                ValorNuevo = "{\"estado\":\"Activo\"}",
                 Fecha = DateTimeOffset.UtcNow,
             });
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
+            if (resultado == ResultadoAlta.Reabierta)
+                persona = (await ObtenerAsync(institucionId, persona.Id, ct))!;
+            return (resultado, persona);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             return (ResultadoAlta.Duplicada, null); // carrera: otra alta concurrente con la misma identificacion
         }
-        return (resultado, persona);
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            return (ResultadoAlta.UnidadInvalida, null); // la unidad dejo de existir entre el chequeo y el guardado
+        }
     }
+
+    public static string Normalizar(string numero) => numero.Trim().ToUpperInvariant();
+
+    private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;
 }

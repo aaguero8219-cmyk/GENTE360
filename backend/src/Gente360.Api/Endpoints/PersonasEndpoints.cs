@@ -1,9 +1,9 @@
 using System.Text.Json;
 using Gente360.Api.Seguridad;
+using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
-using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Endpoints;
 
@@ -13,6 +13,9 @@ public static class PersonasEndpoints
     public const string Recurso = "personas";
     private const int MaxJsonBytes = 64 * 1024;
     private const int TamanoMaximo = 100;
+    private const int PaginaMaxima = 1_000_000;
+    private const int MaxLongitudBusqueda = 100;
+    private const int MaxPalabrasBusqueda = 5;
 
     public sealed record PersonaAlta(
         string? TipoIdentificacion, string? NumeroIdentificacion, string? Nombre, string? PrimerApellido,
@@ -43,7 +46,11 @@ public static class PersonasEndpoints
                     return Invalido("estado", "El estado no es v\u00e1lido (Preingreso, Activo, Pasivo).");
                 est = e;
             }
-            var pag = Math.Max(pagina ?? 1, 1);
+            if (q?.Length > MaxLongitudBusqueda)
+                return Invalido("q", "La b\u00fasqueda admite como m\u00e1ximo 100 caracteres.");
+            if (q is not null && q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length > MaxPalabrasBusqueda)
+                return Invalido("q", "La b\u00fasqueda admite como m\u00e1ximo 5 palabras.");
+            var pag = Math.Clamp(pagina ?? 1, 1, PaginaMaxima);
             var tam = Math.Clamp(tamano ?? 20, 1, TamanoMaximo);
             var r = await repo.BuscarAsync(ctx.InstitucionId!.Value,
                 new FiltroPersonas(q, est, unidadId, pag, tam), ct);
@@ -59,20 +66,18 @@ public static class PersonasEndpoints
         });
 
         g.MapPost("/", async (PersonaAlta a, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio repo,
-            Gente360DbContext db, IContextoUsuario usuario, CancellationToken ct) =>
+            IReloj reloj, IContextoUsuario usuario, CancellationToken ct) =>
         {
             if (!await Puede(http, ctx, "editar", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            var (persona, error) = Validar(a);
+            var (persona, error) = Validar(a, reloj);
             if (error is not null) return error;
             var inst = ctx.InstitucionId!.Value;
-            if (persona!.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == inst, ct))
-                return Invalido("unidadId", "La unidad no existe en esta instituci\u00f3n.");
-
-            var (resultado, guardada) = await repo.AltaOReingresoAsync(inst, usuario.UsuarioId, persona, ct);
+            var (resultado, guardada) = await repo.AltaOReingresoAsync(inst, usuario.UsuarioId, persona!, a.FechaBaseAntiguedad, ct);
             return resultado switch
             {
                 ResultadoAlta.Creada => Results.Created($"/personas/{guardada!.Id}", Dto(guardada)),
                 ResultadoAlta.Reabierta => Results.Ok(Dto(guardada!)),
+                ResultadoAlta.UnidadInvalida => Invalido("unidadId", "La unidad no existe en esta instituci\u00f3n."),
                 _ => Results.Conflict(new { error = "Ya existe un expediente activo con esa identificaci\u00f3n." }),
             };
         });
@@ -86,7 +91,7 @@ public static class PersonasEndpoints
             && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, Recurso, accion);
     }
 
-    private static (Persona? Persona, IResult? Error) Validar(PersonaAlta a)
+    private static (Persona? Persona, IResult? Error) Validar(PersonaAlta a, IReloj reloj)
     {
         if (!Enum.TryParse<TipoIdentificacion>(a.TipoIdentificacion, true, out var tipo) || !Enum.IsDefined(tipo))
             return (null, Invalido("tipoIdentificacion", "El tipo de identificaci\u00f3n no es v\u00e1lido (Cedula, Dimex, Pasaporte)."));
@@ -108,11 +113,11 @@ public static class PersonasEndpoints
         var adicionales = Json(a.CamposAdicionales, JsonValueKind.Object, "{}", "camposAdicionales", out var e3);
         if (e3 is not null) return (null, e3);
 
-        var ingreso = a.FechaIngreso ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var ingreso = a.FechaIngreso ?? reloj.HoyCR();
         return (new Persona
         {
             TipoIdentificacion = tipo,
-            NumeroIdentificacion = a.NumeroIdentificacion.Trim(),
+            NumeroIdentificacion = a.NumeroIdentificacion.Trim().ToUpperInvariant(),
             Nombre = a.Nombre.Trim(),
             PrimerApellido = a.PrimerApellido.Trim(),
             SegundoApellido = a.SegundoApellido?.Trim(),

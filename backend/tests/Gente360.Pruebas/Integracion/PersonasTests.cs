@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using Gente360.Dominio.Expediente;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gente360.Pruebas.Integracion;
 
@@ -193,5 +195,177 @@ public class PersonasTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
 
         u.JefaturaPersonaId = ajena.Id;
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    private record Fechas(long Id, DateOnly FechaIngreso, DateOnly FechaBaseAntiguedad, string NumeroIdentificacion);
+
+    [Fact]
+    public async Task Duplicado_en_preingreso_se_rechaza()
+    {
+        var (datos, _, c) = await Entorno("per-pre");
+        var p = (await (await c.PostAsJsonAsync("/personas", Alta("9-0009-0001"))).Content.ReadFromJsonAsync<PersonaDto>())!;
+        await using (var db = datos.Admin())
+            await db.Personas.Where(x => x.Id == p.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Estado, EstadoPersona.Preingreso));
+
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/personas", Alta("9-0009-0001"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Busqueda_escapa_el_guion_bajo_y_limita_q_y_pagina()
+    {
+        var (_, _, c) = await Entorno("per-esc");
+        await c.PostAsJsonAsync("/personas", Alta("1-1111-1111", "Zxa", "Qwe"));
+
+        Assert.Equal(1, (await c.GetFromJsonAsync<PaginaDto>("/personas?q=zxa"))!.Total);
+        Assert.Equal(0, (await c.GetFromJsonAsync<PaginaDto>("/personas?q=z_a"))!.Total); // '_' literal, no comodin
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/personas?q=" + new string('a', 101))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/personas?q=a+b+c+d+e+f")).StatusCode);
+        var enorme = await c.GetAsync($"/personas?pagina={int.MaxValue}&tamano=100");
+        Assert.Equal(HttpStatusCode.OK, enorme.StatusCode);
+        var negativa = await c.GetFromJsonAsync<PaginaDto>("/personas?pagina=-5");
+        Assert.Equal(1, negativa!.Pagina);
+    }
+
+    [Fact]
+    public async Task Identificacion_se_normaliza_y_no_duplica_por_mayusculas()
+    {
+        var (_, _, c) = await Entorno("per-norm");
+        var r1 = await c.PostAsJsonAsync("/personas", Alta("  ab-123 ", tipo: "Pasaporte"));
+        Assert.Equal(HttpStatusCode.Created, r1.StatusCode);
+        Assert.Equal("AB-123", (await r1.Content.ReadFromJsonAsync<PersonaDto>())!.NumeroIdentificacion);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/personas", Alta("AB-123", tipo: "Pasaporte"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/personas", Alta("Ab-123", tipo: "Pasaporte"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reingreso_conserva_la_antiguedad_si_no_se_envia_y_la_usa_si_se_envia()
+    {
+        var (datos, _, c) = await Entorno("per-ant");
+        var alta = await c.PostAsJsonAsync("/personas", new
+        {
+            tipoIdentificacion = "Cedula", numeroIdentificacion = "1-2222-2222", nombre = "Ana", primerApellido = "Mora",
+            fechaIngreso = "2015-03-01",
+        });
+        var id = (await alta.Content.ReadFromJsonAsync<Fechas>())!.Id;
+        Assert.Equal(new DateOnly(2015, 3, 1), (await c.GetFromJsonAsync<Fechas>($"/personas/{id}"))!.FechaBaseAntiguedad);
+        await using (var db = datos.Admin())
+            await db.Personas.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Estado, EstadoPersona.Pasivo));
+
+        var r = await c.PostAsJsonAsync("/personas", new
+        {
+            tipoIdentificacion = "Cedula", numeroIdentificacion = "1-2222-2222", nombre = "Ana", primerApellido = "Mora",
+            fechaIngreso = "2024-06-10",
+        });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var f = (await r.Content.ReadFromJsonAsync<Fechas>())!;
+        Assert.Equal(new DateOnly(2024, 6, 10), f.FechaIngreso);
+        Assert.Equal(new DateOnly(2015, 3, 1), f.FechaBaseAntiguedad); // antiguedad preservada
+
+        await using (var db = datos.Admin())
+            await db.Personas.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Estado, EstadoPersona.Pasivo));
+        var r2 = await c.PostAsJsonAsync("/personas", new
+        {
+            tipoIdentificacion = "Cedula", numeroIdentificacion = "1-2222-2222", nombre = "Ana", primerApellido = "Mora",
+            fechaIngreso = "2025-01-02", fechaBaseAntiguedad = "2020-01-01",
+        });
+        Assert.Equal(new DateOnly(2020, 1, 1), (await r2.Content.ReadFromJsonAsync<Fechas>())!.FechaBaseAntiguedad);
+    }
+
+    [Fact]
+    public async Task Reingresos_concurrentes_solo_uno_gana()
+    {
+        var (datos, inst, c) = await Entorno("per-conc");
+        var id = (await (await c.PostAsJsonAsync("/personas", Alta("1-3333-3333"))).Content.ReadFromJsonAsync<PersonaDto>())!.Id;
+        await using (var db = datos.Admin())
+            await db.Personas.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Estado, EstadoPersona.Pasivo));
+        var u = await datos.Usuario(inst, "otro@per-conc.test", permisos: [("personas", "ver"), ("personas", "editar")]);
+        var c2 = datos.Cliente(u, inst);
+
+        var tareas = new[]
+        {
+            Task.Run(() => c.PostAsJsonAsync("/personas", Alta("1-3333-3333", "Uno"))),
+            Task.Run(() => c2.PostAsJsonAsync("/personas", Alta("1-3333-3333", "Dos"))),
+        };
+        var estados = (await Task.WhenAll(tareas)).Select(r => r.StatusCode).Order().ToList();
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], estados);
+        await using var adm = datos.Admin();
+        Assert.Equal(1, await adm.Bitacora.CountAsync(b => b.InstitucionId == inst && b.Accion == "persona_reingreso" && b.EntidadId == id.ToString()));
+        Assert.Equal(1, await adm.Personas.CountAsync(p => p.InstitucionId == inst && p.NumeroIdentificacion == "1-3333-3333"));
+    }
+
+    [Fact]
+    public async Task Fecha_de_ingreso_por_defecto_usa_el_reloj_de_Costa_Rica()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("per-reloj");
+        var u = await datos.Usuario(inst, "rh@per-reloj.test", permisos: [("personas", "ver"), ("personas", "editar")]);
+        var fabrica = new FabricaApi(pg.CadenaApp).WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddSingleton<Gente360.Dominio.Comun.IReloj>(new RelojFijo(new DateOnly(2031, 7, 4)))));
+        var c = fabrica.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", u.ToString());
+        c.DefaultRequestHeaders.Add("X-Institucion", inst.ToString());
+
+        var r = await c.PostAsJsonAsync("/personas", Alta("1-4444-4444"));
+
+        var f = (await r.Content.ReadFromJsonAsync<Fechas>())!;
+        Assert.Equal(new DateOnly(2031, 7, 4), f.FechaIngreso);
+        Assert.Equal(new DateOnly(2031, 7, 4), f.FechaBaseAntiguedad);
+    }
+
+    private sealed class RelojFijo(DateOnly hoy) : Gente360.Dominio.Comun.IReloj
+    {
+        public DateOnly HoyCR() => hoy;
+    }
+
+    private sealed class TiempoFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
+
+    [Fact]
+    public void RelojCR_usa_UTC_menos_6()
+    {
+        // 03:00 UTC del 1 de enero = 21:00 del 31 de diciembre en Costa Rica.
+        var reloj = new Gente360.Infraestructura.Comun.RelojCR(new TiempoFijo(new DateTimeOffset(2026, 1, 1, 3, 0, 0, TimeSpan.Zero)));
+        Assert.Equal(new DateOnly(2025, 12, 31), reloj.HoyCR());
+        var manana = new Gente360.Infraestructura.Comun.RelojCR(new TiempoFijo(new DateTimeOffset(2026, 1, 1, 6, 0, 0, TimeSpan.Zero)));
+        Assert.Equal(new DateOnly(2026, 1, 1), manana.HoyCR());
+    }
+
+    [Fact]
+    public async Task Persona_aislada_por_RLS_en_la_base()
+    {
+        var datos = new DatosTenant(pg);
+        long a = await datos.Institucion("per-rls-a"), b = await datos.Institucion("per-rls-b");
+        long idA;
+        await using (var dbA = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = a }))
+        {
+            var p = new Persona
+            {
+                InstitucionId = a, TipoIdentificacion = TipoIdentificacion.Cedula, NumeroIdentificacion = "RLS-1",
+                Nombre = "R", PrimerApellido = "L", FechaIngreso = new DateOnly(2020, 1, 1),
+                FechaBaseAntiguedad = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            dbA.Personas.Add(p);
+            await dbA.SaveChangesAsync();
+            idA = p.Id;
+        }
+        await using (var dbA = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = a })) // control positivo
+            Assert.Contains(await dbA.Personas.ToListAsync(), x => x.Id == idA);
+        await using (var dbB = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = b }))
+            Assert.DoesNotContain(await dbB.Personas.ToListAsync(), x => x.Id == idA);
+        await using (var dbP = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = null }))
+            Assert.Empty(await dbP.Personas.ToListAsync());
+        await using (var dbB = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = b })) // B no puede insertar en A
+        {
+            dbB.Personas.Add(new Persona
+            {
+                InstitucionId = a, TipoIdentificacion = TipoIdentificacion.Cedula, NumeroIdentificacion = "RLS-2",
+                Nombre = "R", PrimerApellido = "L", FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await Assert.ThrowsAsync<DbUpdateException>(() => dbB.SaveChangesAsync());
+        }
     }
 }

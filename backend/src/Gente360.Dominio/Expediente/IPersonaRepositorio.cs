@@ -4,7 +4,7 @@ public sealed record FiltroPersonas(string? Texto, EstadoPersona? Estado, long? 
 
 public sealed record PaginaPersonas(IReadOnlyList<Persona> Items, int Total, int Pagina, int Tamano);
 
-public enum ResultadoAlta { Creada, Reabierta, Duplicada }
+public enum ResultadoAlta { Creada, Reabierta, Duplicada, UnidadInvalida }
 
 public interface IPersonaRepositorio
 {
@@ -16,8 +16,11 @@ public interface IPersonaRepositorio
     /// <summary>
     /// Alta. Si la identificacion ya existe en la institucion: Pasivo -> reabre el mismo expediente
     /// (Activo, datos actualizados, mismo Id); Activo/Preingreso -> Duplicada (sin cambios).
-    /// Alta y bitacora en la misma transaccion.
+    /// Alta y bitacora en la misma transaccion. La reapertura es condicional (solo si sigue Pasivo): ante
+    /// reaperturas concurrentes gana una y las demas devuelven Duplicada. La identificacion se normaliza
+    /// (trim + mayusculas). <paramref name="fechaBaseAntiguedad"/> nula: en alta = FechaIngreso; en reingreso
+    /// se conserva la existente. Unidad inexistente en la institucion -> UnidadInvalida.
     /// </summary>
     Task<(ResultadoAlta Resultado, Persona? Persona)> AltaOReingresoAsync(
-        long institucionId, long? usuarioId, Persona datos, CancellationToken ct = default);
+        long institucionId, long? usuarioId, Persona datos, DateOnly? fechaBaseAntiguedad, CancellationToken ct = default);
 }

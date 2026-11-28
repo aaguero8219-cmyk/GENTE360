@@ -3,10 +3,12 @@ using Gente360.Api.Endpoints;
 using Gente360.Api.Middleware;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Catalogos;
+using Gente360.Infraestructura.Comun;
 using Gente360.Infraestructura.Expediente;
 using Gente360.Infraestructura.Instituciones;
 using Gente360.Infraestructura.Persistencia;
@@ -59,6 +61,8 @@ builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IReloj, RelojCR>();
 
 // Seguridad: actor, bitacora, autorizacion, SoD y emision de JWT.
 builder.Services.AddHttpContextAccessor();
