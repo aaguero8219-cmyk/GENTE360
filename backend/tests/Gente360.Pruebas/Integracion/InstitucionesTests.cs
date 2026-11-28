@@ -87,6 +87,51 @@ public class InstitucionesTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         Assert.Contains(lista!, i => i.Nombre == "IFAM demo" && i.Tipo == "Publico" && i.Id > 0);
     }
 
+    private record AltaConCodigo(string Nombre, string Tipo, string PaqueteNormativo, string? Codigo);
+    private record Creada(long Id, string? Codigo, string Nombre);
+
+    [Fact]
+    public async Task Alta_sin_codigo_genera_slug_unico_con_sufijo_y_lo_expone_en_alta_y_listado()
+    {
+        var admin = Cliente("admin", roles: "admin_plataforma");
+        var nombre = "Municipalidad de Aserr\u00ed Gen" + Guid.NewGuid().ToString("N")[..6];
+
+        var a = await (await admin.PostAsJsonAsync("/plataforma/instituciones", new Alta(nombre, "Publico", "x"))).Content.ReadFromJsonAsync<Creada>();
+        var b = await (await admin.PostAsJsonAsync("/plataforma/instituciones", new Alta(nombre, "Publico", "x"))).Content.ReadFromJsonAsync<Creada>();
+
+        Assert.Matches("^[a-z0-9-]{2,40}$", a!.Codigo!);
+        Assert.StartsWith("municipalidad-de-aserri-gen", a.Codigo);
+        Assert.NotEqual(a.Codigo, b!.Codigo);
+        Assert.EndsWith("-2", b.Codigo);
+        var lista = await admin.GetFromJsonAsync<List<Creada>>("/plataforma/instituciones");
+        Assert.Contains(lista!, i => i.Id == a.Id && i.Codigo == a.Codigo);
+    }
+
+    [Fact]
+    public async Task Alta_con_codigo_lo_normaliza_y_un_duplicado_da_409()
+    {
+        var admin = Cliente("admin", roles: "admin_plataforma");
+        var codigo = "dup-" + Guid.NewGuid().ToString("N")[..8];
+
+        var ok = await admin.PostAsJsonAsync("/plataforma/instituciones", new AltaConCodigo("A", "Publico", "x", "  " + codigo.ToUpperInvariant() + " "));
+        Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
+        Assert.Equal(codigo, (await ok.Content.ReadFromJsonAsync<Creada>())!.Codigo);
+
+        var dup = await admin.PostAsJsonAsync("/plataforma/instituciones", new AltaConCodigo("B", "Publico", "x", codigo));
+        Assert.Equal(HttpStatusCode.Conflict, dup.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("con espacios")]
+    [InlineData("under_score")]
+    public async Task Alta_con_codigo_de_formato_invalido_da_400(string codigo)
+    {
+        var admin = Cliente("admin", roles: "admin_plataforma");
+        var r = await admin.PostAsJsonAsync("/plataforma/instituciones", new AltaConCodigo("C", "Publico", "x", codigo));
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
     [Fact]
     public async Task Institucion_no_admin_plataforma_recibe_403()
     {

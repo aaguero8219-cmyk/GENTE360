@@ -131,6 +131,38 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         Assert.Contains(jwt.Claims, x => x.Type == "role" && x.Value == "rrhh");
     }
 
+    private record InstCreada(long Id, string? Codigo, string Nombre);
+
+    [Fact]
+    public async Task Usuario_de_institucion_creada_por_api_puede_autenticarse_con_su_codigo()
+    {
+        var c = _fabrica.CreateClient();
+        var admin = await (await c.PostAsJsonAsync("/auth/login", new { correo = "root@plataforma.test", contrasena = Clave }))
+            .Content.ReadFromJsonAsync<LoginResp>();
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", admin!.Token);
+
+        var alta = await c.PostAsJsonAsync("/plataforma/instituciones",
+            new { nombre = "Municipalidad de Aserr\u00ed " + Guid.NewGuid().ToString("N")[..6], tipo = "Publico", paqueteNormativo = "cr-sector-publico" });
+        Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
+        var inst = (await alta.Content.ReadFromJsonAsync<InstCreada>())!;
+        Assert.False(string.IsNullOrWhiteSpace(inst.Codigo));
+
+        var correo = $"nuevo-{Guid.NewGuid():N}@aserri.test";
+        await using (var db = Admin())
+        {
+            db.Usuarios.Add(new Usuario { InstitucionId = inst.Id, Correo = correo, Nombre = "Nuevo", ContrasenaHash = HashContrasena.Hash(Clave) });
+            await db.SaveChangesAsync();
+        }
+
+        var anonimo = _fabrica.CreateClient();
+        var login = await anonimo.PostAsJsonAsync("/auth/login", new { correo, contrasena = Clave, codigoInstitucion = inst.Codigo });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var r = await login.Content.ReadFromJsonAsync<LoginResp>();
+        Assert.False(r!.RequiereMfa);
+        var jwt = new JsonWebTokenHandler().ReadJsonWebToken(r.Token);
+        Assert.Equal(inst.Id.ToString(), jwt.Claims.Single(x => x.Type == "institucion_id").Value);
+    }
+
     [Fact]
     public async Task Login_sin_mfa_de_plataforma_emite_jwt_sin_institucion_y_abre_endpoints_de_plataforma()
     {

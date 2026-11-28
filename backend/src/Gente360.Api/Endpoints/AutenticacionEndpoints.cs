@@ -27,7 +27,7 @@ public static class AutenticacionEndpoints
         {
             if (string.IsNullOrWhiteSpace(p.Correo) || string.IsNullOrEmpty(p.Contrasena))
                 return Results.ValidationProblem(new Dictionary<string, string[]>
-                    { ["credenciales"] = ["Correo y contraseña son obligatorios."] });
+                    { ["credenciales"] = ["Correo y contrase\u00f1a son obligatorios."] });
 
             // 1) Resolver la institucion (tabla global, sin RLS) y fijar el contexto ANTES de buscar al usuario:
             //    con RLS, un usuario de institucion es invisible hasta que el contexto la fija.
@@ -109,5 +109,5 @@ public static class AutenticacionEndpoints
 
     // Respuesta uniforme: no revela si fallo el usuario, la institucion, la contrasena o el codigo.
     private static IResult NoAutorizado() =>
-        Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Credenciales inválidas.");
+        Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Credenciales inv\u00e1lidas.");
 }
