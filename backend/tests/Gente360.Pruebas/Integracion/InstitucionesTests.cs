@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
+using Gente360.Dominio.Instituciones;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -96,5 +99,116 @@ public class InstitucionesTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         var respuesta = await anonimo.GetAsync("/plataforma/instituciones");
 
         Assert.Equal(HttpStatusCode.Unauthorized, respuesta.StatusCode);
+    }
+}
+
+public sealed class FabricaApiConEndpointTenant(string cadenaApp) : WebApplicationFactory<Program>
+{
+    /// <summary>Endpoint SOLO de prueba: devuelve lo que ve IContextoInstitucion tras el middleware.</summary>
+    private sealed class FiltroEndpointTenant : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> siguiente) => app =>
+        {
+            siguiente(app);
+            app.Map("/_test/tenant", b => b.Run(async http =>
+            {
+                var ctx = http.RequestServices.GetRequiredService<IContextoInstitucion>();
+                await http.Response.WriteAsync(ctx.InstitucionId?.ToString() ?? "null");
+            }));
+        };
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.ConfigureAppConfiguration((_, cfg) =>
+            cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Gente360"] = cadenaApp }));
+        builder.ConfigureTestServices(s =>
+        {
+            s.AddAuthentication(EsquemaPrueba.Nombre)
+                .AddScheme<AuthenticationSchemeOptions, EsquemaPrueba>(EsquemaPrueba.Nombre, _ => { });
+            s.AddTransient<IStartupFilter, FiltroEndpointTenant>();
+        });
+    }
+}
+
+public class ResolucionTenantTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
+{
+    private static async Task<(HttpStatusCode, string)> Llamar(HttpClient c, string? institucion)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, "/_test/tenant");
+        req.Headers.Add("X-Usuario", "u");
+        if (institucion is not null) req.Headers.Add("X-Institucion", institucion);
+        var r = await c.SendAsync(req);
+        return (r.StatusCode, await r.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Middleware_expone_la_institucion_por_peticion_sin_filtrarla_entre_peticiones()
+    {
+        using var fabrica = new FabricaApiConEndpointTenant(pg.CadenaApp);
+        using var c = fabrica.CreateClient();
+
+        Assert.Equal((HttpStatusCode.OK, "1"), await Llamar(c, "1"));
+        Assert.Equal((HttpStatusCode.OK, "2"), await Llamar(c, "2"));
+        Assert.Equal((HttpStatusCode.OK, "null"), await Llamar(c, null));
+        Assert.Equal((HttpStatusCode.OK, "1"), await Llamar(c, "1"));
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("0")]
+    [InlineData("-5")]
+    public async Task Claim_institucion_invalido_da_403(string valor)
+    {
+        using var fabrica = new FabricaApiConEndpointTenant(pg.CadenaApp);
+        using var c = fabrica.CreateClient();
+
+        var (estado, _) = await Llamar(c, valor);
+
+        Assert.Equal(HttpStatusCode.Forbidden, estado);
+    }
+}
+
+public class InstitucionesValidacionTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
+{
+    private HttpClient Admin()
+    {
+        var c = new FabricaApi(pg.CadenaApp).CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", "admin");
+        c.DefaultRequestHeaders.Add("X-Roles", "admin_plataforma");
+        return c;
+    }
+
+    [Fact]
+    public async Task Nombre_demasiado_largo_da_400()
+    {
+        var r = await Admin().PostAsJsonAsync("/plataforma/instituciones",
+            new { nombre = new string('a', 201), tipo = "Publico", paqueteNormativo = "x" });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Paquete_normativo_demasiado_largo_da_400()
+    {
+        var r = await Admin().PostAsJsonAsync("/plataforma/instituciones",
+            new { nombre = "n", tipo = "Publico", paqueteNormativo = new string('p', 101) });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Tipo_entero_da_400()
+    {
+        var r = await Admin().PostAsJsonAsync("/plataforma/instituciones",
+            new { nombre = "n", tipo = 99, paqueteNormativo = "x" });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Tipo_ausente_da_400()
+    {
+        var r = await Admin().PostAsJsonAsync("/plataforma/instituciones",
+            new { nombre = "n", paqueteNormativo = "x" });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
     }
 }

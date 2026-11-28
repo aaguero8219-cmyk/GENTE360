@@ -8,11 +8,11 @@ public static class InstitucionesEndpoints
     public const string RolAdminPlataforma = "admin_plataforma";
 
     public sealed record AltaInstitucion(
-        string Nombre, TipoInstitucion Tipo, string PaqueteNormativo,
+        string Nombre, TipoInstitucion? Tipo, string PaqueteNormativo,
         string? TerminologiaJson, string? MarcaJson, string? ModulosJson);
 
     public sealed record InstitucionDto(
-        long Id, string Nombre, TipoInstitucion Tipo, string PaqueteNormativo,
+        long Id, string Nombre, TipoInstitucion? Tipo, string PaqueteNormativo,
         string TerminologiaJson, string MarcaJson, string ModulosJson);
 
     public static void MapInstituciones(this IEndpointRouteBuilder app)
@@ -24,6 +24,15 @@ public static class InstitucionesEndpoints
             if (string.IsNullOrWhiteSpace(alta.Nombre))
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                     { ["nombre"] = ["El nombre es obligatorio."] });
+            if (alta.Nombre.Trim().Length > 200)
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                    { ["nombre"] = ["El nombre no puede exceder 200 caracteres."] });
+            if (alta.Tipo is null || !Enum.IsDefined(alta.Tipo.Value))
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                    { ["tipo"] = ["El tipo es obligatorio (Publico o Privado)."] });
+            if (alta.PaqueteNormativo?.Trim().Length > 100)
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                    { ["paqueteNormativo"] = ["El paquete normativo no puede exceder 100 caracteres."] });
             if (string.IsNullOrWhiteSpace(alta.PaqueteNormativo))
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                     { ["paqueteNormativo"] = ["El paquete normativo es obligatorio."] });
@@ -34,7 +43,7 @@ public static class InstitucionesEndpoints
             var creada = await repo.CrearAsync(new Institucion
             {
                 Nombre = alta.Nombre.Trim(),
-                Tipo = alta.Tipo,
+                Tipo = alta.Tipo.Value,
                 PaqueteNormativo = alta.PaqueteNormativo.Trim(),
                 TerminologiaJson = alta.TerminologiaJson ?? "{}",
                 MarcaJson = alta.MarcaJson ?? "{}",

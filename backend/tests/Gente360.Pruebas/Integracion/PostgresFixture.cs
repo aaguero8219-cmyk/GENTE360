@@ -1,4 +1,4 @@
-using Gente360.Dominio.Institucion;
+using Gente360.Dominio.Instituciones;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;

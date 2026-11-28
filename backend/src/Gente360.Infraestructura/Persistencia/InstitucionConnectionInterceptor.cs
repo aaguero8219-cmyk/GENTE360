@@ -1,5 +1,5 @@
 using System.Data.Common;
-using Gente360.Dominio.Institucion;
+using Gente360.Dominio.Instituciones;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Gente360.Infraestructura.Persistencia;

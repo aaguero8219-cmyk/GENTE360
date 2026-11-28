@@ -1,6 +1,5 @@
 using Gente360.Api.Endpoints;
 using Gente360.Api.Middleware;
-using Gente360.Dominio.Institucion;
 using Gente360.Dominio.Instituciones;
 using Gente360.Infraestructura.Instituciones;
 using Gente360.Infraestructura.Persistencia;
@@ -9,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.ConfigureHttpJsonOptions(o =>
-    o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+    o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 

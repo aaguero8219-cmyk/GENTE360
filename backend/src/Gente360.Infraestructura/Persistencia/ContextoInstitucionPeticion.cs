@@ -1,4 +1,4 @@
-using Gente360.Dominio.Institucion;
+using Gente360.Dominio.Instituciones;
 
 namespace Gente360.Infraestructura.Persistencia;
 
