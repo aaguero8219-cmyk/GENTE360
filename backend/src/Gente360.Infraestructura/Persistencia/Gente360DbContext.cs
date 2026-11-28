@@ -201,6 +201,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Entidad).HasColumnName("entidad").HasMaxLength(100);
             e.Property(x => x.EntidadId).HasColumnName("entidad_id").HasMaxLength(100);
             e.Property(x => x.ValorAnterior).HasColumnName("valor_anterior");
+            e.Property(x => x.ValorNuevo).HasColumnName("valor_nuevo");
             e.Property(x => x.Fecha).HasColumnName("fecha");
             e.HasIndex(x => x.InstitucionId);
         });

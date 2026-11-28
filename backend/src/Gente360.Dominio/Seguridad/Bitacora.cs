@@ -10,5 +10,7 @@ public class Bitacora
     public string Entidad { get; set; } = "";
     public string? EntidadId { get; set; }
     public string? ValorAnterior { get; set; }
+    /// <summary>Valor posterior al cambio (cuando el llamador lo registra en la misma transaccion).</summary>
+    public string? ValorNuevo { get; set; }
     public DateTimeOffset Fecha { get; set; }
 }

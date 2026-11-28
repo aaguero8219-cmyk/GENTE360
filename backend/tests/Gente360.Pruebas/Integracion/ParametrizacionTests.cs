@@ -134,4 +134,67 @@ public class ParametrizacionTests(PostgresFixture pg) : IClassFixture<PostgresFi
         }
         finally { File.Delete(ruta); }
     }
+
+    [Fact]
+    public async Task Parametrizacion_audita_valor_anterior_y_nuevo()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("par-audit");
+        var c = datos.Cliente(await datos.Usuario(inst, "adm@audit.test", admin: true), inst);
+        await c.PutAsJsonAsync("/parametrizacion/marca", new { v = 1 });
+
+        await c.PutAsJsonAsync("/parametrizacion/marca", new { v = 2 });
+
+        await using var db = datos.Admin();
+        var filas = await db.Bitacora.Where(b => b.Accion == "parametrizacion_marca" && b.EntidadId == inst.ToString())
+            .OrderBy(b => b.Id).ToListAsync();
+        var ultima = filas[^1];
+        Assert.Equal(inst, ultima.InstitucionId);
+        Assert.NotNull(ultima.UsuarioId);
+        Assert.Equal(1, JsonDocument.Parse(ultima.ValorAnterior!).RootElement.GetProperty("v").GetInt32());
+        Assert.Equal(2, JsonDocument.Parse(ultima.ValorNuevo!).RootElement.GetProperty("v").GetInt32());
+    }
+
+    [Fact]
+    public async Task Parametrizacion_es_atomica_si_falla_la_auditoria_se_revierte_el_cambio()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("par-atomica");
+        var c = datos.Cliente(await datos.Usuario(inst, "adm@atomica.test", admin: true), inst);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync("/parametrizacion/marca", new { v = 1 })).StatusCode);
+
+        await Admin($@"CREATE OR REPLACE FUNCTION g360_falla_bitacora() RETURNS trigger AS $$
+BEGIN IF NEW.accion = 'parametrizacion_marca' AND NEW.entidad_id = '{inst}' THEN RAISE EXCEPTION 'falla simulada'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
+CREATE TRIGGER g360_falla BEFORE INSERT ON bitacora FOR EACH ROW EXECUTE FUNCTION g360_falla_bitacora();");
+        try
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() => c.PutAsJsonAsync("/parametrizacion/marca", new { v = 2 }));
+        }
+        finally { await Admin("DROP TRIGGER IF EXISTS g360_falla ON bitacora; DROP FUNCTION IF EXISTS g360_falla_bitacora();"); }
+
+        var marca = await c.GetFromJsonAsync<JsonElement>("/parametrizacion/marca");
+        Assert.Equal(1, marca.GetProperty("v").GetInt32());
+    }
+
+    [Fact]
+    public async Task Parametrizacion_limita_el_tamano_en_bytes_no_en_caracteres()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("par-bytes");
+        var c = datos.Cliente(await datos.Usuario(inst, "adm@bytes.test", admin: true), inst);
+        // Cuerpo en UTF-8 literal: 40.000 caracteres de 2 bytes = 80.000 bytes (> 64 KB) pero < 65.536 caracteres.
+        var cuerpo = "{\"nota\":\"" + new string((char)0xF1, 40000) + "\"}";
+        var r = await c.PutAsync("/parametrizacion/marca",
+            new StringContent(cuerpo, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    private async Task Admin(string sql)
+    {
+        await using var cn = new NpgsqlConnection(pg.CadenaAdmin);
+        await cn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(sql, cn);
+        await cmd.ExecuteNonQueryAsync();
+    }
 }

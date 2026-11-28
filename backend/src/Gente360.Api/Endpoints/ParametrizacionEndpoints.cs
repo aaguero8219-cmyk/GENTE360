@@ -42,21 +42,37 @@ public static class ParametrizacionEndpoints
         });
 
         g.MapPut($"/{nombre}", async (JsonElement cuerpo, Gente360DbContext db, ContextoInstitucionPeticion ctx,
-            IBitacoraServicio bitacora, CancellationToken ct) =>
+            IContextoUsuario usuario, CancellationToken ct) =>
         {
             if (cuerpo.ValueKind != forma)
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                     { [nombre] = [forma == JsonValueKind.Array ? "Debe ser un arreglo JSON." : "Debe ser un objeto JSON."] });
             var json = cuerpo.GetRawText();
-            if (json.Length > MaxBytes)
+            if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxBytes)
                 return Results.ValidationProblem(new Dictionary<string, string[]>
-                    { [nombre] = ["El contenido excede el tama\u00f1o m\u00e1ximo (64 KB)."] });
+                    { [nombre] = ["El contenido excede el tama\u00f1o m\u00e1ximo (64 KB en UTF-8)."] });
 
             var id = ctx.InstitucionId!.Value;
+            // Cambio y auditoria ATOMICOS: misma transaccion sobre el contexto de la peticion (RNF-AUD-01).
+            // Si la fila de bitacora no se puede escribir, el cambio se revierte. (Aqui no hay otros cambios
+            // rastreados pendientes: ExecuteUpdate va directo a la BD.)
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             var anterior = await leer(db, id).FirstOrDefaultAsync(ct);
             if (anterior is null) return Results.NotFound();
             await escribir(id, json, db, ct);
-            await bitacora.Registrar($"parametrizacion_{nombre}", "institucion", id.ToString(), anterior, ct);
+            db.Bitacora.Add(new Bitacora
+            {
+                InstitucionId = id,
+                UsuarioId = usuario.UsuarioId,
+                Accion = $"parametrizacion_{nombre}",
+                Entidad = "institucion",
+                EntidadId = id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ValorAnterior = anterior,
+                ValorNuevo = json,
+                Fecha = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             return Results.Content(json, "application/json");
         });
     }

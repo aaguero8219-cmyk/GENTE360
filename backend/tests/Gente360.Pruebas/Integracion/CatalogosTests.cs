@@ -5,6 +5,7 @@ using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Gente360.Pruebas.Integracion;
 
@@ -164,5 +165,57 @@ public class CatalogosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
 
         Assert.Contains(paises!, p => p.GetProperty("codigo").GetString() == "CR");
         Assert.True(escribir.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed);
+    }
+
+    [Theory]
+    [InlineData("INSERT INTO pais (codigo, nombre) VALUES ('ZZ','Zz')")]
+    [InlineData("INSERT INTO nivel_academico (nombre, orden) VALUES ('Zz', 99)")]
+    [InlineData("INSERT INTO institucion_educativa (nombre, pais_codigo) VALUES ('Zz','CR')")]
+    [InlineData("UPDATE pais SET nombre = 'x'")]
+    [InlineData("DELETE FROM nivel_academico")]
+    public async Task Catalogos_globales_la_BD_niega_escritura_al_rol_de_la_app(string sql)
+    {
+        await using var cn = new NpgsqlConnection(pg.CadenaApp);
+        await cn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(sql, cn);
+
+        var ex = await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync());
+
+        Assert.Equal("42501", ex.SqlState);
+    }
+
+    [Fact]
+    public async Task Unidad_con_hijos_activos_no_se_desactiva()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-baja");
+        var c = datos.Cliente(await datos.Usuario(inst, "ed@baja.test", permisos: ("catalogos", "editar")), inst);
+        var raiz = await CrearUnidad(c, "R");
+        var hijo = await CrearUnidad(c, "H", raiz);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/catalogos/unidades/{raiz}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await c.PutAsJsonAsync($"/catalogos/unidades/{raiz}", new { codigo = "R", nombre = "R", activo = false })).StatusCode);
+
+        // Una vez inactivo el hijo, el padre ya puede darse de baja.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/catalogos/unidades/{hijo}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/catalogos/unidades/{raiz}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Unidad_no_se_reparenta_ni_se_crea_bajo_una_unidad_inactiva()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-inactiva");
+        var c = datos.Cliente(await datos.Usuario(inst, "ed@inactiva.test", permisos: ("catalogos", "editar")), inst);
+        var inactiva = await CrearUnidad(c, "I");
+        var otra = await CrearUnidad(c, "O");
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/catalogos/unidades/{inactiva}")).StatusCode);
+
+        var reparentar = await c.PutAsJsonAsync($"/catalogos/unidades/{otra}", new Alta("O", "O", inactiva));
+        var crear = await c.PostAsJsonAsync("/catalogos/unidades", new Alta("X", "X", inactiva));
+
+        Assert.Equal(HttpStatusCode.BadRequest, reparentar.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, crear.StatusCode);
     }
 }

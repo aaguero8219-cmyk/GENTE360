@@ -72,6 +72,8 @@ public static class CatalogosEndpoints
             var u = await db.Unidades.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (u is null) return Results.NotFound();
             if (await repo.ValidarPadreAsync(id, a.PadreId, ct) is { } e2) return Invalido("padreId", e2);
+            if (a.Activo == false && u.Activo && await TieneHijosActivos(db, id, ct))
+                return Results.Conflict(new { error = "No se puede desactivar una unidad con unidades hijas activas." });
             u.Codigo = a.Codigo!.Trim(); u.Nombre = a.Nombre!.Trim();
             u.PadreId = a.PadreId; u.JefaturaPersonaId = a.JefaturaPersonaId; u.Activo = a.Activo ?? u.Activo;
             return await Guardar(db, ct, () => Results.Ok(Dto(u)));
@@ -82,11 +84,16 @@ public static class CatalogosEndpoints
         {
             var u = await db.Unidades.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (u is null) return Results.NotFound();
+            if (await TieneHijosActivos(db, id, ct))
+                return Results.Conflict(new { error = "No se puede desactivar una unidad con unidades hijas activas." });
             u.Activo = false;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
     }
+
+    private static Task<bool> TieneHijosActivos(Gente360DbContext db, long id, CancellationToken ct) =>
+        db.Unidades.AnyAsync(h => h.PadreId == id && h.Activo, ct);
 
     private static void MapSimple<T>(RouteGroupBuilder g, string ruta) where T : class, ICatalogoSimple, new()
     {

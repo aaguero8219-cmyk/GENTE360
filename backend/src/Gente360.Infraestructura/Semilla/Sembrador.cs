@@ -9,9 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Gente360.Infraestructura.Semilla;
 
 /// <summary>
-/// Semilla IDEMPOTENTE para dejar el sistema usable de punta a punta: catalogos globales base, la institucion
+/// Semilla IDEMPOTENTE para dejar el sistema usable de punta a punta: la institucion
 /// IFAM demo y dos usuarios administradores (plataforma e institucion). Se ejecuta con la cadena ADMIN
-/// (superusuario, sin RLS). Correrla N veces equivale a correrla una: todo se inserta solo si no existe.
+/// (superusuario, sin RLS). Los catalogos globales NO se siembran aqui: los siembra la migracion (fuente unica). Correrla N veces equivale a correrla una: todo se inserta solo si no existe.
 /// Las contrasenas se generan al azar SOLO cuando el usuario se crea y se escriben en un archivo local DEV
 /// (nunca en el repo ni en la configuracion); si el usuario ya existe no se toca ni se reescribe nada.
 /// </summary>
@@ -30,7 +30,6 @@ public static class Sembrador
         await using var db = new Gente360DbContext(opciones);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        await SembrarCatalogosGlobales(db, ct);
         var institucionId = await SembrarInstitucion(db, ct);
 
         var nuevas = new List<(string Rol, string Correo, string Clave)>();
@@ -42,38 +41,6 @@ public static class Sembrador
         await tx.CommitAsync(ct);
         if (nuevas.Count > 0) EscribirCredenciales(rutaCredenciales, nuevas);
         return nuevas.Count;
-    }
-
-    private static async Task SembrarCatalogosGlobales(Gente360DbContext db, CancellationToken ct)
-    {
-        foreach (var (codigo, nombre) in new[]
-        {
-            ("CR", "Costa Rica"), ("PA", "Panam\u00e1"), ("NI", "Nicaragua"), ("SV", "El Salvador"), ("GT", "Guatemala"),
-            ("HN", "Honduras"), ("MX", "M\u00e9xico"), ("CO", "Colombia"), ("ES", "Espa\u00f1a"), ("US", "Estados Unidos"),
-        })
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO pais (codigo, nombre) SELECT {codigo}, {nombre} WHERE NOT EXISTS (SELECT 1 FROM pais WHERE codigo = {codigo})", ct);
-
-        var orden = 0;
-        foreach (var nombre in new[]
-        {
-            "Primaria", "Secundaria", "T\u00e9cnico", "Diplomado", "Bachillerato universitario",
-            "Licenciatura", "Maestr\u00eda", "Doctorado",
-        })
-        {
-            orden++;
-            var o = orden;
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO nivel_academico (nombre, orden) SELECT {nombre}, {o} WHERE NOT EXISTS (SELECT 1 FROM nivel_academico WHERE nombre = {nombre})", ct);
-        }
-
-        foreach (var nombre in new[]
-        {
-            "Universidad de Costa Rica", "Instituto Tecnol\u00f3gico de Costa Rica", "Universidad Nacional",
-            "Universidad Estatal a Distancia", "Universidad T\u00e9cnica Nacional", "Instituto Nacional de Aprendizaje",
-        })
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO institucion_educativa (nombre, pais_codigo) SELECT {nombre}, 'CR' WHERE NOT EXISTS (SELECT 1 FROM institucion_educativa WHERE nombre = {nombre})", ct);
     }
 
     private static async Task<long> SembrarInstitucion(Gente360DbContext db, CancellationToken ct)

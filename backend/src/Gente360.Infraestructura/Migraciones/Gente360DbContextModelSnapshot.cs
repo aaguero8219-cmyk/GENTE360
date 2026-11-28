@@ -324,6 +324,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("text")
                         .HasColumnName("valor_anterior");
 
+                    b.Property<string>("ValorNuevo")
+                        .HasColumnType("text")
+                        .HasColumnName("valor_nuevo");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InstitucionId");

@@ -21,10 +21,17 @@ var builder = WebApplication.CreateBuilder(args);
 // Usa la cadena ADMIN (ConnectionStrings:Gente360Admin, via user-secrets o variable de entorno; nunca en el repo).
 if (args.Contains("--sembrar"))
 {
+    // Crea admins DEMO: solo en Development, para que una corrida contra QA/produccion no los cree jamas.
+    if (!builder.Environment.IsDevelopment())
+    {
+        Console.Error.WriteLine("--sembrar solo se permite con ASPNETCORE_ENVIRONMENT=Development.");
+        Environment.ExitCode = 1;
+        return;
+    }
     var admin = builder.Configuration.GetConnectionString("Gente360Admin")
         ?? throw new InvalidOperationException("Falta ConnectionStrings:Gente360Admin.");
-    var ruta = builder.Configuration["Semilla:RutaCredenciales"]
-        ?? Path.Combine(Directory.GetCurrentDirectory(), "database", "seed", "credenciales-dev.local.txt");
+    // Archivo de credenciales anclado a la raiz del repo (la que contiene database/seed), o ruta explicita en config.
+    var ruta = builder.Configuration["Semilla:RutaCredenciales"] ?? RutaCredencialesEnRepo();
     var creados = await Sembrador.EjecutarAsync(admin, ruta);
     Console.WriteLine($"Semilla aplicada. Usuarios creados: {creados}." + (creados > 0 ? $" Credenciales DEV en: {ruta}" : ""));
     return;
@@ -125,4 +132,13 @@ app.MapParametrizacion();
 
 app.Run();
 
-public partial class Program;
+public partial class Program
+{
+    private static string RutaCredencialesEnRepo()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "database", "seed")))
+                return Path.Combine(d.FullName, "database", "seed", "credenciales-dev.local.txt");
+        throw new InvalidOperationException("No se hall\u00f3 database/seed; defina Semilla:RutaCredenciales.");
+    }
+}
