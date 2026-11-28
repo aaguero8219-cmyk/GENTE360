@@ -33,6 +33,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.ToTable("institucion");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(100);
+            e.HasIndex(x => x.Codigo).IsUnique();
             e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
             e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.PaqueteNormativo).HasColumnName("paquete_normativo").HasMaxLength(100);
@@ -81,6 +83,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
             e.Property(x => x.ContrasenaHash).HasColumnName("contrasena_hash").HasMaxLength(100);
             e.Property(x => x.Activo).HasColumnName("activo");
+            e.Property(x => x.TotpSecret).HasColumnName("totp_secret").HasMaxLength(100);
+            e.Property(x => x.MfaHabilitado).HasColumnName("mfa_habilitado").HasDefaultValue(false);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasIndex(x => new { x.InstitucionId, x.Correo }).IsUnique().AreNullsDistinct(false);
             e.HasMany(x => x.Roles).WithOne(x => x.Usuario).HasForeignKey(x => x.UsuarioId);

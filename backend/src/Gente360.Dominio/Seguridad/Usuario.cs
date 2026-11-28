@@ -2,7 +2,7 @@ namespace Gente360.Dominio.Seguridad;
 
 /// <summary>
 /// Usuario con credencial local. InstitucionId null = administrador de plataforma.
-/// (Los campos de MFA los agrega la Tarea 5.)
+/// MFA TOTP opcional: TotpSecret (base32) y MfaHabilitado.
 /// </summary>
 public class Usuario
 {
@@ -12,5 +12,7 @@ public class Usuario
     public string Nombre { get; set; } = "";
     public string ContrasenaHash { get; set; } = "";
     public bool Activo { get; set; } = true;
+    public string? TotpSecret { get; set; }
+    public bool MfaHabilitado { get; set; }
     public List<UsuarioRol> Roles { get; set; } = [];
 }

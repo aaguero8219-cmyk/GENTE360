@@ -6,6 +6,8 @@ public enum TipoInstitucion { Publico, Privado }
 public class Institucion
 {
     public long Id { get; set; }
+    /// <summary>Slug unico opcional usado para resolver la institucion en el login.</summary>
+    public string? Codigo { get; set; }
     public string Nombre { get; set; } = "";
     public TipoInstitucion Tipo { get; set; }
     public string PaqueteNormativo { get; set; } = "";

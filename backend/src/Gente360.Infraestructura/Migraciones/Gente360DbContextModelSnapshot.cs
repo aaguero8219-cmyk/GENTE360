@@ -31,6 +31,11 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Codigo")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("codigo");
+
                     b.Property<string>("MarcaJson")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -65,6 +70,9 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnName("tipo");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Codigo")
+                        .IsUnique();
 
                     b.ToTable("institucion", (string)null);
                 });
@@ -230,11 +238,22 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
 
+                    b.Property<bool>("MfaHabilitado")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("mfa_habilitado");
+
                     b.Property<string>("Nombre")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("nombre");
+
+                    b.Property<string>("TotpSecret")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("totp_secret");
 
                     b.HasKey("Id");
 
