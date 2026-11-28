@@ -45,6 +45,7 @@ public sealed class PostgresFixture : IAsyncLifetime
             Username = "gente360_app",
             Password = clave,
             MaxPoolSize = 1, // fuerza reutilizar la MISMA conexion fisica (prueba del pool)
+            NoResetOnClose = true, // Npgsql NO hace DISCARD ALL: la prueba ejercita el reseteo del interceptor
         };
         CadenaApp = b.ConnectionString;
     }

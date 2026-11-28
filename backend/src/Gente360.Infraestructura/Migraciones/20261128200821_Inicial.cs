@@ -50,6 +50,7 @@ CREATE POLICY aislamiento_institucion ON institucion_demo_rls
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // El rol gente360_app es del cluster (no de la base): Down no lo elimina; la policy y los grants caen con la tabla.
             migrationBuilder.DropTable(
                 name: "institucion_demo_rls");
         }
