@@ -1,0 +1,304 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Gente360.Pruebas.Integracion;
+
+/// <summary>Datos sembrados de UNA institucion para la suite de no-fuga (todo marcado con un texto unico).</summary>
+public sealed record InstitucionSembrada(
+    long Id, string Marca, HttpClient Cliente, long Persona, long PersonaCesada, long Unidad, long ClasePuesto, long TipoDocumental,
+    long Documento, long Nombramiento);
+
+/// <summary>
+/// Siembra DOS instituciones (A y B) con sus propios datos: personas, nombramientos, ceses, atestados, documentos,
+/// catalogos por institucion y parametrizacion. Cada dato lleva una marca unica por institucion para detectar fugas
+/// en cualquier cuerpo de respuesta.
+/// </summary>
+public sealed class DatosDosInstituciones
+{
+    public InstitucionSembrada A { get; private set; } = null!;
+    public InstitucionSembrada B { get; private set; } = null!;
+
+    public static async Task<DatosDosInstituciones> Crear(PostgresFixture pg)
+    {
+        var d = new DatosDosInstituciones();
+        d.A = await Sembrar(pg, "fuga-a-" + Guid.NewGuid().ToString("N")[..8]);
+        d.B = await Sembrar(pg, "fuga-b-" + Guid.NewGuid().ToString("N")[..8]);
+        return d;
+    }
+
+    private static async Task<InstitucionSembrada> Sembrar(PostgresFixture pg, string codigo)
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion(codigo);
+        var marca = "MARCA" + codigo.Replace("-", "").ToUpperInvariant();
+        var usuario = await datos.Usuario(inst, $"admin@{codigo}.test", admin: true);
+        var c = datos.Cliente(usuario, inst);
+
+        async Task<long> Crear(string url, object cuerpo)
+        {
+            var r = await c.PostAsJsonAsync(url, cuerpo);
+            Assert.True(r.StatusCode == HttpStatusCode.Created, $"{url} -> {(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+            return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        }
+
+        // catalogos por institucion
+        var unidad = await Crear("/catalogos/unidades", new { codigo = "U-" + marca, nombre = "Unidad " + marca });
+        var clase = await Crear("/catalogos/clases-puesto", new { codigo = "C-" + marca, nombre = "Clase " + marca });
+        var tipo = await Crear("/catalogos/tipos-documentales", new { codigo = "T-" + marca, nombre = "Tipo " + marca });
+
+        // personas
+        object Persona(string num) => new
+        {
+            tipoIdentificacion = "Cedula", numeroIdentificacion = num + marca, nombre = "Nombre" + marca,
+            primerApellido = "Apellido" + marca, fechaIngreso = "2020-01-01", unidadId = unidad,
+        };
+        var persona = await Crear("/personas", Persona("1-"));
+        var cesada = await Crear("/personas", Persona("2-"));
+
+        // nombramientos
+        var nomb = await Crear($"/personas/{persona}/nombramientos", new
+        {
+            puesto = "Puesto" + marca, clase = "Clase" + marca, especialidad = "TI", unidadId = unidad, jornada = "Completa",
+            condicion = "Propiedad", numeroAccionPersonal = "AP-" + marca, vigenciaDesde = "2020-01-01",
+        });
+        await Crear($"/personas/{cesada}/nombramientos", new
+        {
+            puesto = "PuestoCese" + marca, clase = "Clase", especialidad = "TI", jornada = "Completa", condicion = "Propiedad",
+            numeroAccionPersonal = "APC-" + marca, vigenciaDesde = "2020-01-01",
+        });
+        var rc = await c.PostAsJsonAsync($"/personas/{cesada}/cese", new { motivo = "Renuncia", fecha = "2025-03-31", numeroAccionPersonal = "CESE-" + marca });
+        Assert.Equal(HttpStatusCode.Created, rc.StatusCode);
+
+        // atestados (de varios tipos)
+        await Crear($"/personas/{persona}/atestados/capacitaciones", new
+        {
+            nombre = "Capacitacion" + marca, entidadOrganizadora = "INA", modalidad = "Aprovechamiento", horas = 8m,
+            fechaInicio = "2024-03-01", fechaFin = "2024-03-05", areaTematica = "Seguridad", financiamientoInstitucional = true,
+            certificado = "CERT-" + marca,
+        });
+        await Crear($"/personas/{persona}/atestados/certificaciones", new
+        {
+            nombre = "Certificacion" + marca, entidadEmisora = "ISC2", fechaEmision = "2022-01-01", fechaVencimiento = "2030-01-01",
+            enlaceVerificacionEmisor = "https://isc2.example/v/" + marca,
+        });
+        await Crear($"/personas/{persona}/atestados/experiencias", new
+        {
+            empleador = "Empleador" + marca, puesto = "Analista", tipo = "Profesional", interna = false, sectorPublico = true,
+            fechaInicio = "2010-01-01", fechaFin = "2014-01-01", descripcion = "Desarrollo", constancia = "CONST-" + marca,
+        });
+
+        // documento (archivo fisico fuera de la base)
+        var f = new MultipartFormDataContent();
+        var parte = new ByteArrayContent(Encoding.UTF8.GetBytes("%PDF-1.4 " + marca));
+        parte.Headers.ContentType = new("application/pdf");
+        f.Add(parte, "archivo", $"doc-{marca}.pdf");
+        f.Add(new StringContent(tipo.ToString()), "tipoDocumentalId");
+        f.Add(new StringContent("Documento" + marca), "nombre");
+        var rd = await c.PostAsync($"/personas/{persona}/documentos", f);
+        Assert.True(rd.StatusCode == HttpStatusCode.Created, await rd.Content.ReadAsStringAsync());
+        var doc = (await rd.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+
+        // parametrizacion (marca, terminologia, modulos)
+        Assert.Equal(HttpStatusCode.NoContent.GetHashCode() is 204 ? await CodigoPut(c, "/parametrizacion/marca", $"{{\"nombre\":\"{marca}\"}}") : 0, await CodigoPut(c, "/parametrizacion/marca", $"{{\"nombre\":\"{marca}\"}}"));
+        Assert.True((await c.PutAsJsonAsync("/parametrizacion/terminologia", JsonDocument.Parse($"{{\"persona\":\"{marca}\"}}").RootElement)).IsSuccessStatusCode);
+        Assert.True((await c.PutAsJsonAsync("/parametrizacion/modulos", JsonDocument.Parse($"[\"{marca}\"]").RootElement)).IsSuccessStatusCode);
+
+        return new InstitucionSembrada(inst, marca, c, persona, cesada, unidad, clase, tipo, doc, nomb);
+    }
+
+    private static async Task<HttpStatusCode> CodigoPut(HttpClient c, string url, string json)
+    {
+        var r = await c.PutAsync(url, new StringContent(json, Encoding.UTF8, "application/json"));
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        return r.StatusCode;
+    }
+}
+
+/// <summary>RNF-MT-04: ningun endpoint filtra datos de una institucion a otra, y la RLS lo impide por si sola.</summary>
+public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
+{
+    private static async Task<string> Cuerpo(HttpClient c, string url, HttpStatusCode? esperado = null)
+    {
+        var r = await c.GetAsync(url);
+        if (esperado is not null) Assert.True(r.StatusCode == esperado, $"GET {url} -> {(int)r.StatusCode}, se esperaba {(int)esperado}");
+        return await r.Content.ReadAsStringAsync();
+    }
+
+    private static void SinMarca(string cuerpo, string marcaAjena, string donde) =>
+        Assert.False(cuerpo.Contains(marcaAjena, StringComparison.OrdinalIgnoreCase), $"FUGA en {donde}: aparece {marcaAjena}");
+
+    private static void Aislado(InstitucionSembrada yo, InstitucionSembrada otra)
+    {
+        _ = yo; _ = otra;
+    }
+
+    [Fact]
+    public async Task Ninguna_institucion_ve_datos_de_la_otra_en_ninguna_lectura()
+    {
+        var d = await DatosDosInstituciones.Crear(pg);
+        await Verificar(d.A, d.B);
+        await Verificar(d.B, d.A);
+    }
+
+    private static async Task Verificar(InstitucionSembrada yo, InstitucionSembrada otra)
+    {
+        var c = yo.Cliente;
+        var ajena = otra.Marca;
+
+        // control positivo: lo propio SI se ve
+        Assert.Contains(yo.Marca, await Cuerpo(c, $"/personas/{yo.Persona}", HttpStatusCode.OK));
+        Assert.Contains(yo.Marca, await Cuerpo(c, $"/personas/{yo.Persona}/nombramientos", HttpStatusCode.OK));
+        Assert.Contains(yo.Marca, await Cuerpo(c, $"/personas/{yo.Persona}/atestados", HttpStatusCode.OK));
+        Assert.Contains(yo.Marca, await Cuerpo(c, $"/personas/{yo.Persona}/documentos", HttpStatusCode.OK));
+        Assert.Contains(yo.Marca, await Cuerpo(c, "/catalogos/unidades", HttpStatusCode.OK));
+        Assert.Contains(yo.Marca, await Cuerpo(c, "/parametrizacion/marca", HttpStatusCode.OK));
+
+        // listados: nunca incluyen filas de la otra institucion
+        foreach (var url in new[]
+        {
+            "/personas", "/personas?tamano=100", $"/personas?q={ajena}", "/personas?q=Nombre", "/personas?estado=Activo", "/personas?estado=Pasivo",
+            $"/personas?unidadId={otra.Unidad}",
+            "/catalogos/unidades", "/catalogos/clases-puesto", "/catalogos/tipos-documentales",
+            "/catalogos/paises", "/catalogos/niveles-academicos", "/catalogos/instituciones-educativas",
+            $"/catalogos/unidades/{yo.Unidad}/descendientes",
+            "/parametrizacion/marca", "/parametrizacion/terminologia", "/parametrizacion/modulos",
+            $"/personas/{yo.Persona}/nombramientos", $"/personas/{yo.Persona}/nombramientos/vigente",
+            $"/personas/{yo.Persona}/atestados", $"/personas/{yo.Persona}/documentos",
+            $"/personas/{yo.Persona}/expediente", $"/personas/{yo.Persona}/linea-tiempo", $"/personas/{yo.Persona}/antiguedad",
+            $"/personas/{yo.PersonaCesada}/expediente", $"/personas/{yo.PersonaCesada}/linea-tiempo",
+        })
+            SinMarca(await Cuerpo(c, url), ajena, url);
+
+        // GET de un recurso concreto de la otra institucion: 404 (o 403), jamas el dato
+        var recursosAjenos = new[]
+        {
+            $"/personas/{otra.Persona}", $"/personas/{otra.PersonaCesada}",
+            $"/personas/{otra.Persona}/nombramientos", $"/personas/{otra.Persona}/nombramientos/vigente",
+            $"/personas/{otra.Persona}/atestados", $"/personas/{otra.Persona}/documentos",
+            $"/personas/{otra.Persona}/expediente", $"/personas/{otra.Persona}/linea-tiempo",
+            $"/personas/{otra.PersonaCesada}/expediente", $"/personas/{otra.PersonaCesada}/linea-tiempo",
+            $"/personas/{otra.Persona}/antiguedad",
+            $"/catalogos/unidades/{otra.Unidad}", $"/catalogos/unidades/{otra.Unidad}/descendientes",
+            $"/catalogos/clases-puesto/{otra.ClasePuesto}", $"/catalogos/tipos-documentales/{otra.TipoDocumental}",
+        };
+        foreach (var url in recursosAjenos)
+        {
+            var r = await c.GetAsync(url);
+            Assert.True(r.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden,
+                $"FUGA: GET {url} con el token de otra institucion -> {(int)r.StatusCode}");
+            SinMarca(await r.Content.ReadAsStringAsync(), ajena, url);
+        }
+
+        // un id ajeno tampoco se puede escribir
+        var w = await c.PostAsJsonAsync($"/personas/{otra.Persona}/nombramientos", new
+        {
+            puesto = "Intruso", clase = "x", especialidad = "x", jornada = "Completa", condicion = "Propiedad",
+            numeroAccionPersonal = "AP-X", vigenciaDesde = "2021-01-01",
+        });
+        Assert.Equal(HttpStatusCode.NotFound, w.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{otra.Persona}/cese",
+            new { motivo = "Renuncia", fecha = "2025-01-01", numeroAccionPersonal = "X" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.DeleteAsync($"/catalogos/unidades/{otra.Unidad}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Un_identificador_de_la_otra_institucion_no_se_acepta_como_referencia()
+    {
+        var d = await DatosDosInstituciones.Crear(pg);
+        // persona de A apuntando a la unidad de B
+        var r = await d.A.Cliente.PostAsJsonAsync("/personas", new
+        {
+            tipoIdentificacion = "Cedula", numeroIdentificacion = "9-" + d.A.Marca, nombre = "X", primerApellido = "Y",
+            fechaIngreso = "2020-01-01", unidadId = d.B.Unidad,
+        });
+        Assert.True(r.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound, $"unidad ajena aceptada: {(int)r.StatusCode}");
+    }
+
+    /// <summary>
+    /// Simula un endpoint que OLVIDO el filtro explicito de institucion: consulta directa con el rol gente360_app
+    /// fijando app.institucion_id = A. La RLS por si sola debe impedir ver filas de B en TODA tabla con institucion_id.
+    /// </summary>
+    [Fact]
+    public async Task Rls_por_si_sola_impide_ver_filas_de_otra_institucion_sin_filtro_de_aplicacion()
+    {
+        var d = await DatosDosInstituciones.Crear(pg);
+
+        List<string> tablas;
+        await using (var admin = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await admin.OpenAsync();
+            tablas = [];
+            await using var cmd = new NpgsqlCommand(
+                @"SELECT c.table_name FROM information_schema.columns c
+                  JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+                  WHERE c.table_schema = 'public' AND c.column_name = 'institucion_id' AND t.table_type = 'BASE TABLE'
+                  ORDER BY 1", admin);
+            await using var rd = await cmd.ExecuteReaderAsync();
+            while (await rd.ReadAsync()) tablas.Add(rd.GetString(0));
+        }
+        Assert.Contains("persona", tablas);
+        Assert.Contains("nombramiento", tablas);
+        Assert.Contains("documento", tablas);
+
+        // control: con admin (sin RLS) las filas de B existen en las tablas sembradas
+        async Task<long> Contar(NpgsqlConnection cn, string tabla, long inst)
+        {
+            await using var cmd = new NpgsqlCommand($"SELECT count(*) FROM \"{tabla}\" WHERE institucion_id = @i", cn);
+            cmd.Parameters.AddWithValue("i", inst);
+            return (long)(await cmd.ExecuteScalarAsync())!;
+        }
+        await using (var admin = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await admin.OpenAsync();
+            foreach (var t in new[] { "persona", "nombramiento", "documento" })
+                Assert.True(await Contar(admin, t, d.B.Id) > 0, $"la siembra de B no creo filas en {t}");
+        }
+
+        foreach (var (yo, otra) in new[] { (d.A, d.B), (d.B, d.A) })
+        {
+            await using var cn = new NpgsqlConnection(pg.CadenaApp);
+            await cn.OpenAsync();
+            await using (var set = new NpgsqlCommand("SELECT set_config('app.institucion_id', @v, false)", cn))
+            {
+                set.Parameters.AddWithValue("v", yo.Id.ToString());
+                await set.ExecuteNonQueryAsync();
+            }
+            foreach (var t in tablas)
+            {
+                // sin ningun filtro de aplicacion: SELECT crudo, solo pedimos las de la otra institucion
+                Assert.True(await Contar(cn, t, otra.Id) == 0, $"FUGA por RLS: la tabla {t} devuelve filas de otra institucion");
+                // y TODO lo visible es de la propia (o plataforma)
+                await using var todo = new NpgsqlCommand(
+                    $"SELECT count(*) FROM \"{t}\" WHERE institucion_id IS NOT NULL AND institucion_id <> @i", cn);
+                todo.Parameters.AddWithValue("i", yo.Id);
+                Assert.Equal(0L, (long)(await todo.ExecuteScalarAsync())!);
+            }
+            // y con el contexto vacio la app no ve filas de tenant
+            await using (var reset = new NpgsqlCommand("SELECT set_config('app.institucion_id', '', false)", cn))
+                await reset.ExecuteNonQueryAsync();
+            foreach (var t in new[] { "persona", "nombramiento", "documento" })
+                Assert.Equal(0L, await Contar(cn, t, otra.Id));
+        }
+    }
+
+    [Fact]
+    public async Task Sin_token_o_con_institucion_inexistente_no_se_obtiene_nada()
+    {
+        var d = await DatosDosInstituciones.Crear(pg);
+        var anonimo = new FabricaApi(pg.CadenaApp).CreateClient();
+        foreach (var url in new[] { "/personas", $"/personas/{d.A.Persona}", "/catalogos/unidades", "/parametrizacion/marca" })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonimo.GetAsync(url)).StatusCode);
+
+        // usuario de A que declara la institucion de B (cabecera manipulada): no ve datos de B
+        var datos = new DatosTenant(pg);
+        var u = await datos.Usuario(d.A.Id, $"mix@{d.A.Marca}.test", admin: true);
+        var mixto = datos.Cliente(u, d.B.Id);
+        var r = await mixto.GetAsync($"/personas/{d.B.Persona}");
+        Assert.True(r.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound, $"-> {(int)r.StatusCode}");
+        SinMarca(await r.Content.ReadAsStringAsync(), d.B.Marca, "usuario A con institucion B");
+    }
+}
