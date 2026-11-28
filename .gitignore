@@ -1,0 +1,31 @@
+# .NET
+bin/
+obj/
+publish/
+*.user
+*.suo
+.vs/
+
+# Secretos y configuracion local (NUNCA commitear)
+appsettings.Development.json
+appsettings.Development.*.json
+appsettings.*.Local.json
+*.secret.json
+
+# Workspace de la skill (scratch, git-ignored)
+.superpowers/
+
+# Respaldos/temporales
+*.bak
+*.bak.*
+*.broken
+*.broken.*
+
+# Frontend (futuro)
+node_modules/
+frontend/dist/
+.angular/
+
+# SO / editor
+Thumbs.db
+.DS_Store
