@@ -24,6 +24,9 @@ namespace Gente360.Infraestructura.Migraciones
                     horas = table.Column<decimal>(type: "numeric(7,1)", precision: 7, scale: 1, nullable: false),
                     fecha_inicio = table.Column<DateOnly>(type: "date", nullable: false),
                     fecha_fin = table.Column<DateOnly>(type: "date", nullable: true),
+                    area_tematica = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    financiamiento_institucional = table.Column<bool>(type: "boolean", nullable: false),
+                    certificado = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
                     institucion_id = table.Column<long>(type: "bigint", nullable: false),
                     persona_id = table.Column<long>(type: "bigint", nullable: false),
                     estado_verificacion = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
@@ -59,6 +62,7 @@ namespace Gente360.Infraestructura.Migraciones
                     numero_certificado = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                     fecha_emision = table.Column<DateOnly>(type: "date", nullable: true),
                     fecha_vencimiento = table.Column<DateOnly>(type: "date", nullable: true),
+                    enlace_verificacion_emisor = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
                     institucion_id = table.Column<long>(type: "bigint", nullable: false),
                     persona_id = table.Column<long>(type: "bigint", nullable: false),
                     estado_verificacion = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
@@ -88,11 +92,14 @@ namespace Gente360.Infraestructura.Migraciones
                     id = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityAlwaysColumn),
                     empleador = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
-                    puesto = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                    interna = table.Column<bool>(type: "boolean", nullable: false),
                     sector_publico = table.Column<bool>(type: "boolean", nullable: false),
+                    puesto = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                    tipo = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     fecha_inicio = table.Column<DateOnly>(type: "date", nullable: false),
                     fecha_fin = table.Column<DateOnly>(type: "date", nullable: true),
                     descripcion = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
+                    constancia = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
                     institucion_id = table.Column<long>(type: "bigint", nullable: false),
                     persona_id = table.Column<long>(type: "bigint", nullable: false),
                     estado_verificacion = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
@@ -121,12 +128,16 @@ namespace Gente360.Infraestructura.Migraciones
                 {
                     id = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityAlwaysColumn),
-                    nivel_academico_id = table.Column<long>(type: "bigint", nullable: true),
-                    titulo = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
-                    institucion_educativa_id = table.Column<long>(type: "bigint", nullable: true),
-                    institucion_nombre = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
+                    nivel_academico_id = table.Column<long>(type: "bigint", nullable: false),
+                    institucion_educativa_id = table.Column<long>(type: "bigint", nullable: false),
                     pais_id = table.Column<long>(type: "bigint", nullable: true),
-                    fecha_obtencion = table.Column<DateOnly>(type: "date", nullable: true),
+                    carrera = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
+                    enfasis = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
+                    titulo = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
+                    fecha_obtencion = table.Column<DateOnly>(type: "date", nullable: false),
+                    numero_titulo_registro = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    reconocimiento_equiparacion = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
+                    incorporacion_colegio = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
                     institucion_id = table.Column<long>(type: "bigint", nullable: false),
                     persona_id = table.Column<long>(type: "bigint", nullable: false),
                     estado_verificacion = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
@@ -136,11 +147,29 @@ namespace Gente360.Infraestructura.Migraciones
                 {
                     table.PrimaryKey("PK_grado_academico", x => x.id);
                     table.ForeignKey(
+                        name: "FK_grado_academico_institucion_educativa_institucion_educativa~",
+                        column: x => x.institucion_educativa_id,
+                        principalTable: "institucion_educativa",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
                         name: "FK_grado_academico_institucion_institucion_id",
                         column: x => x.institucion_id,
                         principalTable: "institucion",
                         principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_grado_academico_nivel_academico_nivel_academico_id",
+                        column: x => x.nivel_academico_id,
+                        principalTable: "nivel_academico",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "FK_grado_academico_pais_pais_id",
+                        column: x => x.pais_id,
+                        principalTable: "pais",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_grado_academico_persona_persona_id_institucion_id",
                         columns: x => new { x.persona_id, x.institucion_id },
@@ -158,6 +187,10 @@ namespace Gente360.Infraestructura.Migraciones
                     nombre = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
                     nivel = table.Column<string>(type: "character varying(2)", maxLength: 2, nullable: false),
                     constancia = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
+                    colegio = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    numero_carne = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
+                    estado_colegiatura = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    fecha_vencimiento_colegiatura = table.Column<DateOnly>(type: "date", nullable: true),
                     institucion_id = table.Column<long>(type: "bigint", nullable: false),
                     persona_id = table.Column<long>(type: "bigint", nullable: false),
                     estado_verificacion = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
@@ -211,9 +244,24 @@ namespace Gente360.Infraestructura.Migraciones
                 columns: new[] { "persona_id", "institucion_id" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_grado_academico_institucion_educativa_id",
+                table: "grado_academico",
+                column: "institucion_educativa_id");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_grado_academico_institucion_id_persona_id",
                 table: "grado_academico",
                 columns: new[] { "institucion_id", "persona_id" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_grado_academico_nivel_academico_id",
+                table: "grado_academico",
+                column: "nivel_academico_id");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_grado_academico_pais_id",
+                table: "grado_academico",
+                column: "pais_id");
 
             migrationBuilder.CreateIndex(
                 name: "IX_grado_academico_persona_id_institucion_id",
@@ -229,6 +277,7 @@ namespace Gente360.Infraestructura.Migraciones
                 name: "IX_idioma_persona_id_institucion_id",
                 table: "idioma",
                 columns: new[] { "persona_id", "institucion_id" });
+
             // --- RLS por institucion (mismo patron que el kernel) y DML para el rol de la app. ---
             foreach (var tabla in new[] { "grado_academico", "certificacion", "capacitacion", "experiencia_laboral", "idioma" })
             {

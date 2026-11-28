@@ -8,9 +8,14 @@ namespace Gente360.Infraestructura.Expediente;
 
 public sealed class AtestadoRepositorio(Gente360DbContext db) : IAtestadoRepositorio
 {
-    public async Task<bool> AgregarAsync<T>(long institucionId, long? usuarioId, T atestado, CancellationToken ct = default) where T : Atestado
+    public async Task<ResultadoAtestado> AgregarAsync<T>(long institucionId, long? usuarioId, T atestado, CancellationToken ct = default) where T : Atestado
     {
-        if (!await db.Personas.AnyAsync(p => p.Id == atestado.PersonaId && p.InstitucionId == institucionId, ct)) return false;
+        if (!await db.Personas.AnyAsync(p => p.Id == atestado.PersonaId && p.InstitucionId == institucionId, ct)) return ResultadoAtestado.PersonaInexistente;
+        if (atestado is GradoAcademico g
+            && (!await db.NivelesAcademicos.AnyAsync(n => n.Id == g.NivelAcademicoId, ct)
+                || !await db.InstitucionesEducativas.AnyAsync(i => i.Id == g.InstitucionEducativaId, ct)
+                || (g.PaisId is { } pid && !await db.Paises.AnyAsync(p => p.Id == pid, ct))))
+            return ResultadoAtestado.CatalogoInvalido;
         atestado.InstitucionId = institucionId;
         atestado.EstadoVerificacion = EstadoVerificacion.Pendiente; // nunca se acepta otro estado en el alta
         atestado.FechaCreacion = DateTimeOffset.UtcNow;
@@ -29,7 +34,7 @@ public sealed class AtestadoRepositorio(Gente360DbContext db) : IAtestadoReposit
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return true;
+        return ResultadoAtestado.Creado;
     }
 
     public async Task<AtestadosPersona> ListarAsync(long institucionId, long personaId, CancellationToken ct = default) => new(

@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gente360.Infraestructura.Migraciones
 {
     [DbContext(typeof(Gente360DbContext))]
-    [Migration("20261128213619_Atestados")]
+    [Migration("20261128214338_Atestados")]
     partial class Atestados
     {
         /// <inheritdoc />
@@ -241,6 +241,16 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("AreaTematica")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("area_tematica");
+
+                    b.Property<string>("Certificado")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("certificado");
+
                     b.Property<string>("EntidadOrganizadora")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -263,6 +273,10 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<DateOnly>("FechaInicio")
                         .HasColumnType("date")
                         .HasColumnName("fecha_inicio");
+
+                    b.Property<bool>("FinanciamientoInstitucional")
+                        .HasColumnType("boolean")
+                        .HasColumnName("financiamiento_institucional");
 
                     b.Property<decimal>("Horas")
                         .HasPrecision(7, 1)
@@ -311,6 +325,11 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnName("id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("EnlaceVerificacionEmisor")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("enlace_verificacion_emisor");
 
                     b.Property<string>("EntidadEmisora")
                         .IsRequired()
@@ -373,6 +392,11 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Constancia")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("constancia");
+
                     b.Property<string>("Descripcion")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
@@ -406,6 +430,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
 
+                    b.Property<bool>("Interna")
+                        .HasColumnType("boolean")
+                        .HasColumnName("interna");
+
                     b.Property<long>("PersonaId")
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
@@ -419,6 +447,12 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<bool>("SectorPublico")
                         .HasColumnType("boolean")
                         .HasColumnName("sector_publico");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
 
                     b.HasKey("Id");
 
@@ -438,6 +472,17 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Carrera")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("carrera");
+
+                    b.Property<string>("Enfasis")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("enfasis");
+
                     b.Property<string>("EstadoVerificacion")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -448,11 +493,16 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_creacion");
 
-                    b.Property<DateOnly?>("FechaObtencion")
+                    b.Property<DateOnly>("FechaObtencion")
                         .HasColumnType("date")
                         .HasColumnName("fecha_obtencion");
 
-                    b.Property<long?>("InstitucionEducativaId")
+                    b.Property<string>("IncorporacionColegio")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("incorporacion_colegio");
+
+                    b.Property<long>("InstitucionEducativaId")
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_educativa_id");
 
@@ -460,14 +510,15 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
 
-                    b.Property<string>("InstitucionNombre")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
-                        .HasColumnName("institucion_nombre");
-
-                    b.Property<long?>("NivelAcademicoId")
+                    b.Property<long>("NivelAcademicoId")
                         .HasColumnType("bigint")
                         .HasColumnName("nivel_academico_id");
+
+                    b.Property<string>("NumeroTituloRegistro")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("numero_titulo_registro");
 
                     b.Property<long?>("PaisId")
                         .HasColumnType("bigint")
@@ -477,6 +528,11 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
 
+                    b.Property<string>("ReconocimientoEquiparacion")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reconocimiento_equiparacion");
+
                     b.Property<string>("Titulo")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -484,6 +540,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnName("titulo");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("InstitucionEducativaId");
+
+                    b.HasIndex("NivelAcademicoId");
+
+                    b.HasIndex("PaisId");
 
                     b.HasIndex("InstitucionId", "PersonaId");
 
@@ -501,10 +563,20 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Colegio")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("colegio");
+
                     b.Property<string>("Constancia")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("constancia");
+
+                    b.Property<string>("EstadoColegiatura")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("estado_colegiatura");
 
                     b.Property<string>("EstadoVerificacion")
                         .IsRequired()
@@ -515,6 +587,10 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<DateTimeOffset>("FechaCreacion")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_creacion");
+
+                    b.Property<DateOnly?>("FechaVencimientoColegiatura")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_vencimiento_colegiatura");
 
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
@@ -531,6 +607,11 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("nombre");
+
+                    b.Property<string>("NumeroCarne")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("numero_carne");
 
                     b.Property<long>("PersonaId")
                         .HasColumnType("bigint")
@@ -1174,11 +1255,28 @@ namespace Gente360.Infraestructura.Migraciones
 
             modelBuilder.Entity("Gente360.Dominio.Expediente.Atestados.GradoAcademico", b =>
                 {
+                    b.HasOne("Gente360.Dominio.Catalogos.InstitucionEducativa", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionEducativaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
                         .WithMany()
                         .HasForeignKey("InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Catalogos.NivelAcademico", null)
+                        .WithMany()
+                        .HasForeignKey("NivelAcademicoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Catalogos.Pais", null)
+                        .WithMany()
+                        .HasForeignKey("PaisId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Gente360.Dominio.Expediente.Persona", null)
                         .WithMany()

@@ -15,13 +15,15 @@ public static class AtestadosEndpoints
 {
     public const string Recurso = "personas";
 
-    /// <summary>Union de campos de los cinco tipos; cada tipo toma los que le corresponden.</summary>
+    /// <summary>Union de campos de los cinco tipos; cada tipo toma los que le corresponden (otros, como estadoVerificacion, se ignoran).</summary>
     public sealed record AtestadoAlta(
-        long? NivelAcademicoId, string? Titulo, long? InstitucionEducativaId, string? InstitucionNombre, long? PaisId,
-        DateOnly? FechaObtencion, string? Nombre, string? EntidadEmisora, string? NumeroCertificado, DateOnly? FechaEmision,
-        DateOnly? FechaVencimiento, string? EntidadOrganizadora, string? Modalidad, decimal? Horas, DateOnly? FechaInicio,
-        DateOnly? FechaFin, string? Empleador, string? Puesto, bool? SectorPublico, string? Descripcion, string? Nivel,
-        string? Constancia);
+        long? NivelAcademicoId, long? InstitucionEducativaId, long? PaisId, string? Carrera, string? Enfasis, string? Titulo,
+        DateOnly? FechaObtencion, string? NumeroTituloRegistro, string? ReconocimientoEquiparacion, string? IncorporacionColegio,
+        string? Nombre, string? EntidadEmisora, string? NumeroCertificado, DateOnly? FechaEmision, DateOnly? FechaVencimiento,
+        string? EnlaceVerificacionEmisor, string? EntidadOrganizadora, string? Modalidad, decimal? Horas, DateOnly? FechaInicio,
+        DateOnly? FechaFin, string? AreaTematica, bool? FinanciamientoInstitucional, string? Certificado,
+        string? Empleador, string? Puesto, string? Tipo, bool? Interna, bool? SectorPublico, string? Descripcion, string? Constancia,
+        string? Nivel, string? Colegio, string? NumeroCarne, string? EstadoColegiatura, DateOnly? FechaVencimientoColegiatura);
 
     public static void MapAtestados(this IEndpointRouteBuilder app)
     {
@@ -35,11 +37,11 @@ public static class AtestadosEndpoints
             var a = await repo.ListarAsync(ctx.InstitucionId!.Value, id, ct);
             return Results.Ok(new
             {
-                grados = a.Grados.Select(x => new { tipo = "grado", x.Id, x.PersonaId, x.NivelAcademicoId, x.Titulo, x.InstitucionEducativaId, x.InstitucionNombre, x.PaisId, x.FechaObtencion, estadoVerificacion = x.EstadoVerificacion.ToString() }),
-                certificaciones = a.Certificaciones.Select(x => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, x.EntidadEmisora, x.NumeroCertificado, x.FechaEmision, x.FechaVencimiento, estadoVerificacion = x.EstadoVerificacion.ToString() }),
-                capacitaciones = a.Capacitaciones.Select(x => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.EntidadOrganizadora, modalidad = x.Modalidad.ToString(), x.Horas, x.FechaInicio, x.FechaFin, estadoVerificacion = x.EstadoVerificacion.ToString() }),
-                experiencias = a.Experiencias.Select(x => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, x.Puesto, x.SectorPublico, x.FechaInicio, x.FechaFin, x.Descripcion, estadoVerificacion = x.EstadoVerificacion.ToString() }),
-                idiomas = a.Idiomas.Select(x => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), x.Constancia, estadoVerificacion = x.EstadoVerificacion.ToString() }),
+                grados = a.Grados.Select(x => new { tipo = "grado", x.Id, x.PersonaId, x.NivelAcademicoId, x.InstitucionEducativaId, x.PaisId, x.Carrera, x.Enfasis, x.Titulo, x.FechaObtencion, x.NumeroTituloRegistro, x.ReconocimientoEquiparacion, x.IncorporacionColegio, estadoVerificacion = x.EstadoVerificacion.ToString() }),
+                certificaciones = a.Certificaciones.Select(x => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, x.EntidadEmisora, x.NumeroCertificado, x.FechaEmision, x.FechaVencimiento, x.EnlaceVerificacionEmisor, estadoVerificacion = x.EstadoVerificacion.ToString() }),
+                capacitaciones = a.Capacitaciones.Select(x => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.EntidadOrganizadora, modalidad = x.Modalidad.ToString(), x.Horas, x.FechaInicio, x.FechaFin, x.AreaTematica, x.FinanciamientoInstitucional, x.Certificado, estadoVerificacion = x.EstadoVerificacion.ToString() }),
+                experiencias = a.Experiencias.Select(x => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, x.Interna, x.SectorPublico, x.Puesto, tipoExperiencia = x.Tipo.ToString(), x.FechaInicio, x.FechaFin, x.Descripcion, x.Constancia, estadoVerificacion = x.EstadoVerificacion.ToString() }),
+                idiomas = a.Idiomas.Select(x => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), x.Constancia, x.Colegio, x.NumeroCarne, x.EstadoColegiatura, x.FechaVencimientoColegiatura, estadoVerificacion = x.EstadoVerificacion.ToString() }),
             });
         });
 
@@ -52,36 +54,47 @@ public static class AtestadosEndpoints
             {
                 case "grados":
                 {
-                    if (Vacio(a.Titulo, 300)) return Invalido("titulo", "El t\u00edtulo es obligatorio (m\u00e1ximo 300 caracteres).");
-                    if (a.InstitucionNombre?.Length > 300) return Invalido("institucionNombre", "M\u00e1ximo 300 caracteres.");
+                    if (a.NivelAcademicoId is null) return Invalido("nivelAcademicoId", "El nivel acad\u00e9mico es obligatorio.");
+                    if (a.InstitucionEducativaId is null) return Invalido("institucionEducativaId", "La instituci\u00f3n educativa es obligatoria.");
+                    if (FueraDeRango(a.Carrera, 300)) return Invalido("carrera", "La carrera es obligatoria (m\u00e1ximo 300 caracteres).");
+                    if (FueraDeRango(a.Titulo, 300)) return Invalido("titulo", "El t\u00edtulo es obligatorio (m\u00e1ximo 300 caracteres).");
+                    if (a.FechaObtencion is null) return Invalido("fechaObtencion", "La fecha de obtenci\u00f3n es obligatoria.");
+                    if (FueraDeRango(a.NumeroTituloRegistro, 100)) return Invalido("numeroTituloRegistro", "El n\u00famero de t\u00edtulo o registro es obligatorio (m\u00e1ximo 100 caracteres).");
+                    if (a.Enfasis?.Length > 300) return Invalido("enfasis", "M\u00e1ximo 300 caracteres.");
+                    if (a.ReconocimientoEquiparacion?.Length > 300) return Invalido("reconocimientoEquiparacion", "M\u00e1ximo 300 caracteres.");
+                    if (a.IncorporacionColegio?.Length > 300) return Invalido("incorporacionColegio", "M\u00e1ximo 300 caracteres.");
                     var x = new GradoAcademico
                     {
-                        PersonaId = id, NivelAcademicoId = a.NivelAcademicoId, Titulo = a.Titulo!.Trim(),
-                        InstitucionEducativaId = a.InstitucionEducativaId, InstitucionNombre = Limpio(a.InstitucionNombre),
-                        PaisId = a.PaisId, FechaObtencion = a.FechaObtencion,
+                        PersonaId = id, NivelAcademicoId = a.NivelAcademicoId.Value, InstitucionEducativaId = a.InstitucionEducativaId.Value,
+                        PaisId = a.PaisId, Carrera = a.Carrera!.Trim(), Enfasis = Limpio(a.Enfasis), Titulo = a.Titulo!.Trim(),
+                        FechaObtencion = a.FechaObtencion.Value, NumeroTituloRegistro = a.NumeroTituloRegistro!.Trim(),
+                        ReconocimientoEquiparacion = Limpio(a.ReconocimientoEquiparacion), IncorporacionColegio = Limpio(a.IncorporacionColegio),
                     };
-                    return await Guardar(repo, inst, usuario, x, id, tipo, () => new { tipo = "grado", x.Id, x.PersonaId, x.Titulo, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
+                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "grado", x.Id, x.PersonaId, x.Carrera, x.Titulo, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
                 }
                 case "certificaciones":
                 {
-                    if (Vacio(a.Nombre, 300)) return Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 300 caracteres).");
-                    if (Vacio(a.EntidadEmisora, 300)) return Invalido("entidadEmisora", "La entidad emisora es obligatoria (m\u00e1ximo 300 caracteres).");
+                    if (FueraDeRango(a.Nombre, 300)) return Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 300 caracteres).");
+                    if (FueraDeRango(a.EntidadEmisora, 300)) return Invalido("entidadEmisora", "La entidad emisora es obligatoria (m\u00e1ximo 300 caracteres).");
+                    if (a.EnlaceVerificacionEmisor?.Length > 500) return Invalido("enlaceVerificacionEmisor", "M\u00e1ximo 500 caracteres.");
                     if (a.NumeroCertificado?.Length > 100) return Invalido("numeroCertificado", "M\u00e1ximo 100 caracteres.");
                     if (a.FechaEmision is { } e && a.FechaVencimiento is { } v && v < e)
                         return Invalido("fechaVencimiento", "La fecha de vencimiento no puede ser anterior a la de emisi\u00f3n.");
                     var x = new Certificacion
                     {
                         PersonaId = id, Nombre = a.Nombre!.Trim(), EntidadEmisora = a.EntidadEmisora!.Trim(),
-                        NumeroCertificado = Limpio(a.NumeroCertificado), FechaEmision = a.FechaEmision, FechaVencimiento = a.FechaVencimiento,
+                        NumeroCertificado = Limpio(a.NumeroCertificado), EnlaceVerificacionEmisor = Limpio(a.EnlaceVerificacionEmisor), FechaEmision = a.FechaEmision, FechaVencimiento = a.FechaVencimiento,
                     };
-                    return await Guardar(repo, inst, usuario, x, id, tipo, () => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
+                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
                 }
                 case "capacitaciones":
                 {
-                    if (Vacio(a.Nombre, 300)) return Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 300 caracteres).");
+                    if (FueraDeRango(a.Nombre, 300)) return Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 300 caracteres).");
                     if (a.EntidadOrganizadora?.Length > 300) return Invalido("entidadOrganizadora", "M\u00e1ximo 300 caracteres.");
-                    if (!Enum.TryParse<ModalidadCapacitacion>(a.Modalidad, true, out var mod) || !Enum.IsDefined(mod))
-                        return Invalido("modalidad", "La modalidad no es v\u00e1lida (Aprovechamiento, Participacion, Asistencia, Impartida).");
+                    if (a.AreaTematica?.Length > 200) return Invalido("areaTematica", "M\u00e1ximo 200 caracteres.");
+                    if (a.Certificado?.Length > 300) return Invalido("certificado", "M\u00e1ximo 300 caracteres.");
+                    if (!TryEnum<ModalidadCapacitacion>(a.Modalidad, out var mod))
+                        return Invalido("modalidad", "La modalidad no es v\u00e1lida (Aprovechamiento, Participacion, Asistencia, Impartido).");
                     if (a.Horas is not { } h || h <= 0 || h > 99999 || decimal.Round(h, 1) != h)
                         return Invalido("horas", "Las horas son obligatorias, mayores que cero y con un decimal como m\u00e1ximo.");
                     if (a.FechaInicio is not { } ini) return Invalido("fechaInicio", "La fecha de inicio es obligatoria.");
@@ -90,33 +103,44 @@ public static class AtestadosEndpoints
                     var x = new Capacitacion
                     {
                         PersonaId = id, Nombre = a.Nombre!.Trim(), EntidadOrganizadora = Limpio(a.EntidadOrganizadora),
-                        Modalidad = mod, Horas = h, FechaInicio = ini, FechaFin = a.FechaFin,
+                        Modalidad = mod, Horas = h, FechaInicio = ini, FechaFin = a.FechaFin, AreaTematica = Limpio(a.AreaTematica),
+                        FinanciamientoInstitucional = a.FinanciamientoInstitucional ?? false, Certificado = Limpio(a.Certificado),
                     };
-                    return await Guardar(repo, inst, usuario, x, id, tipo, () => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.Horas, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
+                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.Horas, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
                 }
                 case "experiencias":
                 {
-                    if (Vacio(a.Empleador, 300)) return Invalido("empleador", "El empleador es obligatorio (m\u00e1ximo 300 caracteres).");
-                    if (Vacio(a.Puesto, 200)) return Invalido("puesto", "El puesto es obligatorio (m\u00e1ximo 200 caracteres).");
+                    if (FueraDeRango(a.Empleador, 300)) return Invalido("empleador", "El empleador es obligatorio (m\u00e1ximo 300 caracteres).");
+                    if (FueraDeRango(a.Puesto, 200)) return Invalido("puesto", "El puesto es obligatorio (m\u00e1ximo 200 caracteres).");
+                    if (!TryEnum<TipoExperiencia>(a.Tipo, out var tipoExp)) return Invalido("tipo", "El tipo no es v\u00e1lido (Profesional, Tecnica, Docente, Jefatura).");
+                    if (a.Constancia?.Length > 300) return Invalido("constancia", "M\u00e1ximo 300 caracteres.");
                     if (a.Descripcion?.Length > 2000) return Invalido("descripcion", "M\u00e1ximo 2000 caracteres.");
                     if (a.FechaInicio is not { } ini) return Invalido("fechaInicio", "La fecha de inicio es obligatoria.");
                     if (a.FechaFin is { } fin && fin < ini)
                         return Invalido("fechaFin", "La fecha de finalizaci\u00f3n no puede ser anterior a la fecha de inicio.");
                     var x = new ExperienciaLaboral
                     {
-                        PersonaId = id, Empleador = a.Empleador!.Trim(), Puesto = a.Puesto!.Trim(), SectorPublico = a.SectorPublico ?? false,
+                        PersonaId = id, Empleador = a.Empleador!.Trim(), Puesto = a.Puesto!.Trim(), SectorPublico = a.SectorPublico ?? false, Interna = a.Interna ?? false, Tipo = tipoExp, Constancia = Limpio(a.Constancia),
                         FechaInicio = ini, FechaFin = a.FechaFin, Descripcion = Limpio(a.Descripcion),
                     };
-                    return await Guardar(repo, inst, usuario, x, id, tipo, () => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
+                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
                 }
                 case "idiomas":
                 {
-                    if (Vacio(a.Nombre, 100)) return Invalido("nombre", "El idioma es obligatorio (m\u00e1ximo 100 caracteres).");
-                    if (!Enum.TryParse<NivelMcer>(a.Nivel, true, out var nivel) || !Enum.IsDefined(nivel))
+                    if (FueraDeRango(a.Nombre, 100)) return Invalido("nombre", "El idioma es obligatorio (m\u00e1ximo 100 caracteres).");
+                    if (!TryEnum<NivelMcer>(a.Nivel, out var nivel))
                         return Invalido("nivel", "El nivel no es v\u00e1lido (A1, A2, B1, B2, C1, C2).");
                     if (a.Constancia?.Length > 300) return Invalido("constancia", "M\u00e1ximo 300 caracteres.");
-                    var x = new Idioma { PersonaId = id, Nombre = a.Nombre!.Trim(), Nivel = nivel, Constancia = Limpio(a.Constancia) };
-                    return await Guardar(repo, inst, usuario, x, id, tipo, () => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
+                    if (a.Colegio?.Length > 200) return Invalido("colegio", "M\u00e1ximo 200 caracteres.");
+                    if (a.NumeroCarne?.Length > 100) return Invalido("numeroCarne", "M\u00e1ximo 100 caracteres.");
+                    if (a.EstadoColegiatura?.Length > 50) return Invalido("estadoColegiatura", "M\u00e1ximo 50 caracteres.");
+                    var x = new Idioma
+                    {
+                        PersonaId = id, Nombre = a.Nombre!.Trim(), Nivel = nivel, Constancia = Limpio(a.Constancia), Colegio = Limpio(a.Colegio),
+                        NumeroCarne = Limpio(a.NumeroCarne), EstadoColegiatura = Limpio(a.EstadoColegiatura),
+                        FechaVencimientoColegiatura = a.FechaVencimientoColegiatura,
+                    };
+                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
                 }
                 default:
                     return Results.NotFound();
@@ -124,13 +148,24 @@ public static class AtestadosEndpoints
         });
     }
 
-    private static async Task<IResult> Guardar<T>(IAtestadoRepositorio repo, long inst, IContextoUsuario usuario, T x, long personaId,
-        string tipo, Func<object> dto, CancellationToken ct) where T : Atestado =>
-        await repo.AgregarAsync(inst, usuario.UsuarioId, x, ct)
-            ? Results.Created($"/personas/{personaId}/atestados/{tipo.ToLowerInvariant()}/{x.Id}", dto())
-            : Results.NotFound();
+    private static async Task<IResult> Guardar<T>(IAtestadoRepositorio repo, long inst, IContextoUsuario usuario, T x,
+        Func<object> dto, CancellationToken ct) where T : Atestado =>
+        await repo.AgregarAsync(inst, usuario.UsuarioId, x, ct) switch
+        {
+            ResultadoAtestado.Creado => Results.Json(dto(), statusCode: StatusCodes.Status201Created),
+            ResultadoAtestado.CatalogoInvalido => Invalido("catalogo", "El nivel acad\u00e9mico, la instituci\u00f3n educativa o el pa\u00eds no existen en el cat\u00e1logo."),
+            _ => Results.NotFound(),
+        };
 
-    private static bool Vacio(string? s, int max) => string.IsNullOrWhiteSpace(s) || s.Trim().Length > max;
+    /// <summary>Solo nombres definidos: rechaza numericos ("1") y valores fuera del enum.</summary>
+    private static bool TryEnum<TEnum>(string? valor, out TEnum resultado) where TEnum : struct, Enum
+    {
+        resultado = default;
+        return !string.IsNullOrWhiteSpace(valor) && !char.IsDigit(valor.Trim()[0]) && valor.Trim()[0] != '-'
+            && Enum.TryParse(valor.Trim(), true, out resultado) && Enum.IsDefined(resultado);
+    }
+
+    private static bool FueraDeRango(string? s, int max) => string.IsNullOrWhiteSpace(s) || s.Trim().Length > max;
 
     private static string? Limpio(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 

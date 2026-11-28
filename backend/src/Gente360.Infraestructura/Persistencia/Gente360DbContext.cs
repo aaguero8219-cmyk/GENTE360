@@ -217,11 +217,19 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarAtestado<GradoAcademico>(mb, "grado_academico", e =>
         {
             e.Property(x => x.NivelAcademicoId).HasColumnName("nivel_academico_id");
-            e.Property(x => x.Titulo).HasColumnName("titulo").HasMaxLength(300);
             e.Property(x => x.InstitucionEducativaId).HasColumnName("institucion_educativa_id");
-            e.Property(x => x.InstitucionNombre).HasColumnName("institucion_nombre").HasMaxLength(300);
             e.Property(x => x.PaisId).HasColumnName("pais_id");
+            e.Property(x => x.Carrera).HasColumnName("carrera").HasMaxLength(300);
+            e.Property(x => x.Enfasis).HasColumnName("enfasis").HasMaxLength(300);
+            e.Property(x => x.Titulo).HasColumnName("titulo").HasMaxLength(300);
             e.Property(x => x.FechaObtencion).HasColumnName("fecha_obtencion");
+            e.Property(x => x.NumeroTituloRegistro).HasColumnName("numero_titulo_registro").HasMaxLength(100);
+            e.Property(x => x.ReconocimientoEquiparacion).HasColumnName("reconocimiento_equiparacion").HasMaxLength(300);
+            e.Property(x => x.IncorporacionColegio).HasColumnName("incorporacion_colegio").HasMaxLength(300);
+            // Catalogos GLOBALES (sin RLS): la FK es segura.
+            e.HasOne<NivelAcademico>().WithMany().HasForeignKey(x => x.NivelAcademicoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<InstitucionEducativa>().WithMany().HasForeignKey(x => x.InstitucionEducativaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Pais>().WithMany().HasForeignKey(x => x.PaisId).OnDelete(DeleteBehavior.Restrict);
         });
         ConfigurarAtestado<Certificacion>(mb, "certificacion", e =>
         {
@@ -230,6 +238,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.NumeroCertificado).HasColumnName("numero_certificado").HasMaxLength(100);
             e.Property(x => x.FechaEmision).HasColumnName("fecha_emision");
             e.Property(x => x.FechaVencimiento).HasColumnName("fecha_vencimiento");
+            e.Property(x => x.EnlaceVerificacionEmisor).HasColumnName("enlace_verificacion_emisor").HasMaxLength(500);
         });
         ConfigurarAtestado<Capacitacion>(mb, "capacitacion", e =>
         {
@@ -239,6 +248,9 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Horas).HasColumnName("horas").HasPrecision(7, 1);
             e.Property(x => x.FechaInicio).HasColumnName("fecha_inicio");
             e.Property(x => x.FechaFin).HasColumnName("fecha_fin");
+            e.Property(x => x.AreaTematica).HasColumnName("area_tematica").HasMaxLength(200);
+            e.Property(x => x.FinanciamientoInstitucional).HasColumnName("financiamiento_institucional");
+            e.Property(x => x.Certificado).HasColumnName("certificado").HasMaxLength(300);
             e.ToTable("capacitacion", t =>
             {
                 t.HasCheckConstraint("ck_capacitacion_horas", "horas > 0");
@@ -248,17 +260,24 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarAtestado<ExperienciaLaboral>(mb, "experiencia_laboral", e =>
         {
             e.Property(x => x.Empleador).HasColumnName("empleador").HasMaxLength(300);
-            e.Property(x => x.Puesto).HasColumnName("puesto").HasMaxLength(200);
+            e.Property(x => x.Interna).HasColumnName("interna");
             e.Property(x => x.SectorPublico).HasColumnName("sector_publico");
+            e.Property(x => x.Puesto).HasColumnName("puesto").HasMaxLength(200);
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.FechaInicio).HasColumnName("fecha_inicio");
             e.Property(x => x.FechaFin).HasColumnName("fecha_fin");
             e.Property(x => x.Descripcion).HasColumnName("descripcion").HasMaxLength(2000);
+            e.Property(x => x.Constancia).HasColumnName("constancia").HasMaxLength(300);
         });
         ConfigurarAtestado<Idioma>(mb, "idioma", e =>
         {
             e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(100);
             e.Property(x => x.Nivel).HasColumnName("nivel").HasConversion<string>().HasMaxLength(2);
             e.Property(x => x.Constancia).HasColumnName("constancia").HasMaxLength(300);
+            e.Property(x => x.Colegio).HasColumnName("colegio").HasMaxLength(200);
+            e.Property(x => x.NumeroCarne).HasColumnName("numero_carne").HasMaxLength(100);
+            e.Property(x => x.EstadoColegiatura).HasColumnName("estado_colegiatura").HasMaxLength(50);
+            e.Property(x => x.FechaVencimientoColegiatura).HasColumnName("fecha_vencimiento_colegiatura");
         });
     }
 

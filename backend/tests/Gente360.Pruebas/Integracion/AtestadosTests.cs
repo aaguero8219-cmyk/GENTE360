@@ -1,30 +1,60 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Gente360.Pruebas.Integracion;
 
 public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
 {
-    private static object Cap(decimal horas = 8, string inicio = "2024-03-01", string? fin = "2024-03-05") => new
+    private static object Cap(decimal horas = 8, string inicio = "2024-03-01", string? fin = "2024-03-05", string modalidad = "Aprovechamiento") => new
     {
-        nombre = "Seguridad de la informaci\u00f3n", entidadOrganizadora = "INA", modalidad = "Aprovechamiento", horas, fechaInicio = inicio, fechaFin = fin,
+        nombre = "Seguridad de la informaci\u00f3n", entidadOrganizadora = "INA", modalidad, horas, fechaInicio = inicio, fechaFin = fin,
+        areaTematica = "Seguridad", financiamientoInstitucional = true, certificado = "CERT-1",
     };
 
-    public static IEnumerable<object[]> Tipos() =>
-    [
-        ["grados", new { titulo = "Licenciatura en Inform\u00e1tica", institucionNombre = "UCR", fechaObtencion = "2015-12-01" }],
-        ["certificaciones", new { nombre = "CISSP", entidadEmisora = "ISC2", fechaEmision = "2022-01-01", fechaVencimiento = "2025-01-01" }],
-        ["capacitaciones", Cap()],
-        ["experiencias", new { empleador = "ICE", puesto = "Analista", sectorPublico = true, fechaInicio = "2010-01-01", fechaFin = "2014-01-01" }],
-        ["idiomas", new { nombre = "Ingl\u00e9s", nivel = "B2" }],
-    ];
+    private async Task<(long Nivel, long Institucion, long Pais)> Catalogos()
+    {
+        await using var db = new DatosTenant(pg).Admin();
+        return (await db.NivelesAcademicos.Select(x => x.Id).FirstAsync(), await db.InstitucionesEducativas.Select(x => x.Id).FirstAsync(),
+            await db.Paises.Select(x => x.Id).FirstAsync());
+    }
+
+    private async Task<object> Grado(long? nivel = null, long? inst = null, long? pais = null)
+    {
+        var c = await Catalogos();
+        return new
+        {
+            nivelAcademicoId = nivel ?? c.Nivel, institucionEducativaId = inst ?? c.Institucion, paisId = pais ?? c.Pais,
+            carrera = "Inform\u00e1tica", enfasis = "Redes", titulo = "Licenciatura en Inform\u00e1tica", fechaObtencion = "2015-12-01",
+            numeroTituloRegistro = "REG-123", reconocimientoEquiparacion = "RE-9", incorporacionColegio = "CPIC",
+        };
+    }
+
+    private static object Experiencia(string tipo = "Profesional") => new
+    {
+        empleador = "ICE", puesto = "Analista", tipo, interna = false, sectorPublico = true, fechaInicio = "2010-01-01",
+        fechaFin = "2014-01-01", descripcion = "Desarrollo", constancia = "CONST-1",
+    };
 
     [Theory]
-    [MemberData(nameof(Tipos))]
-    public async Task Atestado_nace_pendiente(string tipo, object cuerpo)
+    [InlineData("grados")]
+    [InlineData("certificaciones")]
+    [InlineData("capacitaciones")]
+    [InlineData("experiencias")]
+    [InlineData("idiomas")]
+    public async Task Atestado_nace_pendiente(string tipo)
     {
         var (_, _, c, p) = await NombramientosTests.Entorno(pg, "ate-" + tipo[..4]);
+        object cuerpo = tipo switch
+        {
+            "grados" => await Grado(),
+            "certificaciones" => new { nombre = "CISSP", entidadEmisora = "ISC2", fechaEmision = "2022-01-01", fechaVencimiento = "2025-01-01", enlaceVerificacionEmisor = "https://isc2.example/v/1" },
+            "capacitaciones" => Cap(),
+            "experiencias" => Experiencia(),
+            _ => new { nombre = "Ingl\u00e9s", nivel = "B2", colegio = "Colegio de Traductores", numeroCarne = "T-1", estadoColegiatura = "Activo", fechaVencimientoColegiatura = "2030-01-01" },
+        };
         var r = await c.PostAsJsonAsync($"/personas/{p}/atestados/{tipo}", cuerpo);
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         Assert.Equal("Pendiente", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("estadoVerificacion").GetString());
@@ -65,11 +95,59 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var (_, _, c, p) = await NombramientosTests.Entorno(pg, "ate-ver");
         var r = await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap());
         var id = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
-        foreach (var ruta in new[] { $"/personas/{p}/atestados/capacitaciones/{id}/verificar", $"/personas/{p}/atestados/verificar" })
+
+        // "verificar" no es un tipo valido: 404 para un usuario autorizado (la ruta de verificacion no existe)
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{p}/atestados/verificar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{p}/atestados/desconocido", new { })).StatusCode);
+        var v = await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones/{id}/verificar", new { });
+        Assert.True(v.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, $"verificar -> {v.StatusCode}");
+
+        // un cuerpo con estadoVerificacion se ignora: el atestado queda Pendiente
+        var intento = await c.PostAsJsonAsync($"/personas/{p}/atestados/idiomas", new { nombre = "Franc\u00e9s", nivel = "A1", estadoVerificacion = "Verificado" });
+        Assert.Equal(HttpStatusCode.Created, intento.StatusCode);
+        Assert.Equal("Pendiente", (await intento.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("estadoVerificacion").GetString());
+        var lista = await c.GetFromJsonAsync<JsonElement>($"/personas/{p}/atestados");
+        Assert.All(lista.GetProperty("idiomas").EnumerateArray(), f => Assert.Equal("Pendiente", f.GetProperty("estadoVerificacion").GetString()));
+    }
+
+    [Fact]
+    public async Task Grado_exige_obligatorios_y_valida_catalogos()
+    {
+        var (_, _, c, p) = await NombramientosTests.Entorno(pg, "ate-gra");
+        var url = $"/personas/{p}/atestados/grados";
+        var cat = await Catalogos();
+        // faltan obligatorios (HU-EXP-02)
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, new { titulo = "T" })).StatusCode);
+        // sin numero de titulo
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, new
         {
-            var v = await c.PostAsJsonAsync(ruta, new { });
-            Assert.True(v.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, $"{ruta} -> {v.StatusCode}");
-        }
+            nivelAcademicoId = cat.Nivel, institucionEducativaId = cat.Institucion, carrera = "C", titulo = "T", fechaObtencion = "2020-01-01",
+        })).StatusCode);
+        // ids de catalogo inexistentes
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, await Grado(nivel: 999999))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, await Grado(inst: 999999))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, await Grado(pais: 999999))).StatusCode);
+        // la base tambien lo impide (FK a catalogo global)
+        await using var db = new DatosTenant(pg).Admin();
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO grado_academico (institucion_id, persona_id, estado_verificacion, fecha_creacion, nivel_academico_id, institucion_educativa_id, carrera, titulo, fecha_obtencion, numero_titulo_registro) " +
+            $"SELECT institucion_id, id, 'Pendiente', now(), 999999, 999999, 'C', 'T', '2020-01-01', 'N' FROM persona WHERE id = {p}"));
+        Assert.Contains("23503", ex.ToString());
+        // el caso valido (sin pais) se acepta
+        var ok = await Grado();
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync(url, ok)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Enums_rechazan_numericos_e_indefinidos_y_modalidad_es_impartido()
+    {
+        var (_, _, c, p) = await NombramientosTests.Entorno(pg, "ate-enu");
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/personas/{p}/atestados/idiomas", new { nombre = "X", nivel = "1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap(modalidad: "1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap(modalidad: "Impartida"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap(modalidad: "Impartido"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/personas/{p}/atestados/experiencias", Experiencia("2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/personas/{p}/atestados/experiencias", Experiencia("Otra"))).StatusCode);
     }
 
     [Fact]
@@ -87,5 +165,33 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.NotFound, (await otro.PostAsJsonAsync($"/personas/{p}/atestados/idiomas", new { nombre = "X", nivel = "A1" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/personas/{p}/atestados/idiomas", new { nombre = "X", nivel = "Z9" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{p}/atestados/otros", new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rls_directa_aisla_atestados_por_institucion()
+    {
+        var (_, instA, cA, pA) = await NombramientosTests.Entorno(pg, "ate-rla");
+        var (_, instB, _, _) = await NombramientosTests.Entorno(pg, "ate-rlb");
+        Assert.Equal(HttpStatusCode.Created, (await cA.PostAsJsonAsync($"/personas/{pA}/atestados/idiomas", new { nombre = "Alem\u00e1n", nivel = "C1" })).StatusCode);
+
+        async Task<long> Contar(long institucion)
+        {
+            await using var cn = new NpgsqlConnection(pg.CadenaApp);
+            await cn.OpenAsync();
+            await using (var set = new NpgsqlCommand("SELECT set_config('app.institucion_id', @i, false)", cn))
+            {
+                set.Parameters.AddWithValue("i", institucion.ToString());
+                await set.ExecuteScalarAsync();
+            }
+            await using var q = new NpgsqlCommand("SELECT count(*) FROM idioma WHERE persona_id = @p", cn);
+            q.Parameters.AddWithValue("p", pA);
+            var n = (long)(await q.ExecuteScalarAsync())!;
+            await using var reset = new NpgsqlCommand("SELECT set_config('app.institucion_id', '', false)", cn);
+            await reset.ExecuteScalarAsync();
+            return n;
+        }
+
+        Assert.Equal(1, await Contar(instA));
+        Assert.Equal(0, await Contar(instB));
     }
 }

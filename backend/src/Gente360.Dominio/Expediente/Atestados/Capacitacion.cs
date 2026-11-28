@@ -1,8 +1,8 @@
 namespace Gente360.Dominio.Expediente.Atestados;
 
-public enum ModalidadCapacitacion { Aprovechamiento, Participacion, Asistencia, Impartida }
+public enum ModalidadCapacitacion { Aprovechamiento, Participacion, Asistencia, Impartido }
 
-/// <summary>Capacitacion recibida o impartida (RF-EXP-07). Horas &gt; 0 con un decimal; fin no anterior al inicio.</summary>
+/// <summary>Capacitacion recibida o impartida (RF-EXP-08). Horas &gt; 0 con un decimal; fin no anterior al inicio.</summary>
 public class Capacitacion : Atestado
 {
     public string Nombre { get; set; } = "";
@@ -11,4 +11,8 @@ public class Capacitacion : Atestado
     public decimal Horas { get; set; }
     public DateOnly FechaInicio { get; set; }
     public DateOnly? FechaFin { get; set; }
+    public string? AreaTematica { get; set; }
+    public bool FinanciamientoInstitucional { get; set; }
+    /// <summary>Referencia textual del certificado (el PDF vive en el modulo documental).</summary>
+    public string? Certificado { get; set; }
 }
