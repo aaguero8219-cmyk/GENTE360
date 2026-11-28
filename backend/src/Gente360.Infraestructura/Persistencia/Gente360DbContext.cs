@@ -1,4 +1,5 @@
 using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Unidad> Unidades => Set<Unidad>();
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
     public DbSet<TipoDocumental> TiposDocumentales => Set<TipoDocumental>();
+    public DbSet<Persona> Personas => Set<Persona>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,6 +54,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
 
         ConfigurarSeguridad(modelBuilder);
         ConfigurarCatalogos(modelBuilder);
+        ConfigurarExpediente(modelBuilder);
     }
 
     private static void ConfigurarCatalogos(ModelBuilder mb)
@@ -95,7 +98,12 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
             e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
             e.Property(x => x.PadreId).HasColumnName("padre_id");
-            e.Property(x => x.JefaturaPersonaId).HasColumnName("jefatura_persona_id"); // sin FK hasta T7 (persona)
+            e.Property(x => x.JefaturaPersonaId).HasColumnName("jefatura_persona_id");
+            // FK compuesta: la jefatura debe ser una persona de la MISMA institucion.
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.JefaturaPersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Activo).HasColumnName("activo");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
@@ -108,6 +116,43 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         });
         ConfigurarSimple<ClasePuesto>(mb, "clase_puesto");
         ConfigurarSimple<TipoDocumental>(mb, "tipo_documental");
+    }
+
+    private static void ConfigurarExpediente(ModelBuilder mb)
+    {
+        mb.Entity<Persona>(e =>
+        {
+            e.ToTable("persona");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.TipoIdentificacion).HasColumnName("tipo_identificacion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.NumeroIdentificacion).HasColumnName("numero_identificacion").HasMaxLength(50);
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.PrimerApellido).HasColumnName("primer_apellido").HasMaxLength(200);
+            e.Property(x => x.SegundoApellido).HasColumnName("segundo_apellido").HasMaxLength(200);
+            e.Property(x => x.FechaNacimiento).HasColumnName("fecha_nacimiento");
+            e.Property(x => x.Correo).HasColumnName("correo").HasMaxLength(200);
+            e.Property(x => x.Telefono).HasColumnName("telefono").HasMaxLength(50);
+            e.Property(x => x.Direccion).HasColumnName("direccion").HasMaxLength(500);
+            e.Property(x => x.UnidadId).HasColumnName("unidad_id");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FechaIngreso).HasColumnName("fecha_ingreso");
+            e.Property(x => x.FechaBaseAntiguedad).HasColumnName("fecha_base_antiguedad");
+            e.Property(x => x.ContactosEmergenciaJson).HasColumnName("contactos_emergencia").HasColumnType("jsonb");
+            e.Property(x => x.BeneficiariosJson).HasColumnName("beneficiarios").HasColumnType("jsonb");
+            e.Property(x => x.CamposAdicionalesJson).HasColumnName("campos_adicionales").HasColumnType("jsonb");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: la unidad debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Unidad>().WithMany()
+                .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.TipoIdentificacion, x.NumeroIdentificacion }).IsUnique();
+            e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
     }
 
     private static void ConfigurarSimple<T>(ModelBuilder mb, string tabla) where T : class, ICatalogoSimple =>

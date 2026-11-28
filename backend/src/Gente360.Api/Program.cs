@@ -3,9 +3,11 @@ using Gente360.Api.Endpoints;
 using Gente360.Api.Middleware;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Catalogos;
+using Gente360.Infraestructura.Expediente;
 using Gente360.Infraestructura.Instituciones;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Infraestructura.Semilla;
@@ -56,6 +58,7 @@ builder.Services.AddDbContextFactory<Gente360DbContext>(ConfigurarDb, ServiceLif
 builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
+builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
 
 // Seguridad: actor, bitacora, autorizacion, SoD y emision de JWT.
 builder.Services.AddHttpContextAccessor();
@@ -129,6 +132,7 @@ app.MapAutenticacion();
 app.MapInstituciones();
 app.MapCatalogos();
 app.MapParametrizacion();
+app.MapPersonas();
 
 app.Run();
 
