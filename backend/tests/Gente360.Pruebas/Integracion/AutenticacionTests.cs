@@ -14,7 +14,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 namespace Gente360.Pruebas.Integracion;
 
 /// <summary>API con JWT REAL (sin el esquema de prueba) y secreto de firma en memoria.</summary>
-public sealed class FabricaApiJwt(string cadenaApp) : WebApplicationFactory<Program>
+public sealed class FabricaApiJwt(string cadenaApp, int? limitePorMinuto = null) : WebApplicationFactory<Program>
 {
     public const string Secreto = "secreto-de-pruebas-solo-para-tests-0123456789";
 
@@ -26,6 +26,7 @@ public sealed class FabricaApiJwt(string cadenaApp) : WebApplicationFactory<Prog
             {
                 ["ConnectionStrings:Gente360"] = cadenaApp,
                 ["Jwt:Secreto"] = Secreto,
+                ["Auth:RateLimit:PorMinuto"] = (limitePorMinuto ?? 60).ToString(),
             }));
     }
 }
@@ -80,6 +81,25 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
     private record LoginResp(bool RequiereMfa, string? Reto, string? Token);
     private record TokenResp(string Token);
 
+    /// <summary>Usuario MFA propio por prueba: el anti-replay impide reutilizar un codigo entre pruebas.</summary>
+    private async Task<(string Correo, string Secreto)> NuevoUsuarioMfa()
+    {
+        await using var db = Admin();
+        var correo = $"mfa-{Guid.NewGuid():N}@ifam.test";
+        var secreto = TotpServicio.NuevoSecreto();
+        var u = new Usuario
+        {
+            InstitucionId = _institucionId, Correo = correo, Nombre = "Mfa", ContrasenaHash = HashContrasena.Hash(Clave),
+            MfaHabilitado = true, TotpSecret = secreto,
+        };
+        db.Usuarios.Add(u);
+        await db.SaveChangesAsync();
+        var rol = await db.Roles.SingleAsync(r => r.InstitucionId == _institucionId && r.Nombre == "rrhh");
+        db.UsuarioRoles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = rol.Id, InstitucionId = _institucionId });
+        await db.SaveChangesAsync();
+        return (correo, secreto);
+    }
+
     private async Task<string> SecretoDeAna()
     {
         await using var db = Admin();
@@ -90,16 +110,17 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
     public async Task Login_correcto_con_mfa_devuelve_jwt_con_institucion()
     {
         var c = _fabrica.CreateClient();
+        var (correo, secreto) = await NuevoUsuarioMfa();
 
         var login = await c.PostAsJsonAsync("/auth/login",
-            new { correo = "ana@ifam.test", contrasena = Clave, codigoInstitucion = CodigoInst });
+            new { correo, contrasena = Clave, codigoInstitucion = CodigoInst });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var r = await login.Content.ReadFromJsonAsync<LoginResp>();
         Assert.True(r!.RequiereMfa);
         Assert.Null(r.Token); // con MFA el login NO emite el JWT final
         Assert.False(string.IsNullOrEmpty(r.Reto));
 
-        var codigo = TotpServicio.Generar(await SecretoDeAna());
+        var codigo = TotpServicio.Generar(secreto);
         var mfa = await c.PostAsJsonAsync("/auth/mfa", new { reto = r.Reto, codigo });
         Assert.Equal(HttpStatusCode.OK, mfa.StatusCode);
         var token = (await mfa.Content.ReadFromJsonAsync<TokenResp>())!.Token;
@@ -205,5 +226,59 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
 
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", reto);
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/plataforma/instituciones")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Mfa_el_mismo_codigo_valido_no_sirve_dos_veces()
+    {
+        var c = _fabrica.CreateClient();
+        var (correo, secreto) = await NuevoUsuarioMfa();
+        var codigo = TotpServicio.Generar(secreto);
+
+        async Task<HttpResponseMessage> Intento()
+        {
+            var login = await c.PostAsJsonAsync("/auth/login", new { correo, contrasena = Clave, codigoInstitucion = CodigoInst });
+            var reto = (await login.Content.ReadFromJsonAsync<LoginResp>())!.Reto;
+            return await c.PostAsJsonAsync("/auth/mfa", new { reto, codigo });
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await Intento()).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Intento()).StatusCode); // replay
+    }
+
+    [Fact]
+    public async Task Login_normaliza_el_correo_a_minusculas()
+    {
+        var r = await _fabrica.CreateClient().PostAsJsonAsync("/auth/login",
+            new { correo = "  BETO@Ifam.Test ", contrasena = Clave, codigoInstitucion = CodigoInst });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_fallido_registra_en_bitacora_el_correo_intentado_y_la_ip()
+    {
+        var correo = $"intruso-{Guid.NewGuid():N}@ifam.test";
+        var r = await _fabrica.CreateClient().PostAsJsonAsync("/auth/login",
+            new { correo, contrasena = "x", codigoInstitucion = CodigoInst });
+        Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
+
+        await using var db = Admin();
+        var fila = (await db.Bitacora.ToListAsync()).Single(b => b.Accion == "login_fallido" && b.ValorAnterior!.Contains(correo));
+        Assert.Contains("\"ip\"", fila.ValorAnterior);
+    }
+
+    [Fact]
+    public async Task Auth_limita_la_fuerza_bruta_con_429()
+    {
+        using var limitada = new FabricaApiJwt(pg.CadenaApp, limitePorMinuto: 3);
+        var c = limitada.CreateClient();
+
+        var estados = new List<HttpStatusCode>();
+        for (var i = 0; i < 6; i++)
+            estados.Add((await c.PostAsJsonAsync("/auth/login",
+                new { correo = "ana@ifam.test", contrasena = "mala", codigoInstitucion = CodigoInst })).StatusCode);
+
+        Assert.Equal(3, estados.Count(e => e == HttpStatusCode.Unauthorized));
+        Assert.Equal(3, estados.Count(e => e == HttpStatusCode.TooManyRequests));
     }
 }

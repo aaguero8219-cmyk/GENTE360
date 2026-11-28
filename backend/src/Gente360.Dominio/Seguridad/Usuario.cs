@@ -8,11 +8,15 @@ public class Usuario
 {
     public long Id { get; set; }
     public long? InstitucionId { get; set; }
-    public string Correo { get; set; } = "";
+    private string _correo = "";
+    /// <summary>Siempre en minusculas (invariantes): "Ana@x" y "ana@x" son la misma cuenta.</summary>
+    public string Correo { get => _correo; set => _correo = (value ?? "").Trim().ToLowerInvariant(); }
     public string Nombre { get; set; } = "";
     public string ContrasenaHash { get; set; } = "";
     public bool Activo { get; set; } = true;
     public string? TotpSecret { get; set; }
     public bool MfaHabilitado { get; set; }
+    /// <summary>Ultimo time-step TOTP aceptado: un codigo con step menor o igual se rechaza (anti-replay).</summary>
+    public long? TotpUltimoStep { get; set; }
     public List<UsuarioRol> Roles { get; set; } = [];
 }

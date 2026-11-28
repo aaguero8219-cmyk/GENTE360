@@ -11,15 +11,23 @@ public static class TotpServicio
     public static string Generar(string secretoBase32, DateTime? ahora = null) =>
         Crear(secretoBase32).ComputeTotp(ahora ?? DateTime.UtcNow);
 
-    /// <summary>Verifica con tolerancia de un paso (30 s) hacia atras y hacia adelante. False ante cualquier entrada invalida.</summary>
-    public static bool Verificar(string? secretoBase32, string? codigo)
+    /// <summary>
+    /// Verifica con tolerancia de un paso (30 s) hacia atras y hacia adelante. False ante cualquier entrada invalida
+    /// o si el time-step del codigo es &lt;= <paramref name="ultimoStep"/> (replay). <paramref name="stepUsado"/> es el step aceptado.
+    /// </summary>
+    public static bool Verificar(string? secretoBase32, string? codigo, long? ultimoStep, out long stepUsado)
     {
+        stepUsado = 0;
         if (string.IsNullOrWhiteSpace(secretoBase32) || string.IsNullOrWhiteSpace(codigo)) return false;
         var limpio = codigo.Trim();
         if (limpio.Length != 6 || !limpio.All(char.IsAsciiDigit)) return false;
         try
         {
-            return Crear(secretoBase32).VerifyTotp(limpio, out _, new VerificationWindow(previous: 1, future: 1));
+            if (!Crear(secretoBase32).VerifyTotp(limpio, out var step, new VerificationWindow(previous: 1, future: 1)))
+                return false;
+            if (ultimoStep is { } ultimo && step <= ultimo) return false;
+            stepUsado = step;
+            return true;
         }
         catch (ArgumentException) { return false; }
     }

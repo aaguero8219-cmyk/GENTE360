@@ -1,14 +1,16 @@
+using System.Threading.RateLimiting;
 using Gente360.Api.Endpoints;
 using Gente360.Api.Middleware;
 using Gente360.Api.Seguridad;
-using Gente360.Dominio.Seguridad;
-using Gente360.Infraestructura.Seguridad;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
 using Gente360.Dominio.Instituciones;
+using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Instituciones;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Seguridad;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -41,10 +43,26 @@ builder.Services.AddSingleton<ISegregacionFunciones, SegregacionFunciones>();
 // El secreto de firma NUNCA va en el repo: user-secrets (Jwt:Secreto) o variable de entorno Jwt__Secreto.
 // Se lee de forma diferida (la ausencia falla cerrada al emitir/validar); en Produccion se exige al arrancar.
 var jwtOpciones = builder.Services.AddOptions<JwtOpciones>().Bind(builder.Configuration.GetSection(JwtOpciones.Seccion));
-if (builder.Environment.IsProduction())
+if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
     jwtOpciones.Validate(o => o.Secreto?.Length >= JwtOpciones.LongitudMinimaSecreto,
         "Jwt:Secreto no configurado o demasiado corto.").ValidateOnStart();
 builder.Services.AddScoped<JwtEmisor>();
+
+// Fuerza bruta: limite por IP del cliente en /auth (login y MFA). Auth:RateLimit:PorMinuto (default 60), leido por peticion.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy(AutenticacionEndpoints.PoliticaLimite, http =>
+    {
+        var limite = http.RequestServices.GetRequiredService<IConfiguration>().GetValue("Auth:RateLimit:PorMinuto", 60);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Max(1, limite), Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+            });
+    });
+});
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
@@ -77,6 +95,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<ResolucionInstitucionMiddleware>();
 app.UseAuthorization();

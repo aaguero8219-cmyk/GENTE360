@@ -255,6 +255,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(100)")
                         .HasColumnName("totp_secret");
 
+                    b.Property<long?>("TotpUltimoStep")
+                        .HasColumnType("bigint")
+                        .HasColumnName("totp_ultimo_step");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InstitucionId", "Correo")
