@@ -44,7 +44,10 @@ public sealed class EsquemaPrueba(
 public sealed class FabricaApi(string cadenaApp) : WebApplicationFactory<Program>
 {
     /// <summary>Carpeta temporal del almacen de objetos de las pruebas (fuera del repo).</summary>
-    public static readonly string RutaAlmacen = Path.Combine(Path.GetTempPath(), "gente360-pruebas-almacen");
+    public static readonly string RutaAlmacen = Path.Combine(Path.GetTempPath(), "gente360-pruebas-almacen-" + Guid.NewGuid().ToString("N"));
+
+    static FabricaApi() =>
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { Directory.Delete(RutaAlmacen, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

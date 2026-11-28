@@ -17,6 +17,7 @@ public static class DocumentosEndpoints
     public const string Recurso = "personas";
     /// <summary>Tamano maximo por defecto (10 MB); configurable con Documentos:TamanoMaximoBytes.</summary>
     public const long TamanoMaximoPorDefecto = 10 * 1024 * 1024;
+    private const long SobrecargaMultipart = 1024 * 1024;
 
     private static readonly HashSet<string> Extensiones = new(StringComparer.OrdinalIgnoreCase)
         { ".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".xls", ".xlsx", ".txt" };
@@ -43,12 +44,21 @@ public static class DocumentosEndpoints
             if (!await Puede(http, ctx, "editar", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
             if (!http.Request.HasFormContentType) return Invalido("archivo", "La solicitud debe ser multipart/form-data.");
-            var form = await http.Request.ReadFormAsync(ct);
+            // Limite ANTES de bufferear el formulario: Content-Length y tope de cuerpo del servidor (el exceso sobre el
+            // archivo cubre los campos y los delimitadores multipart).
+            var maximo = config.GetValue("Documentos:TamanoMaximoBytes", TamanoMaximoPorDefecto);
+            var tope = maximo + SobrecargaMultipart;
+            if (http.Request.ContentLength > tope) return TamanoExcedido(maximo);
+            var limite = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (limite is { IsReadOnly: false }) limite.MaxRequestBodySize = tope;
+            IFormCollection form;
+            try { form = await http.Request.ReadFormAsync(ct); }
+            catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge) { return TamanoExcedido(maximo); }
+            catch (InvalidDataException) { return TamanoExcedido(maximo); }
 
             var archivo = form.Files.GetFile("archivo");
             if (archivo is null || archivo.Length == 0) return Invalido("archivo", "El archivo es obligatorio y no puede estar vac\u00edo.");
-            var maximo = config.GetValue("Documentos:TamanoMaximoBytes", TamanoMaximoPorDefecto);
-            if (archivo.Length > maximo) return Invalido("archivo", $"El archivo excede el tama\u00f1o m\u00e1ximo ({maximo} bytes).");
+            if (archivo.Length > maximo) return TamanoExcedido(maximo);
 
             // Solo el nombre del archivo (sin ruta del cliente).
             var nombreArchivo = Path.GetFileName(archivo.FileName);
@@ -106,6 +116,10 @@ public static class DocumentosEndpoints
         return actor is { InstitucionId: not null }
             && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, Recurso, accion);
     }
+
+    private static IResult TamanoExcedido(long maximo) =>
+        Results.Problem(statusCode: StatusCodes.Status413PayloadTooLarge, title: "El archivo excede el tama\u00f1o m\u00e1ximo permitido.",
+            detail: $"M\u00e1ximo {maximo} bytes.");
 
     private static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });

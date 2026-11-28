@@ -114,6 +114,21 @@ public class DocumentosTests(PostgresFixture pg) : IClassFixture<PostgresFixture
     }
 
     [Fact]
+    public async Task Carga_sobredimensionada_se_rechaza_con_413_sin_guardarse()
+    {
+        var (datos, inst, c, p) = await NombramientosTests.Entorno(pg, "doc-grande");
+        var tipo = await TipoDoc(inst, "TIT");
+        var grande = new byte[11 * 1024 * 1024]; // > 10 MB por defecto
+        Random.Shared.NextBytes(grande);
+
+        var r = await c.PostAsync($"/personas/{p}/documentos", Cuerpo(grande, tipo));
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, r.StatusCode);
+        await using var db = datos.Admin();
+        Assert.False(await db.Documentos.AnyAsync(d => d.PersonaId == p));
+    }
+
+    [Fact]
     public async Task Tipo_documental_de_otra_institucion_se_rechaza()
     {
         var (_, _, c, p) = await NombramientosTests.Entorno(pg, "doc-tip-a");

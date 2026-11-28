@@ -16,7 +16,12 @@ public sealed class AlmacenObjetosLocal : IAlmacenObjetos
     {
         var ruta = config["Almacen:Ruta"];
         if (string.IsNullOrWhiteSpace(ruta))
-            ruta = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gente360", "almacen");
+        {
+            var baseLocal = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(baseLocal))
+                throw new InvalidOperationException("No se pudo determinar la carpeta del almac\u00e9n: defina Almacen:Ruta.");
+            ruta = Path.Combine(baseLocal, "Gente360", "almacen");
+        }
         _raiz = Path.GetFullPath(ruta); // absoluta: se ancla una sola vez, al arrancar
     }
 
@@ -26,8 +31,16 @@ public sealed class AlmacenObjetosLocal : IAlmacenObjetos
         var referencia = $"{ahora:yyyy}/{ahora:MM}/{Guid.NewGuid():N}";
         var destino = Resolver(referencia);
         Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
-        await using var salida = new FileStream(destino, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-        await contenido.CopyToAsync(salida, ct);
+        try
+        {
+            await using var salida = new FileStream(destino, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            await contenido.CopyToAsync(salida, ct);
+        }
+        catch
+        {
+            try { File.Delete(destino); } catch (IOException) { } // no dejar un archivo parcial
+            throw;
+        }
         return referencia;
     }
 
