@@ -1,0 +1,114 @@
+using System.Globalization;
+using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Gente360.Infraestructura.Expediente;
+
+public sealed class NombramientoRepositorio(Gente360DbContext db) : INombramientoRepositorio
+{
+    public Task<Nombramiento?> VigenteEnAsync(long institucionId, long personaId, DateOnly fecha, CancellationToken ct = default) =>
+        db.Nombramientos.AsNoTracking().FirstOrDefaultAsync(n => n.InstitucionId == institucionId && n.PersonaId == personaId
+            && n.VigenciaDesde <= fecha && (n.VigenciaHasta == null || n.VigenciaHasta > fecha), ct);
+
+    public async Task<IReadOnlyList<Nombramiento>> ListarAsync(long institucionId, long personaId, CancellationToken ct = default) =>
+        await db.Nombramientos.AsNoTracking().Where(n => n.InstitucionId == institucionId && n.PersonaId == personaId)
+            .OrderBy(n => n.VigenciaDesde).ThenBy(n => n.Id).ToListAsync(ct);
+
+    public async Task<(ResultadoNombramiento Resultado, Nombramiento? Nombramiento)> CrearAsync(
+        long institucionId, long? usuarioId, Nombramiento datos, CancellationToken ct = default)
+    {
+        if (!await db.Personas.AnyAsync(p => p.Id == datos.PersonaId && p.InstitucionId == institucionId, ct))
+            return (ResultadoNombramiento.PersonaInexistente, null);
+        if (datos.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == institucionId, ct))
+            return (ResultadoNombramiento.UnidadInvalida, null);
+
+        datos.InstitucionId = institucionId;
+        datos.FechaCreacion = DateTimeOffset.UtcNow;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            db.Nombramientos.Add(datos);
+            await db.SaveChangesAsync(ct); // la restriccion de exclusion rechaza el solapamiento aqui
+            var hasta = datos.VigenciaHasta is { } h ? $"\"{h:yyyy-MM-dd}\"" : "null";
+            db.Bitacora.Add(new Bitacora
+            {
+                InstitucionId = institucionId,
+                UsuarioId = usuarioId,
+                Accion = "nombramiento_alta",
+                Entidad = "nombramiento",
+                EntidadId = datos.Id.ToString(CultureInfo.InvariantCulture),
+                ValorNuevo = $"{{\"personaId\":{datos.PersonaId},\"desde\":\"{datos.VigenciaDesde:yyyy-MM-dd}\",\"hasta\":{hasta}}}",
+                Fecha = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return (ResultadoNombramiento.Creado, datos);
+        }
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation })
+        {
+            return (ResultadoNombramiento.Solapado, null);
+        }
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            return (datos.UnidadId is null ? ResultadoNombramiento.PersonaInexistente : ResultadoNombramiento.UnidadInvalida, null);
+        }
+    }
+
+    public async Task<(ResultadoCese Resultado, Cese? Cese)> CesarAsync(
+        long institucionId, long? usuarioId, long personaId, string motivo, DateOnly fecha, string? numeroAccionPersonal,
+        CancellationToken ct = default)
+    {
+        if (!await db.Personas.AnyAsync(p => p.Id == personaId && p.InstitucionId == institucionId, ct))
+            return (ResultadoCese.PersonaInexistente, null);
+        var vigente = await VigenteEnAsync(institucionId, personaId, fecha, ct);
+        if (vigente is null) return (ResultadoCese.SinNombramientoVigente, null);
+        if (fecha <= vigente.VigenciaDesde) return (ResultadoCese.FechaInvalida, null); // el rango quedaria vacio
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var original = vigente.VigenciaHasta;
+        // Cierre CONDICIONAL: solo prospera si el nombramiento sigue como lo leimos (ante ceses concurrentes gana uno).
+        var cerrados = await db.Nombramientos
+            .Where(n => n.Id == vigente.Id && n.InstitucionId == institucionId && n.VigenciaHasta == original)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.VigenciaHasta, (DateOnly?)fecha), ct);
+        var pasivas = cerrados == 0 ? 0 : await db.Personas
+            .Where(p => p.Id == personaId && p.InstitucionId == institucionId && p.Estado == EstadoPersona.Activo)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Estado, EstadoPersona.Pasivo), ct);
+        if (pasivas == 0)
+        {
+            await tx.RollbackAsync(ct); // persona no activa o perdio la carrera: nada cambia
+            return (ResultadoCese.SinNombramientoVigente, null);
+        }
+
+        var cese = new Cese
+        {
+            InstitucionId = institucionId,
+            PersonaId = personaId,
+            NombramientoId = vigente.Id,
+            Motivo = motivo,
+            Fecha = fecha,
+            NumeroAccionPersonal = numeroAccionPersonal,
+            FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.Ceses.Add(cese);
+        await db.SaveChangesAsync(ct);
+        db.Bitacora.Add(new Bitacora
+        {
+            InstitucionId = institucionId,
+            UsuarioId = usuarioId,
+            Accion = "persona_cese",
+            Entidad = "persona",
+            EntidadId = personaId.ToString(CultureInfo.InvariantCulture),
+            ValorAnterior = "{\"estado\":\"Activo\"}",
+            ValorNuevo = $"{{\"estado\":\"Pasivo\",\"nombramientoId\":{vigente.Id},\"fecha\":\"{fecha:yyyy-MM-dd}\"}}",
+            Fecha = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return (ResultadoCese.Cesada, cese);
+    }
+
+    private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;
+}

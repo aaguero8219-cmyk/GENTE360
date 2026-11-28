@@ -23,6 +23,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
     public DbSet<TipoDocumental> TiposDocumentales => Set<TipoDocumental>();
     public DbSet<Persona> Personas => Set<Persona>();
+    public DbSet<Nombramiento> Nombramientos => Set<Nombramiento>();
+    public DbSet<Cese> Ceses => Set<Cese>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -152,6 +154,58 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.TipoIdentificacion, x.NumeroIdentificacion }).IsUnique();
             e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
+
+        // Nombramiento con vigencia. El no-solapamiento (EXCLUDE USING gist) se declara en la migracion.
+        mb.Entity<Nombramiento>(e =>
+        {
+            e.ToTable("nombramiento", t => t.HasCheckConstraint("ck_nombramiento_rango", "vigencia_hasta IS NULL OR vigencia_hasta > vigencia_desde"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Puesto).HasColumnName("puesto").HasMaxLength(200);
+            e.Property(x => x.Clase).HasColumnName("clase").HasMaxLength(200);
+            e.Property(x => x.Especialidad).HasColumnName("especialidad").HasMaxLength(200);
+            e.Property(x => x.UnidadId).HasColumnName("unidad_id");
+            e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
+            e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.NumeroAccionPersonal).HasColumnName("numero_accion_personal").HasMaxLength(100);
+            e.Property(x => x.VigenciaDesde).HasColumnName("vigencia_desde");
+            e.Property(x => x.VigenciaHasta).HasColumnName("vigencia_hasta");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            // FK compuestas: persona y unidad de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Unidad>().WithMany()
+                .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.VigenciaDesde });
+        });
+
+        mb.Entity<Cese>(e =>
+        {
+            e.ToTable("cese");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.NombramientoId).HasColumnName("nombramiento_id");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(500);
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.NumeroAccionPersonal).HasColumnName("numero_accion_personal").HasMaxLength(100);
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Nombramiento>().WithMany().HasForeignKey(x => x.NombramientoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
         });
     }
 

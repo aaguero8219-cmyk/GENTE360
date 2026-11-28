@@ -61,6 +61,7 @@ builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
+builder.Services.AddScoped<INombramientoRepositorio, NombramientoRepositorio>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IReloj, RelojCR>();
 
@@ -137,6 +138,7 @@ app.MapInstituciones();
 app.MapCatalogos();
 app.MapParametrizacion();
 app.MapPersonas();
+app.MapNombramientos();
 
 app.Run();
 
