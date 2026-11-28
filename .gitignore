@@ -32,3 +32,6 @@ Thumbs.db
 
 # Credenciales de siembra DEV (generadas por el sembrador)
 database/seed/credenciales-dev.local.txt
+
+# Almacen local de objetos (dev): nunca al repo
+almacen/

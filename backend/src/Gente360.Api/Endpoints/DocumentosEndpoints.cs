@@ -1,0 +1,112 @@
+using System.Globalization;
+using Gente360.Api.Seguridad;
+using Gente360.Dominio.Documentos;
+using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Persistencia;
+
+namespace Gente360.Api.Endpoints;
+
+/// <summary>
+/// Documentos del expediente (minimo del Incremento 1): carga con huella SHA-256 y listado de metadatos.
+/// El contenido va al almacen de objetos, NUNCA a la base. Subir = personas.editar; listar = personas.ver.
+/// Sin verificacion de firma, versionado ni QR (Incremento 2); sin antivirus (incremento posterior).
+/// </summary>
+public static class DocumentosEndpoints
+{
+    public const string Recurso = "personas";
+    /// <summary>Tamano maximo por defecto (10 MB); configurable con Documentos:TamanoMaximoBytes.</summary>
+    public const long TamanoMaximoPorDefecto = 10 * 1024 * 1024;
+
+    private static readonly HashSet<string> Extensiones = new(StringComparer.OrdinalIgnoreCase)
+        { ".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".xls", ".xlsx", ".txt" };
+
+    public static void MapDocumentos(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/personas/{id:long}/documentos").RequireAuthorization();
+
+        g.MapGet("", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            IPersonaRepositorio personas, IDocumentoRepositorio repo, CancellationToken ct) =>
+        {
+            if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var inst = ctx.InstitucionId!.Value;
+            if (await personas.ObtenerAsync(inst, id, ct) is null) return Results.NotFound();
+            var docs = await repo.ListarAsync(inst, id, ct);
+            return Results.Ok(docs.Select(Dto));
+        });
+
+        // Es una API con JWT en cabecera (sin cookies): no aplica antiforgery de formularios.
+        g.MapPost("", async (long id, HttpContext http, ContextoInstitucionPeticion ctx, IConfiguration config,
+            IPersonaRepositorio personas, IDocumentoRepositorio repo, IAlmacenObjetos almacen,
+            IContextoUsuario usuario, CancellationToken ct) =>
+        {
+            if (!await Puede(http, ctx, "editar", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var inst = ctx.InstitucionId!.Value;
+            if (!http.Request.HasFormContentType) return Invalido("archivo", "La solicitud debe ser multipart/form-data.");
+            var form = await http.Request.ReadFormAsync(ct);
+
+            var archivo = form.Files.GetFile("archivo");
+            if (archivo is null || archivo.Length == 0) return Invalido("archivo", "El archivo es obligatorio y no puede estar vac\u00edo.");
+            var maximo = config.GetValue("Documentos:TamanoMaximoBytes", TamanoMaximoPorDefecto);
+            if (archivo.Length > maximo) return Invalido("archivo", $"El archivo excede el tama\u00f1o m\u00e1ximo ({maximo} bytes).");
+
+            // Solo el nombre del archivo (sin ruta del cliente).
+            var nombreArchivo = Path.GetFileName(archivo.FileName);
+            if (string.IsNullOrWhiteSpace(nombreArchivo) || !Extensiones.Contains(Path.GetExtension(nombreArchivo)))
+                return Invalido("archivo", "Tipo de archivo no permitido (pdf, png, jpg, jpeg, doc, docx, xls, xlsx, txt).");
+            var nombre = form["nombre"].ToString().Trim();
+            if (nombre.Length == 0) nombre = nombreArchivo;
+            if (nombre.Length > 300) return Invalido("nombre", "M\u00e1ximo 300 caracteres.");
+
+            if (!long.TryParse(form["tipoDocumentalId"], NumberStyles.None, CultureInfo.InvariantCulture, out var tipoId))
+                return Invalido("tipoDocumentalId", "El tipo documental es obligatorio.");
+            var conf = form["confidencialidad"].ToString().Trim().ToLowerInvariant();
+            if (conf.Length == 0) conf = NivelConfidencialidad.Normal;
+            if (!NivelConfidencialidad.Validos.Contains(conf))
+                return Invalido("confidencialidad", "La confidencialidad no es v\u00e1lida (normal, confidencial, reservado).");
+
+            // Validar ANTES de escribir en el almacen para no dejar objetos huerfanos por entradas invalidas.
+            if (await personas.ObtenerAsync(inst, id, ct) is null) return Results.NotFound();
+            if (!await repo.TipoDocumentalValidoAsync(inst, tipoId, ct))
+                return Invalido("tipoDocumentalId", "El tipo documental no existe en la instituci\u00f3n.");
+
+            string huella, referencia;
+            await using (var s = archivo.OpenReadStream())
+            {
+                huella = await CalculadoraHuella.Sha256Async(s, ct);
+                s.Position = 0; // IFormFile expone un stream con busqueda (buffer en memoria/disco)
+                referencia = await almacen.GuardarAsync(s, nombreArchivo, ct);
+            }
+
+            var doc = new Documento
+            {
+                PersonaId = id, TipoDocumentalId = tipoId, Nombre = nombre, HuellaSha256 = huella,
+                ReferenciaObjeto = referencia, TamanoBytes = archivo.Length, Confidencialidad = conf,
+            };
+            return await repo.AgregarAsync(inst, usuario.UsuarioId, doc, ct) switch
+            {
+                ResultadoDocumento.Creado => Results.Json(Dto(doc), statusCode: StatusCodes.Status201Created),
+                ResultadoDocumento.TipoDocumentalInvalido => Invalido("tipoDocumentalId", "El tipo documental no existe en la instituci\u00f3n."),
+                _ => Results.NotFound(),
+            };
+        }).DisableAntiforgery();
+    }
+
+    /// <summary>Solo metadatos: ni el contenido ni la referencia interna al almacen salen por la API.</summary>
+    private static object Dto(Documento d) => new
+    {
+        d.Id, d.PersonaId, d.TipoDocumentalId, d.Nombre, huellaSha256 = d.HuellaSha256, d.TamanoBytes,
+        d.Confidencialidad, d.CreadoPor, d.Fecha,
+    };
+
+    private static async Task<bool> Puede(HttpContext http, ContextoInstitucionPeticion ctx, string accion, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is null) return false;
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        return actor is { InstitucionId: not null }
+            && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, Recurso, accion);
+    }
+
+    private static IResult Invalido(string campo, string mensaje) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
+}

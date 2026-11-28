@@ -229,6 +229,81 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("unidad", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Documentos.Documento", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Confidencialidad")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("confidencialidad");
+
+                    b.Property<long?>("CreadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creado_por");
+
+                    b.Property<DateTimeOffset>("Fecha")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("huella_sha256");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("nombre");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<string>("ReferenciaObjeto")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("referencia_objeto");
+
+                    b.Property<long>("TamanoBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tamano_bytes");
+
+                    b.Property<long>("TipoDocumentalId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tipo_documental_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId", "PersonaId");
+
+                    b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.HasIndex("TipoDocumentalId", "InstitucionId");
+
+                    b.ToTable("documento", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_documento_confidencialidad", "confidencialidad IN ('normal', 'confidencial', 'reservado')");
+
+                            t.HasCheckConstraint("ck_documento_huella", "length(huella_sha256) = 64");
+
+                            t.HasCheckConstraint("ck_documento_tamano", "tamano_bytes >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Expediente.Antiguedad.PeriodoNoComputable", b =>
                 {
                     b.Property<long>("Id")
@@ -1249,6 +1324,29 @@ namespace Gente360.Infraestructura.Migraciones
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Padre");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Documentos.Documento", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Catalogos.TipoDocumental", null)
+                        .WithMany()
+                        .HasForeignKey("TipoDocumentalId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Expediente.Antiguedad.PeriodoNoComputable", b =>

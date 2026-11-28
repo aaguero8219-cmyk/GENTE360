@@ -1,4 +1,5 @@
 using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
@@ -33,6 +34,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ExperienciaLaboral> ExperienciasLaborales => Set<ExperienciaLaboral>();
     public DbSet<Idioma> Idiomas => Set<Idioma>();
     public DbSet<PeriodoNoComputable> PeriodosNoComputables => Set<PeriodoNoComputable>();
+    public DbSet<Documento> Documentos => Set<Documento>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -126,6 +128,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         });
         ConfigurarSimple<ClasePuesto>(mb, "clase_puesto");
         ConfigurarSimple<TipoDocumental>(mb, "tipo_documental");
+        // Clave alterna (id, institucion_id): permite la FK compuesta desde documento (las FK no respetan RLS).
+        mb.Entity<TipoDocumental>().HasAlternateKey(x => new { x.Id, x.InstitucionId });
     }
 
     private static void ConfigurarExpediente(ModelBuilder mb)
@@ -214,6 +218,39 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             // FK compuesta: la persona debe ser de la MISMA institucion (las FK no respetan RLS).
             e.HasOne<Persona>().WithMany()
                 .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+        });
+
+        mb.Entity<Documento>(e =>
+        {
+            e.ToTable("documento", t =>
+            {
+                t.HasCheckConstraint("ck_documento_confidencialidad", "confidencialidad IN ('normal', 'confidencial', 'reservado')");
+                t.HasCheckConstraint("ck_documento_huella", "length(huella_sha256) = 64");
+                t.HasCheckConstraint("ck_documento_tamano", "tamano_bytes >= 0");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.TipoDocumentalId).HasColumnName("tipo_documental_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(300);
+            e.Property(x => x.HuellaSha256).HasColumnName("huella_sha256").HasMaxLength(64);
+            e.Property(x => x.ReferenciaObjeto).HasColumnName("referencia_objeto").HasMaxLength(500);
+            e.Property(x => x.TamanoBytes).HasColumnName("tamano_bytes");
+            e.Property(x => x.Confidencialidad).HasColumnName("confidencialidad").HasMaxLength(20);
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            // FK compuestas: persona y tipo documental deben ser de la MISMA institucion.
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TipoDocumental>().WithMany()
+                .HasForeignKey(x => new { x.TipoDocumentalId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId });

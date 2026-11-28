@@ -43,11 +43,14 @@ public sealed class EsquemaPrueba(
 
 public sealed class FabricaApi(string cadenaApp) : WebApplicationFactory<Program>
 {
+    /// <summary>Carpeta temporal del almacen de objetos de las pruebas (fuera del repo).</summary>
+    public static readonly string RutaAlmacen = Path.Combine(Path.GetTempPath(), "gente360-pruebas-almacen");
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.ConfigureAppConfiguration((_, cfg) =>
-            cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Gente360"] = cadenaApp }));
+            cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Gente360"] = cadenaApp, ["Almacen:Ruta"] = RutaAlmacen }));
         builder.ConfigureTestServices(s =>
             s.AddAuthentication(EsquemaPrueba.Nombre)
                 .AddScheme<AuthenticationSchemeOptions, EsquemaPrueba>(EsquemaPrueba.Nombre, _ => { }));
