@@ -1,16 +1,23 @@
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Infraestructura.Seguridad;
 
-/// <summary>Solo inserta. La inmutabilidad la refuerza la BD (GRANT INSERT/SELECT, sin UPDATE/DELETE).</summary>
-public sealed class BitacoraServicio(Gente360DbContext db, IContextoInstitucion institucion, IContextoUsuario usuario)
+/// <summary>
+/// Solo inserta, en un DbContext corto PROPIO (no toca los cambios pendientes del llamador).
+/// La fabrica debe crear contextos con el interceptor de institucion (mismo IContextoInstitucion).
+/// La inmutabilidad la refuerza la BD (GRANT INSERT/SELECT, sin UPDATE/DELETE).
+/// </summary>
+public sealed class BitacoraServicio(
+    IDbContextFactory<Gente360DbContext> fabrica, IContextoInstitucion institucion, IContextoUsuario usuario)
     : IBitacoraServicio
 {
     public async Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior = null,
         CancellationToken ct = default)
     {
+        await using var db = await fabrica.CreateDbContextAsync(ct);
         db.Bitacora.Add(new Bitacora
         {
             InstitucionId = institucion.InstitucionId,

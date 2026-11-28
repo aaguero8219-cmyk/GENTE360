@@ -76,5 +76,8 @@ public class AutorizacionTests
         Assert.NotEqual("Secreta-123", hash);
         Assert.True(HashContrasena.Verificar("Secreta-123", hash));
         Assert.False(HashContrasena.Verificar("otra", hash));
+        Assert.False(HashContrasena.Verificar("x", null));
+        Assert.False(HashContrasena.Verificar("x", ""));
+        Assert.False(HashContrasena.Verificar("x", "no-es-un-hash"));
     }
 }

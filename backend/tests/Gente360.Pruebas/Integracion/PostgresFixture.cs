@@ -61,3 +61,9 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public async Task DisposeAsync() => await _pg.DisposeAsync();
 }
+
+/// <summary>Fabrica de contextos de app (con interceptor) para servicios que abren su propio contexto.</summary>
+public sealed class FabricaContextoPrueba(PostgresFixture bd, IContextoInstitucion ctx) : IDbContextFactory<Gente360DbContext>
+{
+    public Gente360DbContext CreateDbContext() => bd.CrearContextoApp(ctx);
+}

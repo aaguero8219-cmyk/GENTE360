@@ -29,7 +29,7 @@ public class BitacoraTests(PostgresFixture bd) : IClassFixture<PostgresFixture>
         var usuarioId = await CrearUsuario("bitacora@gente360.test");
         var ctx = new ContextoPrueba { InstitucionId = null };
         await using var db = bd.CrearContextoApp(ctx);
-        var servicio = new BitacoraServicio(db, ctx, new UsuarioActualPrueba { UsuarioId = usuarioId });
+        var servicio = new BitacoraServicio(new FabricaContextoPrueba(bd, ctx), ctx, new UsuarioActualPrueba { UsuarioId = usuarioId });
 
         await servicio.Registrar("crear", "usuario", "42", "{\"nombre\":\"antes\"}");
         await servicio.Registrar("login", "sesion", null);
@@ -55,10 +55,40 @@ public class BitacoraTests(PostgresFixture bd) : IClassFixture<PostgresFixture>
     public async Task Bitacora_respeta_aislamiento_por_institucion()
     {
         var ctxA = new ContextoPrueba { InstitucionId = 301 };
+        await new BitacoraServicio(new FabricaContextoPrueba(bd, ctxA), ctxA, new UsuarioActualPrueba())
+            .Registrar("accion-A", "x", "1");
+
+        // Control positivo: en contexto A la fila se lee de vuelta, con su institucion_id.
         await using (var dbA = bd.CrearContextoApp(ctxA))
-            await new BitacoraServicio(dbA, ctxA, new UsuarioActualPrueba()).Registrar("accion-A", "x", "1");
+        {
+            var fila = Assert.Single(await dbA.Bitacora.Where(b => b.Accion == "accion-A").ToListAsync());
+            Assert.Equal(301, fila.InstitucionId);
+        }
+
         var ctxB = new ContextoPrueba { InstitucionId = 302 };
         await using var dbB = bd.CrearContextoApp(ctxB);
-        Assert.DoesNotContain(await dbB.Bitacora.Select(b => b.Accion).ToListAsync(), a => a == "accion-A");
+        Assert.Empty(await dbB.Bitacora.Where(b => b.Accion == "accion-A").ToListAsync());
+
+        var ctxPlataforma = new ContextoPrueba { InstitucionId = null };
+        await using var dbP = bd.CrearContextoApp(ctxPlataforma);
+        Assert.Empty(await dbP.Bitacora.Where(b => b.Accion == "accion-A").ToListAsync());
+    }
+
+    [Fact]
+    public async Task Registrar_no_confirma_los_cambios_pendientes_del_llamador()
+    {
+        var ctx = new ContextoPrueba { InstitucionId = null };
+        await using var dbLlamador = bd.CrearContextoApp(ctx);
+        var correo = $"pendiente-{Guid.NewGuid():N}@gente360.test";
+        var pendiente = new Usuario { Correo = correo, ContrasenaHash = "h" };
+        dbLlamador.Usuarios.Add(pendiente);
+
+        await new BitacoraServicio(new FabricaContextoPrueba(bd, ctx), ctx, new UsuarioActualPrueba())
+            .Registrar("auditar-medio-uow", "usuario", null);
+
+        Assert.Equal(EntityState.Added, dbLlamador.Entry(pendiente).State);
+        await using var otro = bd.CrearContextoApp(ctx);
+        Assert.False(await otro.Usuarios.AnyAsync(u => u.Correo == correo));
+        Assert.True(await otro.Bitacora.AnyAsync(b => b.Accion == "auditar-medio-uow" && b.InstitucionId == null));
     }
 }
