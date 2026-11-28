@@ -431,7 +431,7 @@ body.oscuro{
   --color-texto:#eaf0fb;--color-texto-suave:#bcc9e3;--color-texto-tenue:#90a1c4;--color-icono:#7d8fb5;
   --color-accion-suave:#17254a;
   --ok-fondo:#10281f;--ok-borde:#1d4536;--aviso-fondo:#2a1f0c;--aviso-borde:#4a3a17;
-  --error-fondo:#2a1414;--error-borde:#4d2626;--info-fondo:#14214400;
+  --error-fondo:#2a1414;--error-borde:#4d2626;--info-fondo:#14214400; /* igual que is.css del prototipo: alpha 00 */ /* igual que is.css del prototipo: alpha 00 (transparente); .b-in lo sobreescribe abajo */
   --sombra-tarjeta:0 1px 2px rgba(0,0,0,.3),0 12px 32px -20px rgba(0,0,0,.6);
   --sombra-flotante:0 10px 30px rgba(0,0,0,.5);
 }

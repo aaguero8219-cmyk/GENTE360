@@ -33,7 +33,7 @@ export class ShellComponent {
       { t: 'Inicio', i: 'inicio', ruta: '/inicio' },
       { t: 'Mi bandeja', i: 'flujo', ruta: '/bandeja' },
     ] },
-    { g: 'Gestión Humana', items: [
+    { g: 'Gesti\u00f3n Humana', items: [
       { t: 'Personas', i: 'personas', ruta: '/personas' },
       { t: 'Expediente 360', i: 'exp', ruta: '/expediente' },
       { t: 'Documentos', i: 'doc', ruta: '/documentos' },
@@ -44,9 +44,9 @@ export class ShellComponent {
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente' },
     ] },
-    { g: 'Administración', items: [
-      { t: 'Parametrización', i: 'param', ruta: '/parametrizacion' },
-      { t: 'Seguridad y bitácora', i: 'seg', ruta: '/seguridad' },
+    { g: 'Administraci\u00f3n', items: [
+      { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion' },
+      { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad' },
     ] },
   ];
 

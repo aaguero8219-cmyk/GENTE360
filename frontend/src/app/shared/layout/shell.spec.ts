@@ -3,6 +3,12 @@ import { provideRouter } from '@angular/router';
 import { ShellComponent } from './shell';
 
 describe('ShellComponent', () => {
+  const matchMediaOriginal = window.matchMedia;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: matchMediaOriginal });
+    document.body.className = '';
+  });
   let fixture: ComponentFixture<ShellComponent>;
   let el: HTMLElement;
 

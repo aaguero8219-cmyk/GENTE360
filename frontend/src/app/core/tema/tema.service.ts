@@ -54,7 +54,14 @@ export class TemaService {
   private leer(): Prefs {
     try {
       const crudo = localStorage.getItem(CLAVE_PREFS);
-      return { ...POR_DEFECTO, ...(crudo ? JSON.parse(crudo) : {}) };
+      const guardado = (crudo ? JSON.parse(crudo) : {}) as Record<string, unknown>;
+      const prefs: Prefs = { ...POR_DEFECTO };
+      // lista blanca: solo valores conocidos llegan a classList
+      for (const g of Object.keys(CLASES) as (keyof Prefs)[]) {
+        const v = guardado?.[g];
+        if (typeof v === 'string' && CLASES[g].includes(v)) (prefs[g] as string) = v;
+      }
+      return prefs;
     } catch {
       return { ...POR_DEFECTO };
     }

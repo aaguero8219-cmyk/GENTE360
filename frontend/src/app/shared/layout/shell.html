@@ -59,10 +59,10 @@
 
 <div class="side-ov" (click)="toggleMenu(false)"></div>
 
-<button type="button" class="tema-fab" title="Personalizar tema" aria-label="Personalizar tema" (click)="panelAbierto.set(!panelAbierto())">
+<button type="button" class="tema-fab" title="Personalizar tema" aria-label="Personalizar tema" aria-controls="temaPanel" [attr.aria-expanded]="panelAbierto()" (click)="panelAbierto.set(!panelAbierto())">
   <g360-icono nombre="tema" />
 </button>
-<div class="tema-panel" [class.open]="panelAbierto()" id="temaPanel">
+<div class="tema-panel" [class.open]="panelAbierto()" id="temaPanel" role="dialog" aria-label="Personalizar tema">
   <h4><g360-icono nombre="tema" /> Personalizar</h4>
   <div class="tp-sec">Color de marca</div>
   <div class="tp-sw" id="tpColor">

@@ -1,3 +1,4 @@
+import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TemaService } from './tema.service';
 
@@ -46,5 +47,24 @@ describe('TemaService', () => {
     expect(() => svc.setModo('oscuro')).not.toThrow();
     expect(document.body.classList.contains('oscuro')).toBe(true);
     vi.restoreAllMocks();
+  });
+
+  it('ignora valores manipulados de g360-prefs (lista blanca)', () => {
+    localStorage.setItem(CLAVE, JSON.stringify({ marca: 'tema uva', modo: 'x y', densidad: 5, radio: 'r-recto' }));
+    const svc = TestBed.inject(TemaService);
+    expect(svc.marca()).toBe('');
+    expect(svc.modo()).toBe('');
+    expect(svc.densidad()).toBe('');
+    expect(svc.radio()).toBe('r-recto');
+    expect(() => svc.aplicar()).not.toThrow();
+  });
+
+  it('app.config aplica el tema guardado al arrancar (antes del shell)', async () => {
+    localStorage.setItem(CLAVE, JSON.stringify({ modo: 'oscuro' }));
+    const { appConfig } = await import('../../app.config');
+    TestBed.configureTestingModule({ providers: appConfig.providers });
+    TestBed.inject(TemaService);
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+    expect(document.body.classList.contains('oscuro')).toBe(true);
   });
 });
