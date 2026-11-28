@@ -1,0 +1,168 @@
+using System.Net;
+using System.Net.Http.Json;
+using UnidadEntidad = Gente360.Dominio.Catalogos.Unidad;
+using Gente360.Dominio.Instituciones;
+using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gente360.Pruebas.Integracion;
+
+/// <summary>Siembra de apoyo con el contexto ADMIN (superusuario, sin RLS).</summary>
+public sealed class DatosTenant(PostgresFixture pg)
+{
+    public Gente360DbContext Admin() =>
+        new(new DbContextOptionsBuilder<Gente360DbContext>().UseNpgsql(pg.CadenaAdmin).Options);
+
+    public async Task<long> Institucion(string codigo)
+    {
+        await using var db = Admin();
+        var i = await db.Instituciones.FirstOrDefaultAsync(x => x.Codigo == codigo);
+        if (i is null)
+        {
+            i = new Institucion { Codigo = codigo, Nombre = codigo, Tipo = TipoInstitucion.Publico, PaqueteNormativo = "x" };
+            db.Instituciones.Add(i);
+            await db.SaveChangesAsync();
+        }
+        return i.Id;
+    }
+
+    /// <summary>Crea un usuario con un rol (admin o con permisos concretos). Devuelve su id.</summary>
+    public async Task<long> Usuario(long institucionId, string correo, bool admin = false, params (string Recurso, string Accion)[] permisos)
+    {
+        await using var db = Admin();
+        var rol = new Rol { InstitucionId = institucionId, Nombre = "r-" + Guid.NewGuid().ToString("N"), EsAdmin = admin };
+        db.Roles.Add(rol);
+        var u = new Usuario { InstitucionId = institucionId, Correo = correo, Nombre = correo, ContrasenaHash = "x" };
+        db.Usuarios.Add(u);
+        await db.SaveChangesAsync();
+        db.UsuarioRoles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = rol.Id, InstitucionId = institucionId });
+        foreach (var (recurso, accion) in permisos)
+        {
+            var p = await db.Permisos.SingleAsync(x => x.Recurso == recurso && x.Accion == accion);
+            db.RolPermisos.Add(new RolPermiso { RolId = rol.Id, PermisoId = p.Id, InstitucionId = institucionId });
+        }
+        await db.SaveChangesAsync();
+        return u.Id;
+    }
+
+    public HttpClient Cliente(long usuarioId, long institucionId)
+    {
+        var c = new FabricaApi(pg.CadenaApp).CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", usuarioId.ToString());
+        c.DefaultRequestHeaders.Add("X-Institucion", institucionId.ToString());
+        return c;
+    }
+}
+
+public class CatalogosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
+{
+    private record UnidadDto(long Id, string Codigo, string Nombre, long? PadreId);
+    private record Alta(string Codigo, string Nombre, long? PadreId);
+
+    private static async Task<long> CrearUnidad(HttpClient c, string codigo, long? padre = null)
+    {
+        var r = await c.PostAsJsonAsync("/catalogos/unidades", new Alta(codigo, "Unidad " + codigo, padre));
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await r.Content.ReadFromJsonAsync<UnidadDto>())!.Id;
+    }
+
+    [Fact]
+    public async Task Unidad_jerarquica_lista_descendientes()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-jer");
+        var u = await datos.Usuario(inst, "ed@jer.test", permisos: ("catalogos", "editar"));
+        var c = datos.Cliente(u, inst);
+
+        var raiz = await CrearUnidad(c, "R");
+        var hijo = await CrearUnidad(c, "H", raiz);
+        var nieto = await CrearUnidad(c, "N", hijo);
+        var otraRaiz = await CrearUnidad(c, "R2");
+        var hermano = await CrearUnidad(c, "H2", otraRaiz);
+
+        var desc = await c.GetFromJsonAsync<List<UnidadDto>>($"/catalogos/unidades/{raiz}/descendientes");
+
+        Assert.Equal(new[] { hijo, nieto }.Order(), desc!.Select(d => d.Id).Order());
+        Assert.DoesNotContain(desc, d => d.Id == hermano || d.Id == raiz);
+    }
+
+    [Fact]
+    public void Unidad_Descendientes_recorre_el_arbol_sin_ciclarse()
+    {
+        var a = new UnidadEntidad { Id = 1, Nombre = "a" };
+        var b = new UnidadEntidad { Id = 2, Nombre = "b", PadreId = 1 };
+        var c = new UnidadEntidad { Id = 3, Nombre = "c", PadreId = 2 };
+        a.Hijos.Add(b); b.Hijos.Add(c); c.Hijos.Add(a); // ciclo corrupto: no debe colgarse
+
+        Assert.Equal(new long[] { 2, 3 }.Order(), a.Descendientes().Select(x => x.Id).Order());
+    }
+
+    [Fact]
+    public async Task Unidad_no_puede_ser_su_propio_ancestro()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-ciclo");
+        var u = await datos.Usuario(inst, "ed@ciclo.test", permisos: ("catalogos", "editar"));
+        var c = datos.Cliente(u, inst);
+        var raiz = await CrearUnidad(c, "R");
+        var hijo = await CrearUnidad(c, "H", raiz);
+
+        var r = await c.PutAsJsonAsync($"/catalogos/unidades/{raiz}", new Alta("R", "R", hijo));
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Catalogo_requiere_permiso()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-permiso");
+        var sin = await datos.Usuario(inst, "sin@permiso.test", permisos: ("personas", "ver"));
+        var con = await datos.Usuario(inst, "con@permiso.test", permisos: ("catalogos", "editar"));
+
+        var denegado = await datos.Cliente(sin, inst)
+            .PostAsJsonAsync("/catalogos/clases-puesto", new { codigo = "P1", nombre = "Profesional 1" });
+        var permitido = await datos.Cliente(con, inst)
+            .PostAsJsonAsync("/catalogos/clases-puesto", new { codigo = "P1", nombre = "Profesional 1" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, denegado.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, permitido.StatusCode);
+    }
+
+    [Fact]
+    public async Task Catalogo_por_institucion_no_se_ve_entre_instituciones()
+    {
+        var datos = new DatosTenant(pg);
+        var a = await datos.Institucion("cat-a");
+        var b = await datos.Institucion("cat-b");
+        var ua = await datos.Usuario(a, "ed@a.test", permisos: ("catalogos", "editar"));
+        var ub = await datos.Usuario(b, "ed@b.test", permisos: ("catalogos", "editar"));
+        var ca = datos.Cliente(ua, a);
+        var cb = datos.Cliente(ub, b);
+        var idA = await CrearUnidad(ca, "SOLO-A");
+
+        var listaB = await cb.GetFromJsonAsync<List<UnidadDto>>("/catalogos/unidades");
+        var directo = await cb.GetAsync($"/catalogos/unidades/{idA}");
+        var hijoCruzado = await cb.PostAsJsonAsync("/catalogos/unidades", new Alta("X", "X", idA));
+
+        Assert.DoesNotContain(listaB!, x => x.Id == idA);
+        Assert.Equal(HttpStatusCode.NotFound, directo.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, hijoCruzado.StatusCode);
+    }
+
+    [Fact]
+    public async Task Catalogos_globales_son_de_solo_lectura_para_la_app()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-glob");
+        var u = await datos.Usuario(inst, "ed@glob.test", admin: true);
+        var c = datos.Cliente(u, inst);
+
+        var paises = await c.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/catalogos/paises");
+        var escribir = await c.PostAsJsonAsync("/catalogos/paises", new { codigo = "ZZ", nombre = "Zz" });
+
+        Assert.Contains(paises!, p => p.GetProperty("codigo").GetString() == "CR");
+        Assert.True(escribir.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed);
+    }
+}

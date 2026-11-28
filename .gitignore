@@ -29,3 +29,6 @@ frontend/dist/
 # SO / editor
 Thumbs.db
 .DS_Store
+
+# Credenciales de siembra DEV (generadas por el sembrador)
+database/seed/credenciales-dev.local.txt

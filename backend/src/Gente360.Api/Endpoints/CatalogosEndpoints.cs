@@ -1,0 +1,162 @@
+using Gente360.Api.Seguridad;
+using Gente360.Dominio.Catalogos;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Gente360.Api.Endpoints;
+
+public static class CatalogosEndpoints
+{
+    public const string Recurso = "catalogos";
+    public const string Accion = "editar";
+
+    public sealed record UnidadAlta(string? Codigo, string? Nombre, long? PadreId, long? JefaturaPersonaId, bool? Activo);
+    public sealed record UnidadDto(long Id, string Codigo, string Nombre, long? PadreId, long? JefaturaPersonaId, bool Activo);
+    public sealed record SimpleAlta(string? Codigo, string? Nombre, bool? Activo);
+    public sealed record SimpleDto(long Id, string Codigo, string Nombre, bool Activo);
+
+    public static void MapCatalogos(this IEndpointRouteBuilder app)
+    {
+        // Lectura: cualquier usuario autenticado. Escritura: permiso catalogos.editar dentro de una institucion.
+        var g = app.MapGroup("/catalogos").RequireAuthorization().RequierePermisoEscritura(Recurso, Accion);
+
+        MapUnidades(g.MapGroup("/unidades"));
+        MapSimple<ClasePuesto>(g.MapGroup("/clases-puesto"), "/catalogos/clases-puesto");
+        MapSimple<TipoDocumental>(g.MapGroup("/tipos-documentales"), "/catalogos/tipos-documentales");
+
+        // Catalogos GLOBALES: solo lectura (la BD ni siquiera concede escritura al rol de la app).
+        g.MapGet("/paises", async (Gente360DbContext db, CancellationToken ct) =>
+            Results.Ok(await db.Paises.AsNoTracking().OrderBy(x => x.Nombre)
+                .Select(x => new { x.Id, x.Codigo, x.Nombre }).ToListAsync(ct)));
+        g.MapGet("/niveles-academicos", async (Gente360DbContext db, CancellationToken ct) =>
+            Results.Ok(await db.NivelesAcademicos.AsNoTracking().OrderBy(x => x.Orden)
+                .Select(x => new { x.Id, x.Nombre, x.Orden }).ToListAsync(ct)));
+        g.MapGet("/instituciones-educativas", async (Gente360DbContext db, CancellationToken ct) =>
+            Results.Ok(await db.InstitucionesEducativas.AsNoTracking().OrderBy(x => x.Nombre)
+                .Select(x => new { x.Id, x.Nombre, x.PaisCodigo }).ToListAsync(ct)));
+    }
+
+    private static void MapUnidades(RouteGroupBuilder g)
+    {
+        g.MapGet("/", async (Gente360DbContext db, CancellationToken ct) =>
+            Results.Ok((await db.Unidades.AsNoTracking().OrderBy(u => u.Codigo).ToListAsync(ct)).Select(Dto)));
+
+        g.MapGet("/{id:long}", async (long id, Gente360DbContext db, CancellationToken ct) =>
+            await db.Unidades.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id, ct) is { } u
+                ? Results.Ok(Dto(u)) : Results.NotFound());
+
+        g.MapGet("/{id:long}/descendientes", async (long id, ICatalogoRepositorio repo, CancellationToken ct) =>
+            await repo.DescendientesAsync(id, ct) is { } d
+                ? Results.Ok(d.OrderBy(x => x.Codigo).Select(Dto))
+                : Results.NotFound());
+
+        g.MapPost("/", async (UnidadAlta a, Gente360DbContext db, ContextoInstitucionPeticion ctx,
+            ICatalogoRepositorio repo, CancellationToken ct) =>
+        {
+            if (Validar(a.Codigo, a.Nombre) is { } err) return err;
+            if (await repo.ValidarPadreAsync(null, a.PadreId, ct) is { } e2) return Invalido("padreId", e2);
+            var u = new Unidad
+            {
+                InstitucionId = ctx.InstitucionId!.Value, Codigo = a.Codigo!.Trim(), Nombre = a.Nombre!.Trim(),
+                PadreId = a.PadreId, JefaturaPersonaId = a.JefaturaPersonaId, Activo = a.Activo ?? true,
+            };
+            db.Unidades.Add(u);
+            return await Guardar(db, ct, () => Results.Created($"/catalogos/unidades/{u.Id}", Dto(u)));
+        });
+
+        g.MapPut("/{id:long}", async (long id, UnidadAlta a, Gente360DbContext db,
+            ICatalogoRepositorio repo, CancellationToken ct) =>
+        {
+            if (Validar(a.Codigo, a.Nombre) is { } err) return err;
+            var u = await db.Unidades.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (u is null) return Results.NotFound();
+            if (await repo.ValidarPadreAsync(id, a.PadreId, ct) is { } e2) return Invalido("padreId", e2);
+            u.Codigo = a.Codigo!.Trim(); u.Nombre = a.Nombre!.Trim();
+            u.PadreId = a.PadreId; u.JefaturaPersonaId = a.JefaturaPersonaId; u.Activo = a.Activo ?? u.Activo;
+            return await Guardar(db, ct, () => Results.Ok(Dto(u)));
+        });
+
+        // Baja logica: el catalogo se referencia desde datos historicos.
+        g.MapDelete("/{id:long}", async (long id, Gente360DbContext db, CancellationToken ct) =>
+        {
+            var u = await db.Unidades.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (u is null) return Results.NotFound();
+            u.Activo = false;
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+    }
+
+    private static void MapSimple<T>(RouteGroupBuilder g, string ruta) where T : class, ICatalogoSimple, new()
+    {
+        g.MapGet("/", async (Gente360DbContext db, CancellationToken ct) =>
+            Results.Ok((await db.Set<T>().AsNoTracking().OrderBy(x => x.Codigo).ToListAsync(ct)).Select(Dto)));
+
+        g.MapGet("/{id:long}", async (long id, Gente360DbContext db, CancellationToken ct) =>
+            await db.Set<T>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) is { } x
+                ? Results.Ok(Dto(x)) : Results.NotFound());
+
+        g.MapPost("/", async (SimpleAlta a, Gente360DbContext db, ContextoInstitucionPeticion ctx, CancellationToken ct) =>
+        {
+            if (Validar(a.Codigo, a.Nombre) is { } err) return err;
+            var x = new T
+            {
+                InstitucionId = ctx.InstitucionId!.Value, Codigo = a.Codigo!.Trim(),
+                Nombre = a.Nombre!.Trim(), Activo = a.Activo ?? true,
+            };
+            db.Set<T>().Add(x);
+            return await Guardar(db, ct, () => Results.Created($"{ruta}/{x.Id}", Dto(x)));
+        });
+
+        g.MapPut("/{id:long}", async (long id, SimpleAlta a, Gente360DbContext db, CancellationToken ct) =>
+        {
+            if (Validar(a.Codigo, a.Nombre) is { } err) return err;
+            var x = await db.Set<T>().FirstOrDefaultAsync(y => y.Id == id, ct);
+            if (x is null) return Results.NotFound();
+            x.Codigo = a.Codigo!.Trim(); x.Nombre = a.Nombre!.Trim(); x.Activo = a.Activo ?? x.Activo;
+            return await Guardar(db, ct, () => Results.Ok(Dto(x)));
+        });
+
+        g.MapDelete("/{id:long}", async (long id, Gente360DbContext db, CancellationToken ct) =>
+        {
+            var x = await db.Set<T>().FirstOrDefaultAsync(y => y.Id == id, ct);
+            if (x is null) return Results.NotFound();
+            x.Activo = false;
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+    }
+
+    private static UnidadDto Dto(Unidad u) => new(u.Id, u.Codigo, u.Nombre, u.PadreId, u.JefaturaPersonaId, u.Activo);
+    private static SimpleDto Dto(ICatalogoSimple x) => new(x.Id, x.Codigo, x.Nombre, x.Activo);
+
+    private static IResult Invalido(string campo, string mensaje) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
+
+    private static IResult? Validar(string? codigo, string? nombre)
+    {
+        if (string.IsNullOrWhiteSpace(codigo) || codigo.Trim().Length > 50)
+            return Invalido("codigo", "El c\u00f3digo es obligatorio (m\u00e1ximo 50 caracteres).");
+        if (string.IsNullOrWhiteSpace(nombre) || nombre.Trim().Length > 200)
+            return Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 200 caracteres).");
+        return null;
+    }
+
+    private static async Task<IResult> Guardar(Gente360DbContext db, CancellationToken ct, Func<IResult> ok)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return ok();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return Results.Conflict(new { error = "Ya existe un registro con ese c\u00f3digo." });
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            return Invalido("padreId", "La unidad padre no es v\u00e1lida para esta instituci\u00f3n.");
+        }
+    }
+}

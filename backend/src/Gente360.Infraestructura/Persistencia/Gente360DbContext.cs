@@ -1,3 +1,4 @@
+using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,12 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<UsuarioRol> UsuarioRoles => Set<UsuarioRol>();
     public DbSet<RolPermiso> RolPermisos => Set<RolPermiso>();
     public DbSet<Bitacora> Bitacora => Set<Bitacora>();
+    public DbSet<Pais> Paises => Set<Pais>();
+    public DbSet<NivelAcademico> NivelesAcademicos => Set<NivelAcademico>();
+    public DbSet<InstitucionEducativa> InstitucionesEducativas => Set<InstitucionEducativa>();
+    public DbSet<Unidad> Unidades => Set<Unidad>();
+    public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
+    public DbSet<TipoDocumental> TiposDocumentales => Set<TipoDocumental>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -44,7 +51,78 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         });
 
         ConfigurarSeguridad(modelBuilder);
+        ConfigurarCatalogos(modelBuilder);
     }
+
+    private static void ConfigurarCatalogos(ModelBuilder mb)
+    {
+        // --- Catalogos GLOBALES: sin institucion_id y sin RLS; la app solo lee (se siembran como admin). ---
+        mb.Entity<Pais>(e =>
+        {
+            e.ToTable("pais");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(10);
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.HasIndex(x => x.Codigo).IsUnique();
+        });
+        mb.Entity<NivelAcademico>(e =>
+        {
+            e.ToTable("nivel_academico");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.HasIndex(x => x.Nombre).IsUnique();
+        });
+        mb.Entity<InstitucionEducativa>(e =>
+        {
+            e.ToTable("institucion_educativa");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.PaisCodigo).HasColumnName("pais_codigo").HasMaxLength(10);
+            e.HasIndex(x => x.Nombre).IsUnique();
+        });
+
+        // --- Catalogos POR INSTITUCION: institucion_id + RLS (ver migracion). ---
+        mb.Entity<Unidad>(e =>
+        {
+            e.ToTable("unidad");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.PadreId).HasColumnName("padre_id");
+            e.Property(x => x.JefaturaPersonaId).HasColumnName("jefatura_persona_id"); // sin FK hasta T7 (persona)
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: el padre debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne(x => x.Padre).WithMany(x => x.Hijos)
+                .HasForeignKey(x => new { x.PadreId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique();
+        });
+        ConfigurarSimple<ClasePuesto>(mb, "clase_puesto");
+        ConfigurarSimple<TipoDocumental>(mb, "tipo_documental");
+    }
+
+    private static void ConfigurarSimple<T>(ModelBuilder mb, string tabla) where T : class, ICatalogoSimple =>
+        mb.Entity<T>(e =>
+        {
+            e.ToTable(tabla);
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique();
+        });
 
     private static void ConfigurarSeguridad(ModelBuilder mb)
     {

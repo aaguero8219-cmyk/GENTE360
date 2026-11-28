@@ -2,10 +2,13 @@ using System.Threading.RateLimiting;
 using Gente360.Api.Endpoints;
 using Gente360.Api.Middleware;
 using Gente360.Api.Seguridad;
+using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Catalogos;
 using Gente360.Infraestructura.Instituciones;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Semilla;
 using Gente360.Infraestructura.Seguridad;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
@@ -13,6 +16,19 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Modo semilla: `dotnet run -- --sembrar` carga catalogos base, la institucion demo y los admins DEV, y termina.
+// Usa la cadena ADMIN (ConnectionStrings:Gente360Admin, via user-secrets o variable de entorno; nunca en el repo).
+if (args.Contains("--sembrar"))
+{
+    var admin = builder.Configuration.GetConnectionString("Gente360Admin")
+        ?? throw new InvalidOperationException("Falta ConnectionStrings:Gente360Admin.");
+    var ruta = builder.Configuration["Semilla:RutaCredenciales"]
+        ?? Path.Combine(Directory.GetCurrentDirectory(), "database", "seed", "credenciales-dev.local.txt");
+    var creados = await Sembrador.EjecutarAsync(admin, ruta);
+    Console.WriteLine($"Semilla aplicada. Usuarios creados: {creados}." + (creados > 0 ? $" Credenciales DEV en: {ruta}" : ""));
+    return;
+}
 
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false)));
@@ -32,6 +48,7 @@ void ConfigurarDb(IServiceProvider sp, DbContextOptionsBuilder opciones) =>
 builder.Services.AddDbContextFactory<Gente360DbContext>(ConfigurarDb, ServiceLifetime.Scoped);
 builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
+builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 
 // Seguridad: actor, bitacora, autorizacion, SoD y emision de JWT.
 builder.Services.AddHttpContextAccessor();
@@ -103,6 +120,8 @@ app.UseAuthorization();
 app.MapGet("/salud", () => Results.Ok(new { estado = "ok" }));
 app.MapAutenticacion();
 app.MapInstituciones();
+app.MapCatalogos();
+app.MapParametrizacion();
 
 app.Run();
 
