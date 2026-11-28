@@ -21,6 +21,53 @@ namespace Gente360.Infraestructura.Migraciones
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Gente360.Dominio.Instituciones.Institucion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("MarcaJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("marca");
+
+                    b.Property<string>("ModulosJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("modulos");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("PaqueteNormativo")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("paquete_normativo");
+
+                    b.Property<string>("TerminologiaJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("terminologia");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("institucion", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Infraestructura.Persistencia.InstitucionDemoRls", b =>
                 {
                     b.Property<long>("Id")
