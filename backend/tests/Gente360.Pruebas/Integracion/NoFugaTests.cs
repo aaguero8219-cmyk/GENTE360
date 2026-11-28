@@ -91,6 +91,28 @@ public sealed class DatosDosInstituciones
             fechaInicio = "2010-01-01", fechaFin = "2014-01-01", descripcion = "Desarrollo", constancia = "CONST-" + marca,
         });
 
+        // grado academico e idioma (catalogos globales de nivel/institucion educativa/pais)
+        long nivel, ieduc, pais;
+        await using (var adm = datos.Admin())
+        {
+            nivel = await adm.NivelesAcademicos.Select(x => x.Id).FirstAsync();
+            ieduc = await adm.InstitucionesEducativas.Select(x => x.Id).FirstAsync();
+            pais = await adm.Paises.Select(x => x.Id).FirstAsync();
+        }
+        await Crear($"/personas/{persona}/atestados/grados", new
+        {
+            nivelAcademicoId = nivel, institucionEducativaId = ieduc, paisId = pais, carrera = "Carrera" + marca, enfasis = "Redes",
+            titulo = "Titulo" + marca, fechaObtencion = "2015-12-01", numeroTituloRegistro = "REG-" + marca,
+            reconocimientoEquiparacion = "RE-9", incorporacionColegio = "CPIC",
+        });
+        await Crear($"/personas/{persona}/atestados/idiomas", new
+        {
+            nombre = "Idioma" + marca, nivel = "B2", colegio = "Colegio", numeroCarne = "T-1", estadoColegiatura = "Activo",
+            fechaVencimientoColegiatura = "2030-01-01",
+        });
+        // un usuario con permiso concreto puebla rol_permiso
+        await datos.Usuario(inst, $"lector@{codigo}.test", permisos: ("personas", "ver"));
+
         // documento (archivo fisico fuera de la base)
         var f = new MultipartFormDataContent();
         var parte = new ByteArrayContent(Encoding.UTF8.GetBytes("%PDF-1.4 " + marca));
@@ -103,7 +125,7 @@ public sealed class DatosDosInstituciones
         var doc = (await rd.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
 
         // parametrizacion (marca, terminologia, modulos)
-        Assert.Equal(HttpStatusCode.NoContent.GetHashCode() is 204 ? await CodigoPut(c, "/parametrizacion/marca", $"{{\"nombre\":\"{marca}\"}}") : 0, await CodigoPut(c, "/parametrizacion/marca", $"{{\"nombre\":\"{marca}\"}}"));
+        await CodigoPut(c, "/parametrizacion/marca", $"{{\"nombre\":\"{marca}\"}}");
         Assert.True((await c.PutAsJsonAsync("/parametrizacion/terminologia", JsonDocument.Parse($"{{\"persona\":\"{marca}\"}}").RootElement)).IsSuccessStatusCode);
         Assert.True((await c.PutAsJsonAsync("/parametrizacion/modulos", JsonDocument.Parse($"[\"{marca}\"]").RootElement)).IsSuccessStatusCode);
 
@@ -131,11 +153,6 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     private static void SinMarca(string cuerpo, string marcaAjena, string donde) =>
         Assert.False(cuerpo.Contains(marcaAjena, StringComparison.OrdinalIgnoreCase), $"FUGA en {donde}: aparece {marcaAjena}");
 
-    private static void Aislado(InstitucionSembrada yo, InstitucionSembrada otra)
-    {
-        _ = yo; _ = otra;
-    }
-
     [Fact]
     public async Task Ninguna_institucion_ve_datos_de_la_otra_en_ninguna_lectura()
     {
@@ -158,9 +175,20 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Contains(yo.Marca, await Cuerpo(c, "/parametrizacion/marca", HttpStatusCode.OK));
 
         // listados: nunca incluyen filas de la otra institucion
+        // endpoints que DEBEN contener la marca propia (control positivo: no pasan en vacio)
+        var conMarcaPropia = new HashSet<string>
+        {
+            "/personas", "/personas?tamano=100", $"/personas?q={yo.Marca}", "/personas?q=Nombre",
+            "/catalogos/unidades", "/catalogos/clases-puesto", "/catalogos/tipos-documentales",
+            "/parametrizacion/marca", "/parametrizacion/terminologia", "/parametrizacion/modulos",
+            $"/personas/{yo.Persona}/nombramientos", $"/personas/{yo.Persona}/nombramientos/vigente",
+            $"/personas/{yo.Persona}/atestados", $"/personas/{yo.Persona}/documentos",
+            $"/personas/{yo.Persona}/expediente", $"/personas/{yo.Persona}/linea-tiempo",
+            $"/personas/{yo.PersonaCesada}/expediente", $"/personas/{yo.PersonaCesada}/linea-tiempo",
+        };
         foreach (var url in new[]
         {
-            "/personas", "/personas?tamano=100", $"/personas?q={ajena}", "/personas?q=Nombre", "/personas?estado=Activo", "/personas?estado=Pasivo",
+            "/personas", "/personas?tamano=100", $"/personas?q={ajena}", $"/personas?q={yo.Marca}", "/personas?q=Nombre", "/personas?estado=Activo", "/personas?estado=Pasivo",
             $"/personas?unidadId={otra.Unidad}",
             "/catalogos/unidades", "/catalogos/clases-puesto", "/catalogos/tipos-documentales",
             "/catalogos/paises", "/catalogos/niveles-academicos", "/catalogos/instituciones-educativas",
@@ -171,7 +199,15 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             $"/personas/{yo.Persona}/expediente", $"/personas/{yo.Persona}/linea-tiempo", $"/personas/{yo.Persona}/antiguedad",
             $"/personas/{yo.PersonaCesada}/expediente", $"/personas/{yo.PersonaCesada}/linea-tiempo",
         })
-            SinMarca(await Cuerpo(c, url), ajena, url);
+        {
+            var cuerpo = await Cuerpo(c, url, HttpStatusCode.OK);
+            SinMarca(cuerpo, ajena, url);
+            SinMarca(cuerpo, $"\"institucionId\":{otra.Id}", url + " (id numerico)");
+            if (conMarcaPropia.Contains(url)) Assert.Contains(yo.Marca, cuerpo);
+        }
+
+        // buscar lo propio por marca SI devuelve a la persona
+        Assert.Contains(yo.Persona.ToString(), await Cuerpo(c, $"/personas?q={yo.Marca}", HttpStatusCode.OK));
 
         // GET de un recurso concreto de la otra institucion: 404 (o 403), jamas el dato
         var recursosAjenos = new[]
@@ -222,6 +258,9 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     /// Simula un endpoint que OLVIDO el filtro explicito de institucion: consulta directa con el rol gente360_app
     /// fijando app.institucion_id = A. La RLS por si sola debe impedir ver filas de B en TODA tabla con institucion_id.
     /// </summary>
+    /// <summary>Tablas con institucion_id que la siembra de esta suite NO puebla: el barrido RLS no las prueba (vacuas).</summary>
+    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable"];
+
     [Fact]
     public async Task Rls_por_si_sola_impide_ver_filas_de_otra_institucion_sin_filtro_de_aplicacion()
     {
@@ -244,7 +283,23 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Contains("nombramiento", tablas);
         Assert.Contains("documento", tablas);
 
-        // control: con admin (sin RLS) las filas de B existen en las tablas sembradas
+        // RLS habilitada y FORZADA a nivel de tabla: si no, el barrido daria 0 filas de forma trivial
+        var sinRls = new List<string>();
+        await using (var admin = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await admin.OpenAsync();
+            foreach (var t in tablas)
+            {
+                await using var q = new NpgsqlCommand("SELECT relrowsecurity FROM pg_class WHERE oid = (quote_ident('public') || '.' || quote_ident(@t))::regclass", admin);
+                q.Parameters.AddWithValue("t", t);
+                if (!(bool)(await q.ExecuteScalarAsync())!) sinRls.Add(t);
+            }
+        }
+        Assert.True(sinRls.Count == 0, "Tablas con institucion_id SIN RLS habilitada: " + string.Join(", ", sinRls));
+
+        // control: con admin (sin RLS) cada tabla barrida debe tener filas de AMBAS instituciones; si no, el "0 filas" seria vacuo.
+        // Las tablas que la siembra no puebla se listan explicitamente (no probadas por este barrido).
+        var vacuas = new List<string>();
         async Task<long> Contar(NpgsqlConnection cn, string tabla, long inst)
         {
             await using var cmd = new NpgsqlCommand($"SELECT count(*) FROM \"{tabla}\" WHERE institucion_id = @i", cn);
@@ -254,9 +309,11 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         await using (var admin = new NpgsqlConnection(pg.CadenaAdmin))
         {
             await admin.OpenAsync();
-            foreach (var t in new[] { "persona", "nombramiento", "documento" })
-                Assert.True(await Contar(admin, t, d.B.Id) > 0, $"la siembra de B no creo filas en {t}");
+            foreach (var t in tablas)
+                if (await Contar(admin, t, d.A.Id) == 0 || await Contar(admin, t, d.B.Id) == 0) vacuas.Add(t);
         }
+        Assert.Equal(TablasSinSembrar.Order(), vacuas.Order()); // lo no probado queda declarado y revisable
+        tablas = tablas.Where(t => !vacuas.Contains(t)).ToList();
 
         foreach (var (yo, otra) in new[] { (d.A, d.B), (d.B, d.A) })
         {
