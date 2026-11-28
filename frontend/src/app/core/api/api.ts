@@ -1,0 +1,18 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { environment } from '@env/environment';
+
+/** Cliente HTTP fino sobre el backend (environment.apiBase). */
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  private readonly http = inject(HttpClient);
+
+  get<T>(ruta: string): Promise<T> {
+    return firstValueFrom(this.http.get<T>(environment.apiBase + ruta));
+  }
+
+  post<T>(ruta: string, cuerpo: unknown): Promise<T> {
+    return firstValueFrom(this.http.post<T>(environment.apiBase + ruta, cuerpo));
+  }
+}

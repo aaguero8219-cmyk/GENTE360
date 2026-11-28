@@ -1,0 +1,41 @@
+<div class="auth">
+  <div class="auth-mid">
+    <div class="auth-card">
+      <div class="row" style="gap:10px;margin-bottom:6px">
+        <span class="logo-txt" style="font-size:20px">gente<b>360</b><small>InnovaSoft.cr</small></span>
+      </div>
+      <h2 style="font-size:19px;margin:14px 0 2px">Gestión Humana · Expediente Electrónico</h2>
+      <p class="muted" style="margin:0 0 22px">Ingrese a su cuenta institucional</p>
+
+      <form (submit)="$event.preventDefault(); ingresar()" novalidate>
+        <div class="campo">
+          <label for="correo">Correo institucional</label>
+          <input id="correo" class="inp" type="email" autocomplete="username" placeholder="nombre@institucion.go.cr"
+                 [ngModel]="correo()" (ngModelChange)="correo.set($event)" name="correo">
+        </div>
+        <div class="campo">
+          <label for="contrasena">Contraseña</label>
+          <input id="contrasena" class="inp" type="password" autocomplete="current-password" placeholder="••••••••••"
+                 [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" name="contrasena">
+        </div>
+        <div class="campo">
+          <label for="institucion">Código de institución <span class="muted">(opcional)</span></label>
+          <input id="institucion" class="inp" type="text" autocomplete="organization" placeholder="Ej. IFAM"
+                 [ngModel]="institucion()" (ngModelChange)="institucion.set($event)" name="institucion">
+        </div>
+
+        @if (error()) {
+          <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+        }
+
+        <button class="btn btn-lg" type="submit" style="width:100%" [disabled]="enviando() || !correo() || !contrasena()">
+          {{ enviando() ? 'Ingresando…' : 'Ingresar' }}
+        </button>
+      </form>
+
+      <div class="nota n-in mt24" style="font-size:12px">
+        Acceso con doble factor (MFA). Su sesión queda registrada en la bitácora institucional.
+      </div>
+    </div>
+  </div>
+</div>
