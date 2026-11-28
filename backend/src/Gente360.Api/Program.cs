@@ -65,6 +65,7 @@ builder.Services.AddScoped<INombramientoRepositorio, NombramientoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Antiguedad.IPeriodoNoComputableRepositorio, PeriodoNoComputableRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Atestados.IAtestadoRepositorio, AtestadoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio, Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
 builder.Services.AddSingleton<Gente360.Dominio.Documentos.IAlmacenObjetos, Gente360.Infraestructura.Documentos.AlmacenObjetosLocal>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -147,6 +148,7 @@ app.MapNombramientos();
 app.MapAtestados();
 app.MapAntiguedad();
 app.MapDocumentos();
+app.MapExpediente();
 
 app.Run();
 
