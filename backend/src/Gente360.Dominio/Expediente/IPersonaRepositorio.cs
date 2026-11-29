@@ -1,6 +1,7 @@
 namespace Gente360.Dominio.Expediente;
 
-public sealed record FiltroPersonas(string? Texto, EstadoPersona? Estado, long? UnidadId, int Pagina, int Tamano);
+public sealed record FiltroPersonas(string? Texto, EstadoPersona? Estado, long? UnidadId, int Pagina, int Tamano,
+    IReadOnlyCollection<long>? UnidadesPermitidas = null);
 
 public sealed record PaginaPersonas(IReadOnlyList<Persona> Items, int Total, int Pagina, int Tamano);
 

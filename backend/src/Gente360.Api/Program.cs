@@ -85,6 +85,7 @@ builder.Services.AddScoped<IContextoUsuario, ContextoUsuarioHttp>();
 builder.Services.AddScoped<IBitacoraServicio, BitacoraServicio>();
 builder.Services.AddScoped<IBitacoraConsulta, BitacoraConsulta>();
 builder.Services.AddSingleton<IAutorizacion, AutorizacionServicio>();
+builder.Services.AddScoped<IAlcancePoblacion, Gente360.Infraestructura.Seguridad.AlcancePoblacion>();
 builder.Services.AddSingleton<ISegregacionFunciones, SegregacionFunciones>();
 
 // El secreto de firma NUNCA va en el repo: user-secrets (Jwt:Secreto) o variable de entorno Jwt__Secreto.

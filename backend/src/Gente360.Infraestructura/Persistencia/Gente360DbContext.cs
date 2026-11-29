@@ -419,6 +419,12 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.TotpSecret).HasColumnName("totp_secret").HasMaxLength(500); // cifrado (Data Protection), no base32
             e.Property(x => x.TotpUltimoStep).HasColumnName("totp_ultimo_step");
             e.Property(x => x.MfaHabilitado).HasColumnName("mfa_habilitado").HasDefaultValue(false);
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            // FK compuesta: la persona ligada debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasIndex(x => new { x.InstitucionId, x.Correo }).IsUnique().AreNullsDistinct(false);
             e.HasMany(x => x.Roles).WithOne(x => x.Usuario).HasForeignKey(x => x.UsuarioId);

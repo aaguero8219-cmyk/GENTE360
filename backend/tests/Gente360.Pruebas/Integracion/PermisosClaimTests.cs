@@ -69,7 +69,7 @@ public class PermisosClaimTests(PostgresFixture pg) : IClassFixture<PostgresFixt
     {
         var datos = new DatosTenant(pg);
         var inst = await datos.Institucion("jwt-perm-d");
-        var u = await datos.Usuario(inst, "lst@jwtperm.test", permisos: [("catalogos", "editar"), ("personas", "ver")]);
+        var u = await datos.UsuarioPoblacion(inst, "lst@jwtperm.test", null, ("catalogos", "editar"), ("personas", "ver"));
         var c = datos.Cliente(u, inst);
 
         var lista = await c.GetFromJsonAsync<string[]>("/me/permisos");

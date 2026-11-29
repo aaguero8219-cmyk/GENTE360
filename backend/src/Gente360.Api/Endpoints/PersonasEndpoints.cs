@@ -36,9 +36,10 @@ public static class PersonasEndpoints
         var g = app.MapGroup("/personas").RequireAuthorization();
 
         g.MapGet("/", async (HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio repo,
+            IAlcancePoblacion alcancePob,
             string? q, string? estado, long? unidadId, int? pagina, int? tamano, CancellationToken ct) =>
         {
-            if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await PuedeVer(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             EstadoPersona? est = null;
             if (!string.IsNullOrWhiteSpace(estado))
             {
@@ -52,16 +53,19 @@ public static class PersonasEndpoints
                 return Invalido("q", "La b\u00fasqueda admite como m\u00e1ximo 5 palabras.");
             var pag = Math.Clamp(pagina ?? 1, 1, PaginaMaxima);
             var tam = Math.Clamp(tamano ?? 20, 1, TamanoMaximo);
+            var alcance = await alcancePob.ResolverAsync(actor, ctx.InstitucionId!.Value, ct);
             var r = await repo.BuscarAsync(ctx.InstitucionId!.Value,
-                new FiltroPersonas(q, est, unidadId, pag, tam), ct);
+                new FiltroPersonas(q, est, unidadId, pag, tam, alcance.UnidadIds), ct);
             return Results.Ok(new PaginaDto(r.Items.Select(Dto).ToList(), r.Total, r.Pagina, r.Tamano));
         });
 
         g.MapGet("/{id:long}", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            IPersonaRepositorio repo, CancellationToken ct) =>
+            IPersonaRepositorio repo, IAlcancePoblacion alcancePob, CancellationToken ct) =>
         {
-            if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            return await repo.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is { } p
+            if (await PuedeVer(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            // Fuera de la poblacion visible = 404 (no se revela la existencia).
+            var alcance = await alcancePob.ResolverAsync(actor, ctx.InstitucionId!.Value, ct);
+            return await repo.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is { } p && alcance.Permite(p.UnidadId)
                 ? Results.Ok(Dto(p)) : Results.NotFound();
         });
 
@@ -81,6 +85,15 @@ public static class PersonasEndpoints
                 _ => Results.Conflict(new { error = "Ya existe un expediente activo con esa identificaci\u00f3n." }),
             };
         });
+    }
+
+    /// <summary>Actor con personas.ver dentro de la institucion del contexto (null = sin permiso).</summary>
+    private static async Task<Usuario?> PuedeVer(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is null) return null;
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        return actor is { InstitucionId: not null }
+            && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, Recurso, "ver") ? actor : null;
     }
 
     private static async Task<bool> Puede(HttpContext http, ContextoInstitucionPeticion ctx, string accion, CancellationToken ct)

@@ -16,6 +16,12 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         var q = db.Personas.AsNoTracking().Where(p => p.InstitucionId == institucionId);
         if (f.Estado is { } estado) q = q.Where(p => p.Estado == estado);
         if (f.UnidadId is { } unidad) q = q.Where(p => p.UnidadId == unidad);
+        // Poblacion visible (RF-SEG-02): null = sin restriccion; vacio = nadie. Va DENTRO del filtro por institucion.
+        if (f.UnidadesPermitidas is { } permitidas)
+        {
+            var ids = permitidas.ToArray();
+            q = q.Where(p => p.UnidadId != null && ids.Contains(p.UnidadId.Value));
+        }
 
         // Cada palabra debe aparecer en nombre, apellidos o identificacion. Siempre parametrizado (ILIKE con escape).
         foreach (var palabra in (f.Texto ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(MaxPalabras))

@@ -1221,6 +1221,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("nombre");
 
+                    b.Property<long?>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
                     b.Property<string>("TotpSecret")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -1236,6 +1240,8 @@ namespace Gente360.Infraestructura.Migraciones
                         .IsUnique();
 
                     NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("InstitucionId", "Correo"), false);
+
+                    b.HasIndex("PersonaId", "InstitucionId");
 
                     b.ToTable("usuario", (string)null);
                 });
@@ -1551,6 +1557,12 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
                         .WithMany()
                         .HasForeignKey("InstitucionId");
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Seguridad.UsuarioRol", b =>

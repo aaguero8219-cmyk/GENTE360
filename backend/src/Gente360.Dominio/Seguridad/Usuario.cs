@@ -16,6 +16,8 @@ public class Usuario
     public bool Activo { get; set; } = true;
     /// <summary>Secreto TOTP CIFRADO (IProtectorSecretos); jamas el base32 en claro.</summary>
     public string? TotpSecret { get; set; }
+    /// <summary>Persona (expediente) a la que esta ligada la cuenta; null = sin ligar. Determina su alcance por poblacion (RF-SEG-02).</summary>
+    public long? PersonaId { get; set; }
     public bool MfaHabilitado { get; set; }
     /// <summary>Ultimo time-step TOTP aceptado: un codigo con step menor o igual se rechaza (anti-replay).</summary>
     public long? TotpUltimoStep { get; set; }
