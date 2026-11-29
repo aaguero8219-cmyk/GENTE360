@@ -60,16 +60,24 @@ describe('Alta de persona', () => {
   it('Alta_duplicada_muestra_el_error_409', async () => {
     const { f, el } = await abrir();
     enviar(el);
-    http.expectOne(url).flush({ error: 'Ya existe un expediente activo con esa identificación.' }, { status: 409, statusText: 'Conflict' });
+    http.expectOne(url).flush({ error: 'Ya existe un expediente activo con esa identificaci\u00f3n.' }, { status: 409, statusText: 'Conflict' });
     await f.whenStable();
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('Ya existe un expediente activo');
     expect(nav).not.toHaveBeenCalled();
   });
 
+  it('Alta_invalida_400_con_forma_error_muestra_el_mensaje', async () => {
+    const { f, el } = await abrir();
+    enviar(el);
+    http.expectOne(url).flush({ error: 'El nombre es obligatorio.' }, { status: 400, statusText: 'Bad Request' });
+    await f.whenStable();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('El nombre es obligatorio');
+  });
+
   it('Alta_invalida_400_muestra_el_mensaje_del_api', async () => {
     const { f, el } = await abrir();
     enviar(el);
-    http.expectOne(url).flush({ errors: { unidadId: ['La unidad no existe en esta institución.'] } }, { status: 400, statusText: 'Bad Request' });
+    http.expectOne(url).flush({ errors: { unidadId: ['La unidad no existe en esta instituci\u00f3n.'] } }, { status: 400, statusText: 'Bad Request' });
     await f.whenStable();
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('La unidad no existe');
   });

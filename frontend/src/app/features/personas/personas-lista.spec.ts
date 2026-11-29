@@ -34,7 +34,7 @@ describe('Directorio de personas', () => {
     const el = f.nativeElement as HTMLElement;
     expect(el.querySelectorAll('tbody tr').length).toBe(2);
     expect(el.textContent).toContain('Ana Mora');
-    expect(el.textContent).toContain('1–20 de 45');
+    expect(el.textContent).toContain('1\u201320 de 45');
     const sig = [...el.querySelectorAll('button')].find(b => b.textContent?.includes('Siguiente'))!;
     sig.click();
     http.expectOne(x => esLista(x) && param(x, 'pagina') === '2')
@@ -42,7 +42,7 @@ describe('Directorio de personas', () => {
     await new Promise(r => setTimeout(r));
     await f.whenStable();
     expect(el.textContent).toContain('Eva Mora');
-    expect(el.textContent).toContain('21–40 de 45');
+    expect(el.textContent).toContain('21\u201340 de 45');
     expect(el.querySelector('a[href="/personas/3"]')).toBeTruthy();
   });
 
@@ -51,11 +51,13 @@ describe('Directorio de personas', () => {
     await f.whenStable();
     http.expectOne(esLista).flush({ items: [], total: 0, pagina: 1, tamano: 20 });
     await f.whenStable();
+    vi.useFakeTimers();
     const i = (f.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#busqueda')!;
     i.value = 'mora';
     i.dispatchEvent(new Event('input'));
     http.expectNone(esLista); // aun dentro de la espera
-    await new Promise(r => setTimeout(r, 400));
+    vi.advanceTimersByTime(400);
+    vi.useRealTimers();
     const r = http.expectOne(esLista);
     expect(param(r.request, 'q')).toBe('mora');
     expect(param(r.request, 'pagina')).toBe('1');
