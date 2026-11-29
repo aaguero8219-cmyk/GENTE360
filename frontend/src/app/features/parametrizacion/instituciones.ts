@@ -4,8 +4,6 @@ import { Institucion, ParametrizacionApi, TipoInstitucion } from '@core/api/para
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
 
-/** Paquete normativo por defecto (el API lo exige; el admin puede cambiarlo). */
-const PAQUETE_POR_DEFECTO = 'cr-general';
 
 /** Alta y listado de instituciones. Solo admin de plataforma. */
 @Component({
@@ -21,7 +19,12 @@ export class InstitucionesComponent implements OnInit {
   protected readonly nombre = signal('');
   protected readonly tipo = signal<TipoInstitucion>('Publico');
   protected readonly codigo = signal('');
-  protected readonly paquete = signal(PAQUETE_POR_DEFECTO);
+  protected readonly paquete = signal('');
+  protected readonly paquetes = [
+    { valor: 'cr-sector-publico', texto: 'Sector P\u00fablico' },
+    { valor: 'cr-sector-privado', texto: 'Sector Privado' },
+    { valor: 'cr-servicio-civil', texto: 'Servicio Civil' },
+  ];
 
   protected readonly items = signal<Institucion[]>([]);
   protected readonly cargando = signal(true);
@@ -52,7 +55,11 @@ export class InstitucionesComponent implements OnInit {
       this.error.set('El nombre es obligatorio.');
       return;
     }
-    const alta = { nombre, tipo: this.tipo(), paqueteNormativo: this.paquete().trim() || PAQUETE_POR_DEFECTO };
+    if (!this.paquete()) {
+      this.error.set('Elija el paquete normativo.');
+      return;
+    }
+    const alta = { nombre, tipo: this.tipo(), paqueteNormativo: this.paquete() };
     const cod = this.codigo().trim();
     this.enviando.set(true);
     try {
@@ -60,6 +67,7 @@ export class InstitucionesComponent implements OnInit {
       this.creada.set(r);
       this.nombre.set('');
       this.codigo.set('');
+      this.paquete.set('');
       await this.cargar();
     } catch (e) {
       this.error.set(mensajeAccion(e, 'crear instituciones'));

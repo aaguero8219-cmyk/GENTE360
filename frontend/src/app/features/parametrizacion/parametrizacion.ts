@@ -46,6 +46,8 @@ export class ParametrizacionComponent implements OnInit {
     { clave: 'ia', texto: 'IA asistida', nota: 'Desactivable' },
   ];
 
+  private readonly nucleo = ['expediente', 'personas'];
+
   protected readonly pestana = signal<Pestana>('term');
   protected readonly terminologia = signal<Terminologia>({});
   protected readonly marca = signal<Marca>({});
@@ -96,7 +98,9 @@ export class ParametrizacionComponent implements OnInit {
 
   protected validoHex(v: string): boolean { return HEX.test(v); }
 
-  protected activo(clave: string): boolean { return this.modulos().includes(clave); }
+  protected activo(clave: string): boolean { return this.nucleo.includes(clave) || this.modulos().includes(clave); }
+
+  protected esNucleo(clave: string): boolean { return this.nucleo.includes(clave); }
 
   protected alternarModulo(clave: string, encendido: boolean): void {
     this.modulos.update((m) => (encendido ? (m.includes(clave) ? m : [...m, clave]) : m.filter((x) => x !== clave)));
@@ -133,7 +137,8 @@ export class ParametrizacionComponent implements OnInit {
 
   protected guardarModulos(): Promise<void> {
     return this.guardar(async () => {
-      this.modulos.set(await this.api.guardarModulos(this.modulos()));
+      const todos = [...new Set([...this.nucleo, ...this.modulos()])];
+      this.modulos.set(await this.api.guardarModulos(todos));
     }, 'M\u00f3dulos guardados.');
   }
 

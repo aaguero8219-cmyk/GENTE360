@@ -82,6 +82,7 @@ export class CatalogosComponent implements OnInit {
 
   protected elegir(s: Seccion): void {
     this.seccion.set(s);
+    this.simples.set([]);
     this.form.set(null);
     this.error.set('');
     this.exito.set('');
@@ -170,6 +171,7 @@ export class CatalogosComponent implements OnInit {
 
   protected async desactivar(x: { id: number; nombre: string }): Promise<void> {
     if (!this.puedeEditar()) return;
+    if (!confirm(`\u00bfDesactivar \u00ab${x.nombre}\u00bb?`)) return;
     this.error.set('');
     this.exito.set('');
     try {

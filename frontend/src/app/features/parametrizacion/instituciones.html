@@ -26,7 +26,10 @@
     </div>
     <div class="campo">
       <label for="inst-paquete">Paquete normativo</label>
-      <input id="inst-paquete" class="inp mono" type="text" maxlength="100" name="inst-paquete" [ngModel]="paquete()" (ngModelChange)="paquete.set($event)">
+      <select id="inst-paquete" class="inp" name="inst-paquete" required [ngModel]="paquete()" (ngModelChange)="paquete.set($event)">
+        <option value="">Seleccione…</option>
+        @for (p of paquetes; track p.valor) { <option [value]="p.valor">{{ p.texto }}</option> }
+      </select>
     </div>
 
     @if (error()) {

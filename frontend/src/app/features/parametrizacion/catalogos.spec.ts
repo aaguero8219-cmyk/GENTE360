@@ -101,6 +101,21 @@ describe('Catalogos', () => {
     expect(el.textContent).toContain('Profesional');
   });
 
+  it('Desactivar_pide_confirmacion', async () => {
+    const f = await abrir({ sub: 'u1', institucion_id: 'i1', role: ['admin'] });
+    const el = f.nativeElement as HTMLElement;
+    const conf = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    boton(el, 'Desactivar').click();
+    http.expectNone(`${base}/unidades/1`);
+    conf.mockReturnValue(true);
+    boton(el, 'Desactivar').click();
+    http.expectOne(`${base}/unidades/1`).flush(null, { status: 204, statusText: 'No Content' });
+    await esperar(f);
+    http.expectOne(`${base}/unidades`).flush(unidades);
+    await esperar(f);
+    conf.mockRestore();
+  });
+
   it('Conflicto_409_al_guardar_muestra_el_mensaje', async () => {
     const f = await abrir({ sub: 'u1', institucion_id: 'i1', role: ['admin'] });
     const el = f.nativeElement as HTMLElement;

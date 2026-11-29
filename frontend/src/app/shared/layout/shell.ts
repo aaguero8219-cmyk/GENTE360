@@ -46,6 +46,8 @@ export class ShellComponent {
     ] },
     { g: 'Administraci\u00f3n', items: [
       { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion' },
+      { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos' },
+      { t: 'Instituciones', i: 'param', ruta: '/instituciones' },
       { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad' },
     ] },
   ];

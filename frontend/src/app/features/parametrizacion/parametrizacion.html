@@ -85,7 +85,7 @@
       <div class="grid g3" style="margin-bottom:16px">
         @for (m of catalogoModulos; track m.clave) {
           <label class="mod" [attr.for]="'mod-' + m.clave" style="display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--color-borde);border-radius:12px">
-            <input type="checkbox" [id]="'mod-' + m.clave" [checked]="activo(m.clave)"
+            <input type="checkbox" [id]="'mod-' + m.clave" [checked]="activo(m.clave)" [disabled]="esNucleo(m.clave)"
                    (change)="alternarModulo(m.clave, $any($event.target).checked)">
             <span style="flex:1"><b>{{ m.texto }}</b>@if (m.nota) { <span class="muted" style="font-size:12px"> · {{ m.nota }}</span> }</span>
           </label>

@@ -42,11 +42,13 @@ describe('Instituciones (plataforma)', () => {
     expect(el.textContent).toContain('ifam');
     llenar(el, 'inst-nombre', 'Corporaci\u00f3n XYZ');
     llenar(el, 'inst-tipo', 'Privado');
+    llenar(el, 'inst-paquete', 'cr-sector-privado');
     crear(el);
     const r = http.expectOne(url);
     expect(r.request.method).toBe('POST');
     expect(r.request.body.nombre).toBe('Corporaci\u00f3n XYZ');
     expect(r.request.body.tipo).toBe('Privado');
+    expect(r.request.body.paqueteNormativo).toBe('cr-sector-privado');
     expect('codigo' in r.request.body).toBe(false);
     r.flush({ id: 2, codigo: 'corporacion-xyz', nombre: 'Corporaci\u00f3n XYZ', tipo: 'Privado', paqueteNormativo: r.request.body.paqueteNormativo });
     await esperar(f);
@@ -61,6 +63,7 @@ describe('Instituciones (plataforma)', () => {
     const el = f.nativeElement as HTMLElement;
     llenar(el, 'inst-nombre', 'IFAM');
     llenar(el, 'inst-codigo', 'ifam');
+    llenar(el, 'inst-paquete', 'cr-sector-publico');
     crear(el);
     const r = http.expectOne(url);
     expect(r.request.body.codigo).toBe('ifam');
@@ -74,12 +77,23 @@ describe('Instituciones (plataforma)', () => {
     const el = f.nativeElement as HTMLElement;
     llenar(el, 'inst-nombre', 'XYZ');
     llenar(el, 'inst-codigo', 'Mal Codigo!');
+    llenar(el, 'inst-paquete', 'cr-servicio-civil');
     crear(el);
     http.expectOne(url).flush(
       { errors: { codigo: ['El c\u00f3digo debe tener 2 a 40 caracteres: min\u00fasculas, d\u00edgitos y guiones.'] } },
       { status: 400, statusText: 'Bad Request' });
     await esperar(f);
     expect(el.querySelector('[role="alert"]')!.textContent).toContain('min\u00fasculas');
+  });
+
+  it('Sin_paquete_normativo_no_llama_al_api', async () => {
+    const f = await abrir();
+    const el = f.nativeElement as HTMLElement;
+    llenar(el, 'inst-nombre', 'XYZ');
+    crear(el);
+    http.expectNone(url);
+    await f.whenStable();
+    expect(el.querySelector('[role="alert"]')!.textContent).toContain('paquete');
   });
 
   it('Nombre_vacio_no_llama_al_api', async () => {
