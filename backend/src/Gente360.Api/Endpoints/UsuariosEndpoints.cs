@@ -61,7 +61,7 @@ public static class UsuariosEndpoints
                     return Results.NotFound();
                 if (await db.Usuarios.AnyAsync(u => u.InstitucionId == inst && u.PersonaId == personaId
                         && u.Id != id && u.Activo, ct))
-                    return Results.Conflict(new { error = "La persona ya está ligada a otro usuario activo." });
+                    return Results.Conflict(new { error = "La persona ya est00e1 ligada a otro usuario activo." });
             }
 
             var anterior = usuario.PersonaId;
