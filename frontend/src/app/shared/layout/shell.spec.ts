@@ -118,17 +118,17 @@ describe('ShellComponent menu por rol', () => {
 
   it('Seguridad y bitacora aparece como enlace activo solo con el permiso bitacora.ver', async () => {
     const con = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['bitacora.ver'] }));
-    expect(tiene(con, 'Seguridad y bit00e1cora')).toBe(true);
+    expect(tiene(con, 'Seguridad y bit\u00e1cora')).toBe(true);
   });
 
   it('Seguridad y bitacora aparece con el comodin de admin', async () => {
     const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'admin', permisos: ['*'] }));
-    expect(tiene(t, 'Seguridad y bit00e1cora')).toBe(true);
+    expect(tiene(t, 'Seguridad y bit\u00e1cora')).toBe(true);
   });
 
   it('Seguridad y bitacora no aparece sin el permiso', async () => {
     const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['personas.ver'] }));
-    expect(tiene(t, 'Seguridad y bit00e1cora')).toBe(false);
+    expect(tiene(t, 'Seguridad y bit\u00e1cora')).toBe(false);
   });
 
   it('el admin de plataforma ve Instituciones', async () => {
