@@ -82,7 +82,7 @@ describe('ShellComponent menu', () => {
     const el = fixture.nativeElement as HTMLElement;
     const pronto = [...el.querySelectorAll('.nav-i.pronto')];
     const textos = pronto.map((n) => n.textContent ?? '');
-    for (const m of ['Vacaciones', 'Reportes', 'Mi portal', 'Asistente IA', 'Mi bandeja', 'Documentos', 'Seguridad']) {
+    for (const m of ['Vacaciones', 'Reportes', 'Mi portal', 'Asistente IA', 'Mi bandeja', 'Documentos']) {
       expect(textos.some((t) => t.includes(m))).toBe(true);
     }
     expect(pronto.every((n) => n.tagName !== 'A' && n.getAttribute('aria-disabled') === 'true')).toBe(true);
@@ -114,6 +114,21 @@ describe('ShellComponent menu por rol', () => {
     expect(tiene(t, 'Parametrizaci\u00f3n')).toBe(true);
     expect(tiene(t, 'Cat\u00e1logos')).toBe(true);
     expect(tiene(t, 'Instituciones')).toBe(false);
+  });
+
+  it('Seguridad y bitacora aparece como enlace activo solo con el permiso bitacora.ver', async () => {
+    const con = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['bitacora.ver'] }));
+    expect(tiene(con, 'Seguridad y bit00e1cora')).toBe(true);
+  });
+
+  it('Seguridad y bitacora aparece con el comodin de admin', async () => {
+    const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'admin', permisos: ['*'] }));
+    expect(tiene(t, 'Seguridad y bit00e1cora')).toBe(true);
+  });
+
+  it('Seguridad y bitacora no aparece sin el permiso', async () => {
+    const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['personas.ver'] }));
+    expect(tiene(t, 'Seguridad y bit00e1cora')).toBe(false);
   });
 
   it('el admin de plataforma ve Instituciones', async () => {

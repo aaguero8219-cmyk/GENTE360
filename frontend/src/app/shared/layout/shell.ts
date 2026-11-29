@@ -5,7 +5,7 @@ import { Autorizacion } from '@core/auth/autorizacion';
 import { IconoComponent } from './icono';
 import { ShellService } from './shell.service';
 
-interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; solo?: 'institucion' | 'plataforma' }
+interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; solo?: 'institucion' | 'plataforma' }
 interface GrupoNav { g: string; items: ItemNav[] }
 
 /** Cascaron de las rutas protegidas: sidebar + topbar + pie + panel de tema. */
@@ -50,7 +50,7 @@ export class ShellComponent {
       { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion', solo: 'institucion' },
       { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos', solo: 'institucion' },
       { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
-      { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', pronto: true },
+      { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', permiso: 'bitacora.ver' },
     ] },
   ];
 
@@ -59,7 +59,7 @@ export class ShellComponent {
     const inst = this.auth.esAdminInstitucion();
     const plat = this.auth.esAdminPlataforma();
     return this.nav
-      .map((g) => ({ ...g, items: g.items.filter((it) => !it.solo || (it.solo === 'institucion' ? inst : plat)) }))
+      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.permiso || this.auth.tienePermiso(it.permiso))) }))
       .filter((g) => g.items.length > 0);
   });
 
