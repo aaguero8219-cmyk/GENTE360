@@ -118,8 +118,60 @@ public class MfaEnrolamientoTests(PostgresFixture pg) : IClassFixture<PostgresFi
         var malo = valido == "000000" ? "111111" : "000000";
 
         var resp = await c.PostAsJsonAsync("/me/mfa/confirmar", new { codigo = malo });
-        Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
-        Assert.False((await Leer(correo)).MfaHabilitado);
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        var u = await Leer(correo);
+        Assert.False(u.MfaHabilitado);
+        Assert.False(string.IsNullOrEmpty(u.TotpSecret));
+        Assert.Null(u.TotpUltimoStep);
+
+        await using var db = Admin();
+        Assert.Contains(await db.Bitacora.ToListAsync(),
+            b => b.Accion == "mfa_enrolamiento_fallido" && b.EntidadId == u.Id.ToString());
+    }
+
+    private async Task<(HttpClient Cliente, string Correo, string Secreto)> UsuarioConMfaHabilitado()
+    {
+        var (c, correo) = await UsuarioAutenticado();
+        var ini = (await (await c.PostAsync("/me/mfa/iniciar", null)).Content.ReadFromJsonAsync<IniciarResp>())!;
+        var ok = await c.PostAsJsonAsync("/me/mfa/confirmar", new { codigo = TotpServicio.Generar(ini.SecretoBase32) });
+        Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+        return (c, correo, ini.SecretoBase32);
+    }
+
+    [Fact]
+    public async Task Desactivar_con_codigo_incorrecto_o_sin_codigo_da_400_y_conserva_mfa()
+    {
+        var (c, correo, _) = await UsuarioConMfaHabilitado();
+        var antes = (await Leer(correo)).TotpSecret;
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/mfa/desactivar", new { codigo = "000000" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/mfa/desactivar", new { })).StatusCode);
+
+        var u = await Leer(correo);
+        Assert.True(u.MfaHabilitado);
+        Assert.Equal(antes, u.TotpSecret);
+    }
+
+    [Fact]
+    public async Task Desactivar_con_codigo_valido_borra_secreto_y_deshabilita()
+    {
+        var (c, correo, secreto) = await UsuarioConMfaHabilitado();
+        // El codigo del paso actual ya se uso al confirmar (anti-replay): se usa el del paso siguiente.
+        var codigo = TotpServicio.Generar(secreto, DateTime.UtcNow.AddSeconds(30));
+        var resp = await c.PostAsJsonAsync("/me/mfa/desactivar", new { codigo });
+        Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
+
+        var u = await Leer(correo);
+        Assert.False(u.MfaHabilitado);
+        Assert.Null(u.TotpSecret);
+        Assert.Null(u.TotpUltimoStep);
+    }
+
+    [Fact]
+    public async Task Desactivar_sin_mfa_habilitado_da_409()
+    {
+        var (c, _) = await UsuarioAutenticado();
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/me/mfa/desactivar", new { codigo = "123456" })).StatusCode);
     }
 
     [Fact]
@@ -133,22 +185,11 @@ public class MfaEnrolamientoTests(PostgresFixture pg) : IClassFixture<PostgresFi
     [Fact]
     public async Task Iniciar_cuando_ya_habilitado_da_409()
     {
-        var (c, _) = await UsuarioAutenticado(mfa: true);
+        var (c, correo) = await UsuarioAutenticado(mfa: true);
+        var antes = (await Leer(correo)).TotpSecret;
         var resp = await c.PostAsync("/me/mfa/iniciar", null);
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
-    }
-
-    [Fact]
-    public async Task Desactivar_borra_secreto_y_deshabilita()
-    {
-        var (c, correo) = await UsuarioAutenticado(mfa: true);
-        var resp = await c.PostAsync("/me/mfa/desactivar", null);
-        Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
-
-        var u = await Leer(correo);
-        Assert.False(u.MfaHabilitado);
-        Assert.Null(u.TotpSecret);
-        Assert.Null(u.TotpUltimoStep);
+        Assert.Equal(antes, (await Leer(correo)).TotpSecret);
     }
 
     [Fact]

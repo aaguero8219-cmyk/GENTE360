@@ -13,6 +13,7 @@ public static class MfaEnrolamientoEndpoints
 {
     public sealed record IniciarMfaRespuesta(string SecretoBase32, string UriProvisionamiento);
     public sealed record ConfirmarMfa(string? Codigo);
+    public sealed record DesactivarMfa(string? Codigo);
 
     public static void MapMfaEnrolamiento(this IEndpointRouteBuilder app)
     {
@@ -44,8 +45,12 @@ public static class MfaEnrolamientoEndpoints
                 return Results.Problem(statusCode: StatusCodes.Status409Conflict,
                     title: "No hay un enrolamiento de dos factores pendiente de confirmar.");
 
+            // 400 (no 401): el front cierra la sesion ante cualquier 401 fuera de /auth.
             if (!TotpServicio.Verificar(protector.Descifrar(usuario.TotpSecret), p.Codigo, usuario.TotpUltimoStep, out var step))
-                return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "C\u00f3digo inv\u00e1lido.");
+            {
+                await bitacora.Registrar("mfa_enrolamiento_fallido", "usuario", usuario.Id.ToString(), ct: ct);
+                return CodigoInvalido();
+            }
 
             usuario.MfaHabilitado = true;
             usuario.TotpUltimoStep = step;
@@ -54,12 +59,18 @@ public static class MfaEnrolamientoEndpoints
             return Results.NoContent();
         });
 
-        g.MapPost("/desactivar", async (Gente360DbContext db, IContextoUsuario actor, IBitacoraServicio bitacora,
-            CancellationToken ct) =>
+        g.MapPost("/desactivar", async (DesactivarMfa p, Gente360DbContext db, IContextoUsuario actor,
+            IProtectorSecretos protector, IBitacoraServicio bitacora, CancellationToken ct) =>
         {
             var usuario = await CargarAsync(db, actor, ct);
             if (usuario is null) return Results.Unauthorized();
+            if (!usuario.MfaHabilitado)
+                return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "MFA no est\u00e1 habilitado.");
 
+            if (!TotpServicio.Verificar(protector.Descifrar(usuario.TotpSecret), p.Codigo, usuario.TotpUltimoStep, out var step))
+                return CodigoInvalido();
+
+            usuario.TotpUltimoStep = step; // anti-replay, como en el login
             usuario.MfaHabilitado = false;
             usuario.TotpSecret = null;
             usuario.TotpUltimoStep = null;
@@ -68,6 +79,9 @@ public static class MfaEnrolamientoEndpoints
             return Results.NoContent();
         });
     }
+
+    private static IResult CodigoInvalido() =>
+        Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "El c\u00f3digo no es v\u00e1lido.");
 
     // Tracking: la institucion (RLS) ya la fijo el middleware; se acota ademas por el id del token.
     private static async Task<Usuario?> CargarAsync(
