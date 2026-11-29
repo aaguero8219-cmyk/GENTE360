@@ -120,7 +120,7 @@ public static class Sembrador
         // Rol NO admin: ve solo su poblacion (unidad + descendientes). NO tiene personas.ver.todas.
         var rolJefatura = await AsegurarRol(db, ifamId, DatosDemo.RolJefatura, ct, esAdmin: false);
         await AsegurarPermisos(db, rolJefatura, ifamId, [("personas", "ver"), ("expediente", "ver")], ct);
-        await AsegurarAdmin(db, ifamId, CorreoJefatura, "Jefatura de TI (demo)", rolJefatura, nuevas, ct, personaId: jefeId);
+        await AsegurarAdmin(db, ifamId, CorreoJefatura, "Jefatura de TI (demo)", rolJefatura, nuevas, ct, etiqueta: DatosDemo.RolJefatura, personaId: jefeId);
 
         // Segunda institucion: marca, terminologia y modulos propios.
         var colegioId = await SembrarColegio(db, ct);

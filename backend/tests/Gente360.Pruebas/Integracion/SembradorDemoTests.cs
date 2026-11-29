@@ -82,6 +82,11 @@ public class SembradorDemoTests(PostgresFixture pg) : IClassFixture<PostgresFixt
                 .SingleAsync(u => u.Correo == "jefe@ifam.dev");
             Assert.NotNull(jefe.PersonaId);
             Assert.All(jefe.Roles, r => Assert.False(r.Rol.EsAdmin));
+            Assert.Contains(jefe.Roles, r => r.Rol.Nombre == "jefatura" && !r.Rol.EsAdmin);
+            var claves = jefe.Roles.SelectMany(r => r.Rol.Permisos).Select(p => p.Permiso.Clave).ToHashSet();
+            Assert.Contains("personas.ver", claves);
+            Assert.Contains("expediente.ver", claves);
+            Assert.DoesNotContain("personas.ver.todas", claves);
 
             var alcance = await new AlcancePoblacion(db, new AutorizacionServicio(), new RelojFijo())
                 .ResolverAsync(jefe, jefe.InstitucionId!.Value);
