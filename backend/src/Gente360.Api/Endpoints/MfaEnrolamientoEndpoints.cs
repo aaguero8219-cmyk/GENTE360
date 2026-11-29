@@ -25,7 +25,7 @@ public static class MfaEnrolamientoEndpoints
             if (usuario is null) return Results.Unauthorized();
             if (usuario.MfaHabilitado)
                 return Results.Problem(statusCode: StatusCodes.Status409Conflict,
-                    title: "La autenticación de dos factores ya está habilitada; desactívela primero.");
+                    title: "La autenticaci00f3n de dos factores ya est00e1 habilitada; desact00edvela primero.");
 
             var secreto = TotpServicio.NuevoSecreto();
             usuario.TotpSecret = protector.Cifrar(secreto);
@@ -45,7 +45,7 @@ public static class MfaEnrolamientoEndpoints
                     title: "No hay un enrolamiento de dos factores pendiente de confirmar.");
 
             if (!TotpServicio.Verificar(protector.Descifrar(usuario.TotpSecret), p.Codigo, usuario.TotpUltimoStep, out var step))
-                return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Código inválido.");
+                return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "C00f3digo inv00e1lido.");
 
             usuario.MfaHabilitado = true;
             usuario.TotpUltimoStep = step;
