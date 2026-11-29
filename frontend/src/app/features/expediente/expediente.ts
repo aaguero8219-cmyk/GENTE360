@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { KeyValuePipe } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import {
   Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteApi, ExpedienteResumen, Nombramiento,
@@ -37,7 +38,8 @@ export class ExpedienteComponent implements OnInit {
   private readonly api = inject(ExpedienteApi);
   private readonly shell = inject(ShellService);
   private readonly ruta = inject(ActivatedRoute);
-  private readonly personaId = Number(this.ruta.snapshot.paramMap.get('id'));
+  private readonly destruido = inject(DestroyRef);
+  private personaId = NaN;
 
   protected readonly pestanas: { id: Pestana; texto: string }[] = [
     { id: 'resumen', texto: 'Resumen 360' },
@@ -78,6 +80,17 @@ export class ExpedienteComponent implements OnInit {
 
   ngOnInit(): void {
     this.shell.migas.set(['Gesti\u00f3n Humana', 'Personas', 'Expediente 360']);
+    // El id se lee de forma reactiva: Angular reutiliza la instancia al pasar de /personas/7 a /personas/9.
+    this.ruta.paramMap.pipe(takeUntilDestroyed(this.destruido)).subscribe(p => this.alCambiarId(Number(p.get('id'))));
+  }
+
+  private alCambiarId(id: number): void {
+    this.personaId = id;
+    this.activa.set('resumen');
+    this.nombramientos.set(vacio());
+    this.atestados.set(vacio());
+    this.documentos.set(vacio());
+    this.tiempo.set(vacio());
     void this.cargarResumen();
   }
 
@@ -118,11 +131,17 @@ export class ExpedienteComponent implements OnInit {
   }
 
   private async cargarResumen(): Promise<void> {
+    const id = this.personaId;
+    if (!Number.isInteger(id) || id <= 0) {
+      this.resumen.set({ datos: null, cargando: false, error: 'El identificador de la persona no es v\u00e1lido.' });
+      return;
+    }
     this.resumen.set({ datos: null, cargando: true, error: '' });
     try {
-      this.resumen.set({ datos: await this.api.resumen(this.personaId), cargando: false, error: '' });
+      const datos = await this.api.resumen(id);
+      if (id === this.personaId) this.resumen.set({ datos, cargando: false, error: '' });
     } catch {
-      this.resumen.set({ datos: null, cargando: false, error: 'No se pudo cargar el expediente de la persona.' });
+      if (id === this.personaId) this.resumen.set({ datos: null, cargando: false, error: 'No se pudo cargar el expediente de la persona.' });
     }
   }
 
@@ -139,11 +158,13 @@ export class ExpedienteComponent implements OnInit {
   private async cargar<T>(estado: ReturnType<typeof signal<Carga<T>>>, pedir: () => Promise<T>, forzar: boolean): Promise<void> {
     const actual = estado();
     if (actual.cargando || (actual.datos && !forzar)) return;
+    const id = this.personaId;
     estado.set({ datos: null, cargando: true, error: '' });
     try {
-      estado.set({ datos: await pedir(), cargando: false, error: '' });
+      const datos = await pedir();
+      if (id === this.personaId) estado.set({ datos, cargando: false, error: '' });
     } catch {
-      estado.set({ datos: null, cargando: false, error: 'No se pudo cargar esta secci\u00f3n. Intente de nuevo.' });
+      if (id === this.personaId) estado.set({ datos: null, cargando: false, error: 'No se pudo cargar esta secci\u00f3n. Intente de nuevo.' });
     }
   }
 }

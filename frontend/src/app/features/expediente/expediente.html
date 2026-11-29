@@ -26,7 +26,7 @@
 
   <div class="tabs" role="tablist" aria-label="Secciones del expediente">
     @for (p of pestanas; track p.id) {
-      <button type="button" role="tab" class="tab" [class.on]="activa() === p.id" [attr.aria-selected]="activa() === p.id"
+      <button type="button" role="tab" class="tab" [id]="'tab-' + p.id" aria-controls="panel-expediente" [class.on]="activa() === p.id" [attr.aria-selected]="activa() === p.id"
               (click)="elegir(p.id)"><span>{{ p.texto }}</span>
         @if (p.id === 'atestados') { <b class="tag">{{ r.atestados.total }}</b> }
         @if (p.id === 'documentos') { <b class="tag">{{ r.documentos }}</b> }
@@ -34,6 +34,7 @@
     }
   </div>
 
+  <div id="panel-expediente" role="tabpanel" [attr.aria-labelledby]="'tab-' + activa()" tabindex="0">
   @switch (activa()) {
     @case ('resumen') {
       <div class="grid" style="grid-template-columns:1fr 1.2fr">
@@ -160,4 +161,5 @@
       }
     }
   }
+  </div>
 }

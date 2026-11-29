@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRoute, provideRouter } from '@angular/router';
+import { ActivatedRoute, ParamMap, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { ExpedienteComponent } from './expediente';
 import { environment } from '@env/environment';
 
@@ -21,11 +22,13 @@ const resumen = {
 
 describe('Expediente 360', () => {
   let http: HttpTestingController;
+  let params: BehaviorSubject<ParamMap>;
 
   beforeEach(() => {
+    params = new BehaviorSubject(convertToParamMap({ id: '7' }));
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: new Map([['id', '7']]) } } }],
+        { provide: ActivatedRoute, useValue: { paramMap: params.asObservable() } }],
     });
     http = TestBed.inject(HttpTestingController);
   });
@@ -101,5 +104,68 @@ describe('Expediente 360', () => {
     http.expectOne(`${base}/expediente`).flush('x', { status: 404, statusText: 'No' });
     await tick(f);
     expect((f.nativeElement as HTMLElement).querySelector('[role="alert"]')).toBeTruthy();
+  });
+
+  it('Cambiar_el_id_de_ruta_recarga_y_limpia_el_estado', async () => {
+    const { f, el } = await abrir();
+    pestana(el, 'Documentos').click();
+    http.expectOne(`${base}/documentos`).flush([{ id: 1, personaId: 7, nombre: 'titulo.pdf' }]);
+    await tick(f);
+    params.next(convertToParamMap({ id: '9' }));
+    const r = http.expectOne(`${environment.apiBase}/personas/9/expediente`);
+    r.flush({ ...resumen, persona: { ...resumen.persona, id: 9, nombre: 'Eva' } });
+    await tick(f);
+    expect(el.textContent).toContain('Eva Rodriguez Mora');
+    expect(el.textContent).not.toContain('Luis');
+    expect(pestana(el, 'Resumen 360').getAttribute('aria-selected')).toBe('true');
+    pestana(el, 'Documentos').click();
+    http.expectOne(`${environment.apiBase}/personas/9/documentos`).flush([]);
+    await tick(f);
+    expect(el.textContent).not.toContain('titulo.pdf');
+  });
+
+  it('Respuesta_lenta_del_id_anterior_no_pisa_al_nuevo', async () => {
+    const f = TestBed.createComponent(ExpedienteComponent);
+    await f.whenStable();
+    const vieja = http.expectOne(`${base}/expediente`);
+    params.next(convertToParamMap({ id: '9' }));
+    const nueva = http.expectOne(`${environment.apiBase}/personas/9/expediente`);
+    nueva.flush({ ...resumen, persona: { ...resumen.persona, id: 9, nombre: 'Eva' } });
+    await tick(f);
+    vieja.flush(resumen);
+    await tick(f);
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Eva Rodriguez Mora');
+    expect(el.textContent).not.toContain('Luis');
+  });
+
+  it('Id_no_numerico_no_hace_peticiones_y_muestra_error', async () => {
+    params.next(convertToParamMap({ id: 'abc' }));
+    const f = TestBed.createComponent(ExpedienteComponent);
+    await f.whenStable();
+    http.expectNone(r => r.url.includes('NaN') || r.url.includes('/personas/'));
+    await tick(f);
+    expect((f.nativeElement as HTMLElement).querySelector('[role="alert"]')).toBeTruthy();
+  });
+
+  it('Pestana_cargada_no_repite_peticion_y_Reintentar_recarga', async () => {
+    const { f, el } = await abrir();
+    pestana(el, 'Nombramientos').click();
+    http.expectOne(`${base}/nombramientos`).flush([]);
+    await tick(f);
+    pestana(el, 'Resumen 360').click();
+    pestana(el, 'Nombramientos').click();
+    http.expectNone(`${base}/nombramientos`);
+    pestana(el, 'Atestados').click();
+    http.expectOne(`${base}/atestados`).flush('x', { status: 500, statusText: 'Error' });
+    await tick(f);
+    const reintentar = [...el.querySelectorAll('button')].find(b => b.textContent?.includes('Reintentar'))!;
+    reintentar.click();
+    http.expectOne(`${base}/atestados`).flush({ grados: [], certificaciones: [], capacitaciones: [], experiencias: [], idiomas: [] });
+    await tick(f);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    const panel = el.querySelector('[role="tabpanel"]')!;
+    expect(panel.getAttribute('aria-labelledby')).toBe(pestana(el, 'Atestados').id);
+    expect(pestana(el, 'Atestados').getAttribute('aria-controls')).toBe(panel.id);
   });
 });
