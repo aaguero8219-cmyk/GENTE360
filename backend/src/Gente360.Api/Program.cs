@@ -96,12 +96,28 @@ if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("
 builder.Services.AddScoped<JwtEmisor>();
 
 // Cifrado en reposo del secreto TOTP (Data Protection). El key ring se persiste en DataProtection:Ruta
-// (directorio fuera del repo, con acceso restringido y respaldado); sin ruta solo se tolera en Development/Testing
+// (directorio fuera del repo); sin ruta solo se tolera en Development/Testing
 // (llaves efimeras: los secretos cifrados se pierden al reiniciar).
+// PRECONDICION DE DESPLIEGUE (docs/despliegue-preconditions.md): el key ring queda en XML EN CLARO, asi que el
+// directorio debe tener ACL restringidas a la cuenta de servicio, respaldarse y ser estable entre reinicios/instancias.
 var rutaLlaves = builder.Configuration["DataProtection:Ruta"];
 var dp = builder.Services.AddDataProtection().SetApplicationName("Gente360");
 if (!string.IsNullOrWhiteSpace(rutaLlaves))
-    dp.PersistKeysToFileSystem(new DirectoryInfo(rutaLlaves));
+{
+    // Falla rapido (no en el primer uso de MFA) si la ruta no se puede crear o escribir.
+    try
+    {
+        var dir = Directory.CreateDirectory(rutaLlaves);
+        var prueba = Path.Combine(dir.FullName, $".escritura-{Guid.NewGuid():N}.tmp");
+        File.WriteAllText(prueba, "ok");
+        File.Delete(prueba);
+        dp.PersistKeysToFileSystem(dir);
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+    {
+        throw new InvalidOperationException($"DataProtection:Ruta '{rutaLlaves}' no existe o no es escribible.", e);
+    }
+}
 else if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
     throw new InvalidOperationException("Falta DataProtection:Ruta (directorio del key ring) fuera de Development/Testing.");
 builder.Services.AddSingleton<IProtectorSecretos, ProtectorSecretos>();

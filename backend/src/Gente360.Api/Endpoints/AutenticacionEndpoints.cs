@@ -79,7 +79,7 @@ public static class AutenticacionEndpoints
 
             long stepAceptado = 0;
             var valido = usuario is { Activo: true, MfaHabilitado: true }
-                && TotpServicio.Verificar(protector.Descifrar(usuario.TotpSecret),p.Codigo, usuario.TotpUltimoStep, out stepAceptado);
+                && TotpServicio.Verificar(protector.Descifrar(usuario.TotpSecret), p.Codigo, usuario.TotpUltimoStep, out stepAceptado);
             if (valido)
             {
                 // Anti-replay atomico: solo avanza el step si sigue siendo mayor al guardado (dos peticiones
