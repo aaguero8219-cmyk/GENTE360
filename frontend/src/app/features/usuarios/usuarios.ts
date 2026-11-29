@@ -67,6 +67,7 @@ export class UsuariosComponent implements OnInit, OnDestroy {
 
   protected alEscribir(v: string): void {
     this.texto.set(v);
+    this.elegida.set(null);
     clearTimeout(this.temporizador);
     const q = v.trim();
     if (!q) { this.resultados.set([]); return; }

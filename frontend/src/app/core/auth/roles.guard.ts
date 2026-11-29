@@ -9,3 +9,7 @@ export const adminInstitucionGuard: CanActivateFn = () =>
 /** Solo admin de plataforma (alta de instituciones). La API vuelve a validar. */
 export const adminPlataformaGuard: CanActivateFn = () =>
   inject(Autorizacion).esAdminPlataforma() ? true : inject(Router).createUrlTree(['/personas']);
+
+/** Exige un permiso fino (recurso.accion); sin el, redirige al inicio. La API vuelve a validar. */
+export const permisoGuard = (codigo: string): CanActivateFn => () =>
+  inject(Autorizacion).tienePermiso(codigo) ? true : inject(Router).createUrlTree(['/inicio']);

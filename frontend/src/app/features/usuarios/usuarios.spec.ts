@@ -15,10 +15,12 @@ const usuarios = [
 
 describe('Usuarios', () => {
   let http: HttpTestingController;
+  let puedeEditar = true;
   beforeEach(() => {
+    puedeEditar = true;
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(),
-        { provide: Autorizacion, useValue: { tienePermiso: () => true } }],
+        { provide: Autorizacion, useValue: { tienePermiso: (p: string) => p !== 'usuarios.editar' || puedeEditar } }],
     });
     http = TestBed.inject(HttpTestingController);
   });
@@ -79,5 +81,18 @@ describe('Usuarios', () => {
     await tick(f);
     f.detectChanges();
     expect((f.nativeElement as HTMLElement).textContent ?? '').toContain('No tiene permiso');
+  });
+
+  it('Usuarios_sin_usuarios_editar_no_muestra_controles_de_escritura', async () => {
+    puedeEditar = false;
+    const f = TestBed.createComponent(UsuariosComponent);
+    await f.whenStable();
+    http.expectOne(url('/usuarios')).flush(usuarios);
+    await tick(f);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('ana@ifam.go.cr');
+    expect(el.querySelectorAll('button').length).toBe(0);
+    expect(el.querySelector('input[type=search]')).toBeNull();
   });
 });

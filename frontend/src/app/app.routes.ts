@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from '@core/auth/auth.guard';
-import { adminInstitucionGuard, adminPlataformaGuard } from '@core/auth/roles.guard';
+import { adminInstitucionGuard, adminPlataformaGuard, permisoGuard } from '@core/auth/roles.guard';
 import { ShellComponent } from '@shared/layout/shell';
 import { LoginComponent } from '@features/auth/login';
 import { MfaComponent } from '@features/auth/mfa';
@@ -24,7 +24,7 @@ export const rutas: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'inicio' },
       { path: 'inicio', component: DashboardComponent },
       { path: 'seguridad', component: SeguridadComponent },
-      { path: 'usuarios', component: UsuariosComponent, canActivate: [adminInstitucionGuard] },
+      { path: 'usuarios', component: UsuariosComponent, canActivate: [permisoGuard('usuarios.ver')] },
       { path: 'personas', component: PersonasListaComponent },
       { path: 'personas/nueva', component: PersonaFormComponent },
       { path: 'personas/:id', component: ExpedienteComponent },
