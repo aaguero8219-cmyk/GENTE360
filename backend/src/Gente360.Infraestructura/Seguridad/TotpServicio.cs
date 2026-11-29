@@ -7,6 +7,13 @@ public static class TotpServicio
 {
     public static string NuevoSecreto() => Base32Encoding.ToString(KeyGeneration.GenerateRandomKey(20));
 
+    /// <summary>URI otpauth:// (para QR o entrada manual en la app autenticadora). El label y el emisor se codifican.</summary>
+    public static string UriProvisionamiento(string secretoBase32, string correo, string emisor = "Gente360")
+    {
+        var e = Uri.EscapeDataString(emisor);
+        return $"otpauth://totp/{e}:{Uri.EscapeDataString(correo)}?secret={secretoBase32}&issuer={e}&digits=6&period=30";
+    }
+
     /// <summary>Codigo vigente para el secreto (o para <paramref name="ahora"/>).</summary>
     public static string Generar(string secretoBase32, DateTime? ahora = null) =>
         Crear(secretoBase32).ComputeTotp(ahora ?? DateTime.UtcNow);

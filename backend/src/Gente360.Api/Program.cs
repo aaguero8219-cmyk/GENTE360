@@ -183,6 +183,7 @@ app.MapCatalogos();
 app.MapParametrizacion();
 app.MapInstitucionActual();
 app.MapPermisosActual();
+app.MapMfaEnrolamiento();
 app.MapPersonas();
 app.MapNombramientos();
 app.MapAtestados();
