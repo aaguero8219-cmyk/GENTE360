@@ -67,7 +67,7 @@ public static class AutenticacionEndpoints
         });
 
         g.MapPost("/mfa", async (MfaPeticion p, Gente360DbContext db, ContextoInstitucionPeticion contexto,
-            JwtEmisor jwt, IBitacoraServicio bitacora, HttpContext http, CancellationToken ct) =>
+            JwtEmisor jwt, IBitacoraServicio bitacora, IProtectorSecretos protector, HttpContext http, CancellationToken ct) =>
         {
             var reto = await jwt.ValidarRetoAsync(p.Reto);
             if (reto is null) return NoAutorizado();
@@ -79,7 +79,7 @@ public static class AutenticacionEndpoints
 
             long stepAceptado = 0;
             var valido = usuario is { Activo: true, MfaHabilitado: true }
-                && TotpServicio.Verificar(usuario.TotpSecret, p.Codigo, usuario.TotpUltimoStep, out stepAceptado);
+                && TotpServicio.Verificar(protector.Descifrar(usuario.TotpSecret),p.Codigo, usuario.TotpUltimoStep, out stepAceptado);
             if (valido)
             {
                 // Anti-replay atomico: solo avanza el step si sigue siendo mayor al guardado (dos peticiones

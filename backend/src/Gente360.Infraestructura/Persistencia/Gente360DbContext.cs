@@ -416,7 +416,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
             e.Property(x => x.ContrasenaHash).HasColumnName("contrasena_hash").HasMaxLength(100);
             e.Property(x => x.Activo).HasColumnName("activo");
-            e.Property(x => x.TotpSecret).HasColumnName("totp_secret").HasMaxLength(100);
+            e.Property(x => x.TotpSecret).HasColumnName("totp_secret").HasMaxLength(500); // cifrado (Data Protection), no base32
             e.Property(x => x.TotpUltimoStep).HasColumnName("totp_ultimo_step");
             e.Property(x => x.MfaHabilitado).HasColumnName("mfa_habilitado").HasDefaultValue(false);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);

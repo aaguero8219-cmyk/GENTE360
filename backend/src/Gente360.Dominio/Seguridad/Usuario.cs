@@ -14,6 +14,7 @@ public class Usuario
     public string Nombre { get; set; } = "";
     public string ContrasenaHash { get; set; } = "";
     public bool Activo { get; set; } = true;
+    /// <summary>Secreto TOTP CIFRADO (IProtectorSecretos); jamas el base32 en claro.</summary>
     public string? TotpSecret { get; set; }
     public bool MfaHabilitado { get; set; }
     /// <summary>Ultimo time-step TOTP aceptado: un codigo con step menor o igual se rechaza (anti-replay).</summary>

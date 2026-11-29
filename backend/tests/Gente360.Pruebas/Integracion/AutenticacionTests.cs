@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Gente360.Pruebas.Integracion;
@@ -37,12 +38,16 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
     private const string CodigoInst = "ifam-auth";
     private long _institucionId;
     private FabricaApiJwt _fabrica = null!;
+    private IProtectorSecretos _protector = null!;
 
     private Gente360DbContext Admin() =>
         new(new DbContextOptionsBuilder<Gente360DbContext>().UseNpgsql(pg.CadenaAdmin).Options);
 
     public async Task InitializeAsync()
     {
+        // El protector sale de la API bajo prueba: siembra y verificacion comparten el mismo key ring.
+        _fabrica = new FabricaApiJwt(pg.CadenaApp);
+        _protector = _fabrica.Services.GetRequiredService<IProtectorSecretos>();
         // Siembra con el contexto ADMIN (superusuario, sin RLS): aun no hay alta de usuarios en el Incremento 1.
         await using var db = Admin();
 
@@ -63,7 +68,7 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
             var ana = new Usuario
             {
                 InstitucionId = inst.Id, Correo = "ana@ifam.test", Nombre = "Ana", ContrasenaHash = hash,
-                MfaHabilitado = true, TotpSecret = TotpServicio.NuevoSecreto(),
+                MfaHabilitado = true, TotpSecret = _protector.Cifrar(TotpServicio.NuevoSecreto()),
             };
             var beto = new Usuario { InstitucionId = inst.Id, Correo = "beto@ifam.test", Nombre = "Beto", ContrasenaHash = hash };
             db.Usuarios.AddRange(admin, ana, beto);
@@ -73,7 +78,6 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
             await db.SaveChangesAsync();
         }
         _institucionId = inst.Id;
-        _fabrica = new FabricaApiJwt(pg.CadenaApp);
     }
 
     public Task DisposeAsync() { _fabrica.Dispose(); return Task.CompletedTask; }
@@ -90,7 +94,7 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         var u = new Usuario
         {
             InstitucionId = _institucionId, Correo = correo, Nombre = "Mfa", ContrasenaHash = HashContrasena.Hash(Clave),
-            MfaHabilitado = true, TotpSecret = secreto,
+            MfaHabilitado = true, TotpSecret = _protector.Cifrar(secreto),
         };
         db.Usuarios.Add(u);
         await db.SaveChangesAsync();
@@ -103,7 +107,42 @@ public class AutenticacionTests(PostgresFixture pg) : IClassFixture<PostgresFixt
     private async Task<string> SecretoDeAna()
     {
         await using var db = Admin();
-        return (await db.Usuarios.SingleAsync(u => u.Correo == "ana@ifam.test")).TotpSecret!;
+        return _protector.Descifrar((await db.Usuarios.SingleAsync(u => u.Correo == "ana@ifam.test")).TotpSecret)!;
+    }
+
+    [Fact]
+    public async Task Totp_secret_se_guarda_cifrado_y_el_login_mfa_funciona_con_el_codigo_del_secreto_original()
+    {
+        var c = _fabrica.CreateClient();
+        var (correo, secreto) = await NuevoUsuarioMfa();
+
+        await using (var db = Admin())
+        {
+            var guardado = (await db.Usuarios.SingleAsync(u => u.Correo == correo)).TotpSecret;
+            Assert.False(string.IsNullOrEmpty(guardado));
+            Assert.NotEqual(secreto, guardado);
+            Assert.DoesNotContain(secreto, guardado!);
+            Assert.Equal(secreto, _protector.Descifrar(guardado));
+        }
+
+        var login = await c.PostAsJsonAsync("/auth/login", new { correo, contrasena = Clave, codigoInstitucion = CodigoInst });
+        var r = await login.Content.ReadFromJsonAsync<LoginResp>();
+        var mfa = await c.PostAsJsonAsync("/auth/mfa", new { reto = r!.Reto, codigo = TotpServicio.Generar(secreto) });
+        Assert.Equal(HttpStatusCode.OK, mfa.StatusCode);
+    }
+
+    [Fact]
+    public async Task Totp_secret_legado_en_claro_no_verifica_y_no_rompe_el_login()
+    {
+        var c = _fabrica.CreateClient();
+        var (correo, secreto) = await NuevoUsuarioMfa();
+        await using (var db = Admin())
+            await db.Usuarios.Where(u => u.Correo == correo).ExecuteUpdateAsync(s => s.SetProperty(u => u.TotpSecret, secreto));
+
+        var login = await c.PostAsJsonAsync("/auth/login", new { correo, contrasena = Clave, codigoInstitucion = CodigoInst });
+        var r = await login.Content.ReadFromJsonAsync<LoginResp>();
+        var mfa = await c.PostAsJsonAsync("/auth/mfa", new { reto = r!.Reto, codigo = TotpServicio.Generar(secreto) });
+        Assert.Equal(HttpStatusCode.Unauthorized, mfa.StatusCode);
     }
 
     [Fact]

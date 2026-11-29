@@ -1222,8 +1222,8 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnName("nombre");
 
                     b.Property<string>("TotpSecret")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("totp_secret");
 
                     b.Property<long?>("TotpUltimoStep")

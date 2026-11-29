@@ -15,6 +15,7 @@ using Gente360.Infraestructura.Persistencia;
 using Gente360.Infraestructura.Semilla;
 using Gente360.Infraestructura.Seguridad;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -93,6 +94,17 @@ if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("
     jwtOpciones.Validate(o => o.Secreto?.Length >= JwtOpciones.LongitudMinimaSecreto,
         "Jwt:Secreto no configurado o demasiado corto.").ValidateOnStart();
 builder.Services.AddScoped<JwtEmisor>();
+
+// Cifrado en reposo del secreto TOTP (Data Protection). El key ring se persiste en DataProtection:Ruta
+// (directorio fuera del repo, con acceso restringido y respaldado); sin ruta solo se tolera en Development/Testing
+// (llaves efimeras: los secretos cifrados se pierden al reiniciar).
+var rutaLlaves = builder.Configuration["DataProtection:Ruta"];
+var dp = builder.Services.AddDataProtection().SetApplicationName("Gente360");
+if (!string.IsNullOrWhiteSpace(rutaLlaves))
+    dp.PersistKeysToFileSystem(new DirectoryInfo(rutaLlaves));
+else if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
+    throw new InvalidOperationException("Falta DataProtection:Ruta (directorio del key ring) fuera de Development/Testing.");
+builder.Services.AddSingleton<IProtectorSecretos, ProtectorSecretos>();
 
 // Fuerza bruta: limite por IP del cliente en /auth (login y MFA). Auth:RateLimit:PorMinuto (default 60), leido por peticion.
 builder.Services.AddRateLimiter(o =>
