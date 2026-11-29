@@ -15,7 +15,7 @@ type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiemp
 type Panel = '' | 'atestado' | 'nombramiento' | 'cese' | 'documento';
 
 const AVISOS: Record<Exclude<Panel, ''>, string> = {
-  atestado: 'Atestado registrado. Queda Pendiente de verificaci\u00f3n.',
+  atestado: 'Atestado registrado.',
   nombramiento: 'Nombramiento registrado.',
   cese: 'Cese registrado. La persona qued\u00f3 en estado Pasivo.',
   documento: 'Documento cargado.',
@@ -125,9 +125,9 @@ export class ExpedienteComponent implements OnInit {
   }
 
   /** Tras una escritura exitosa: cierra el panel, avisa y refresca resumen y la pestana afectada. */
-  protected alHecho(p: Exclude<Panel, ''>): void {
+  protected alHecho(p: Exclude<Panel, ''>, detalle = ''): void {
     this.panel.set('');
-    this.aviso.set(AVISOS[p]);
+    this.aviso.set(AVISOS[p] + detalle);
     void this.cargarResumen(true);
     const pestana: Pestana = p === 'atestado' ? 'atestados' : p === 'documento' ? 'documentos' : 'nombramientos';
     // Las demas pestanas se vuelven a pedir al abrirlas (resumen y linea de tiempo cambian con cualquier alta).

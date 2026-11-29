@@ -98,7 +98,8 @@ export class AtestadoFormComponent implements OnInit {
   private readonly catalogos = inject(CatalogosApi);
 
   readonly personaId = input.required<number>();
-  readonly registrado = output<void>();
+  /** Emite el estado de verificacion que devolvio el API. */
+  readonly registrado = output<string>();
   readonly cancelado = output<void>();
 
   protected readonly tipos: { id: TipoAtestado; texto: string }[] = [
@@ -183,10 +184,11 @@ export class AtestadoFormComponent implements OnInit {
     if (falta.length) return;
     this.enviando.set(true);
     try {
-      await this.acciones.registrarAtestado(this.personaId(), this.tipo(), this.cuerpo());
-      this.exito.set('Atestado registrado. Queda Pendiente de verificaci\u00f3n por Gesti\u00f3n Humana.');
+      const r = await this.acciones.registrarAtestado(this.personaId(), this.tipo(), this.cuerpo());
+      const estado = r?.estadoVerificacion ?? '';
+      this.exito.set('Atestado registrado.' + (estado ? ' Estado de verificaci\u00f3n: ' + estado + '.' : ''));
       this.valores.set({});
-      this.registrado.emit();
+      this.registrado.emit(estado);
     } catch (e) {
       this.error.set(mensajeAccion(e, 'registrar atestados'));
     } finally {

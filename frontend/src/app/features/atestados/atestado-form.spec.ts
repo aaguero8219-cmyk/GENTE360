@@ -17,8 +17,8 @@ describe('Registrar atestado', () => {
   async function abrir() {
     const f = TestBed.createComponent(AtestadoFormComponent);
     f.componentRef.setInput('personaId', 7);
-    const registrados: number[] = [];
-    f.componentInstance.registrado.subscribe(() => registrados.push(1));
+    const registrados: string[] = [];
+    f.componentInstance.registrado.subscribe(e => registrados.push(e));
     await f.whenStable();
     const el = f.nativeElement as HTMLElement;
     return { f, el, registrados };
@@ -63,8 +63,8 @@ describe('Registrar atestado', () => {
     });
     r.flush({ id: 1, estadoVerificacion: 'Pendiente' }, { status: 201, statusText: 'Created' });
     await f.whenStable();
-    expect(el.textContent).toContain('Pendiente de verificaci\u00f3n');
-    expect(registrados.length).toBe(1);
+    expect(el.textContent).toContain('Estado de verificaci\u00f3n: Pendiente');
+    expect(registrados).toEqual(['Pendiente']);
   });
 
   it('Capacitacion_rechaza_fecha_invalida_en_la_ui', async () => {

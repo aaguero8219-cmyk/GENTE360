@@ -114,7 +114,7 @@
         <button type="button" class="btn btn-mini" (click)="abrirPanel('atestado')">Registrar atestado</button>
       </div>
       @if (panel() === 'atestado') {
-        <g360-atestado-form [personaId]="idPersona()" (registrado)="alHecho('atestado')" (cancelado)="panel.set('')" />
+        <g360-atestado-form [personaId]="idPersona()" (registrado)="alHecho('atestado', $event ? ' Estado de verificación: ' + $event + '.' : '')" (cancelado)="panel.set('')" />
       }
       @if (atestados().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (atestados().error) {

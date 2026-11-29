@@ -32,13 +32,14 @@ export class DocumentoCargaComponent implements OnInit {
   protected readonly archivo = signal<File | null>(null);
   protected readonly faltantes = signal<string[]>([]);
   protected readonly error = signal('');
+  protected readonly errorCatalogo = signal('');
   protected readonly exito = signal('');
   protected readonly enviando = signal(false);
 
   ngOnInit(): void {
     this.catalogos.tiposDocumentales()
       .then(t => this.tipos.set(t.filter(x => x.activo)))
-      .catch(() => this.error.set('No se pudieron cargar los tipos documentales. Recargue la p\u00e1gina.'));
+      .catch(() => this.errorCatalogo.set('No se pudieron cargar los tipos documentales. Recargue la p\u00e1gina.'));
   }
 
   protected elegirArchivo(ev: Event): void {

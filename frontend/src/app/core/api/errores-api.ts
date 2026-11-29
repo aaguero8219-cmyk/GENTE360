@@ -22,6 +22,8 @@ export function mensajeAccion(e: unknown, accion: string): string {
     switch (e.status) {
       case 0: return 'No se pudo contactar al servidor. Verifique su conexi\u00f3n e intente de nuevo.';
       case 400: return t || 'Los datos enviados no son v\u00e1lidos. Revise el formulario.';
+      // El interceptor ya cierra la sesion y redirige a /login ante un 401; este texto es respaldo.
+      case 401: return 'Su sesi\u00f3n expir\u00f3. Inicie sesi\u00f3n de nuevo.';
       case 403: return `No tiene permiso para ${accion}.`;
       case 404: return 'No se encontr\u00f3 la persona o el recurso solicitado.';
       case 409: return t || 'La operaci\u00f3n entra en conflicto con datos existentes.';

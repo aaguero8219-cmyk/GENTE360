@@ -31,6 +31,9 @@
         @for (f of faltantes(); track f) { <div>{{ f }}</div> }
       </div>
     }
+    @if (errorCatalogo()) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorCatalogo() }}</div>
+    }
     @if (error()) {
       <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
     }
