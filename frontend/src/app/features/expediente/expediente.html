@@ -1,0 +1,163 @@
+@if (resumen().cargando) {
+  <div class="card card-pad" role="status">Cargando expediente…</div>
+} @else if (resumen().error) {
+  <div class="nota n-er" role="alert">
+    <div>{{ resumen().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+  </div>
+} @else if (resumen().datos; as r) {
+  <div class="card exp-head" style="display:flex;gap:20px;align-items:center;padding:22px;margin-bottom:20px">
+    <div class="exp-ava a-azul" style="width:84px;height:84px;border-radius:20px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:30px;flex:none">{{ iniciales() }}</div>
+    <div style="flex:1">
+      <div class="row wrap-f" style="gap:12px">
+        <h1 style="font-size:22px">{{ nombreCompleto() }}</h1>
+        <span [class]="'badge ' + claseEstado(r.persona.estado)"><span class="dot"></span>{{ r.persona.estado }}</span>
+        @if (r.nombramientoVigente; as n) {
+          <span class="badge b-in">{{ condicion(n.condicion) }}</span>
+        }
+        <span class="pill-tenue mono">{{ r.persona.numeroIdentificacion }}</span>
+      </div>
+      <div class="exp-meta" style="display:flex;gap:26px;flex-wrap:wrap;margin-top:12px">
+        <div class="m"><span class="muted">Puesto</span><br><b>{{ r.nombramientoVigente?.puesto ?? 'Sin nombramiento vigente' }}</b></div>
+        <div class="m"><span class="muted">Ingreso</span><br><b>{{ fecha(r.persona.fechaIngreso) }}</b></div>
+        <div class="m"><span class="muted">Antigüedad</span><br><b>{{ antiguedadTexto() }}</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="Secciones del expediente">
+    @for (p of pestanas; track p.id) {
+      <button type="button" role="tab" class="tab" [class.on]="activa() === p.id" [attr.aria-selected]="activa() === p.id"
+              (click)="elegir(p.id)"><span>{{ p.texto }}</span>
+        @if (p.id === 'atestados') { <b class="tag">{{ r.atestados.total }}</b> }
+        @if (p.id === 'documentos') { <b class="tag">{{ r.documentos }}</b> }
+      </button>
+    }
+  </div>
+
+  @switch (activa()) {
+    @case ('resumen') {
+      <div class="grid" style="grid-template-columns:1fr 1.2fr">
+        <div class="card">
+          <div class="card-h"><h3>Datos personales</h3></div>
+          <div class="card-pad" style="padding-top:6px">
+            <div class="dato"><span>Identificación</span><b>{{ r.persona.tipoIdentificacion }} · {{ r.persona.numeroIdentificacion }}</b></div>
+            <div class="dato"><span>Correo</span><b>{{ r.persona.correo ?? '—' }}</b></div>
+            <div class="dato"><span>Teléfono</span><b class="mono">{{ r.persona.telefono ?? '—' }}</b></div>
+            <div class="dato"><span>Unidad</span><b>{{ r.persona.unidadId ?? '—' }}</b></div>
+            <div class="dato"><span>Fecha base de antigüedad</span><b>{{ fecha(r.persona.fechaBaseAntiguedad) }}</b></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>Nombramiento y atestados</h3></div>
+          <div class="card-pad" style="padding-top:6px">
+            @if (r.nombramientoVigente; as n) {
+              <div class="dato"><span>Puesto · Clase</span><b>{{ n.puesto }} · {{ n.clase }}</b></div>
+              <div class="dato"><span>Jornada</span><b>{{ n.jornada }}</b></div>
+              <div class="dato"><span>Vigente desde</span><b>{{ fecha(n.vigenciaDesde) }}</b></div>
+            } @else {
+              <div class="dato"><span>Nombramiento</span><b>Sin nombramiento vigente</b></div>
+            }
+            <div class="dato"><span>Atestados registrados</span><b>{{ r.atestados.total }}</b></div>
+            @for (e of r.atestados.porEstado | keyvalue; track e.key) {
+              <div class="dato"><span>{{ estadoVerif(e.key).texto }}</span><b>{{ e.value }}</b></div>
+            }
+            <div class="dato"><span>Documentos</span><b>{{ r.documentos }}</b></div>
+            <div class="dato"><span>Días no computables</span><b>{{ r.antiguedad.diasNoComputables }}</b></div>
+          </div>
+        </div>
+      </div>
+    }
+    @case ('nombramientos') {
+      @if (nombramientos().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
+      @else if (nombramientos().error) {
+        <div class="nota n-er" role="alert">{{ nombramientos().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+      } @else if (nombramientos().datos; as lista) {
+        <div class="card">
+          <div class="card-h"><h3>Historial de nombramientos</h3></div>
+          <table class="tbl">
+            <thead><tr><th>Puesto · Clase</th><th>Condición</th><th>Jornada</th><th>Acción personal</th><th>Vigencia</th></tr></thead>
+            <tbody>
+              @for (n of lista; track n.id) {
+                <tr>
+                  <td><b>{{ n.puesto }}</b> · {{ n.clase }}</td>
+                  <td><span class="badge b-in">{{ condicion(n.condicion) }}</span></td>
+                  <td>{{ n.jornada }}</td>
+                  <td class="mono">{{ n.numeroAccionPersonal ?? '—' }}</td>
+                  <td>{{ fecha(n.vigenciaDesde) }} — @if (n.vigenciaHasta) { {{ fecha(n.vigenciaHasta) }} } @else { <b>actual</b> }</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="muted">Sin nombramientos registrados.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+    @case ('atestados') {
+      @if (atestados().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
+      @else if (atestados().error) {
+        <div class="nota n-er" role="alert">{{ atestados().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+      } @else if (atestados().datos) {
+        <div class="card">
+          <table class="tbl">
+            <thead><tr><th>Atestado</th><th>Tipo</th><th>Emisor</th><th>Fecha</th><th>Verificación</th></tr></thead>
+            <tbody>
+              @for (a of filasAtestados(); track a.clave) {
+                <tr>
+                  <td><b>{{ a.titulo }}</b></td>
+                  <td><span class="badge b-gris">{{ a.tipo }}</span></td>
+                  <td>{{ a.emisor }}</td>
+                  <td>{{ a.fecha }}</td>
+                  <td><span [class]="'badge ' + estadoVerif(a.estado).clase"><span class="dot"></span>{{ estadoVerif(a.estado).texto }}</span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="muted">Sin atestados registrados.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+    @case ('documentos') {
+      @if (documentos().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
+      @else if (documentos().error) {
+        <div class="nota n-er" role="alert">{{ documentos().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+      } @else if (documentos().datos; as docs) {
+        <div class="card">
+          <table class="tbl">
+            <thead><tr><th>Documento</th><th>Huella SHA-256</th><th>Tamaño</th><th>Confidencialidad</th><th>Fecha</th></tr></thead>
+            <tbody>
+              @for (d of docs; track d.id) {
+                <tr>
+                  <td><b>{{ d.nombre }}</b></td>
+                  <td class="mono">{{ corto(d.huellaSha256) }}</td>
+                  <td>{{ tamano(d.tamanoBytes) }}</td>
+                  <td>{{ d.confidencialidad ?? '—' }}</td>
+                  <td>{{ fecha(d.fecha) }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="muted">Sin documentos.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+    @case ('tiempo') {
+      @if (tiempo().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
+      @else if (tiempo().error) {
+        <div class="nota n-er" role="alert">{{ tiempo().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+      } @else if (tiempo().datos; as eventos) {
+        <div class="card card-pad">
+          <div class="tl" style="max-width:640px">
+            @for (e of eventos; track $index) {
+              <div class="tl-i"><span class="pt"><b></b></span><div class="fe">{{ fecha(e.fecha) }}</div><h4>{{ e.descripcion }}</h4><p>{{ e.tipo }}</p></div>
+            } @empty {
+              <p class="muted">Sin eventos.</p>
+            }
+          </div>
+        </div>
+      }
+    }
+  }
+}

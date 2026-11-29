@@ -5,6 +5,7 @@ import { LoginComponent } from '@features/auth/login';
 import { MfaComponent } from '@features/auth/mfa';
 import { PersonasListaComponent } from '@features/personas/personas-lista';
 import { PersonaFormComponent } from '@features/personas/persona-form';
+import { ExpedienteComponent } from '@features/expediente/expediente';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
@@ -15,6 +16,7 @@ export const rutas: Routes = [
     children: [
       { path: 'personas', component: PersonasListaComponent },
       { path: 'personas/nueva', component: PersonaFormComponent },
+      { path: 'personas/:id', component: ExpedienteComponent },
     ],
   },
   { path: '**', redirectTo: '' },
