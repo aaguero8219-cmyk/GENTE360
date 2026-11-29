@@ -25,6 +25,9 @@ public sealed class AlcancePoblacion(Gente360DbContext db, IAutorizacion autoriz
         var unidadId = await db.Nombramientos.AsNoTracking()
             .Where(n => n.InstitucionId == institucionId && n.PersonaId == personaId
                 && n.VigenciaDesde <= hoy && (n.VigenciaHasta == null || hoy < n.VigenciaHasta))
+            // La restriccion EXCLUDE (btree_gist) del Inc 1 garantiza a lo sumo UN nombramiento vigente por persona y fecha;
+            // el orden es defensa en profundidad (resultado estable) por si esa invariante se relajara.
+            .OrderByDescending(n => n.VigenciaDesde).ThenByDescending(n => n.Id)
             .Select(n => n.UnidadId).FirstOrDefaultAsync(ct);
         if (unidadId is not { } raizId) return AlcanceVisible.Vacio;
 
