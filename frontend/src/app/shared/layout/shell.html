@@ -15,10 +15,16 @@
       @for (grupo of nav; track grupo.g) {
         <div class="nav-grupo">{{ grupo.g }}</div>
         @for (it of grupo.items; track it.ruta) {
+        @if (it.pronto) {
+          <span class="nav-i pronto" aria-disabled="true" title="Próximamente">
+            <g360-icono [nombre]="it.i" /><span>{{ it.t }}</span><b class="tag soon">Próximamente</b>
+          </span>
+        } @else {
           <a class="nav-i" [routerLink]="it.ruta" routerLinkActive="on" (click)="toggleMenu(false)">
             <g360-icono [nombre]="it.i" /><span>{{ it.t }}</span>
             @if (it.tag) { <b class="tag">{{ it.tag }}</b> }
           </a>
+        }
         }
       }
     </nav>

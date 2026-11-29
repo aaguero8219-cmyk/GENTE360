@@ -65,3 +65,22 @@ describe('ShellComponent', () => {
     expect(el.querySelector('#tpModo button[data-modo="oscuro"]')!.classList.contains('on')).toBe(true);
   });
 });
+
+describe('ShellComponent menu', () => {
+  it('Menu_marca_modulos_fuera_de_alcance_como_proximamente', async () => {
+    localStorage.clear();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([])] }).compileComponents();
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const pronto = [...el.querySelectorAll('.nav-i.pronto')];
+    const textos = pronto.map((n) => n.textContent ?? '');
+    for (const m of ['Vacaciones', 'Reportes', 'Mi portal', 'Asistente IA', 'Mi bandeja', 'Documentos', 'Seguridad']) {
+      expect(textos.some((t) => t.includes(m))).toBe(true);
+    }
+    expect(pronto.every((n) => n.tagName !== 'A' && n.getAttribute('aria-disabled') === 'true')).toBe(true);
+    expect(pronto.every((n) => (n.textContent ?? '').includes('Pr\u00f3ximamente'))).toBe(true);
+    const activos = [...el.querySelectorAll('a.nav-i')].map((n) => n.textContent ?? '');
+    for (const m of ['Inicio', 'Personas', 'Cat\u00e1logos']) expect(activos.some((t) => t.includes(m))).toBe(true);
+  });
+});

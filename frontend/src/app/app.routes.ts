@@ -10,6 +10,8 @@ import { ExpedienteComponent } from '@features/expediente/expediente';
 import { ParametrizacionComponent } from '@features/parametrizacion/parametrizacion';
 import { CatalogosComponent } from '@features/parametrizacion/catalogos';
 import { InstitucionesComponent } from '@features/parametrizacion/instituciones';
+import { DashboardComponent } from '@features/dashboard/dashboard';
+import { SeguridadComponent } from '@features/seguridad/seguridad';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
@@ -18,6 +20,9 @@ export const rutas: Routes = [
   {
     path: '', component: ShellComponent, canActivate: [authGuard],
     children: [
+      { path: '', pathMatch: 'full', redirectTo: 'inicio' },
+      { path: 'inicio', component: DashboardComponent },
+      { path: 'seguridad', component: SeguridadComponent },
       { path: 'personas', component: PersonasListaComponent },
       { path: 'personas/nueva', component: PersonaFormComponent },
       { path: 'personas/:id', component: ExpedienteComponent },

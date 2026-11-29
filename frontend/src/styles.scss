@@ -475,3 +475,8 @@ body.r-redondo{--r-md:14px;--r-lg:22px;--r-xl:28px}
   display:flex;align-items:center;justify-content:center;gap:6px}
 .tp-opt button svg{width:16px;height:16px}
 .tp-opt button.on{background:var(--color-accion);border-color:var(--color-accion);color:#fff}
+
+/* Modulos fuera de alcance: visibles pero no navegables */
+.nav-i.pronto{opacity:.55;cursor:not-allowed}
+.nav-i.pronto:hover{background:transparent;color:var(--color-texto-suave)}
+.nav-i .tag.soon{background:var(--color-superficie-2);color:var(--color-texto-tenue);font-weight:600;font-size:9.5px;height:auto;padding:2px 7px}

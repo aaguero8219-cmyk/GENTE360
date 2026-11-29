@@ -4,7 +4,7 @@ import { TemaService, Marca, Modo, Radio, Densidad } from '@core/tema/tema.servi
 import { IconoComponent } from './icono';
 import { ShellService } from './shell.service';
 
-interface ItemNav { t: string; i: string; ruta: string; tag?: string }
+interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean }
 interface GrupoNav { g: string; items: ItemNav[] }
 
 /** Cascaron de las rutas protegidas: sidebar + topbar + pie + panel de tema. */
@@ -31,24 +31,24 @@ export class ShellComponent {
   protected readonly nav: GrupoNav[] = [
     { g: 'Trabajo', items: [
       { t: 'Inicio', i: 'inicio', ruta: '/inicio' },
-      { t: 'Mi bandeja', i: 'flujo', ruta: '/bandeja' },
+      { t: 'Mi bandeja', i: 'flujo', ruta: '/bandeja', pronto: true },
     ] },
     { g: 'Gesti\u00f3n Humana', items: [
       { t: 'Personas', i: 'personas', ruta: '/personas' },
-      { t: 'Expediente 360', i: 'exp', ruta: '/expediente' },
-      { t: 'Documentos', i: 'doc', ruta: '/documentos' },
-      { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones' },
-      { t: 'Reportes', i: 'rep', ruta: '/reportes' },
+      { t: 'Expediente 360', i: 'exp', ruta: '/expediente', pronto: true },
+      { t: 'Documentos', i: 'doc', ruta: '/documentos', pronto: true },
+      { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones', pronto: true },
+      { t: 'Reportes', i: 'rep', ruta: '/reportes', pronto: true },
     ] },
     { g: 'Autoservicio', items: [
-      { t: 'Mi portal', i: 'auto', ruta: '/portal' },
-      { t: 'Asistente IA', i: 'ia', ruta: '/asistente' },
+      { t: 'Mi portal', i: 'auto', ruta: '/portal', pronto: true },
+      { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
     { g: 'Administraci\u00f3n', items: [
       { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion' },
       { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos' },
       { t: 'Instituciones', i: 'param', ruta: '/instituciones' },
-      { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad' },
+      { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', pronto: true },
     ] },
   ];
 

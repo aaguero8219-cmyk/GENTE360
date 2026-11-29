@@ -1,0 +1,29 @@
+<div class="ph">
+  <div>
+    <h1>Inicio</h1>
+    <div class="sub">Resumen de la gestión de personas</div>
+  </div>
+  <div class="ph-act">
+    <a class="btn" routerLink="/personas"><span>Ver personas</span></a>
+  </div>
+</div>
+
+<div class="grid g3" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:16px">
+  @for (k of kpis(); track k.clave) {
+    <div class="kpi" [attr.data-kpi]="k.clave">
+      <div class="kv">{{ k.cargando ? '…' : (k.valor === null ? '—' : k.valor) }}</div>
+      <div class="kl">{{ k.texto }}</div>
+    </div>
+  }
+</div>
+
+<div class="card">
+  <div class="card-pad">
+    <div class="form-sec">Indicadores en construcción</div>
+    <ul style="margin:0;padding-left:18px;line-height:1.9">
+      @for (p of proximos; track p) {
+        <li>{{ p }} <span class="muted">· Próximamente</span></li>
+      }
+    </ul>
+  </div>
+</div>
