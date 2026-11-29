@@ -190,6 +190,7 @@ app.MapAntiguedad();
 app.MapDocumentos();
 app.MapExpediente();
 app.MapBitacora();
+app.MapUsuarios();
 
 app.Run();
 
