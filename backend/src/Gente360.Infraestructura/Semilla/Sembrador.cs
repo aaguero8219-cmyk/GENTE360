@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Expediente.Atestados;
+using Gente360.Infraestructura.Documentos;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
@@ -28,7 +31,8 @@ public static class Sembrador
     public const string RolAdminInstitucion = "admin";
 
     /// <summary>Devuelve cuantos usuarios se crearon en esta corrida (0 en corridas repetidas).</summary>
-    public static async Task<int> EjecutarAsync(string cadenaAdmin, string rutaCredenciales, CancellationToken ct = default)
+    public static async Task<int> EjecutarAsync(string cadenaAdmin, string rutaCredenciales, CancellationToken ct = default,
+        string? rutaAlmacen = null)
     {
         var opciones = new DbContextOptionsBuilder<Gente360DbContext>().UseNpgsql(cadenaAdmin).Options;
         await using var db = new Gente360DbContext(opciones);
@@ -42,7 +46,7 @@ public static class Sembrador
         await AsegurarAdmin(db, null, CorreoAdminPlataforma, "Administrador de plataforma", rolPlataforma, nuevas, ct, etiqueta: "plataforma");
         await AsegurarAdmin(db, institucionId, CorreoAdminInstitucion, "Administrador IFAM (demo)", rolInstitucion, nuevas, ct);
 
-        await SembrarDemo(db, institucionId, nuevas, ct);
+        await SembrarDemo(db, institucionId, nuevas, rutaAlmacen, ct);
 
         await tx.CommitAsync(ct);
         if (nuevas.Count > 0) EscribirCredenciales(rutaCredenciales, nuevas);
@@ -102,7 +106,7 @@ public static class Sembrador
     // ---------------------------------------------------------------- ambiente demo (multiinstitucion) ----------------
 
     private static async Task SembrarDemo(Gente360DbContext db, long ifamId,
-        List<(string Rol, string Correo, string Clave)> nuevas, CancellationToken ct)
+        List<(string Rol, string Correo, string Clave)> nuevas, string? rutaAlmacen, CancellationToken ct)
     {
         // IFAM: arbol de unidades, personas, nombramientos vigentes y jefatura de TI.
         var unidadesIfam = await SembrarUnidades(db, ifamId, UnidadesIfam, ct);
@@ -130,6 +134,120 @@ public static class Sembrador
         var unidadesColegio = await SembrarUnidades(db, colegioId, UnidadesColegio, ct);
         var personasColegio = await SembrarPersonas(db, colegioId, PersonasColegio, unidadesColegio, ct);
         await SembrarNombramientos(db, colegioId, PersonasColegio, personasColegio, unidadesColegio, ct);
+
+        var cat = await LeerCatalogos(db, ct);
+        await SembrarAtestados(db, ifamId, personasIfam, GradosIfam, CertificacionesIfam, CapacitacionesIfam, ExperienciasIfam, IdiomasIfam, cat, ct);
+        await SembrarAtestados(db, colegioId, personasColegio, GradosColegio, [], [], [], IdiomasColegio, cat, ct);
+
+        var almacen = AlmacenObjetosLocal.EnRuta(rutaAlmacen);
+        await SembrarDocumentos(db, ifamId, personasIfam, DocumentosIfam, almacen, ct);
+        await SembrarDocumentos(db, colegioId, personasColegio, DocumentosColegio, almacen, ct);
+    }
+
+    private sealed record CatalogosIds(long NivelBase, long NivelPosgrado, long InstitucionEducativaId, long? PaisId);
+
+    /// <summary>Lee (sin crear) ids de los catalogos globales sembrados por las migraciones.</summary>
+    private static async Task<CatalogosIds> LeerCatalogos(Gente360DbContext db, CancellationToken ct)
+    {
+        var niveles = await db.NivelesAcademicos.OrderBy(n => n.Orden).Select(n => n.Id).ToListAsync(ct);
+        var ie = await db.InstitucionesEducativas.OrderBy(i => i.Id).Select(i => (long?)i.Id).FirstOrDefaultAsync(ct);
+        if (niveles.Count == 0 || ie is null)
+            throw new InvalidOperationException("Catalogos de nivel academico / institucion educativa ausentes (migraciones).");
+        var pais = await db.Paises.OrderBy(p => p.Id).Select(p => (long?)p.Id).FirstOrDefaultAsync(ct);
+        return new CatalogosIds(niveles[niveles.Count / 2], niveles[^1], ie.Value, pais);
+    }
+
+    /// <summary>Atestados nacidos Pendiente. Guarda: un atestado por (persona, tipo, campo clave).</summary>
+    private static async Task SembrarAtestados(Gente360DbContext db, long institucionId, Dictionary<string, long> personas,
+        GradoDemo[] grados, CertificacionDemo[] certs, CapacitacionDemo[] caps, ExperienciaDemo[] exps, IdiomaDemo[] idiomas,
+        CatalogosIds cat, CancellationToken ct)
+    {
+        var ahora = DateTimeOffset.UtcNow;
+        foreach (var g in grados)
+        {
+            var pid = personas[g.Cedula];
+            if (await db.GradosAcademicos.AnyAsync(a => a.PersonaId == pid && a.NumeroTituloRegistro == g.Registro, ct)) continue;
+            db.GradosAcademicos.Add(new GradoAcademico
+            {
+                InstitucionId = institucionId, PersonaId = pid, FechaCreacion = ahora,
+                NivelAcademicoId = g.Posgrado ? cat.NivelPosgrado : cat.NivelBase,
+                InstitucionEducativaId = cat.InstitucionEducativaId, PaisId = cat.PaisId,
+                Carrera = g.Carrera, Titulo = g.Titulo, FechaObtencion = new DateOnly(g.Anio, 12, 15), NumeroTituloRegistro = g.Registro,
+            });
+        }
+        foreach (var c in certs)
+        {
+            var pid = personas[c.Cedula];
+            if (await db.Certificaciones.AnyAsync(a => a.PersonaId == pid && a.Nombre == c.Nombre, ct)) continue;
+            db.Certificaciones.Add(new Certificacion
+            {
+                InstitucionId = institucionId, PersonaId = pid, FechaCreacion = ahora, Nombre = c.Nombre, EntidadEmisora = c.Emisora,
+                NumeroCertificado = c.Numero, FechaEmision = new DateOnly(c.Anio, 6, 1),
+                FechaVencimiento = c.AniosVigencia is { } v ? new DateOnly(c.Anio + v, 6, 1) : null,
+            });
+        }
+        foreach (var c in caps)
+        {
+            var pid = personas[c.Cedula];
+            if (await db.Capacitaciones.AnyAsync(a => a.PersonaId == pid && a.Nombre == c.Nombre, ct)) continue;
+            db.Capacitaciones.Add(new Capacitacion
+            {
+                InstitucionId = institucionId, PersonaId = pid, FechaCreacion = ahora, Nombre = c.Nombre, EntidadOrganizadora = c.Entidad,
+                Modalidad = c.Modalidad, Horas = c.Horas, FechaInicio = new DateOnly(c.Anio, 3, 10), FechaFin = new DateOnly(c.Anio, 3, 14),
+                AreaTematica = c.Area, FinanciamientoInstitucional = c.Institucional,
+            });
+        }
+        foreach (var e in exps)
+        {
+            var pid = personas[e.Cedula];
+            if (await db.ExperienciasLaborales.AnyAsync(a => a.PersonaId == pid && a.Empleador == e.Empleador && a.Puesto == e.Puesto, ct)) continue;
+            db.ExperienciasLaborales.Add(new ExperienciaLaboral
+            {
+                InstitucionId = institucionId, PersonaId = pid, FechaCreacion = ahora, Empleador = e.Empleador, Interna = e.Interna,
+                SectorPublico = e.SectorPublico, Puesto = e.Puesto, Tipo = e.Tipo, FechaInicio = new DateOnly(e.AnioInicio, 2, 1),
+                FechaFin = e.AnioFin is { } f ? new DateOnly(f, 11, 30) : null, Descripcion = e.Descripcion,
+            });
+        }
+        foreach (var i in idiomas)
+        {
+            var pid = personas[i.Cedula];
+            if (await db.Idiomas.AnyAsync(a => a.PersonaId == pid && a.Nombre == i.Nombre, ct)) continue;
+            db.Idiomas.Add(new Idioma
+            {
+                InstitucionId = institucionId, PersonaId = pid, FechaCreacion = ahora, Nombre = i.Nombre, Nivel = i.Nivel,
+            });
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>1 tipo documental por institucion + documentos dummy. Guarda: (persona, huella); el objeto solo se escribe si el documento es nuevo.</summary>
+    private static async Task SembrarDocumentos(Gente360DbContext db, long institucionId, Dictionary<string, long> personas,
+        DocumentoDemo[] datos, AlmacenObjetosLocal almacen, CancellationToken ct)
+    {
+        var tipo = await db.TiposDocumentales.FirstOrDefaultAsync(t => t.InstitucionId == institucionId && t.Codigo == CodigoTipoDocumental, ct);
+        if (tipo is null)
+        {
+            tipo = new TipoDocumental { InstitucionId = institucionId, Codigo = CodigoTipoDocumental, Nombre = "Constancia (demo)" };
+            db.TiposDocumentales.Add(tipo);
+            await db.SaveChangesAsync(ct);
+        }
+        foreach (var d in datos)
+        {
+            var pid = personas[d.Cedula];
+            var bytes = Encoding.UTF8.GetBytes(d.Contenido);
+            string huella;
+            await using (var h = new MemoryStream(bytes)) huella = await CalculadoraHuella.Sha256Async(h, ct);
+            if (await db.Documentos.AnyAsync(x => x.PersonaId == pid && x.HuellaSha256 == huella, ct)) continue;
+            string referencia;
+            await using (var s = new MemoryStream(bytes)) referencia = await almacen.GuardarAsync(s, d.Nombre, ct);
+            db.Documentos.Add(new Documento
+            {
+                InstitucionId = institucionId, PersonaId = pid, TipoDocumentalId = tipo.Id, Nombre = d.Nombre, HuellaSha256 = huella,
+                ReferenciaObjeto = referencia, TamanoBytes = bytes.Length, Confidencialidad = NivelConfidencialidad.Normal,
+                Fecha = DateTimeOffset.UtcNow,
+            });
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     private static async Task<long> SembrarColegio(Gente360DbContext db, CancellationToken ct)

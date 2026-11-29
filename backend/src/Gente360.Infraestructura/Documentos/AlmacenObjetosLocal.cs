@@ -12,9 +12,13 @@ public sealed class AlmacenObjetosLocal : IAlmacenObjetos
 {
     private readonly string _raiz;
 
-    public AlmacenObjetosLocal(IConfiguration config)
+    public AlmacenObjetosLocal(IConfiguration config) : this(config["Almacen:Ruta"]) { }
+
+    /// <summary>Fabrica para la semilla (consola, sin configuracion): ruta explicita o la ruta por defecto.</summary>
+    public static AlmacenObjetosLocal EnRuta(string? ruta) => new(ruta);
+
+    private AlmacenObjetosLocal(string? ruta)
     {
-        var ruta = config["Almacen:Ruta"];
         if (string.IsNullOrWhiteSpace(ruta))
         {
             var baseLocal = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
