@@ -1,7 +1,7 @@
 <div class="ph">
   <div>
-    <h1>Personas</h1>
-    <div class="sub">{{ total() }} {{ total() === 1 ? 'persona' : 'personas' }} · fuente única por identificación</div>
+    <h1>{{ term.mayus('persona', true) }}</h1>
+    <div class="sub">{{ total() }} {{ total() === 1 ? term.t('persona') : term.plural('persona') }} · fuente única por identificación</div>
   </div>
   <div class="ph-act">
     <a class="btn" routerLink="/personas/nueva"><span>Nueva persona</span></a>

@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { PersonasListaComponent } from './personas-lista';
 import { environment } from '@env/environment';
+import { InstitucionActualService } from '@core/institucion/institucion-actual.service';
 
 const pers = (id: number, nombre: string) => ({
   id, tipoIdentificacion: 'Cedula', numeroIdentificacion: `1-000${id}`, nombre, primerApellido: 'Mora',
@@ -62,5 +63,17 @@ describe('Directorio de personas', () => {
     expect(param(r.request, 'q')).toBe('mora');
     expect(param(r.request, 'pagina')).toBe('1');
     r.flush({ items: [pers(1, 'Ana')], total: 1, pagina: 1, tamano: 20 });
+  });
+
+  it('Encabezado_usa_la_terminologia_de_la_institucion', async () => {
+    TestBed.inject(InstitucionActualService).terminologia.set({ persona: 'colaborador', personas: 'colaboradores' });
+    const f = TestBed.createComponent(PersonasListaComponent);
+    await f.whenStable();
+    http.expectOne(esLista).flush({ items: [], total: 3, pagina: 1, tamano: 20 });
+    await new Promise(r => setTimeout(r));
+    await f.whenStable();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('h1')!.textContent).toContain('Colaboradores');
+    expect(el.querySelector('.sub')!.textContent).toContain('3 colaboradores');
   });
 });

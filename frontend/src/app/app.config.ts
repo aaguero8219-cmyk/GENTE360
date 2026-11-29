@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { authInterceptor } from '@core/auth/auth.interceptor';
 import { TemaService } from '@core/tema/tema.service';
+import { InstitucionActualService } from '@core/institucion/institucion-actual.service';
 import { rutas } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
@@ -11,6 +12,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideRouter(rutas),
     provideAppInitializer(() => inject(TemaService).aplicar()),
+    provideAppInitializer(() => { inject(InstitucionActualService); }),
     provideHttpClient(withInterceptors([authInterceptor])),
   ],
 };

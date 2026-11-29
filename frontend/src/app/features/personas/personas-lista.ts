@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { PersonasApi, Persona } from '@core/api/personas.api';
 import { ShellService } from '@shared/layout/shell.service';
+import { TerminologiaService } from '@core/institucion/terminologia.service';
 
 const TAMANO = 20;
 
@@ -16,6 +17,7 @@ const TAMANO = 20;
 export class PersonasListaComponent implements OnInit, OnDestroy {
   private readonly api = inject(PersonasApi);
   private readonly shell = inject(ShellService);
+  protected readonly term = inject(TerminologiaService);
   private temporizador: ReturnType<typeof setTimeout> | undefined;
   private temporizadorUnidad: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
