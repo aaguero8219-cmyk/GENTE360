@@ -12,6 +12,7 @@ import { CatalogosComponent } from '@features/parametrizacion/catalogos';
 import { InstitucionesComponent } from '@features/parametrizacion/instituciones';
 import { DashboardComponent } from '@features/dashboard/dashboard';
 import { SeguridadComponent } from '@features/seguridad/seguridad';
+import { UsuariosComponent } from '@features/usuarios/usuarios';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
@@ -23,6 +24,7 @@ export const rutas: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'inicio' },
       { path: 'inicio', component: DashboardComponent },
       { path: 'seguridad', component: SeguridadComponent },
+      { path: 'usuarios', component: UsuariosComponent, canActivate: [adminInstitucionGuard] },
       { path: 'personas', component: PersonasListaComponent },
       { path: 'personas/nueva', component: PersonaFormComponent },
       { path: 'personas/:id', component: ExpedienteComponent },

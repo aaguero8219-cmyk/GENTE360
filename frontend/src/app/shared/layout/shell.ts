@@ -50,6 +50,7 @@ export class ShellComponent {
       { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion', solo: 'institucion' },
       { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos', solo: 'institucion' },
       { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
+      { t: 'Usuarios', i: 'seg', ruta: '/usuarios', permiso: 'usuarios.ver' },
       { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', permiso: 'bitacora.ver' },
     ] },
   ];

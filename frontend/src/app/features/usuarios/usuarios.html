@@ -1,0 +1,55 @@
+<div class="ph">
+  <div>
+    <h1>Usuarios</h1>
+    <div class="sub">Usuarios de la instituci&oacute;n y su persona ligada &middot; {{ items().length }} {{ items().length === 1 ? 'usuario' : 'usuarios' }}</div>
+  </div>
+</div>
+
+@if (sinPermiso()) {
+  <div class="nota n-er" role="alert">No tiene permiso para consultar los usuarios (se requiere el permiso &laquo;usuarios.ver&raquo;).</div>
+} @else {
+  @if (error()) {
+    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+  }
+
+  <div class="card">
+    <table class="tbl">
+      <thead>
+        <tr><th>Correo</th><th>Nombre</th><th>Roles</th><th>MFA</th><th>Persona ligada</th>@if (auth.tienePermiso('usuarios.editar')) { <th></th> }</tr>
+      </thead>
+      <tbody>
+        @for (u of items(); track u.id) {
+          <tr>
+            <td>{{ u.correo }}</td>
+            <td>{{ u.nombre }}</td>
+            <td>{{ u.roles.join(', ') || '-' }}</td>
+            <td>{{ u.mfaHabilitado ? 'S\u00ed' : 'No' }}</td>
+            <td>{{ u.personaNombre ?? '-' }}</td>
+            @if (auth.tienePermiso('usuarios.editar')) {
+              <td>
+                @if (editando() === u.id) {
+                  <div class="row wrap-f" style="gap:8px">
+                    <input type="search" aria-label="Buscar persona" placeholder="Buscar persona por nombre o c&eacute;dula"
+                           style="width:240px" [ngModel]="texto()" (ngModelChange)="alEscribir($event)" name="persona-{{ u.id }}">
+                    @if (elegida(); as p) { <strong>{{ nombreCompleto(p) }}</strong> }
+                    <button type="button" class="btn" (click)="guardar(u)" [disabled]="!elegida() || guardando()"><span>Guardar</span></button>
+                    @if (u.personaId !== null) {
+                      <button type="button" class="btn" (click)="desligar(u)" [disabled]="guardando()"><span>Desligar</span></button>
+                    }
+                    <button type="button" class="btn" (click)="cancelar()"><span>Cancelar</span></button>
+                  </div>
+                  @for (p of resultados(); track p.id) {
+                    <div><button type="button" class="btn" (click)="elegir(p)"><span>{{ nombreCompleto(p) }} &middot; {{ p.numeroIdentificacion }}</span></button></div>
+                  }
+                  @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-top:8px">{{ errorAccion() }}</div> }
+                } @else {
+                  <button type="button" class="btn" (click)="editar(u)"><span>{{ u.personaId === null ? 'Ligar' : 'Cambiar' }}</span></button>
+                }
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
