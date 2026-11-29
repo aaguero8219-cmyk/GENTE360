@@ -15,4 +15,12 @@ export class ApiService {
   post<T>(ruta: string, cuerpo: unknown): Promise<T> {
     return firstValueFrom(this.http.post<T>(environment.apiBase + ruta, cuerpo));
   }
+
+  put<T>(ruta: string, cuerpo: unknown): Promise<T> {
+    return firstValueFrom(this.http.put<T>(environment.apiBase + ruta, cuerpo));
+  }
+
+  delete<T = void>(ruta: string): Promise<T> {
+    return firstValueFrom(this.http.delete<T>(environment.apiBase + ruta));
+  }
 }

@@ -7,6 +7,8 @@ export interface UsuarioSesion {
   /** null = usuario de plataforma (sin institucion). */
   institucionId: string | null;
   roles: string[];
+  /** Permisos opcionales del claim "permisos" (la API sigue siendo la autoridad). */
+  permisos?: string[];
 }
 
 function leerToken(): string | null {
@@ -25,7 +27,10 @@ function decodificar(token: string): UsuarioSesion | null {
     const rol = p['role'];
     const roles = Array.isArray(rol) ? rol.map(String) : rol ? [String(rol)] : [];
     const inst = p['institucion_id'];
-    return { sub: p['sub'], institucionId: inst ? String(inst) : null, roles };
+    const per = p['permisos'];
+    const usuario: UsuarioSesion = { sub: p['sub'], institucionId: inst ? String(inst) : null, roles };
+    if (Array.isArray(per)) usuario.permisos = per.map(String);
+    return usuario;
   } catch {
     return null;
   }

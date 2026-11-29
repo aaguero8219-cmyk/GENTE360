@@ -1,0 +1,61 @@
+<div class="ph">
+  <div>
+    <h1>Instituciones</h1>
+    <div class="sub">Alta y listado de instituciones de la plataforma</div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-h"><h3>Nueva institución</h3></div>
+  <form class="card-pad" (submit)="$event.preventDefault(); crear()" novalidate>
+    <div class="campo">
+      <label for="inst-nombre">Nombre</label>
+      <input id="inst-nombre" class="inp" type="text" maxlength="200" name="inst-nombre" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)">
+    </div>
+    <div class="campo">
+      <label for="inst-tipo">Tipo</label>
+      <select id="inst-tipo" class="inp" name="inst-tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+        <option value="Publico">Público</option>
+        <option value="Privado">Privado</option>
+      </select>
+    </div>
+    <div class="campo">
+      <label for="inst-codigo">Código <span class="muted">(opcional: si se omite, se genera a partir del nombre)</span></label>
+      <input id="inst-codigo" class="inp mono" type="text" maxlength="40" autocomplete="off" name="inst-codigo" [ngModel]="codigo()" (ngModelChange)="codigo.set($event)">
+      <div class="muted" style="font-size:12px">2 a 40 caracteres: minúsculas, dígitos y guiones.</div>
+    </div>
+    <div class="campo">
+      <label for="inst-paquete">Paquete normativo</label>
+      <input id="inst-paquete" class="inp mono" type="text" maxlength="100" name="inst-paquete" [ngModel]="paquete()" (ngModelChange)="paquete.set($event)">
+    </div>
+
+    @if (error()) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+    }
+    @if (creada(); as c) {
+      <div class="nota n-ok" role="status" style="margin-bottom:14px">
+        Institución «{{ c.nombre }}» creada con el código <b class="mono">{{ c.codigo }}</b>.
+      </div>
+    }
+
+    <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Creando…' : 'Crear institución' }}</span></button>
+  </form>
+</div>
+
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th>Código</th><th>Nombre</th><th>Tipo</th><th>Paquete normativo</th></tr></thead>
+    <tbody>
+      @for (i of items(); track i.id) {
+        <tr>
+          <td class="mono">{{ i.codigo }}</td>
+          <td>{{ i.nombre }}</td>
+          <td>{{ i.tipo === 'Publico' ? 'Público' : i.tipo === 'Privado' ? 'Privado' : '—' }}</td>
+          <td class="mono">{{ i.paqueteNormativo }}</td>
+        </tr>
+      } @empty {
+        <tr><td colspan="4" class="muted">{{ cargando() ? 'Cargando…' : 'No hay instituciones registradas.' }}</td></tr>
+      }
+    </tbody>
+  </table>
+</div>

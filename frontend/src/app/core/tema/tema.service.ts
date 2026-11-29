@@ -9,6 +9,7 @@ export type Radio = '' | 'r-recto' | 'r-redondo';
 
 interface Prefs { marca: Marca; modo: Modo; densidad: Densidad; radio: Radio }
 
+const HEX = /^#[0-9a-fA-F]{6}$/;
 const POR_DEFECTO: Prefs = { marca: '', modo: '', densidad: '', radio: '' };
 const CLASES: Record<keyof Prefs, string[]> = {
   marca: ['tema-ifam', 'tema-esmeralda', 'tema-uva'],
@@ -25,6 +26,8 @@ export class TemaService {
   readonly modo = signal<Modo>(this.inicial.modo);
   readonly densidad = signal<Densidad>(this.inicial.densidad);
   readonly radio = signal<Radio>(this.inicial.radio);
+  /** Colores de la marca de la institucion (hex #rrggbb); null = los del tema elegido. */
+  readonly colores = signal<{ primario: string; secundario: string } | null>(null);
 
   /** Aplica las preferencias vigentes al <body>. */
   aplicar(): void {
@@ -33,6 +36,18 @@ export class TemaService {
       document.body.classList.remove(...CLASES[grupo]);
       if (prefs[grupo]) document.body.classList.add(prefs[grupo]);
     }
+  }
+
+  /** Refleja los colores de la marca de la institucion en el <body> (solo hex validos). */
+  aplicarMarca(primario?: string, secundario?: string): void {
+    const p = primario && HEX.test(primario) ? primario : null;
+    const sec = secundario && HEX.test(secundario) ? secundario : null;
+    const st = document.body.style;
+    for (const v of ['--is-azul', '--color-accion', '--color-primario', '--is-violeta']) st.removeProperty(v);
+    if (!p && !sec) { this.colores.set(null); return; }
+    this.colores.set({ primario: p ?? '', secundario: sec ?? '' });
+    if (p) { st.setProperty('--is-azul', p); st.setProperty('--color-accion', p); st.setProperty('--color-primario', p); }
+    if (sec) st.setProperty('--is-violeta', sec);
   }
 
   setMarca(v: Marca): void { this.marca.set(v); this.guardar(); }

@@ -1,0 +1,117 @@
+<div class="ph">
+  <div>
+    <h1>Catálogos</h1>
+    <div class="sub">Unidades, clases de puesto y tipos documentales de la institución</div>
+  </div>
+  @if (puedeEditar() && !form()) {
+    <div class="ph-act">
+      <button type="button" class="btn" (click)="nueva()"><span>{{ textoNueva() }}</span></button>
+    </div>
+  }
+</div>
+
+<div class="tabs" role="tablist">
+  @for (s of secciones; track s.id) {
+    <button type="button" class="tab" role="tab" [class.on]="seccion() === s.id" [attr.aria-selected]="seccion() === s.id"
+            (click)="elegir(s.id)"><span>{{ s.texto }}</span></button>
+  }
+</div>
+
+@if (!puedeEditar()) {
+  <div class="nota n-in" style="margin-bottom:14px">Consulta solamente: editar catálogos requiere el permiso «catalogos.editar».</div>
+}
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (form(); as f) {
+  <div class="card" style="margin-bottom:16px">
+    <form class="card-pad" (submit)="$event.preventDefault(); guardar()" novalidate>
+      <div class="form-sec" style="margin-top:0">{{ f.id === null ? 'Nueva entrada' : 'Editar entrada' }}</div>
+      <div class="campo">
+        <label for="cat-codigo">Código</label>
+        <input id="cat-codigo" class="inp" type="text" maxlength="50" name="cat-codigo" [ngModel]="f.codigo" (ngModelChange)="cambiar('codigo', $event)">
+      </div>
+      <div class="campo">
+        <label for="cat-nombre">Nombre</label>
+        <input id="cat-nombre" class="inp" type="text" maxlength="200" name="cat-nombre" [ngModel]="f.nombre" (ngModelChange)="cambiar('nombre', $event)">
+      </div>
+      @if (seccion() === 'unidades') {
+        <div class="campo">
+          <label for="cat-padre">Unidad superior <span class="muted">(opcional)</span></label>
+          <select id="cat-padre" class="inp" name="cat-padre" [ngModel]="f.padreId" (ngModelChange)="cambiar('padreId', $event)">
+            <option value="">— Sin unidad superior —</option>
+            @for (p of padresPosibles(); track p.u.id) {
+              <option [value]="'' + p.u.id">{{ p.u.codigo }} · {{ p.u.nombre }}</option>
+            }
+          </select>
+        </div>
+      }
+      <div class="campo">
+        <label><input id="cat-activo" type="checkbox" name="cat-activo" [checked]="f.activo" (change)="cambiar('activo', $any($event.target).checked)"> Activo</label>
+      </div>
+      <div class="row" style="gap:10px">
+        <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar' }}</span></button>
+        <button type="button" class="btn btn-sec" (click)="cancelar()"><span>Cancelar</span></button>
+      </div>
+    </form>
+  </div>
+}
+
+@if (cargando()) {
+  <div class="muted" role="status">Cargando…</div>
+}
+
+<div class="card">
+  @if (seccion() === 'unidades') {
+    <table class="tbl">
+      <thead><tr><th>Código</th><th>Unidad</th><th>Unidad superior</th><th>Estado</th>@if (puedeEditar()) { <th></th> }</tr></thead>
+      <tbody>
+        @for (fila of filasUnidades(); track fila.u.id) {
+          <tr [attr.data-nivel]="fila.nivel">
+            <td class="mono">{{ fila.u.codigo }}</td>
+            <td [style.padding-left.px]="16 + fila.nivel * 22">{{ fila.nivel > 0 ? '└ ' : '' }}{{ fila.u.nombre }}</td>
+            <td>{{ nombreUnidad(fila.u.padreId) }}</td>
+            <td><span class="badge" [class.b-ok]="fila.u.activo" [class.b-gris]="!fila.u.activo">{{ fila.u.activo ? 'Activa' : 'Inactiva' }}</span></td>
+            @if (puedeEditar()) {
+              <td class="row" style="gap:8px">
+                <button type="button" class="btn btn-ghost" (click)="editar(fila.u)"><span>Editar</span></button>
+                @if (fila.u.activo) {
+                  <button type="button" class="btn btn-ghost" (click)="desactivar(fila.u)"><span>Desactivar</span></button>
+                }
+              </td>
+            }
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">No hay unidades registradas.</td></tr>
+        }
+      </tbody>
+    </table>
+  } @else {
+    <table class="tbl">
+      <thead><tr><th>Código</th><th>Nombre</th><th>Estado</th>@if (puedeEditar()) { <th></th> }</tr></thead>
+      <tbody>
+        @for (x of simples(); track x.id) {
+          <tr>
+            <td class="mono">{{ x.codigo }}</td>
+            <td>{{ x.nombre }}</td>
+            <td><span class="badge" [class.b-ok]="x.activo" [class.b-gris]="!x.activo">{{ x.activo ? 'Activo' : 'Inactivo' }}</span></td>
+            @if (puedeEditar()) {
+              <td class="row" style="gap:8px">
+                <button type="button" class="btn btn-ghost" (click)="editar(x)"><span>Editar</span></button>
+                @if (x.activo) {
+                  <button type="button" class="btn btn-ghost" (click)="desactivar(x)"><span>Desactivar</span></button>
+                }
+              </td>
+            }
+          </tr>
+        } @empty {
+          <tr><td colspan="4" class="muted">No hay registros.</td></tr>
+        }
+      </tbody>
+    </table>
+  }
+</div>

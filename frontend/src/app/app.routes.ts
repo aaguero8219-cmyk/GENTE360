@@ -1,11 +1,15 @@
 import { Routes } from '@angular/router';
 import { authGuard } from '@core/auth/auth.guard';
+import { adminInstitucionGuard, adminPlataformaGuard } from '@core/auth/roles.guard';
 import { ShellComponent } from '@shared/layout/shell';
 import { LoginComponent } from '@features/auth/login';
 import { MfaComponent } from '@features/auth/mfa';
 import { PersonasListaComponent } from '@features/personas/personas-lista';
 import { PersonaFormComponent } from '@features/personas/persona-form';
 import { ExpedienteComponent } from '@features/expediente/expediente';
+import { ParametrizacionComponent } from '@features/parametrizacion/parametrizacion';
+import { CatalogosComponent } from '@features/parametrizacion/catalogos';
+import { InstitucionesComponent } from '@features/parametrizacion/instituciones';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
@@ -17,6 +21,9 @@ export const rutas: Routes = [
       { path: 'personas', component: PersonasListaComponent },
       { path: 'personas/nueva', component: PersonaFormComponent },
       { path: 'personas/:id', component: ExpedienteComponent },
+      { path: 'parametrizacion', component: ParametrizacionComponent, canActivate: [adminInstitucionGuard] },
+      { path: 'catalogos', component: CatalogosComponent },
+      { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
     ],
   },
   { path: '**', redirectTo: '' },
