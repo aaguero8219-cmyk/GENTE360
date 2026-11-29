@@ -210,6 +210,29 @@ public class MfaEnrolamientoTests(PostgresFixture pg) : IClassFixture<PostgresFi
     }
 
     [Fact]
+    public async Task Confirmar_con_codigos_invalidos_repetidos_se_limita_con_429()
+    {
+        using var fabrica = new FabricaApiJwt(pg.CadenaApp, mfaPorMinuto: 3);
+        var correo = $"lim-{Guid.NewGuid():N}@ifam.test";
+        await using (var db = Admin())
+        {
+            db.Usuarios.Add(new Usuario
+            {
+                InstitucionId = _institucionId, Correo = correo, Nombre = "Lim", ContrasenaHash = HashContrasena.Hash(Clave),
+            });
+            await db.SaveChangesAsync();
+        }
+        var c = fabrica.CreateClient();
+        var login = await c.PostAsJsonAsync("/auth/login", new { correo, contrasena = Clave, codigoInstitucion = CodigoInst });
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await login.Content.ReadFromJsonAsync<LoginResp>())!.Token);
+
+        HttpStatusCode ultimo = default;
+        for (var i = 0; i < 4; i++)
+            ultimo = (await c.PostAsJsonAsync("/me/mfa/confirmar", new { codigo = "000000" })).StatusCode;
+        Assert.Equal(HttpStatusCode.TooManyRequests, ultimo);
+    }
+
+    [Fact]
     public async Task Sin_token_da_401()
     {
         var resp = await _fabrica.CreateClient().PostAsync("/me/mfa/iniciar", null);

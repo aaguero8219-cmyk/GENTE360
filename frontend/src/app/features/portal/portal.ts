@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { DomSanitizer } from '@angular/platform-browser';
 import { MfaApi } from '@core/api/mfa.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
@@ -19,7 +20,10 @@ export class PortalComponent implements OnInit {
 
   protected readonly fase = signal<Fase>('cargando');
   protected readonly secreto = signal('');
+  private readonly sanitizer = inject(DomSanitizer);
   protected readonly uri = signal('');
+  // otpauth:// la genera el servidor (no es entrada del usuario); sin esto Angular la reescribe a unsafe:otpauth://.
+  protected readonly uriSegura = computed(() => this.sanitizer.bypassSecurityTrustUrl(this.uri()));
   protected readonly codigo = signal('');
   protected readonly error = signal('');
   protected readonly exito = signal('');

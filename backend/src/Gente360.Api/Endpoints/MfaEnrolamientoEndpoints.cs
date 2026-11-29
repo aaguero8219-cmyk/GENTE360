@@ -11,6 +11,8 @@ namespace Gente360.Api.Endpoints;
 /// </summary>
 public static class MfaEnrolamientoEndpoints
 {
+    public const string PoliticaLimite = "mfa";
+
     public sealed record IniciarMfaRespuesta(string SecretoBase32, string UriProvisionamiento);
     public sealed record EstadoMfaRespuesta(bool Habilitado);
     public sealed record ConfirmarMfa(string? Codigo);
@@ -18,7 +20,7 @@ public static class MfaEnrolamientoEndpoints
 
     public static void MapMfaEnrolamiento(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/me/mfa").RequireAuthorization();
+        var g = app.MapGroup("/me/mfa").RequireAuthorization().RequireRateLimiting(PoliticaLimite);
 
         g.MapGet("/", async (Gente360DbContext db, IContextoUsuario actor, CancellationToken ct) =>
         {
@@ -77,7 +79,6 @@ public static class MfaEnrolamientoEndpoints
             if (!TotpServicio.Verificar(protector.Descifrar(usuario.TotpSecret), p.Codigo, usuario.TotpUltimoStep, out var step))
                 return CodigoInvalido();
 
-            usuario.TotpUltimoStep = step; // anti-replay, como en el login
             usuario.MfaHabilitado = false;
             usuario.TotpSecret = null;
             usuario.TotpUltimoStep = null;

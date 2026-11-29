@@ -116,6 +116,9 @@ public class UsuariosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             .Select(x => x.Accion).ToListAsync();
         Assert.Contains("usuario_persona_asignada", acciones);
         Assert.Contains("usuario_persona_desligada", acciones);
+        // El campo de bitacora es ValorAnterior: al desligar guarda la persona que estaba ligada.
+        var desligada = await db.Bitacora.SingleAsync(x => x.InstitucionId == a && x.Accion == "usuario_persona_desligada");
+        Assert.Equal($"{{\"personaId\":{p}}}", desligada.ValorAnterior);
     }
 
     [Fact]

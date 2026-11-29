@@ -15,7 +15,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 namespace Gente360.Pruebas.Integracion;
 
 /// <summary>API con JWT REAL (sin el esquema de prueba) y secreto de firma en memoria.</summary>
-public sealed class FabricaApiJwt(string cadenaApp, int? limitePorMinuto = null) : WebApplicationFactory<Program>
+public sealed class FabricaApiJwt(string cadenaApp, int? limitePorMinuto = null, int? mfaPorMinuto = null) : WebApplicationFactory<Program>
 {
     public const string Secreto = "secreto-de-pruebas-solo-para-tests-0123456789";
 
@@ -28,6 +28,7 @@ public sealed class FabricaApiJwt(string cadenaApp, int? limitePorMinuto = null)
                 ["ConnectionStrings:Gente360"] = cadenaApp,
                 ["Jwt:Secreto"] = Secreto,
                 ["Auth:RateLimit:PorMinuto"] = (limitePorMinuto ?? 60).ToString(),
+                ["Auth:RateLimit:MfaPorMinuto"] = (mfaPorMinuto ?? 1000).ToString(),
             }));
     }
 }

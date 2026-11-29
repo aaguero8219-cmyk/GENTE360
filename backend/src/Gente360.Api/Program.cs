@@ -137,6 +137,17 @@ builder.Services.AddRateLimiter(o =>
                 PermitLimit = Math.Max(1, limite), Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
             });
     });
+    // MFA del usuario autenticado (/me/mfa): limite propio por IP; Auth:RateLimit:MfaPorMinuto (default 10).
+    o.AddPolicy(MfaEnrolamientoEndpoints.PoliticaLimite, http =>
+    {
+        var limite = http.RequestServices.GetRequiredService<IConfiguration>().GetValue("Auth:RateLimit:MfaPorMinuto", 10);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Max(1, limite), Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+            });
+    });
 });
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
