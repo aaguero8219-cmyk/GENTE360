@@ -29,7 +29,7 @@ export class MfaComponent {
       await this.auth.confirmarMfa(reto, this.codigo().trim());
       await this.router.navigate(['/']);
     } catch (e) {
-      this.error.set(mensajeError(e, 'El código es incorrecto o venció. Intente de nuevo.'));
+      this.error.set(mensajeError(e, 'El c\u00f3digo es incorrecto o venci\u00f3. Intente de nuevo.'));
     } finally {
       this.enviando.set(false);
     }

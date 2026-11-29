@@ -20,7 +20,7 @@
         </div>
         <div class="campo">
           <label for="institucion">Código de institución <span class="muted">(opcional)</span></label>
-          <input id="institucion" class="inp" type="text" autocomplete="organization" placeholder="Ej. IFAM"
+          <input id="institucion" class="inp" type="text" autocomplete="off" placeholder="Ej. IFAM"
                  [ngModel]="institucion()" (ngModelChange)="institucion.set($event)" name="institucion">
         </div>
 

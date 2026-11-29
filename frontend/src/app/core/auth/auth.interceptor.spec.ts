@@ -2,8 +2,11 @@ import { TestBed } from '@angular/core/testing';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
+import { environment } from '@env/environment';
 import { authInterceptor } from './auth.interceptor';
 import { SesionStore } from './sesion.store';
+
+const API = `${environment.apiBase}/api/algo`;
 
 describe('authInterceptor', () => {
   let http: HttpTestingController;
@@ -27,8 +30,8 @@ describe('authInterceptor', () => {
     const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     sesion.entrar('tok.en.x');
     let error: unknown;
-    cliente.get('/api/algo').subscribe({ error: (e) => (error = e) });
-    const r = http.expectOne('/api/algo');
+    cliente.get(API).subscribe({ error: (e) => (error = e) });
+    const r = http.expectOne(API);
     expect(r.request.headers.get('Authorization')).toBe('Bearer tok.en.x');
     r.flush({}, { status: 401, statusText: 'Unauthorized' });
     expect(error).toBeTruthy();
@@ -37,8 +40,8 @@ describe('authInterceptor', () => {
   });
 
   it('sin token no agrega Authorization', () => {
-    cliente.get('/api/algo').subscribe();
-    const r = http.expectOne('/api/algo');
+    cliente.get(API).subscribe();
+    const r = http.expectOne(API);
     expect(r.request.headers.has('Authorization')).toBe(false);
     r.flush({});
   });
@@ -46,9 +49,39 @@ describe('authInterceptor', () => {
   it('401 en /auth/* no cierra sesion ni redirige (sin bucles)', () => {
     const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     sesion.entrar('tok.en.x');
-    cliente.post('https://api/auth/login', {}).subscribe({ error: () => {} });
-    http.expectOne('https://api/auth/login').flush({}, { status: 401, statusText: 'Unauthorized' });
+    cliente.post(`${environment.apiBase}/auth/login`, {}).subscribe({ error: () => {} });
+    http.expectOne(`${environment.apiBase}/auth/login`).flush({}, { status: 401, statusText: 'Unauthorized' });
     expect(sesion.token()).toBe('tok.en.x');
     expect(nav).not.toHaveBeenCalled();
+  });
+
+  it('no envia el Bearer a otros origenes ni a /auth/*', () => {
+    sesion.entrar('tok.en.x');
+    cliente.get('https://cdn.externo.com/x.js').subscribe();
+    const r1 = http.expectOne('https://cdn.externo.com/x.js');
+    expect(r1.request.headers.has('Authorization')).toBe(false);
+    r1.flush({});
+    cliente.post(`${environment.apiBase}/auth/login`, {}).subscribe();
+    const r2 = http.expectOne(`${environment.apiBase}/auth/login`);
+    expect(r2.request.headers.has('Authorization')).toBe(false);
+    r2.flush({});
+  });
+
+  it('un 500 NO cierra la sesion', () => {
+    const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    sesion.entrar('tok.en.x');
+    cliente.get(API).subscribe({ error: () => {} });
+    http.expectOne(API).flush({}, { status: 500, statusText: 'Server Error' });
+    expect(sesion.token()).toBe('tok.en.x');
+    expect(nav).not.toHaveBeenCalled();
+  });
+
+  it('el 401 limpia el reto pendiente', () => {
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    sesion.entrar('tok.en.x');
+    sesion.retoPendiente.set('R1');
+    cliente.get(API).subscribe({ error: () => {} });
+    http.expectOne(API).flush({}, { status: 401, statusText: 'Unauthorized' });
+    expect(sesion.retoPendiente()).toBeNull();
   });
 });

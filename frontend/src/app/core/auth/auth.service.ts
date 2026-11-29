@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { ApiService } from '@core/api/api';
 import { SesionStore } from './sesion.store';
 
@@ -10,7 +10,7 @@ export class AuthService {
   private readonly sesion = inject(SesionStore);
 
   /** Reto MFA vigente entre /login y /mfa (solo en memoria). */
-  readonly retoPendiente = signal<string | null>(null);
+  readonly retoPendiente = this.sesion.retoPendiente;
 
   async login(correo: string, contrasena: string, codigoInstitucion?: string): Promise<RespuestaLogin> {
     const cuerpo: Record<string, string> = { correo, contrasena };

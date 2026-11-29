@@ -31,6 +31,16 @@ function decodificar(token: string): UsuarioSesion | null {
   }
 }
 
+function expiracion(token: string): number | null {
+  try {
+    const b64 = (token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/');
+    const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))) as Record<string, unknown>;
+    return typeof p['exp'] === 'number' ? p['exp'] : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Sesion del usuario: token persistido y usuario derivado del JWT. */
 @Injectable({ providedIn: 'root' })
 export class SesionStore {
@@ -40,6 +50,17 @@ export class SesionStore {
     return t ? decodificar(t) : null;
   });
 
+  /** Reto MFA vigente entre /login y /mfa (solo en memoria). */
+  readonly retoPendiente = signal<string | null>(null);
+
+  /** Sesion valida: token decodificable y no vencido (solo UI; la API valida). */
+  readonly haySesion = computed(() => {
+    const t = this.token();
+    if (!t || !this.usuario()) return false;
+    const exp = expiracion(t);
+    return exp === null || exp * 1000 > Date.now();
+  });
+
   entrar(token: string): void {
     this.token.set(token);
     try { localStorage.setItem(CLAVE_TOKEN, token); } catch { /* sin almacenamiento */ }
@@ -47,6 +68,7 @@ export class SesionStore {
 
   salir(): void {
     this.token.set(null);
+    this.retoPendiente.set(null);
     try { localStorage.removeItem(CLAVE_TOKEN); } catch { /* sin almacenamiento */ }
   }
 }

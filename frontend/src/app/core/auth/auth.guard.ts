@@ -4,5 +4,5 @@ import { SesionStore } from './sesion.store';
 
 export const authGuard: CanActivateFn = () => {
   const sesion = inject(SesionStore);
-  return sesion.token() ? true : inject(Router).createUrlTree(['/login']);
+  return sesion.haySesion() ? true : inject(Router).createUrlTree(['/login']);
 };

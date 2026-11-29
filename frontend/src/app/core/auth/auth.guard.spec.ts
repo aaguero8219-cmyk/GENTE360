@@ -3,6 +3,8 @@ import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, provideRouter } fr
 import { authGuard } from './auth.guard';
 import { SesionStore } from './sesion.store';
 
+const tokenValido = (expEn = 3600) => `e30.${btoa(JSON.stringify({ sub: 'u', exp: Math.floor(Date.now() / 1000) + expEn }))}.f`;
+
 describe('authGuard', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -17,7 +19,17 @@ describe('authGuard', () => {
   });
 
   it('con token permite el paso', () => {
-    TestBed.inject(SesionStore).entrar('a.b.c');
+    TestBed.inject(SesionStore).entrar(tokenValido());
     expect(ejecutar()).toBe(true);
+  });
+
+  it('token basura redirige a login', () => {
+    TestBed.inject(SesionStore).entrar('basura');
+    expect(ejecutar()).toEqual(TestBed.inject(Router).createUrlTree(['/login']));
+  });
+
+  it('token vencido redirige a login', () => {
+    TestBed.inject(SesionStore).entrar(tokenValido(-60));
+    expect(ejecutar()).toEqual(TestBed.inject(Router).createUrlTree(['/login']));
   });
 });

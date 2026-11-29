@@ -68,7 +68,7 @@ describe('Pantallas de ingreso', () => {
     enviar(el);
     http.expectOne(`${environment.apiBase}/auth/login`).flush({}, { status: 401, statusText: 'Unauthorized' });
     await f.whenStable();
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Credenciales o código de institución incorrectos');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Credenciales o c\u00f3digo de instituci\u00f3n incorrectos');
     expect(nav).not.toHaveBeenCalled();
   });
 
@@ -96,6 +96,6 @@ describe('Pantallas de ingreso', () => {
     enviar(el);
     http.expectOne(`${environment.apiBase}/auth/mfa`).flush({}, { status: 401, statusText: 'Unauthorized' });
     await f.whenStable();
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('código');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('c\u00f3digo');
   });
 });
