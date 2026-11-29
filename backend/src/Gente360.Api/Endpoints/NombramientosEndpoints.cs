@@ -31,7 +31,7 @@ public static class NombramientosEndpoints
             IPersonaRepositorio personas, INombramientoRepositorio repo, CancellationToken ct) =>
         {
             if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            if (await personas.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is null) return Results.NotFound();
+            if (await personas.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, ctx.InstitucionId!.Value, persona, ct)) return Results.NotFound();
             return Results.Ok((await repo.ListarAsync(ctx.InstitucionId!.Value, id, ct)).Select(Dto).ToList());
         });
 
@@ -39,7 +39,7 @@ public static class NombramientosEndpoints
             IPersonaRepositorio personas, INombramientoRepositorio repo, IReloj reloj, CancellationToken ct) =>
         {
             if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            if (await personas.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is null) return Results.NotFound();
+            if (await personas.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, ctx.InstitucionId!.Value, persona, ct)) return Results.NotFound();
             return await repo.VigenteEnAsync(ctx.InstitucionId!.Value, id, fecha ?? reloj.HoyCR(), ct) is { } n
                 ? Results.Ok(Dto(n)) : Results.NotFound();
         });

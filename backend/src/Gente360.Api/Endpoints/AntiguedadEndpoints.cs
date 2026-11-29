@@ -29,7 +29,7 @@ public static class AntiguedadEndpoints
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
 
             var inst = ctx.InstitucionId.Value;
-            if (await personas.ObtenerAsync(inst, id, ct) is not { } persona) return Results.NotFound();
+            if (await personas.ObtenerAsync(inst, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
             var corte = fecha ?? reloj.HoyCR();
             var a = CalculadoraAntiguedad.Calcular(persona.FechaBaseAntiguedad, corte, await periodos.ListarAsync(inst, id, ct));
             return Results.Ok(new AntiguedadDto(id, persona.FechaBaseAntiguedad, corte, a.Anios, a.Meses, a.Semanas, a.Dias,

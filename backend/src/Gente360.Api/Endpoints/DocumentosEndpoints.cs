@@ -31,7 +31,7 @@ public static class DocumentosEndpoints
         {
             if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
-            if (await personas.ObtenerAsync(inst, id, ct) is null) return Results.NotFound();
+            if (await personas.ObtenerAsync(inst, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
             var docs = await repo.ListarAsync(inst, id, ct);
             return Results.Ok(docs.Select(Dto));
         });

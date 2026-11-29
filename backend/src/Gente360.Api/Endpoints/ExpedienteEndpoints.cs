@@ -22,7 +22,7 @@ public static class ExpedienteEndpoints
         {
             if (await Autorizar(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
-            if (!await EnAlcance(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
+            if (!await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
             return await consulta.ObtenerResumenAsync(inst, id, ct) is { } r ? Results.Ok(r) : Results.NotFound();
         });
 
@@ -31,17 +31,9 @@ public static class ExpedienteEndpoints
         {
             if (await Autorizar(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
-            if (!await EnAlcance(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
+            if (!await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
             return await consulta.ObtenerLineaTiempoAsync(inst, id, ct) is { } r ? Results.Ok(r) : Results.NotFound();
         });
-    }
-
-    private static async Task<bool> EnAlcance(Usuario actor, long institucionId, long personaId,
-        IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct)
-    {
-        var visible = await alcance.ResolverAsync(actor, institucionId, ct);
-        if (visible.EsTotal) return true; // la existencia la resuelve la consulta (404 si no existe)
-        return await personas.ObtenerAsync(institucionId, personaId, ct) is { } p && visible.Permite(p.UnidadId);
     }
 
     private static async Task<Usuario?> Autorizar(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)

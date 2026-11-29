@@ -33,7 +33,7 @@ public static class AtestadosEndpoints
             IPersonaRepositorio personas, IAtestadoRepositorio repo, CancellationToken ct) =>
         {
             if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            if (await personas.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is null) return Results.NotFound();
+            if (await personas.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, ctx.InstitucionId!.Value, persona, ct)) return Results.NotFound();
             var a = await repo.ListarAsync(ctx.InstitucionId!.Value, id, ct);
             return Results.Ok(new
             {

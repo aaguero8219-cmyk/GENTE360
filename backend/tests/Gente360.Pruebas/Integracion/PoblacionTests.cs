@@ -165,6 +165,27 @@ public class PoblacionTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/personas/{m.PAjena}/linea-tiempo")).StatusCode);
     }
 
+    // Sub-recursos por persona: mismo alcance que /expediente (404 fuera de la poblacion visible).
+    [Theory]
+    [InlineData("nombramientos")]
+    [InlineData("nombramientos/vigente")]
+    [InlineData("atestados")]
+    [InlineData("antiguedad")]
+    [InlineData("documentos")]
+    public async Task Subrecursos_por_persona_respetan_el_alcance(string ruta)
+    {
+        var codigo = "pob-sub-" + ruta.Replace("/", "-");
+        var (d, m) = await Armar(codigo);
+        await Nombrar(d, m.Inst, m.PAjena, m.Ajena, new DateOnly(2020, 1, 1)); // para que "vigente" exista tambien fuera del alcance
+        var jefe = d.Cliente(await d.UsuarioPoblacion(m.Inst, $"jefe.test", m.PJefe, ("personas", "ver")), m.Inst);
+        var admin = d.Cliente(await d.Usuario(m.Inst, $"adm.test", admin: true), m.Inst);
+
+        Assert.Equal(HttpStatusCode.OK, (await jefe.GetAsync($"/personas/{m.PJefe}/{ruta}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await jefe.GetAsync($"/personas/{m.PAjena}/{ruta}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/personas/{m.PJefe}/{ruta}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/personas/{m.PAjena}/{ruta}")).StatusCode);
+    }
+
     [Fact]
     public async Task Actor_de_otra_institucion_nunca_ve_personas_ajenas()
     {
