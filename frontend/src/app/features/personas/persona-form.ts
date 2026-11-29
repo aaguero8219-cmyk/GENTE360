@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { textoDelApi } from '@core/api/errores-api';
 import { PersonasApi, PersonaAlta } from '@core/api/personas.api';
 import { ShellService } from '@shared/layout/shell.service';
 
@@ -9,14 +10,8 @@ import { ShellService } from '@shared/layout/shell.service';
 export function mensajeAlta(e: unknown): string {
   if (e instanceof HttpErrorResponse) {
     if (e.status === 409 || e.status === 400) {
-      const cuerpo = e.error as { error?: unknown; detail?: unknown; title?: unknown; errors?: unknown } | null;
-      if (typeof cuerpo?.error === 'string' && cuerpo.error) return cuerpo.error;
-      if (typeof cuerpo?.detail === 'string' && cuerpo.detail) return cuerpo.detail;
-      if (cuerpo?.errors && typeof cuerpo.errors === 'object') {
-        const msgs = Object.values(cuerpo.errors as Record<string, unknown>).flat().filter((m): m is string => typeof m === 'string');
-        if (msgs.length) return msgs.join(' ');
-      }
-      if (e.status === 400 && typeof cuerpo?.title === 'string' && cuerpo.title) return cuerpo.title;
+      const t = textoDelApi(e);
+      if (t) return t;
       return e.status === 409
         ? 'Ya existe un expediente activo con esa identificaci\u00f3n.'
         : 'Los datos enviados no son v\u00e1lidos. Revise el formulario.';

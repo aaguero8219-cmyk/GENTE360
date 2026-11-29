@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, HostListener, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TemaService, Marca, Modo, Radio, Densidad } from '@core/tema/tema.service';
+import { Autorizacion } from '@core/auth/autorizacion';
 import { IconoComponent } from './icono';
 import { ShellService } from './shell.service';
 
-interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean }
+interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; solo?: 'institucion' | 'plataforma' }
 interface GrupoNav { g: string; items: ItemNav[] }
 
 /** Cascaron de las rutas protegidas: sidebar + topbar + pie + panel de tema. */
@@ -20,6 +21,7 @@ export class ShellComponent {
   protected readonly ctx = inject(ShellService);
   protected readonly panelAbierto = signal(false);
   protected readonly menuAbierto = signal(false);
+  private readonly auth = inject(Autorizacion);
 
   protected readonly marcas: { v: Marca; fondo: string; titulo: string }[] = [
     { v: '', fondo: 'linear-gradient(135deg,#1e4fd8,#6d4bd8)', titulo: 'InnovaSoft' },
@@ -45,12 +47,21 @@ export class ShellComponent {
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
     { g: 'Administraci\u00f3n', items: [
-      { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion' },
-      { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos' },
-      { t: 'Instituciones', i: 'param', ruta: '/instituciones' },
+      { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion', solo: 'institucion' },
+      { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos', solo: 'institucion' },
+      { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
       { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', pronto: true },
     ] },
   ];
+
+  /** Navegacion visible segun el rol (solo oculta; la API autoriza). */
+  protected readonly navVisible = computed<GrupoNav[]>(() => {
+    const inst = this.auth.esAdminInstitucion();
+    const plat = this.auth.esAdminPlataforma();
+    return this.nav
+      .map((g) => ({ ...g, items: g.items.filter((it) => !it.solo || (it.solo === 'institucion' ? inst : plat)) }))
+      .filter((g) => g.items.length > 0);
+  });
 
   constructor() {
     this.tema.aplicar();

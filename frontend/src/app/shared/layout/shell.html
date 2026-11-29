@@ -12,7 +12,7 @@
       <span class="logo-txt">gente<b>360</b><small>InnovaSoft.cr</small></span>
     </div>
     <nav class="nav" aria-label="Navegación principal">
-      @for (grupo of nav; track grupo.g) {
+      @for (grupo of navVisible(); track grupo.g) {
         <div class="nav-grupo">{{ grupo.g }}</div>
         @for (it of grupo.items; track it.ruta) {
         @if (it.pronto) {

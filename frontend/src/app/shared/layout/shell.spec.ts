@@ -1,6 +1,13 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { SesionStore } from '@core/auth/sesion.store';
 import { ShellComponent } from './shell';
+
+function jwt(payload: object): string {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '');
+  return `${b64({ alg: 'none' })}.${b64(payload)}.x`;
+}
+
 
 describe('ShellComponent', () => {
   const matchMediaOriginal = window.matchMedia;
@@ -81,6 +88,37 @@ describe('ShellComponent menu', () => {
     expect(pronto.every((n) => n.tagName !== 'A' && n.getAttribute('aria-disabled') === 'true')).toBe(true);
     expect(pronto.every((n) => (n.textContent ?? '').includes('Pr\u00f3ximamente'))).toBe(true);
     const activos = [...el.querySelectorAll('a.nav-i')].map((n) => n.textContent ?? '');
-    for (const m of ['Inicio', 'Personas', 'Cat\u00e1logos']) expect(activos.some((t) => t.includes(m))).toBe(true);
+    for (const m of ['Inicio', 'Personas']) expect(activos.some((t) => t.includes(m))).toBe(true);
+  });
+});
+
+describe('ShellComponent menu por rol', () => {
+  async function render(token: string | null) {
+    localStorage.clear();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([])] }).compileComponents();
+    if (token) TestBed.inject(SesionStore).entrar(token);
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    return [...(fixture.nativeElement as HTMLElement).querySelectorAll('a.nav-i')].map((n) => n.textContent ?? '');
+  }
+  const tiene = (t: string[], m: string) => t.some((x) => x.includes(m));
+
+  it('un usuario no admin no ve Parametrizacion, Catalogos ni Instituciones', async () => {
+    const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh' }));
+    expect(tiene(t, 'Personas')).toBe(true);
+    for (const m of ['Parametrizaci\u00f3n', 'Cat\u00e1logos', 'Instituciones']) expect(tiene(t, m)).toBe(false);
+  });
+
+  it('el admin de institucion ve Parametrizacion y Catalogos, no Instituciones', async () => {
+    const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'admin' }));
+    expect(tiene(t, 'Parametrizaci\u00f3n')).toBe(true);
+    expect(tiene(t, 'Cat\u00e1logos')).toBe(true);
+    expect(tiene(t, 'Instituciones')).toBe(false);
+  });
+
+  it('el admin de plataforma ve Instituciones', async () => {
+    const t = await render(jwt({ sub: 'u', role: 'admin_plataforma' }));
+    expect(tiene(t, 'Instituciones')).toBe(true);
+    expect(tiene(t, 'Cat\u00e1logos')).toBe(false);
   });
 });
