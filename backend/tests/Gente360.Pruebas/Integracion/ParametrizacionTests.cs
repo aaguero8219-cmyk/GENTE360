@@ -105,7 +105,7 @@ public class ParametrizacionTests(PostgresFixture pg) : IClassFixture<PostgresFi
             Assert.True(primera[0] > 0 && primera[1] > 0 && primera[2] > 0);
             Assert.Equal(1, primera[3]);
             Assert.Equal(2, primera[4]);
-            Assert.Equal(2, primera[5]);
+            Assert.Equal(3, primera[5]); // admin_plataforma + admin de ifam + admin de colegio
             // La segunda corrida no crea usuarios ni reescribe las credenciales ya entregadas.
             Assert.Equal(0, creadosSegunda);
             Assert.Equal(texto1, File.Exists(ruta) ? File.ReadAllText(ruta) : null);
