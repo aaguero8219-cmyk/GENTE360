@@ -22,10 +22,14 @@ export class Autorizacion {
     return !!u && u.institucionId !== null && this.tieneRol('admin');
   });
 
-  /** El admin de la institucion tiene todos los permisos; el resto, solo los del claim "permisos" si existe. */
-  puede(permiso: string): boolean {
+  /**
+   * Gating fino de la UI por permiso (recurso.accion). Con el claim "permisos": lo contiene o trae el marcador "*" (admin).
+   * Sin claim (token antiguo): cae al rol admin de la institucion. La API sigue siendo la autoridad.
+   */
+  tienePermiso(permiso: string): boolean {
     const u = this.sesion.usuario();
     if (!u || u.institucionId === null) return false;
-    return this.esAdminInstitucion() || (u.permisos ?? []).includes(permiso);
+    if (u.permisos) return u.permisos.includes('*') || u.permisos.includes(permiso);
+    return this.esAdminInstitucion();
   }
 }

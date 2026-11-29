@@ -64,6 +64,18 @@ describe('Catalogos', () => {
     expect(txt).toContain('Editar');
   });
 
+  it('Marcador_asterisco_de_admin_muestra_edicion', async () => {
+    const f = await abrir({ sub: 'u1', institucion_id: 'i1', role: ['admin'], permisos: ['*'] });
+    expect(botones(f.nativeElement as HTMLElement).join('|')).toContain('Nueva');
+  });
+
+  it('Claim_sin_catalogos_editar_oculta_edicion_aunque_el_rol_sea_admin', async () => {
+    const f = await abrir({ sub: 'u1', institucion_id: 'i1', role: ['admin'], permisos: ['personas.ver'] });
+    const txt = botones(f.nativeElement as HTMLElement).join('|');
+    expect(txt).not.toContain('Nueva');
+    expect(txt).not.toContain('Editar');
+  });
+
   it('Unidades_se_muestran_como_arbol_con_sangria', async () => {
     const f = await abrir({ sub: 'u1', institucion_id: 'i1', role: ['admin'] });
     const filas = [...(f.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('tbody tr')];

@@ -48,7 +48,8 @@ public static class AutenticacionEndpoints
             contexto.Establecer(institucionId);
 
             var correo = p.Correo.Trim().ToLowerInvariant();
-            var usuario = await db.Usuarios.Include(u => u.Roles).ThenInclude(r => r.Rol)
+            var usuario = await db.Usuarios
+                .Include(u => u.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
                 .FirstOrDefaultAsync(u => u.Correo == correo && u.InstitucionId == institucionId, ct);
 
             var ok = HashContrasena.Verificar(p.Contrasena, usuario?.ContrasenaHash ?? HashRelleno.Value);
@@ -72,7 +73,8 @@ public static class AutenticacionEndpoints
             if (reto is null) return NoAutorizado();
 
             contexto.Establecer(reto.Value.InstitucionId);
-            var usuario = await db.Usuarios.Include(u => u.Roles).ThenInclude(r => r.Rol)
+            var usuario = await db.Usuarios
+                .Include(u => u.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
                 .FirstOrDefaultAsync(u => u.Id == reto.Value.UsuarioId && u.InstitucionId == reto.Value.InstitucionId, ct);
 
             long stepAceptado = 0;

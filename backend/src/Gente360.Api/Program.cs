@@ -153,6 +153,7 @@ app.MapInstituciones();
 app.MapCatalogos();
 app.MapParametrizacion();
 app.MapInstitucionActual();
+app.MapPermisosActual();
 app.MapPersonas();
 app.MapNombramientos();
 app.MapAtestados();

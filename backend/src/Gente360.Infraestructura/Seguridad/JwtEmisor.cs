@@ -13,13 +13,15 @@ public sealed class JwtEmisor(IOptions<JwtOpciones> opciones)
 
     public static SymmetricSecurityKey Clave(JwtOpciones o) => new(o.ClaveBytes());
 
-    /// <summary>JWT de acceso: sub, institucion_id (solo si el usuario es de una institucion) y roles ("role"). Requiere Roles.Rol cargados.</summary>
+    /// <summary>JWT de acceso: sub, institucion_id (solo si el usuario es de una institucion) roles ("role") y permisos efectivos. Requiere Roles.Rol.Permisos.Permiso cargados.</summary>
     public string Emitir(Usuario usuario)
     {
         var claims = new Dictionary<string, object>
         {
             ["sub"] = usuario.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["role"] = usuario.Roles.Select(r => r.Rol.Nombre).Distinct().ToArray(),
+            // Solo para la UI (el servidor autoriza por su cuenta); admin = ["*"] para no inflar el token.
+            ["permisos"] = PermisosEfectivos.De(usuario),
         };
         if (usuario.InstitucionId is { } inst)
             claims["institucion_id"] = inst.ToString(System.Globalization.CultureInfo.InvariantCulture);

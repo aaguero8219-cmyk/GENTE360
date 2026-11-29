@@ -42,7 +42,7 @@ export class CatalogosComponent implements OnInit {
   private peticion = 0;
 
   /** Ocultar/mostrar controles de escritura; la API vuelve a validar el permiso. */
-  protected puedeEditar(): boolean { return this.auth.puede('catalogos.editar'); }
+  protected puedeEditar(): boolean { return this.auth.tienePermiso('catalogos.editar'); }
 
   protected readonly textoNueva = computed(() => this.secciones.find((s) => s.id === this.seccion())!.nueva);
 
