@@ -68,3 +68,25 @@ export class ExpedienteApi {
     return this.api.get(`/personas/${id}/antiguedad` + (fecha ? `?fecha=${encodeURIComponent(fecha)}` : ''));
   }
 }
+
+export type TipoAtestado = 'grados' | 'certificaciones' | 'capacitaciones' | 'experiencias' | 'idiomas';
+
+export interface NombramientoAlta {
+  puesto: string; clase: string; jornada: string; condicion: string; especialidad?: string; unidadId?: number;
+  numeroAccionPersonal?: string; vigenciaDesde?: string; vigenciaHasta?: string;
+}
+
+export interface CeseAlta { motivo: string; fecha?: string; numeroAccionPersonal?: string }
+
+/** Escrituras del expediente: atestados, nombramientos, cese y documentos. */
+@Injectable({ providedIn: 'root' })
+export class ExpedienteAcciones {
+  private readonly api = inject(ApiService);
+
+  registrarAtestado(id: number, tipo: TipoAtestado, dto: Record<string, unknown>): Promise<{ estadoVerificacion: string }> {
+    return this.api.post(`/personas/${id}/atestados/${tipo}`, dto);
+  }
+  crearNombramiento(id: number, dto: NombramientoAlta): Promise<unknown> { return this.api.post(`/personas/${id}/nombramientos`, dto); }
+  cesar(id: number, dto: CeseAlta): Promise<unknown> { return this.api.post(`/personas/${id}/cese`, dto); }
+  subirDocumento(id: number, datos: FormData): Promise<DocumentoMeta> { return this.api.post(`/personas/${id}/documentos`, datos); }
+}

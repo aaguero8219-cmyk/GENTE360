@@ -1,0 +1,46 @@
+<div class="card" style="margin-bottom:16px">
+  <div class="card-h"><h3>Subir documento</h3></div>
+  <form class="card-pad" (submit)="$event.preventDefault(); guardar()" novalidate>
+    <div class="campo">
+      <label for="archivo">Archivo</label>
+      <input id="archivo" class="inp" type="file" [accept]="accept" (change)="elegirArchivo($event)">
+      <div class="hint">Formatos: {{ extensiones }}. Tamaño máximo: 10 MB.</div>
+    </div>
+    <div class="campo">
+      <label for="tipoDocumental">Tipo documental</label>
+      <select id="tipoDocumental" class="inp" name="tipoDocumental" [ngModel]="tipoId()" (ngModelChange)="tipoId.set($event)">
+        <option value="">Seleccione…</option>
+        @for (t of tipos(); track t.id) { <option [value]="t.id">{{ t.nombre }}</option> }
+      </select>
+    </div>
+    <div class="campo">
+      <label for="nombre">Nombre <span class="muted">(opcional, por defecto el del archivo)</span></label>
+      <input id="nombre" class="inp" type="text" name="nombre" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)">
+    </div>
+    <div class="campo">
+      <label for="confidencialidad">Confidencialidad</label>
+      <select id="confidencialidad" class="inp" name="confidencialidad" [ngModel]="confidencialidad()" (ngModelChange)="confidencialidad.set($event)">
+        <option value="normal">Normal</option>
+        <option value="confidencial">Confidencial</option>
+        <option value="reservado">Reservado</option>
+      </select>
+    </div>
+
+    @if (faltantes().length) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">
+        @for (f of faltantes(); track f) { <div>{{ f }}</div> }
+      </div>
+    }
+    @if (error()) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+    }
+    @if (exito()) {
+      <div class="nota" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+    }
+
+    <div class="row" style="gap:10px">
+      <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Subiendo…' : 'Subir documento' }}</span></button>
+      <button type="button" class="btn btn-sec" (click)="cancelado.emit()"><span>Cerrar</span></button>
+    </div>
+  </form>
+</div>

@@ -6,8 +6,20 @@ import {
   Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteApi, ExpedienteResumen, Nombramiento,
 } from '@core/api/expediente.api';
 import { ShellService } from '@shared/layout/shell.service';
+import { AtestadoFormComponent } from '@features/atestados/atestado-form';
+import { CeseFormComponent } from './cese-form';
+import { DocumentoCargaComponent } from './documento-carga';
+import { NombramientoFormComponent } from './nombramiento-form';
 
 type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo';
+type Panel = '' | 'atestado' | 'nombramiento' | 'cese' | 'documento';
+
+const AVISOS: Record<Exclude<Panel, ''>, string> = {
+  atestado: 'Atestado registrado. Queda Pendiente de verificaci\u00f3n.',
+  nombramiento: 'Nombramiento registrado.',
+  cese: 'Cese registrado. La persona qued\u00f3 en estado Pasivo.',
+  documento: 'Documento cargado.',
+};
 
 interface FilaAtestado { clave: string; titulo: string; tipo: string; emisor: string; fecha: string; estado: string }
 
@@ -31,7 +43,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe],
+  imports: [KeyValuePipe, AtestadoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
@@ -50,6 +62,9 @@ export class ExpedienteComponent implements OnInit {
   ];
 
   protected readonly activa = signal<Pestana>('resumen');
+  protected readonly panel = signal<Panel>('');
+  protected readonly aviso = signal('');
+  protected readonly idPersona = signal(0);
   protected readonly resumen = signal<Carga<ExpedienteResumen>>({ datos: null, cargando: true, error: '' });
   protected readonly nombramientos = signal<Carga<Nombramiento[]>>(vacio());
   protected readonly atestados = signal<Carga<Atestados>>(vacio());
@@ -86,6 +101,9 @@ export class ExpedienteComponent implements OnInit {
 
   private alCambiarId(id: number): void {
     this.personaId = id;
+    this.idPersona.set(id);
+    this.panel.set('');
+    this.aviso.set('');
     this.activa.set('resumen');
     this.nombramientos.set(vacio());
     this.atestados.set(vacio());
@@ -96,7 +114,28 @@ export class ExpedienteComponent implements OnInit {
 
   protected elegir(p: Pestana): void {
     this.activa.set(p);
+    this.panel.set('');
+    this.aviso.set('');
     void this.cargarPestana(p);
+  }
+
+  protected abrirPanel(p: Panel): void {
+    this.aviso.set('');
+    this.panel.set(this.panel() === p ? '' : p);
+  }
+
+  /** Tras una escritura exitosa: cierra el panel, avisa y refresca resumen y la pestana afectada. */
+  protected alHecho(p: Exclude<Panel, ''>): void {
+    this.panel.set('');
+    this.aviso.set(AVISOS[p]);
+    void this.cargarResumen(true);
+    const pestana: Pestana = p === 'atestado' ? 'atestados' : p === 'documento' ? 'documentos' : 'nombramientos';
+    // Las demas pestanas se vuelven a pedir al abrirlas (resumen y linea de tiempo cambian con cualquier alta).
+    if (pestana !== 'nombramientos') this.nombramientos.set(vacio());
+    if (pestana !== 'atestados') this.atestados.set(vacio());
+    if (pestana !== 'documentos') this.documentos.set(vacio());
+    this.tiempo.set(vacio());
+    void this.cargarPestana(pestana, true);
   }
 
   protected reintentar(): void {
@@ -130,13 +169,13 @@ export class ExpedienteComponent implements OnInit {
     return m ? `${Number(m[3])} ${MESES[Number(m[2]) - 1]} ${m[1]}` : '\u2014';
   }
 
-  private async cargarResumen(): Promise<void> {
+  private async cargarResumen(silencioso = false): Promise<void> {
     const id = this.personaId;
     if (!Number.isInteger(id) || id <= 0) {
       this.resumen.set({ datos: null, cargando: false, error: 'El identificador de la persona no es v\u00e1lido.' });
       return;
     }
-    this.resumen.set({ datos: null, cargando: true, error: '' });
+    if (!silencioso) this.resumen.set({ datos: null, cargando: true, error: '' });
     try {
       const datos = await this.api.resumen(id);
       if (id === this.personaId) this.resumen.set({ datos, cargando: false, error: '' });

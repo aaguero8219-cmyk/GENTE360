@@ -35,6 +35,9 @@
   </div>
 
   <div id="panel-expediente" role="tabpanel" [attr.aria-labelledby]="'tab-' + activa()" tabindex="0">
+  @if (aviso()) {
+    <div class="nota" role="status" style="margin-bottom:14px">{{ aviso() }}</div>
+  }
   @switch (activa()) {
     @case ('resumen') {
       <div class="grid" style="grid-template-columns:1fr 1.2fr">
@@ -69,6 +72,18 @@
       </div>
     }
     @case ('nombramientos') {
+      <div class="row" style="gap:10px;margin-bottom:14px">
+        <button type="button" class="btn btn-mini" (click)="abrirPanel('nombramiento')">Registrar nombramiento</button>
+        @if (r.persona.estado === 'Activo') {
+          <button type="button" class="btn btn-sec btn-mini" (click)="abrirPanel('cese')">Registrar cese</button>
+        }
+      </div>
+      @if (panel() === 'nombramiento') {
+        <g360-nombramiento-form [personaId]="idPersona()" (creado)="alHecho('nombramiento')" (cancelado)="panel.set('')" />
+      }
+      @if (panel() === 'cese') {
+        <g360-cese-form [personaId]="idPersona()" (cesado)="alHecho('cese')" (cancelado)="panel.set('')" />
+      }
       @if (nombramientos().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (nombramientos().error) {
         <div class="nota n-er" role="alert">{{ nombramientos().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
@@ -95,6 +110,12 @@
       }
     }
     @case ('atestados') {
+      <div class="row" style="gap:10px;margin-bottom:14px">
+        <button type="button" class="btn btn-mini" (click)="abrirPanel('atestado')">Registrar atestado</button>
+      </div>
+      @if (panel() === 'atestado') {
+        <g360-atestado-form [personaId]="idPersona()" (registrado)="alHecho('atestado')" (cancelado)="panel.set('')" />
+      }
       @if (atestados().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (atestados().error) {
         <div class="nota n-er" role="alert">{{ atestados().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
@@ -120,6 +141,12 @@
       }
     }
     @case ('documentos') {
+      <div class="row" style="gap:10px;margin-bottom:14px">
+        <button type="button" class="btn btn-mini" (click)="abrirPanel('documento')">Subir documento</button>
+      </div>
+      @if (panel() === 'documento') {
+        <g360-documento-carga [personaId]="idPersona()" (subido)="alHecho('documento')" (cancelado)="panel.set('')" />
+      }
       @if (documentos().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (documentos().error) {
         <div class="nota n-er" role="alert">{{ documentos().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
