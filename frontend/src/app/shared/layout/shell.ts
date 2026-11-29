@@ -43,7 +43,7 @@ export class ShellComponent {
       { t: 'Reportes', i: 'rep', ruta: '/reportes', pronto: true },
     ] },
     { g: 'Autoservicio', items: [
-      { t: 'Mi portal', i: 'auto', ruta: '/portal', pronto: true },
+      { t: 'Mi portal', i: 'auto', ruta: '/portal' },
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
     { g: 'Administraci\u00f3n', items: [

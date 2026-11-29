@@ -13,6 +13,7 @@ import { InstitucionesComponent } from '@features/parametrizacion/instituciones'
 import { DashboardComponent } from '@features/dashboard/dashboard';
 import { SeguridadComponent } from '@features/seguridad/seguridad';
 import { UsuariosComponent } from '@features/usuarios/usuarios';
+import { PortalComponent } from '@features/portal/portal';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
@@ -23,6 +24,7 @@ export const rutas: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'inicio' },
       { path: 'inicio', component: DashboardComponent },
+      { path: 'portal', component: PortalComponent },
       { path: 'seguridad', component: SeguridadComponent },
       { path: 'usuarios', component: UsuariosComponent, canActivate: [permisoGuard('usuarios.ver')] },
       { path: 'personas', component: PersonasListaComponent },

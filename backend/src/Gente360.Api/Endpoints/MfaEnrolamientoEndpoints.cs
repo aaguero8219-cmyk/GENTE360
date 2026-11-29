@@ -12,12 +12,19 @@ namespace Gente360.Api.Endpoints;
 public static class MfaEnrolamientoEndpoints
 {
     public sealed record IniciarMfaRespuesta(string SecretoBase32, string UriProvisionamiento);
+    public sealed record EstadoMfaRespuesta(bool Habilitado);
     public sealed record ConfirmarMfa(string? Codigo);
     public sealed record DesactivarMfa(string? Codigo);
 
     public static void MapMfaEnrolamiento(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/me/mfa").RequireAuthorization();
+
+        g.MapGet("/", async (Gente360DbContext db, IContextoUsuario actor, CancellationToken ct) =>
+        {
+            var usuario = await CargarAsync(db, actor, ct);
+            return usuario is null ? Results.Unauthorized() : Results.Ok(new EstadoMfaRespuesta(usuario.MfaHabilitado));
+        });
 
         g.MapPost("/iniciar", async (Gente360DbContext db, IContextoUsuario actor, IProtectorSecretos protector,
             CancellationToken ct) =>

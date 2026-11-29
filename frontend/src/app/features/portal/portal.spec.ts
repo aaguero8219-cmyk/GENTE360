@@ -1,0 +1,120 @@
+import { TestBed } from '@angular/core/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { PortalComponent } from './portal';
+import { environment } from '@env/environment';
+
+const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promise(r => setTimeout(r)); await f.whenStable(); };
+const base = `${environment.apiBase}/me/mfa`;
+
+describe('Portal (MFA)', () => {
+  let http: HttpTestingController;
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => http.verify());
+
+  const texto = (f: { nativeElement: unknown }) => ((f.nativeElement as HTMLElement).textContent ?? '');
+  const el = <T extends HTMLElement>(f: { nativeElement: unknown }, sel: string) => (f.nativeElement as HTMLElement).querySelector<T>(sel)!;
+
+  async function abrir(habilitado: boolean) {
+    const f = TestBed.createComponent(PortalComponent);
+    await f.whenStable();
+    http.expectOne(base).flush({ habilitado });
+    await tick(f);
+    f.detectChanges();
+    return f;
+  }
+
+  async function enrolar() {
+    const f = await abrir(false);
+    el(f, '#activar').click();
+    await f.whenStable();
+    http.expectOne(`${base}/iniciar`).flush({ secretoBase32: 'ABCDEFGHIJKLMNOP', uriProvisionamiento: 'otpauth://totp/x?secret=ABCDEFGHIJKLMNOP' });
+    await tick(f);
+    f.detectChanges();
+    return f;
+  }
+
+  function escribirCodigo(f: { nativeElement: unknown }, v: string) {
+    const i = el<HTMLInputElement>(f, '#codigo');
+    i.value = v;
+    i.dispatchEvent(new Event('input'));
+  }
+
+  it('Portal_inactivo_ofrece_activar', async () => {
+    const f = await abrir(false);
+    expect(texto(f)).toContain('Activar la autenticaci\u00f3n en dos pasos');
+  });
+
+  it('Portal_activo_muestra_estado_y_desactivar', async () => {
+    const f = await abrir(true);
+    expect(texto(f)).toContain('La verificaci\u00f3n en dos pasos est\u00e1 activa');
+    expect(texto(f)).toContain('Desactivar');
+  });
+
+  it('Portal_iniciar_muestra_secreto_formateado_y_uri', async () => {
+    const f = await enrolar();
+    expect(texto(f)).toContain('ABCD EFGH IJKL MNOP');
+    expect(texto(f)).toContain('otpauth://totp/x?secret=ABCDEFGHIJKLMNOP');
+  });
+
+  it('Portal_confirmar_envia_codigo_y_queda_activo', async () => {
+    const f = await enrolar();
+    escribirCodigo(f, '123456');
+    f.detectChanges();
+    el(f, '#confirmar').click();
+    await f.whenStable();
+    const r = http.expectOne(`${base}/confirmar`);
+    expect(r.request.body).toEqual({ codigo: '123456' });
+    r.flush(null, { status: 204, statusText: 'No Content' });
+    await tick(f);
+    f.detectChanges();
+    expect(texto(f)).toContain('La verificaci\u00f3n en dos pasos est\u00e1 activa');
+    expect(texto(f)).not.toContain('ABCD EFGH');
+  });
+
+  it('Portal_confirmar_con_400_muestra_codigo_invalido', async () => {
+    const f = await enrolar();
+    escribirCodigo(f, '000000');
+    f.detectChanges();
+    el(f, '#confirmar').click();
+    await f.whenStable();
+    http.expectOne(`${base}/confirmar`)
+      .flush({ title: 'El c\u00f3digo no es v\u00e1lido.' }, { status: 400, statusText: 'Bad Request' });
+    await tick(f);
+    f.detectChanges();
+    expect(texto(f)).toContain('El c\u00f3digo no es v\u00e1lido.');
+  });
+
+  it('Portal_desactivar_envia_codigo', async () => {
+    const f = await abrir(true);
+    el(f, '#desactivar').click();
+    f.detectChanges();
+    escribirCodigo(f, '654321');
+    f.detectChanges();
+    el(f, '#confirmar-desactivar').click();
+    await f.whenStable();
+    const r = http.expectOne(`${base}/desactivar`);
+    expect(r.request.body).toEqual({ codigo: '654321' });
+    r.flush(null, { status: 204, statusText: 'No Content' });
+    await tick(f);
+    f.detectChanges();
+    expect(texto(f)).toContain('Activar la autenticaci\u00f3n en dos pasos');
+  });
+
+  it('Portal_desactivar_con_409_muestra_conflicto', async () => {
+    const f = await abrir(true);
+    el(f, '#desactivar').click();
+    f.detectChanges();
+    escribirCodigo(f, '654321');
+    f.detectChanges();
+    el(f, '#confirmar-desactivar').click();
+    await f.whenStable();
+    http.expectOne(`${base}/desactivar`).flush({ title: 'MFA no est\u00e1 habilitado.' }, { status: 409, statusText: 'Conflict' });
+    await tick(f);
+    f.detectChanges();
+    expect(texto(f)).toContain('MFA no est\u00e1 habilitado.');
+  });
+});

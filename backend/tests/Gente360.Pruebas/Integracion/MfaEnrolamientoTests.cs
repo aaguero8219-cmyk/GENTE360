@@ -192,6 +192,23 @@ public class MfaEnrolamientoTests(PostgresFixture pg) : IClassFixture<PostgresFi
         Assert.Equal(antes, (await Leer(correo)).TotpSecret);
     }
 
+    private record EstadoResp(bool Habilitado);
+
+    [Fact]
+    public async Task Estado_refleja_si_mfa_esta_habilitado()
+    {
+        var (c, _) = await UsuarioAutenticado();
+        var antes = await c.GetAsync("/me/mfa");
+        Assert.Equal(HttpStatusCode.OK, antes.StatusCode);
+        Assert.False((await antes.Content.ReadFromJsonAsync<EstadoResp>())!.Habilitado);
+
+        var ini = (await (await c.PostAsync("/me/mfa/iniciar", null)).Content.ReadFromJsonAsync<IniciarResp>())!;
+        Assert.False((await (await c.GetAsync("/me/mfa")).Content.ReadFromJsonAsync<EstadoResp>())!.Habilitado);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await c.PostAsJsonAsync("/me/mfa/confirmar", new { codigo = TotpServicio.Generar(ini.SecretoBase32) })).StatusCode);
+        Assert.True((await (await c.GetAsync("/me/mfa")).Content.ReadFromJsonAsync<EstadoResp>())!.Habilitado);
+    }
+
     [Fact]
     public async Task Sin_token_da_401()
     {

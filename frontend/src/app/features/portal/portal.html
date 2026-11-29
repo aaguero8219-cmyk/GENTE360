@@ -1,0 +1,63 @@
+<div class="ph">
+  <div>
+    <h1>Mi portal</h1>
+    <div class="sub">Seguridad de su cuenta &middot; verificaci&oacute;n en dos pasos</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+<div class="card">
+  <div class="card-pad" style="padding:20px">
+    @switch (fase()) {
+      @case ('cargando') {
+        <p>Cargando&hellip;</p>
+      }
+      @case ('inactivo') {
+        <h2>Autenticaci&oacute;n en dos pasos</h2>
+        <p>Agregue una capa extra de seguridad con un c&oacute;digo temporal de una aplicaci&oacute;n autenticadora.</p>
+        <button type="button" class="btn" id="activar" [disabled]="enviando()" (click)="iniciar()">
+          <span>Activar la autenticaci&oacute;n en dos pasos</span>
+        </button>
+      }
+      @case ('enrolando') {
+        <h2>Configure su aplicaci&oacute;n autenticadora</h2>
+        <p>Agregue una cuenta nueva en su aplicaci&oacute;n autenticadora e ingrese esta clave (o pegue el enlace):</p>
+        <p><strong>Clave:</strong> <code id="secreto" class="mono" style="user-select:all">{{ secretoFormateado() }}</code></p>
+        <p><strong>Enlace:</strong> <a id="uri" class="mono" style="user-select:all; word-break:break-all" [href]="uri()">{{ uri() }}</a></p>
+        <p>Luego escriba el c&oacute;digo de 6 d&iacute;gitos que muestra la aplicaci&oacute;n.</p>
+        <div class="row" style="gap:12px">
+          <input id="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                 aria-label="C&oacute;digo de 6 d&iacute;gitos" placeholder="000000" style="width:140px"
+                 [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" name="codigo">
+          <button type="button" class="btn" id="confirmar" [disabled]="enviando() || codigo().trim().length !== 6" (click)="confirmar()">
+            <span>Confirmar</span>
+          </button>
+        </div>
+      }
+      @case ('activo') {
+        <h2>La verificaci&oacute;n en dos pasos est&aacute; activa</h2>
+        <p>Su cuenta solicita un c&oacute;digo temporal al iniciar sesi&oacute;n.</p>
+        <button type="button" class="btn" id="desactivar" (click)="abrirDesactivar()"><span>Desactivar</span></button>
+      }
+      @case ('desactivando') {
+        <h2>Desactivar la verificaci&oacute;n en dos pasos</h2>
+        <p>Escriba un c&oacute;digo actual de su aplicaci&oacute;n autenticadora para confirmar.</p>
+        <div class="row" style="gap:12px">
+          <input id="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                 aria-label="C&oacute;digo de 6 d&iacute;gitos" placeholder="000000" style="width:140px"
+                 [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" name="codigo">
+          <button type="button" class="btn" id="confirmar-desactivar" [disabled]="enviando() || codigo().trim().length !== 6" (click)="desactivar()">
+            <span>Desactivar</span>
+          </button>
+          <button type="button" class="btn" id="cancelar" (click)="cancelarDesactivar()"><span>Cancelar</span></button>
+        </div>
+      }
+    }
+  </div>
+</div>
