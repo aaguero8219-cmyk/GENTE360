@@ -1,0 +1,68 @@
+<div class="ph">
+  <div>
+    <h1>Personas</h1>
+    <div class="sub">{{ total() }} {{ total() === 1 ? 'persona' : 'personas' }} · fuente única por identificación</div>
+  </div>
+  <div class="ph-act">
+    <a class="btn" routerLink="/personas/nueva"><span>Nueva persona</span></a>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-pad" style="padding:14px 16px">
+    <div class="row wrap-f" style="gap:12px">
+      <div class="top-busca" style="width:280px;position:relative">
+        <input id="busqueda" type="search" aria-label="Buscar personas" placeholder="Buscar por nombre o identificación…"
+               [ngModel]="texto()" (ngModelChange)="alEscribir($event)" name="busqueda">
+      </div>
+      <div class="chips" role="group" aria-label="Estado">
+        @for (e of estados; track e.valor) {
+          <button type="button" class="chip" [class.on]="estado() === e.valor" [attr.aria-pressed]="estado() === e.valor"
+                  (click)="elegirEstado(e.valor)">{{ e.texto }}</button>
+        }
+      </div>
+      <input id="unidad" type="number" min="1" aria-label="Filtrar por unidad (ID)" placeholder="Unidad (ID)"
+             style="width:130px;margin-left:auto" [ngModel]="unidad()" (ngModelChange)="alCambiarUnidad($event === null ? '' : '' + $event)" name="unidad">
+    </div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+<div class="card">
+  <table class="tbl">
+    <thead>
+      <tr><th>Persona</th><th>Identificación</th><th>Unidad</th><th>Estado</th><th></th></tr>
+    </thead>
+    <tbody>
+      @for (p of items(); track p.id) {
+        <tr>
+          <td>
+            <div class="cel-per">
+              <span class="ava-sm a-azul">{{ iniciales(p) }}</span>
+              <div>
+                <b>{{ p.nombre }} {{ p.primerApellido }} {{ p.segundoApellido }}</b>
+                <div class="muted" style="font-size:11px">Ingreso {{ p.fechaIngreso }}</div>
+              </div>
+            </div>
+          </td>
+          <td class="mono">{{ p.numeroIdentificacion }}</td>
+          <td>{{ p.unidadId ?? '—' }}</td>
+          <td><span class="badge" [class]="'badge ' + claseEstado(p.estado)"><span class="dot"></span>{{ p.estado }}</span></td>
+          <td class="right"><a class="btn-mini btn btn-sec" [routerLink]="['/personas', p.id]">Expediente</a></td>
+        </tr>
+      } @empty {
+        <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'No hay personas que coincidan con la búsqueda.' }}</td></tr>
+      }
+    </tbody>
+  </table>
+  <div class="card-pad between" style="border-top:1px solid var(--color-borde)">
+    <span class="muted" style="font-size:12.5px">Mostrando {{ desde() }}–{{ hasta() }} de {{ total() }}</span>
+    <div class="row">
+      <button type="button" class="btn-mini btn btn-sec" [disabled]="!hayAnterior()" (click)="ir(-1)">Anterior</button>
+      <button type="button" class="btn-mini btn btn-sec" [disabled]="!haySiguiente()" (click)="ir(1)">Siguiente</button>
+    </div>
+  </div>
+</div>

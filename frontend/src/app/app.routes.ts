@@ -3,11 +3,19 @@ import { authGuard } from '@core/auth/auth.guard';
 import { ShellComponent } from '@shared/layout/shell';
 import { LoginComponent } from '@features/auth/login';
 import { MfaComponent } from '@features/auth/mfa';
+import { PersonasListaComponent } from '@features/personas/personas-lista';
+import { PersonaFormComponent } from '@features/personas/persona-form';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'mfa', component: MfaComponent },
   // Rutas protegidas bajo el cascaron; los modulos siguientes cuelgan de aqui.
-  { path: '', component: ShellComponent, canActivate: [authGuard], children: [] },
+  {
+    path: '', component: ShellComponent, canActivate: [authGuard],
+    children: [
+      { path: 'personas', component: PersonasListaComponent },
+      { path: 'personas/nueva', component: PersonaFormComponent },
+    ],
+  },
   { path: '**', redirectTo: '' },
 ];
