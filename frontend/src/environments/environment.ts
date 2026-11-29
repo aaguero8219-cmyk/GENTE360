@@ -1,5 +1,5 @@
 export const environment = {
   production: false,
-  // Backend .NET (perfil https de desarrollo)
-  apiBase: 'https://localhost:5002',
+  // Backend .NET (desarrollo). Correr la API con: dotnet run --urls http://localhost:5000
+  apiBase: 'http://localhost:5000',
 };

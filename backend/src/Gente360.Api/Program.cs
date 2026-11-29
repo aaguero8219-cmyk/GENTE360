@@ -46,6 +46,13 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+// CORS para el frontend (SPA Angular). Origenes en Cors:Origenes (array), default http://localhost:4200.
+// El front usa Bearer (no cookies), asi que no hace falta AllowCredentials.
+var origenesFront = builder.Configuration.GetSection("Cors:Origenes").Get<string[]>()
+    ?? ["http://localhost:4200"];
+builder.Services.AddCors(o => o.AddPolicy("frontend", p => p
+    .WithOrigins(origenesFront).AllowAnyHeader().AllowAnyMethod()));
+
 // Contexto de institucion y su interceptor viven POR PETICION (scoped): jamas singleton,
 // para no congelar ni filtrar el tenant entre peticiones.
 builder.Services.AddScoped<ContextoInstitucionPeticion>();
@@ -133,6 +140,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseCors("frontend");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<ResolucionInstitucionMiddleware>();
