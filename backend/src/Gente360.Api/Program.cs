@@ -82,6 +82,7 @@ builder.Services.AddSingleton<IReloj, RelojCR>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IContextoUsuario, ContextoUsuarioHttp>();
 builder.Services.AddScoped<IBitacoraServicio, BitacoraServicio>();
+builder.Services.AddScoped<IBitacoraConsulta, BitacoraConsulta>();
 builder.Services.AddSingleton<IAutorizacion, AutorizacionServicio>();
 builder.Services.AddSingleton<ISegregacionFunciones, SegregacionFunciones>();
 
@@ -157,6 +158,7 @@ app.MapAtestados();
 app.MapAntiguedad();
 app.MapDocumentos();
 app.MapExpediente();
+app.MapBitacora();
 
 app.Run();
 

@@ -1,14 +1,55 @@
 <div class="ph">
   <div>
     <h1>Seguridad y bitácora</h1>
-    <div class="sub">Consulta de solo lectura de la bitácora de acciones</div>
+    <div class="sub">Consulta de solo lectura de la bitácora de acciones · {{ total() }} {{ total() === 1 ? 'registro' : 'registros' }}</div>
   </div>
 </div>
 
-<div class="card">
-  <div class="card-pad" role="status">
-    <div class="form-sec">Próximamente</div>
-    <p>Esta pantalla mostrará la <b>bitácora</b> de acciones del sistema (quién, qué, cuándo y sobre qué registro), con filtros por usuario, fecha y tipo de acción, en modo de solo lectura.</p>
-    <p class="muted">Disponible cuando el servicio de consulta de la bitácora esté habilitado.</p>
+@if (sinPermiso()) {
+  <div class="nota n-er" role="alert">No tiene permiso para consultar la bitácora (se requiere el permiso «bitacora.ver»).</div>
+} @else {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad" style="padding:14px 16px">
+      <div class="row wrap-f" style="gap:12px">
+        <input id="entidad" type="search" aria-label="Filtrar por entidad" placeholder="Entidad (p. ej. institucion)"
+               style="width:240px" [ngModel]="entidad()" (ngModelChange)="entidad.set($event)" name="entidad">
+        <input id="desde" type="date" aria-label="Desde" [ngModel]="desdeFecha()" (ngModelChange)="desdeFecha.set($event)" name="desde">
+        <input id="hasta" type="date" aria-label="Hasta" [ngModel]="hastaFecha()" (ngModelChange)="hastaFecha.set($event)" name="hasta">
+        <button type="button" class="btn" id="filtrar" (click)="filtrar()"><span>Filtrar</span></button>
+      </div>
+    </div>
   </div>
-</div>
+
+  @if (error()) {
+    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+  }
+
+  <div class="card">
+    <table class="tbl">
+      <thead>
+        <tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Entidad</th><th>Registro</th></tr>
+      </thead>
+      <tbody>
+        @for (b of items(); track $index) {
+          <tr>
+            <td class="mono">{{ b.fecha }}</td>
+            <td>{{ b.usuarioId ?? '—' }}</td>
+            <td>{{ b.accion }}</td>
+            <td>{{ b.entidad }}</td>
+            <td class="mono">{{ b.entidadId ?? '—' }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'No hay registros de bitácora para los filtros indicados.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="row" style="justify-content:space-between;margin-top:12px">
+    <span class="muted">{{ desde() }}–{{ hasta() }} de {{ total() }}</span>
+    <span class="row" style="gap:8px">
+      <button type="button" class="btn btn-sec" id="anterior" [disabled]="!hayAnterior() || cargando()" (click)="ir(-1)">Anterior</button>
+      <button type="button" class="btn btn-sec" id="siguiente" [disabled]="!haySiguiente() || cargando()" (click)="ir(1)">Siguiente</button>
+    </span>
+  </div>
+}
