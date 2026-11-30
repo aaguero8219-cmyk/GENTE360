@@ -215,6 +215,94 @@
         </div>
       }
     }
+    @case ('vacaciones') {
+      @if (vAviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ vAviso() }}</div> }
+      @if (vError()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ vError() }}</div> }
+      @if (vacaciones().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
+      @else if (vacaciones().error) {
+        <div class="nota n-er" role="alert">{{ vacaciones().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+      } @else if (vacaciones().datos; as v) {
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-h"><h3>Saldo de vacaciones</h3></div>
+          @if (v.tienePrograma) {
+            <div class="card-pad row" style="gap:32px">
+              <div><div class="muted">Devengado</div><b data-saldo="devengado">{{ v.devengado }}</b> días</div>
+              <div><div class="muted">Reservado</div><b data-saldo="reservado">{{ v.reservado }}</b> días</div>
+              <div><div class="muted">Disponible</div><b data-saldo="disponible">{{ v.disponible }}</b> días</div>
+            </div>
+          } @else {
+            <div class="card-pad muted">La persona está sin programa de vacaciones asignado.</div>
+          }
+        </div>
+
+        @if (auth.tienePermiso('vacaciones.configurar')) {
+          <div class="card card-pad" style="margin-bottom:16px">
+            <div class="campo">
+              <label for="vac-programa">Programa de vacaciones</label>
+              <select id="vac-programa" class="inp" [ngModel]="programaSel()" (ngModelChange)="programaSel.set($event)">
+                <option value="">Sin programa</option>
+                @for (p of programas(); track p.id) { <option [value]="'' + p.id">{{ p.nombre }}</option> }
+              </select>
+            </div>
+            <button type="button" class="btn btn-mini" [disabled]="vEnviando()" (click)="asignarPrograma()">Asignar programa</button>
+          </div>
+        }
+
+        @if (auth.tienePermiso('expediente.editar')) {
+          <form id="form-vacaciones" class="card card-pad" style="margin-bottom:16px" (submit)="$event.preventDefault(); solicitarVacaciones()" novalidate>
+            <div class="campo">
+              <label for="vac-desde">Desde</label>
+              <input id="vac-desde" class="inp" type="date" name="vacDesde" [ngModel]="vDesde()" (ngModelChange)="vDesde.set($event)">
+            </div>
+            <div class="campo">
+              <label for="vac-hasta">Hasta</label>
+              <input id="vac-hasta" class="inp" type="date" name="vacHasta" [ngModel]="vHasta()" (ngModelChange)="vHasta.set($event)">
+            </div>
+            <button type="submit" class="btn btn-mini" [disabled]="vEnviando()">Solicitar vacaciones</button>
+          </form>
+        }
+
+        <div class="card">
+          <div class="card-h"><h3>Solicitudes</h3></div>
+          <table class="tbl">
+            <thead><tr><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              @for (s of v.solicitudes; track s.id) {
+                <tr>
+                  <td>{{ fecha(s.fechaDesde) }}</td>
+                  <td>{{ fecha(s.fechaHasta) }}</td>
+                  <td>{{ s.diasHabiles }}</td>
+                  <td><span class="badge" [class]="estadoVac(s.estado).clase">{{ estadoVac(s.estado).texto }}</span>
+                    @if (s.observacion) { <div class="muted">{{ s.observacion }}</div> }</td>
+                  <td>
+                    @if (s.estado === 'Solicitada') {
+                      <div class="row" style="gap:6px">
+                        <button type="button" class="btn btn-sec btn-mini" [disabled]="vEnviando()" (click)="aprobarVac(s)">Aprobar</button>
+                        <button type="button" class="btn btn-sec btn-mini" (click)="abrirRechazo(s)">Rechazar</button>
+                        <button type="button" class="btn btn-sec btn-mini" [disabled]="vEnviando()" (click)="cancelarVac(s)">Cancelar</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+                @if (vRechazo() === s.id) {
+                  <tr>
+                    <td colspan="5">
+                      @for (k of claveMotivo(); track k) {
+                        <g360-motivo-form titulo="Rechazar solicitud de vacaciones" etiquetaAccion="Rechazar solicitud"
+                                          [enviando]="vEnviando()" [error]="vError()"
+                                          (confirmado)="rechazarVac(s, $event)" (cancelado)="vRechazo.set(null)" />
+                      }
+                    </td>
+                  </tr>
+                }
+              } @empty {
+                <tr><td colspan="5" class="muted">Sin solicitudes registradas.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
     @case ('tiempo') {
       @if (tiempo().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (tiempo().error) {

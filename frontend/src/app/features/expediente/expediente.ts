@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { KeyValuePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { AtestadosApi } from '@core/api/atestados.api';
 import { mensajeAccion } from '@core/api/errores-api';
+import { Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi } from '@core/api/vacaciones.api';
 import {
   AtestadoBase, Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
 } from '@core/api/expediente.api';
@@ -15,7 +17,7 @@ import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { NombramientoFormComponent } from './nombramiento-form';
 
-type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo';
+type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo' | 'vacaciones';
 type Panel = '' | 'atestado' | 'nombramiento' | 'cese' | 'documento';
 
 const AVISOS: Record<Exclude<Panel, ''>, string> = {
@@ -61,19 +63,28 @@ const ESTADOS_VERIFICACION: Record<string, { texto: string; clase: string }> = {
   RequiereSubsanacion: { texto: 'Requiere subsanaci\u00f3n', clase: 'b-av' },
 };
 
+const ESTADOS_VACACIONES: Record<string, { texto: string; clase: string }> = {
+  Solicitada: { texto: 'Solicitada', clase: 'b-av' },
+  Aprobada: { texto: 'Aprobada', clase: 'b-ok' },
+  Rechazada: { texto: 'Rechazada', clase: 'b-er' },
+  Cancelada: { texto: 'Cancelada', clase: 'b-gris' },
+};
+
 const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 
 /** Expediente 360 de una persona: cabecera y pestanas cargadas bajo demanda. */
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
   private readonly api = inject(ExpedienteApi);
   private readonly acciones = inject(ExpedienteAcciones);
   private readonly verificacion = inject(AtestadosApi);
+  private readonly vacApi = inject(VacacionesApi);
+  private readonly vacConfig = inject(VacacionesConfigApi);
   protected readonly auth = inject(Autorizacion);
   private readonly shell = inject(ShellService);
   private readonly ruta = inject(ActivatedRoute);
@@ -85,6 +96,7 @@ export class ExpedienteComponent implements OnInit {
     { id: 'nombramientos', texto: 'Nombramientos' },
     { id: 'atestados', texto: 'Atestados' },
     { id: 'documentos', texto: 'Documentos' },
+    { id: 'vacaciones', texto: 'Vacaciones' },
     { id: 'tiempo', texto: 'L\u00ednea de tiempo' },
   ];
 
@@ -97,6 +109,18 @@ export class ExpedienteComponent implements OnInit {
   protected readonly atestados = signal<Carga<Atestados>>(vacio());
   protected readonly documentos = signal<Carga<DocumentoMeta[]>>(vacio());
   protected readonly tiempo = signal<Carga<EventoLineaTiempo[]>>(vacio());
+
+  protected readonly vacaciones = signal<Carga<SaldoVacaciones>>(vacio());
+  protected readonly programas = signal<Programa[]>([]);
+  protected readonly programaSel = signal('');
+  protected readonly vDesde = signal('');
+  protected readonly vHasta = signal('');
+  protected readonly vEnviando = signal(false);
+  protected readonly vError = signal('');
+  protected readonly vAviso = signal('');
+  protected readonly vRechazo = signal<number | null>(null);
+  /** Una clave por solicitud: Angular recrea el formulario de motivo al cambiar de fila y arranca limpio. */
+  protected readonly claveMotivo = computed(() => { const id = this.vRechazo(); return id === null ? [] : ['vac' + id]; });
 
   protected readonly accion = signal<AccionFila | null>(null);
   protected readonly enviandoAccion = signal(false);
@@ -146,6 +170,14 @@ export class ExpedienteComponent implements OnInit {
     this.atestados.set(vacio());
     this.documentos.set(vacio());
     this.tiempo.set(vacio());
+    this.vacaciones.set(vacio());
+    this.programas.set([]);
+    this.programaSel.set('');
+    this.vDesde.set('');
+    this.vHasta.set('');
+    this.vError.set('');
+    this.vAviso.set('');
+    this.vRechazo.set(null);
     void this.cargarResumen();
   }
 
@@ -283,9 +315,80 @@ export class ExpedienteComponent implements OnInit {
       case 'nombramientos': return this.cargar(this.nombramientos, () => this.api.nombramientos(this.personaId), forzar);
       case 'atestados': return this.cargar(this.atestados, () => this.api.atestados(this.personaId), forzar);
       case 'documentos': return this.cargar(this.documentos, () => this.api.documentos(this.personaId), forzar);
+      case 'vacaciones': return this.cargarVacaciones(forzar);
       case 'tiempo': return this.cargar(this.tiempo, () => this.api.lineaTiempo(this.personaId), forzar);
       default: return Promise.resolve();
     }
+  }
+
+  private async cargarVacaciones(forzar: boolean): Promise<void> {
+    const id = this.personaId;
+    const fue = this.cargar(this.vacaciones, () => this.vacApi.saldoPersona(id), forzar);
+    if (this.auth.tienePermiso('vacaciones.configurar') && (forzar || this.programas().length === 0)) {
+      try {
+        const [lista, actual] = await Promise.all([this.vacConfig.programas(), this.vacConfig.programaDePersona(id)]);
+        if (id === this.personaId) {
+          this.programas.set(lista.filter(p => p.activo || p.id === actual.programaId));
+          this.programaSel.set(actual.programaId == null ? '' : String(actual.programaId));
+        }
+      } catch { /* el selector queda vacio; el saldo se muestra igual */ }
+    }
+    await fue;
+  }
+
+  protected estadoVac(e: string): { texto: string; clase: string } {
+    return ESTADOS_VACACIONES[e] ?? { texto: e, clase: 'b-gris' };
+  }
+
+  protected async asignarPrograma(): Promise<void> {
+    await this.correrVac(async () => {
+      const v = this.programaSel();
+      await this.vacConfig.asignarPrograma(this.personaId, v ? Number(v) : null);
+    }, 'Programa de vacaciones actualizado.', 'configurar vacaciones');
+  }
+
+  protected async solicitarVacaciones(): Promise<void> {
+    if (!this.vDesde() || !this.vHasta()) { this.vError.set('Indique la fecha de inicio y la fecha de fin.'); return; }
+    await this.correrVac(async () => {
+      await this.vacApi.crearSolicitudPersona(this.personaId, { fechaDesde: this.vDesde(), fechaHasta: this.vHasta() });
+      this.vDesde.set('');
+      this.vHasta.set('');
+    }, 'Solicitud de vacaciones registrada.', 'solicitar vacaciones');
+  }
+
+  protected aprobarVac(s: SolicitudVacaciones): Promise<void> {
+    return this.correrVac(() => this.vacApi.aprobar(s.id).then(() => undefined), 'Solicitud aprobada.', 'aprobar vacaciones');
+  }
+
+  protected cancelarVac(s: SolicitudVacaciones): Promise<void> {
+    return this.correrVac(() => this.vacApi.cancelar(s.id).then(() => undefined), 'Solicitud cancelada.', 'cancelar vacaciones');
+  }
+
+  protected rechazarVac(s: SolicitudVacaciones, motivo: string): Promise<void> {
+    return this.correrVac(async () => { await this.vacApi.rechazar(s.id, motivo); this.vRechazo.set(null); }, 'Solicitud rechazada.', 'rechazar vacaciones');
+  }
+
+  protected abrirRechazo(s: SolicitudVacaciones): void {
+    this.vError.set('');
+    this.vRechazo.set(this.vRechazo() === s.id ? null : s.id);
+  }
+
+  /** Corre una accion de vacaciones y refresca el saldo; el error queda visible sin cerrar el formulario. */
+  private async correrVac(accion: () => Promise<void>, aviso: string, que: string): Promise<void> {
+    if (this.vEnviando()) return;
+    this.vEnviando.set(true);
+    this.vError.set('');
+    this.vAviso.set('');
+    try {
+      await accion();
+    } catch (e) {
+      this.vError.set(mensajeAccion(e, que));
+      this.vEnviando.set(false);
+      return;
+    }
+    this.vEnviando.set(false);
+    this.vAviso.set(aviso);
+    await this.cargar(this.vacaciones, () => this.vacApi.saldoPersona(this.personaId), true);
   }
 
   private async cargar<T>(estado: ReturnType<typeof signal<Carga<T>>>, pedir: () => Promise<T>, forzar: boolean): Promise<void> {

@@ -40,3 +40,28 @@ export class VacacionesConfigApi {
     return this.api.put(`${B}/personas/${personaId}/programa`, { programaId });
   }
 }
+
+export interface SolicitudVacaciones {
+  id: number; personaId: number; fechaDesde: string; fechaHasta: string; diasHabiles: number;
+  estado: string; observacion?: string | null;
+}
+export interface SaldoVacaciones {
+  devengado: number; reservado: number; disponible: number; tienePrograma: boolean; solicitudes: SolicitudVacaciones[];
+}
+export interface AltaSolicitud { fechaDesde: string; fechaHasta: string }
+
+/** Saldo y solicitudes de vacaciones por persona (la API valida permisos y alcance). */
+@Injectable({ providedIn: 'root' })
+export class VacacionesApi {
+  private readonly api = inject(ApiService);
+
+  saldoPersona(id: number, fecha?: string): Promise<SaldoVacaciones> {
+    return this.api.get(`/personas/${id}/vacaciones/saldo` + (fecha ? `?fecha=${fecha}` : ''));
+  }
+  crearSolicitudPersona(id: number, a: AltaSolicitud): Promise<SolicitudVacaciones> {
+    return this.api.post(`/personas/${id}/vacaciones`, a);
+  }
+  aprobar(solicitudId: number): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/aprobar`, {}); }
+  rechazar(solicitudId: number, motivo: string): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/rechazar`, { motivo }); }
+  cancelar(solicitudId: number): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/cancelar`, {}); }
+}
