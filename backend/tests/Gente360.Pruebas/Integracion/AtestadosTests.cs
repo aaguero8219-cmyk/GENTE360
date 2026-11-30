@@ -435,7 +435,7 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     [Fact]
     public async Task Editar_sin_opcionales_los_deja_en_null()
     {
-        var (datos, editor, rev, p, id) = await EntornoEdicion("ate-enu");
+        var (datos, editor, rev, p, id) = await EntornoEdicion("ate-ono");
         await rev.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "m" });
         var cuerpo = new { nombre = "Curso", modalidad = "Aprovechamiento", horas = 8, fechaInicio = "2024-03-01" };
         Assert.Equal(HttpStatusCode.NoContent, (await editor.PutAsJsonAsync(UrlAte(p, id), cuerpo)).StatusCode);
