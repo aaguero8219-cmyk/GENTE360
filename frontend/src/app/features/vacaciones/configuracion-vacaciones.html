@@ -1,0 +1,174 @@
+<div class="ph">
+  <div>
+    <h1>Configuración de vacaciones</h1>
+    <div class="sub">Programas por antigüedad, feriados y aprobadores por unidad</div>
+  </div>
+  @if (puedeEditar() && seccion() === 'programas' && !form()) {
+    <div class="ph-act">
+      <button type="button" class="btn" (click)="nuevo()"><span>Nuevo programa</span></button>
+    </div>
+  }
+</div>
+
+<div class="tabs" role="tablist">
+  @for (s of secciones; track s.id) {
+    <button type="button" class="tab" role="tab" [class.on]="seccion() === s.id" [attr.aria-selected]="seccion() === s.id"
+            (click)="elegir(s.id)"><span>{{ s.texto }}</span></button>
+  }
+</div>
+
+@if (!puedeEditar()) {
+  <div class="nota n-in" style="margin-bottom:14px">Consulta solamente: configurar vacaciones requiere el permiso «vacaciones.configurar».</div>
+}
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@switch (seccion()) {
+  @case ('programas') {
+    @if (form(); as f) {
+      <div class="card" style="margin-bottom:16px">
+        <form class="card-pad" (submit)="$event.preventDefault(); guardar()" novalidate>
+          <div class="form-sec" style="margin-top:0">{{ f.id === null ? 'Nuevo programa' : 'Editar programa' }}</div>
+          <div class="campo">
+            <label for="prg-nombre">Nombre</label>
+            <input id="prg-nombre" class="inp" type="text" maxlength="200" name="prg-nombre" [ngModel]="f.nombre" (ngModelChange)="cambiar('nombre', $event)">
+          </div>
+          <div class="campo">
+            <label><input type="checkbox" name="prg-activo" [checked]="f.activo" (change)="cambiar('activo', $any($event.target).checked)"> Activo</label>
+          </div>
+          <div class="form-sec">Tramos de antigüedad</div>
+          <table class="tbl">
+            <thead><tr><th>Desde (meses)</th><th>Días hábiles por año</th><th></th></tr></thead>
+            <tbody>
+              @for (t of f.tramos; track $index) {
+                <tr>
+                  <td><input class="inp" type="number" min="0" step="1" [name]="'t-m-' + $index" [attr.aria-label]="'Meses del tramo ' + ($index + 1)"
+                             [ngModel]="t.desdeMeses" (ngModelChange)="cambiarTramo($index, 'desdeMeses', $event)"></td>
+                  <td><input class="inp" type="number" min="0" step="0.5" [name]="'t-d-' + $index" [attr.aria-label]="'Días del tramo ' + ($index + 1)"
+                             [ngModel]="t.diasHabilesPorAnio" (ngModelChange)="cambiarTramo($index, 'diasHabilesPorAnio', $event)"></td>
+                  <td><button type="button" class="btn btn-sec" (click)="quitarTramo($index)"><span>Quitar</span></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <div style="margin:10px 0">
+            <button type="button" class="btn btn-sec" (click)="agregarTramo()"><span>Agregar tramo</span></button>
+          </div>
+          <div class="row" style="gap:10px">
+            <button type="submit" class="btn" [disabled]="!puedeGuardar()"><span>{{ enviando() ? 'Guardando…' : 'Guardar' }}</span></button>
+            <button type="button" class="btn btn-sec" (click)="cancelar()"><span>Cancelar</span></button>
+          </div>
+        </form>
+      </div>
+    }
+    <div class="card">
+      <table class="tbl">
+        <thead><tr><th>Programa</th><th>Tramos</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+          @for (p of programas(); track p.id) {
+            <tr>
+              <td>{{ p.nombre }}</td>
+              <td>{{ p.tramos.length }}</td>
+              <td>{{ p.activo ? 'Activo' : 'Inactivo' }}</td>
+              <td>
+                @if (puedeEditar()) {
+                  <button type="button" class="btn btn-sec" (click)="editar(p)"><span>Editar</span></button>
+                  @if (p.activo) {
+                    <button type="button" class="btn btn-sec" (click)="desactivarPrograma(p)"><span>Desactivar</span></button>
+                  }
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="muted">{{ cargando() ? 'Cargando…' : 'No hay programas.' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+  @case ('feriados') {
+    <div class="campo" style="max-width:160px">
+      <label for="fer-anio">Año</label>
+      <input id="fer-anio" class="inp" type="number" name="fer-anio" [ngModel]="anio()" (ngModelChange)="cambiarAnio($event)">
+    </div>
+    @if (puedeEditar()) {
+      <div class="card" style="margin-bottom:16px">
+        <form class="card-pad row" style="gap:10px" (submit)="$event.preventDefault(); agregarFeriado()" novalidate>
+          <input class="inp" type="date" name="fer-fecha" aria-label="Fecha" [ngModel]="formFeriado().fecha" (ngModelChange)="cambiarFeriado('fecha', $event)">
+          <input class="inp" type="text" maxlength="200" name="fer-nombre" aria-label="Nombre del feriado" placeholder="Nombre"
+                 [ngModel]="formFeriado().nombre" (ngModelChange)="cambiarFeriado('nombre', $event)">
+          <button type="submit" class="btn" [disabled]="!puedeGuardar()"><span>Agregar feriado</span></button>
+        </form>
+      </div>
+    }
+    <div class="card">
+      <table class="tbl">
+        <thead><tr><th>Fecha</th><th>Nombre</th><th></th></tr></thead>
+        <tbody>
+          @for (x of feriados(); track x.id) {
+            <tr>
+              <td>{{ x.fecha }}</td>
+              <td>{{ x.nombre }}</td>
+              <td>
+                @if (puedeEditar() && x.activo) {
+                  <button type="button" class="btn btn-sec" (click)="desactivarFeriado(x)"><span>Dar de baja</span></button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="3" class="muted">{{ cargando() ? 'Cargando…' : 'No hay feriados para el año.' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+  @case ('aprobadores') {
+    <div class="campo" style="max-width:420px">
+      <label for="apr-unidad">Unidad</label>
+      <select id="apr-unidad" class="inp" name="apr-unidad" [ngModel]="unidadSel()" (ngModelChange)="cambiarUnidad($event)">
+        <option value="">— Seleccione una unidad —</option>
+        @for (u of unidades(); track u.id) {
+          <option [value]="'' + u.id">{{ u.codigo }} · {{ u.nombre }}</option>
+        }
+      </select>
+    </div>
+    @if (unidadSel()) {
+      @if (puedeEditar()) {
+        <div class="card" style="margin-bottom:16px">
+          <form class="card-pad row" style="gap:10px" (submit)="$event.preventDefault(); agregarAprobador()" novalidate>
+            <select class="inp" name="apr-persona" aria-label="Persona aprobadora" [ngModel]="personaSel()" (ngModelChange)="personaSel.set($event)">
+              <option value="">— Seleccione una persona —</option>
+              @for (p of personas(); track p.id) {
+                <option [value]="'' + p.id">{{ nombrePersona(p) }}</option>
+              }
+            </select>
+            <button type="submit" class="btn" [disabled]="!puedeGuardar() || !personaSel()"><span>Agregar aprobador</span></button>
+          </form>
+        </div>
+      }
+      <div class="card">
+        <table class="tbl">
+          <thead><tr><th>Persona aprobadora</th><th></th></tr></thead>
+          <tbody>
+            @for (a of aprobadores(); track a.id) {
+              <tr>
+                <td>{{ a.personaNombre }}</td>
+                <td>
+                  @if (puedeEditar()) {
+                    <button type="button" class="btn btn-sec" (click)="quitarAprobador(a)"><span>Quitar</span></button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="2" class="muted">{{ cargando() ? 'Cargando…' : 'Sin aprobadores definidos.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+}

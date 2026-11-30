@@ -1,0 +1,42 @@
+import { Injectable, inject } from '@angular/core';
+import { ApiService } from './api';
+
+export interface Tramo { desdeMeses: number; diasHabilesPorAnio: number }
+export interface Programa { id: number; nombre: string; activo: boolean; tramos: Tramo[] }
+export interface AltaPrograma { nombre: string; activo: boolean; tramos: Tramo[] }
+export interface Feriado { id: number; fecha: string; nombre: string; activo: boolean }
+export interface AltaFeriado { fecha: string; nombre: string; activo: boolean }
+export interface Aprobador { id: number; unidadId: number; personaId: number; personaNombre: string }
+export interface ProgramaDePersona { programaId: number | null }
+
+const B = '/vacaciones/config';
+
+/** Configuracion de vacaciones (escritura con vacaciones.configurar; la API vuelve a validar). */
+@Injectable({ providedIn: 'root' })
+export class VacacionesConfigApi {
+  private readonly api = inject(ApiService);
+
+  programas(): Promise<Programa[]> { return this.api.get(`${B}/programas`); }
+  programa(id: number): Promise<Programa> { return this.api.get(`${B}/programas/${id}`); }
+  crearPrograma(a: AltaPrograma): Promise<Programa> { return this.api.post(`${B}/programas`, a); }
+  actualizarPrograma(id: number, a: AltaPrograma): Promise<Programa> { return this.api.put(`${B}/programas/${id}`, a); }
+  desactivarPrograma(id: number): Promise<void> { return this.api.delete(`${B}/programas/${id}`); }
+
+  feriados(anio?: number): Promise<Feriado[]> {
+    return this.api.get(`${B}/feriados` + (anio != null ? `?anio=${anio}` : ''));
+  }
+  crearFeriado(a: AltaFeriado): Promise<Feriado> { return this.api.post(`${B}/feriados`, a); }
+  actualizarFeriado(id: number, a: AltaFeriado): Promise<Feriado> { return this.api.put(`${B}/feriados/${id}`, a); }
+  desactivarFeriado(id: number): Promise<void> { return this.api.delete(`${B}/feriados/${id}`); }
+
+  aprobadores(unidadId: number): Promise<Aprobador[]> { return this.api.get(`${B}/unidades/${unidadId}/aprobadores`); }
+  agregarAprobador(unidadId: number, personaId: number): Promise<Aprobador> {
+    return this.api.post(`${B}/unidades/${unidadId}/aprobadores`, { personaId });
+  }
+  eliminarAprobador(id: number): Promise<void> { return this.api.delete(`${B}/aprobadores/${id}`); }
+
+  programaDePersona(personaId: number): Promise<ProgramaDePersona> { return this.api.get(`${B}/personas/${personaId}/programa`); }
+  asignarPrograma(personaId: number, programaId: number | null): Promise<ProgramaDePersona> {
+    return this.api.put(`${B}/personas/${personaId}/programa`, { programaId });
+  }
+}
