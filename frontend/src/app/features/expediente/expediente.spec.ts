@@ -194,8 +194,8 @@ describe('Expediente 360', () => {
     }
 
     it('La_fila_muestra_la_observacion_y_quien_verifico', async () => {
-      const { el } = await conAtestados('RequiereSubsanacion', { observacion: 'Falta la constancia', verificadoPor: 3, fechaVerificacion: '2026-11-20T10:00:00Z' });
-      expect(el.textContent).toContain('Requiere subsanaci\u00f3n');
+      const { el } = await conAtestados('Verificado', { observacion: 'Falta la constancia', verificadoPor: 3, fechaVerificacion: '2026-11-20T10:00:00Z' });
+      expect(el.textContent).toContain('Verificado');
       expect(el.textContent).toContain('Falta la constancia');
       expect(el.textContent).toContain('usuario 3');
       expect(el.textContent).toContain('20 nov 2026');
@@ -280,6 +280,39 @@ describe('Expediente 360', () => {
       const { el } = await conAtestados('Verificado');
       expect(btn(el, 'editar')).toBeTruthy();
       expect(btn(el, 'reenviar')).toBeNull();
+    });
+
+    it('No_muestra_Verificado_por_en_un_atestado_rechazado', async () => {
+      const { el } = await conAtestados('Rechazado', { observacion: 'Ilegible', verificadoPor: 3, fechaVerificacion: '2026-11-20T10:00:00Z' });
+      expect(el.textContent).toContain('Ilegible');
+      expect(el.textContent).not.toContain('Verificado por');
+    });
+
+    it('Editar_experiencia_prellena_tipo_desde_tipoExperiencia_y_el_PUT_lleva_tipo', async () => {
+      permisos = ['expediente.editar'];
+      const { f, el } = await abrir();
+      pestana(el, 'Atestados').click();
+      http.expectOne(`${base}/atestados`).flush({ ...vacios, experiencias: [{
+        tipo: 'experiencia', id: 8, personaId: 7, empleador: 'ICE', puesto: 'Analista', tipoExperiencia: 'Profesional',
+        fechaInicio: '2020-01-01', interna: true, sectorPublico: true, estadoVerificacion: 'RequiereSubsanacion' }] });
+      await tick(f);
+      f.detectChanges();
+      btn(el, 'editar')!.click();
+      await f.whenStable();
+      f.detectChanges();
+      for (const c of ['niveles-academicos', 'instituciones-educativas', 'paises']) http.expectOne(`${environment.apiBase}/catalogos/${c}`).flush([]);
+      await tick(f);
+      f.detectChanges();
+      expect(el.querySelector<HTMLSelectElement>('#f-tipo')!.value).toBe('Profesional');
+      el.querySelector<HTMLFormElement>('g360-atestado-form form')!.dispatchEvent(new Event('submit'));
+      const r = http.expectOne(`${base}/atestados/experiencias/8`);
+      expect(r.request.method).toBe('PUT');
+      expect(r.request.body).toEqual({ empleador: 'ICE', puesto: 'Analista', tipo: 'Profesional', fechaInicio: '2020-01-01', interna: true, sectorPublico: true });
+      r.flush(null, { status: 204, statusText: 'No Content' });
+      await tick(f);
+      http.expectOne(`${base}/expediente`).flush(resumen);
+      http.expectOne(`${base}/atestados`).flush(vacios);
+      await tick(f);
     });
   });
 });

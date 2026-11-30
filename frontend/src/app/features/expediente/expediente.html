@@ -136,7 +136,7 @@
                   <td>
                     <span [class]="'badge ' + estadoVerif(a.estado).clase"><span class="dot"></span>{{ estadoVerif(a.estado).texto }}</span>
                     @if (a.observacion) { <div class="muted">Observación: {{ a.observacion }}</div> }
-                    @if (a.verificadoPor) { <div class="muted">Verificado por el usuario {{ a.verificadoPor }} el {{ fecha(a.fechaVerificacion) }}</div> }
+                    @if (a.verificadoPor && a.estado === 'Verificado') { <div class="muted">Verificado por el usuario {{ a.verificadoPor }} el {{ fecha(a.fechaVerificacion) }}</div> }
                   </td>
                   <td>
                     <div class="row wrap-f" style="gap:6px">
