@@ -80,6 +80,8 @@ builder.Services.AddScoped<Gente360.Dominio.Vacaciones.ISaldoVacacionesServicio,
 builder.Services.AddScoped<Gente360.Dominio.Permisos.ITipoPermisoRepositorio, Gente360.Infraestructura.Permisos.TipoPermisoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Permisos.ISolicitudPermisoRepositorio, Gente360.Infraestructura.Permisos.SolicitudPermisoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Permisos.ISaldoPermisosServicio, Gente360.Infraestructura.Permisos.SaldoPermisosServicio>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.Incapacidades.ITipoIncapacidadRepositorio, Gente360.Infraestructura.Incapacidades.TipoIncapacidadRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.Incapacidades.IIncapacidadRepositorio, Gente360.Infraestructura.Incapacidades.IncapacidadRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio, Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.

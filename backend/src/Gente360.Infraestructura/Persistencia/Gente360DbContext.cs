@@ -3,6 +3,7 @@ using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
+using Gente360.Dominio.Expediente.Incapacidades;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Seguridad;
@@ -44,6 +45,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<SolicitudVacaciones> SolicitudesVacaciones => Set<SolicitudVacaciones>();
     public DbSet<TipoPermiso> TiposPermiso => Set<TipoPermiso>();
     public DbSet<SolicitudPermiso> SolicitudesPermiso => Set<SolicitudPermiso>();
+    public DbSet<TipoIncapacidad> TiposIncapacidad => Set<TipoIncapacidad>();
+    public DbSet<Incapacidad> Incapacidades => Set<Incapacidad>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -78,6 +81,64 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarExpediente(modelBuilder);
         ConfigurarVacaciones(modelBuilder);
         ConfigurarPermisos(modelBuilder);
+        ConfigurarIncapacidades(modelBuilder);
+    }
+
+    private static void ConfigurarIncapacidades(ModelBuilder mb)
+    {
+        mb.Entity<TipoIncapacidad>(e =>
+        {
+            e.ToTable("tipo_incapacidad");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
+            e.Property(x => x.Emisora).HasColumnName("emisora").HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.PorcentajeSubsidio).HasColumnName("porcentaje_subsidio").HasPrecision(5, 2);
+            e.Property(x => x.DiasComplemento).HasColumnName("dias_complemento");
+            e.Property(x => x.CuentaAntiguedad).HasColumnName("cuenta_antiguedad");
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique();
+        });
+
+        mb.Entity<Incapacidad>(e =>
+        {
+            e.ToTable("incapacidad");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.TipoIncapacidadId).HasColumnName("tipo_incapacidad_id");
+            e.Property(x => x.Boleta).HasColumnName("boleta").HasMaxLength(100);
+            e.Property(x => x.FechaInicio).HasColumnName("fecha_inicio");
+            e.Property(x => x.FechaFin).HasColumnName("fecha_fin");
+            e.Property(x => x.Dias).HasColumnName("dias");
+            e.Property(x => x.Diagnostico).HasColumnName("diagnostico").HasMaxLength(500);
+            e.Property(x => x.IncapacidadOrigenId).HasColumnName("incapacidad_origen_id");
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(1000);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.AnuladaPor).HasColumnName("anulada_por");
+            e.Property(x => x.FechaAnulacion).HasColumnName("fecha_anulacion");
+            e.Property(x => x.MotivoAnulacion).HasColumnName("motivo_anulacion").HasMaxLength(1000);
+            e.Property(x => x.PeriodoNoComputableId).HasColumnName("periodo_no_computable_id");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TipoIncapacidad>().WithMany()
+                .HasForeignKey(x => new { x.TipoIncapacidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            e.HasIndex(x => new { x.PersonaId, x.InstitucionId });
+            e.HasIndex(x => new { x.TipoIncapacidadId, x.InstitucionId });
+        });
     }
 
     private static void ConfigurarPermisos(ModelBuilder mb)
@@ -372,7 +433,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         {
             e.ToTable("periodo_no_computable", t =>
             {
-                t.HasCheckConstraint("ck_periodo_no_computable_tipo", "tipo IN ('licencia_sin_goce')");
+                t.HasCheckConstraint("ck_periodo_no_computable_tipo", "tipo IN ('licencia_sin_goce','incapacidad')");
                 t.HasCheckConstraint("ck_periodo_no_computable_fechas", "hasta IS NULL OR hasta >= desde");
             });
             e.HasKey(x => x.Id);
