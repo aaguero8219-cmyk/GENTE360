@@ -76,6 +76,38 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(HttpStatusCode.Forbidden, (await herm.PostAsJsonAsync($"/vacaciones/{m.Solicitud}/rechazar", new MotivoDto("no"))).StatusCode);
     }
 
+    // Direccion descendiente: un aprobador de un DESCENDIENTE (N bajo H) no aprueba ni ve lo de H ni de R;
+    // un aprobador de H si aprueba y ve lo de N (control positivo).
+    [Fact]
+    public async Task Aprobador_de_un_descendiente_no_aprueba_ni_ve_las_solicitudes_de_la_unidad_ancestra()
+    {
+        var m = await Armar("va-desc");
+        var n = await VacSiembra.Unidad(m.D, m.Inst, "N", m.Hijo);
+        var pN = await VacSiembra.Persona(m.D, m.Inst, "va-desc-n", n);
+        var solN = await VacSiembra.Solicitud(m.D, m.Inst, pN, Lun, Vie, 5);
+        var pR = await VacSiembra.Persona(m.D, m.Inst, "va-desc-r", m.Raiz);
+        var solR = await VacSiembra.Solicitud(m.D, m.Inst, pR, Lun, Vie, 5);
+
+        var deN = await Designado(m, "desc-n", n);
+        var ids = await IdsBandeja(deN);
+        Assert.DoesNotContain(m.Solicitud, ids); // persona en H (ancestro de N)
+        Assert.DoesNotContain(solR, ids);        // persona en R
+        Assert.Contains(solN, ids);              // control positivo: su propia unidad
+        Assert.Equal(HttpStatusCode.Forbidden, (await deN.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await deN.PostAsync($"/vacaciones/{solR}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await deN.PostAsync($"/vacaciones/{solN}/aprobar", null)).StatusCode);
+
+        // Aprobador de H: ve y aprueba lo de H y lo de su descendiente N (si no estuviera resuelta), pero no lo de R.
+        var solN2 = await VacSiembra.Solicitud(m.D, m.Inst, pN, new DateOnly(2027, 4, 5), new DateOnly(2027, 4, 9), 5);
+        var deH = await Designado(m, "desc-h", m.Hijo);
+        var idsH = await IdsBandeja(deH);
+        Assert.Contains(solN2, idsH);
+        Assert.Contains(m.Solicitud, idsH);
+        Assert.DoesNotContain(solR, idsH);
+        Assert.Equal(HttpStatusCode.Forbidden, (await deH.PostAsync($"/vacaciones/{solR}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await deH.PostAsync($"/vacaciones/{solN2}/aprobar", null)).StatusCode);
+    }
+
     [Fact]
     public async Task Usuario_sin_designacion_ni_permiso_no_entra_a_la_bandeja_ni_aprueba()
     {
