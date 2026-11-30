@@ -90,11 +90,11 @@ public static class AtestadosEndpoints
             if (await personas.ObtenerAsync(inst, atestado.PersonaId, ct) is not { } persona
                 || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
             if (atestado.EstadoVerificacion is not (EstadoVerificacion.RequiereSubsanacion or EstadoVerificacion.Verificado))
-                return Results.Conflict(new { error = $"Solo se puede editar un atestado en subsanación o verificado (estado actual: {atestado.EstadoVerificacion})." });
+                return Results.Conflict(new { error = $"Solo se puede editar un atestado en subsanaci\u00f3n o verificado (estado actual: {atestado.EstadoVerificacion})." });
             var (nuevo, error, _) = Construir(tipo, id, a);
             if (error is not null) return error;
             if (!await repo.CatalogoValidoAsync(nuevo!, ct))
-                return Invalido("catalogo", "El nivel académico, la institución educativa o el país no existen en el catálogo.");
+                return Invalido("catalogo", "El nivel acad\u00e9mico, la instituci\u00f3n educativa o el pa\u00eds no existen en el cat\u00e1logo.");
             Aplicar(atestado, nuevo!);
             if (atestado.EstadoVerificacion == EstadoVerificacion.Verificado)
             {
@@ -114,7 +114,7 @@ public static class AtestadosEndpoints
             if (await personas.ObtenerAsync(inst, atestado.PersonaId, ct) is not { } persona
                 || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
             if (atestado.EstadoVerificacion != EstadoVerificacion.RequiereSubsanacion)
-                return Results.Conflict(new { error = $"Solo se puede reenviar un atestado en subsanación (estado actual: {atestado.EstadoVerificacion})." });
+                return Results.Conflict(new { error = $"Solo se puede reenviar un atestado en subsanaci\u00f3n (estado actual: {atestado.EstadoVerificacion})." });
             atestado.EstadoVerificacion = EstadoVerificacion.Pendiente; atestado.Observacion = null; atestado.EnRevisionPor = null;
             await repo.ActualizarAsync(atestado, "atestado_reenviado", usuario.UsuarioId,
                 $"{{\"personaId\":{atestado.PersonaId},\"estado\":\"Pendiente\"}}", ct);
