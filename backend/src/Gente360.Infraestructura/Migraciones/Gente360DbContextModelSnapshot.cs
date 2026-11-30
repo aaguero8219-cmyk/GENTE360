@@ -372,6 +372,14 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(300)")
                         .HasColumnName("certificado");
 
+                    b.Property<long?>("CreadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creado_por");
+
+                    b.Property<long?>("EnRevisionPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("en_revision_por");
+
                     b.Property<string>("EntidadOrganizadora")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -394,6 +402,10 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<DateOnly>("FechaInicio")
                         .HasColumnType("date")
                         .HasColumnName("fecha_inicio");
+
+                    b.Property<DateTimeOffset?>("FechaVerificacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_verificacion");
 
                     b.Property<bool>("FinanciamientoInstitucional")
                         .HasColumnType("boolean")
@@ -420,9 +432,18 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(300)")
                         .HasColumnName("nombre");
 
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion");
+
                     b.Property<long>("PersonaId")
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
+
+                    b.Property<long?>("VerificadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("verificado_por");
 
                     b.HasKey("Id");
 
@@ -446,6 +467,14 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnName("id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("CreadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creado_por");
+
+                    b.Property<long?>("EnRevisionPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("en_revision_por");
 
                     b.Property<string>("EnlaceVerificacionEmisor")
                         .HasMaxLength(500)
@@ -476,6 +505,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("date")
                         .HasColumnName("fecha_vencimiento");
 
+                    b.Property<DateTimeOffset?>("FechaVerificacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_verificacion");
+
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
@@ -491,9 +524,18 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(100)")
                         .HasColumnName("numero_certificado");
 
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion");
+
                     b.Property<long>("PersonaId")
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
+
+                    b.Property<long?>("VerificadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("verificado_por");
 
                     b.HasKey("Id");
 
@@ -518,6 +560,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(300)")
                         .HasColumnName("constancia");
 
+                    b.Property<long?>("CreadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creado_por");
+
                     b.Property<string>("Descripcion")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
@@ -528,6 +574,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("empleador");
+
+                    b.Property<long?>("EnRevisionPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("en_revision_por");
 
                     b.Property<string>("EstadoVerificacion")
                         .IsRequired()
@@ -547,6 +597,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("date")
                         .HasColumnName("fecha_inicio");
 
+                    b.Property<DateTimeOffset?>("FechaVerificacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_verificacion");
+
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
@@ -554,6 +608,11 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<bool>("Interna")
                         .HasColumnType("boolean")
                         .HasColumnName("interna");
+
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion");
 
                     b.Property<long>("PersonaId")
                         .HasColumnType("bigint")
@@ -574,6 +633,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("tipo");
+
+                    b.Property<long?>("VerificadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("verificado_por");
 
                     b.HasKey("Id");
 
@@ -599,6 +662,14 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(300)")
                         .HasColumnName("carrera");
 
+                    b.Property<long?>("CreadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creado_por");
+
+                    b.Property<long?>("EnRevisionPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("en_revision_por");
+
                     b.Property<string>("Enfasis")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -617,6 +688,10 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<DateOnly>("FechaObtencion")
                         .HasColumnType("date")
                         .HasColumnName("fecha_obtencion");
+
+                    b.Property<DateTimeOffset?>("FechaVerificacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_verificacion");
 
                     b.Property<string>("IncorporacionColegio")
                         .HasMaxLength(300)
@@ -641,6 +716,11 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(100)")
                         .HasColumnName("numero_titulo_registro");
 
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion");
+
                     b.Property<long?>("PaisId")
                         .HasColumnType("bigint")
                         .HasColumnName("pais_id");
@@ -659,6 +739,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("titulo");
+
+                    b.Property<long?>("VerificadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("verificado_por");
 
                     b.HasKey("Id");
 
@@ -694,6 +778,14 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(300)")
                         .HasColumnName("constancia");
 
+                    b.Property<long?>("CreadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creado_por");
+
+                    b.Property<long?>("EnRevisionPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("en_revision_por");
+
                     b.Property<string>("EstadoColegiatura")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -712,6 +804,10 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<DateOnly?>("FechaVencimientoColegiatura")
                         .HasColumnType("date")
                         .HasColumnName("fecha_vencimiento_colegiatura");
+
+                    b.Property<DateTimeOffset?>("FechaVerificacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_verificacion");
 
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
@@ -734,9 +830,18 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(100)")
                         .HasColumnName("numero_carne");
 
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion");
+
                     b.Property<long>("PersonaId")
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
+
+                    b.Property<long?>("VerificadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("verificado_por");
 
                     b.HasKey("Id");
 

@@ -11,4 +11,9 @@ public abstract class Atestado
     public long PersonaId { get; set; }
     public EstadoVerificacion EstadoVerificacion { get; set; } = EstadoVerificacion.Pendiente;
     public DateTimeOffset FechaCreacion { get; set; }
+    public long? CreadoPor { get; set; }
+    public long? EnRevisionPor { get; set; }
+    public long? VerificadoPor { get; set; }
+    public DateTimeOffset? FechaVerificacion { get; set; }
+    public string? Observacion { get; set; }
 }

@@ -355,6 +355,11 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.PersonaId).HasColumnName("persona_id");
             e.Property(x => x.EstadoVerificacion).HasColumnName("estado_verificacion").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por");
+            e.Property(x => x.EnRevisionPor).HasColumnName("en_revision_por");
+            e.Property(x => x.VerificadoPor).HasColumnName("verificado_por");
+            e.Property(x => x.FechaVerificacion).HasColumnName("fecha_verificacion");
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(1000);
             campos(e);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             // FK compuesta: la persona debe ser de la MISMA institucion (las FK no respetan RLS).

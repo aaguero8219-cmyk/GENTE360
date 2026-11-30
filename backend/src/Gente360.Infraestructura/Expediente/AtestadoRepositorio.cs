@@ -19,6 +19,7 @@ public sealed class AtestadoRepositorio(Gente360DbContext db) : IAtestadoReposit
         atestado.InstitucionId = institucionId;
         atestado.EstadoVerificacion = EstadoVerificacion.Pendiente; // nunca se acepta otro estado en el alta
         atestado.FechaCreacion = DateTimeOffset.UtcNow;
+        atestado.CreadoPor = usuarioId;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         db.Add(atestado);
         await db.SaveChangesAsync(ct);

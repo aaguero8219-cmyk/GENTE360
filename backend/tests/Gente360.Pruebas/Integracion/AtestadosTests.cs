@@ -65,6 +65,29 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     }
 
     [Fact]
+    public async Task Atestado_registra_creador_y_deja_la_verificacion_vacia()
+    {
+        var (datos, _, c, p) = await NombramientosTests.Entorno(pg, "ate-audi");
+        var r = await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap());
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var id = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+
+        await using var db = datos.Admin();
+        var usuario = await db.Usuarios.Where(u => u.Correo == "rh@ate-audi.test").Select(u => u.Id).SingleAsync();
+        var cap = await db.Capacitaciones.SingleAsync(x => x.Id == id);
+        Assert.Equal(usuario, cap.CreadoPor);
+        Assert.Null(cap.EnRevisionPor);
+        Assert.Null(cap.VerificadoPor);
+        Assert.Null(cap.FechaVerificacion);
+        Assert.Null(cap.Observacion);
+        Assert.Equal(Gente360.Dominio.Expediente.Atestados.EstadoVerificacion.Pendiente, cap.EstadoVerificacion);
+
+        var fila = (await c.GetFromJsonAsync<JsonElement>($"/personas/{p}/atestados")).GetProperty("capacitaciones").EnumerateArray().Single();
+        Assert.Equal(usuario, fila.GetProperty("creadoPor").GetInt64());
+        Assert.Equal(JsonValueKind.Null, fila.GetProperty("verificadoPor").ValueKind);
+        Assert.Equal(JsonValueKind.Null, fila.GetProperty("observacion").ValueKind);
+    }
+    [Fact]
     public async Task Capacitacion_rechaza_fecha_fin_anterior_a_inicio()
     {
         var (_, _, c, p) = await NombramientosTests.Entorno(pg, "ate-fec");
