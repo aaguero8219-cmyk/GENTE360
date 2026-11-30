@@ -219,6 +219,7 @@ app.MapVacaciones();
 app.MapMisVacaciones();
 app.MapMisPermisos();
 app.MapAntiguedad();
+app.MapIncapacidades();
 app.MapDocumentos();
 app.MapExpediente();
 app.MapBitacora();
