@@ -51,26 +51,9 @@ public static class VacacionesEndpoints
             if (await personas.ObtenerAsync(inst, id, ct) is null
                 || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
 
-            if (a.FechaDesde is not { } desde) return Invalido("fechaDesde", "La fecha de inicio es obligatoria.");
-            if (a.FechaHasta is not { } hasta) return Invalido("fechaHasta", "La fecha de fin es obligatoria.");
-            if (hasta < desde) return Invalido("fechaHasta", "La fecha de fin no puede ser anterior a la de inicio.");
-            if (hasta.DayNumber - desde.DayNumber >= MaxDiasPeriodo) return Invalido("fechaHasta", "El per\u00edodo no puede exceder un a\u00f1o.");
-
-            var dias = CalendarioHabil.DiasHabiles(desde, hasta, await feriados.FechasActivasAsync(inst, desde.Year, hasta.Year, ct));
-            if (dias == 0) return Invalido("fechaDesde", "El per\u00edodo no tiene d\u00edas h\u00e1biles.");
-            if (await solicitudes.SolapaAsync(inst, id, desde, hasta, null, ct))
-                return Results.Conflict(new { error = "Ya existe una solicitud de vacaciones que se traslapa con ese per\u00edodo." });
-            var saldo = await saldos.CalcularAsync(inst, id, reloj.HoyCR(), ct);
-            if (!saldo.TienePrograma) return Results.Conflict(new { error = "La persona no tiene programa de vacaciones asignado." });
-            if (dias > saldo.Disponible) return Results.Conflict(new { error = "La solicitud excede el saldo disponible." });
-
-            var s = new SolicitudVacaciones
-            {
-                InstitucionId = inst, PersonaId = id, FechaDesde = desde, FechaHasta = hasta, DiasHabiles = dias,
-                Estado = EstadoSolicitud.Solicitada, SolicitadoPor = actor.Id, FechaCreacion = DateTimeOffset.UtcNow,
-            };
-            await solicitudes.CrearAsync(s, actor.Id, ct);
-            return Results.Created($"/personas/{id}/vacaciones/saldo", Dto(s));
+            var (s, error) = await CrearSolicitudAsync(inst, id, a, actor.Id, saldos, solicitudes, feriados, reloj, ct);
+            if (error is not null) return error;
+            return Results.Created($"/personas/{id}/vacaciones/saldo", Dto(s!));
         }).RequireAuthorization();
 
         app.MapGet("/vacaciones/bandeja", async (int? pagina, int? tamano, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -219,9 +202,40 @@ public static class VacacionesEndpoints
         return porId;
     }
 
-    private static SolicitudDto Dto(SolicitudVacaciones s) => new(s.Id, s.PersonaId, s.FechaDesde, s.FechaHasta, s.DiasHabiles,
+    /// <summary>
+    /// Reglas de creacion de una solicitud, compartidas por la alta de RH/jefatura y el autoservicio /me/vacaciones:
+    /// fechas obligatorias, rango valido (&lt; 366 dias), dias habiles &gt; 0, sin solape, con programa y dentro del saldo.
+    /// Devuelve la solicitud ya persistida, o el resultado HTTP de error (400/409).
+    /// </summary>
+    internal static async Task<(SolicitudVacaciones? Solicitud, IResult? Error)> CrearSolicitudAsync(long inst, long personaId,
+        SolicitudAlta a, long solicitadoPor, ISaldoVacacionesServicio saldos, ISolicitudVacacionesRepositorio solicitudes,
+        IFeriadoRepositorio feriados, IReloj reloj, CancellationToken ct)
+    {
+        if (a.FechaDesde is not { } desde) return (null, Invalido("fechaDesde", "La fecha de inicio es obligatoria."));
+        if (a.FechaHasta is not { } hasta) return (null, Invalido("fechaHasta", "La fecha de fin es obligatoria."));
+        if (hasta < desde) return (null, Invalido("fechaHasta", "La fecha de fin no puede ser anterior a la de inicio."));
+        if (hasta.DayNumber - desde.DayNumber >= MaxDiasPeriodo) return (null, Invalido("fechaHasta", "El período no puede exceder un año."));
+
+        var dias = CalendarioHabil.DiasHabiles(desde, hasta, await feriados.FechasActivasAsync(inst, desde.Year, hasta.Year, ct));
+        if (dias == 0) return (null, Invalido("fechaDesde", "El período no tiene días hábiles."));
+        if (await solicitudes.SolapaAsync(inst, personaId, desde, hasta, null, ct))
+            return (null, Results.Conflict(new { error = "Ya existe una solicitud de vacaciones que se traslapa con ese período." }));
+        var saldo = await saldos.CalcularAsync(inst, personaId, reloj.HoyCR(), ct);
+        if (!saldo.TienePrograma) return (null, Results.Conflict(new { error = "La persona no tiene programa de vacaciones asignado." }));
+        if (dias > saldo.Disponible) return (null, Results.Conflict(new { error = "La solicitud excede el saldo disponible." }));
+
+        var s = new SolicitudVacaciones
+        {
+            InstitucionId = inst, PersonaId = personaId, FechaDesde = desde, FechaHasta = hasta, DiasHabiles = dias,
+            Estado = EstadoSolicitud.Solicitada, SolicitadoPor = solicitadoPor, FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        await solicitudes.CrearAsync(s, solicitadoPor, ct);
+        return (s, null);
+    }
+
+    internal static SolicitudDto Dto(SolicitudVacaciones s) => new(s.Id, s.PersonaId, s.FechaDesde, s.FechaHasta, s.DiasHabiles,
         s.Estado.ToString(), s.Observacion, s.SolicitadoPor, s.AprobadoPor, s.FechaResolucion, s.FechaCreacion);
 
-    private static IResult Invalido(string campo, string mensaje) =>
+    internal static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
 }
