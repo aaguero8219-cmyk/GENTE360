@@ -93,14 +93,14 @@ public static class UsuariosEndpoints
 
             var correo = (cuerpo.Correo ?? "").Trim().ToLowerInvariant();
             if (!CorreoValido(correo))
-                return Results.BadRequest(new { error = "El correo no es válido." });
+                return Results.BadRequest(new { error = "El correo no es v00e1lido." });
             var nombre = (cuerpo.Nombre ?? "").Trim();
             if (nombre.Length == 0)
                 return Results.BadRequest(new { error = "El nombre es obligatorio." });
 
             var rolIds = (cuerpo.RolIds ?? []).Distinct().ToArray();
             if (!await RolesValidosAsync(db, inst, rolIds, ct))
-                return Results.BadRequest(new { error = "Algún rol no existe o está inactivo." });
+                return Results.BadRequest(new { error = "Alg00fan rol no existe o est00e1 inactivo." });
 
             if (await db.Usuarios.AnyAsync(u => u.InstitucionId == inst && u.Correo == correo, ct))
                 return Results.Conflict(new { error = "Ya existe un usuario con ese correo." });
@@ -135,7 +135,7 @@ public static class UsuariosEndpoints
 
             if (!cuerpo.Activo && usuario.Activo
                 && await QuedariaSinAdminAsync(db, inst, id, activoNuevo: false, rolIdsNuevos: null, ct))
-                return Results.Conflict(new { error = "La institución no puede quedar sin un administrador activo." });
+                return Results.Conflict(new { error = "La instituci00f3n no puede quedar sin un administrador activo." });
 
             var anterior = $"{{\"nombre\":\"{Escapar(usuario.Nombre)}\",\"activo\":{(usuario.Activo ? "true" : "false")}}}";
             usuario.Nombre = nombre;
@@ -158,10 +158,10 @@ public static class UsuariosEndpoints
 
             var rolIds = (cuerpo.RolIds ?? []).Distinct().ToArray();
             if (!await RolesValidosAsync(db, inst, rolIds, ct))
-                return Results.BadRequest(new { error = "Algún rol no existe o está inactivo." });
+                return Results.BadRequest(new { error = "Alg00fan rol no existe o est00e1 inactivo." });
 
             if (await QuedariaSinAdminAsync(db, inst, id, activoNuevo: usuario.Activo, rolIdsNuevos: rolIds, ct))
-                return Results.Conflict(new { error = "La institución no puede quedar sin un administrador activo." });
+                return Results.Conflict(new { error = "La instituci00f3n no puede quedar sin un administrador activo." });
 
             var anterior = "[" + string.Join(",", usuario.Roles.Select(r => r.RolId).Order()) + "]";
             db.UsuarioRoles.RemoveRange(usuario.Roles);
