@@ -339,4 +339,96 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsync(Url(p, id, "tomar"), null)).StatusCode);
         Assert.Equal("Rechazado", (await Estado(datos, id)).Estado);
     }
+
+    private static string UrlAte(long p, long id, string? accion = null) =>
+        $"/personas/{p}/atestados/capacitaciones/{id}" + (accion is null ? "" : "/" + accion);
+
+    private async Task<(DatosTenant Datos, HttpClient Editor, HttpClient Revisor, long Persona, long Id)> EntornoEdicion(string codigo)
+    {
+        var (datos, inst, _, rev, p, id) = await EntornoRevision(codigo);
+        var editor = datos.Cliente(await datos.Usuario(inst, $"edit@{codigo}.test", permisos: [("expediente", "editar"), ("personas", "ver.todas")]), inst);
+        return (datos, editor, rev, p, id);
+    }
+
+    [Fact]
+    public async Task Editar_en_subsanacion_cambia_contenido_y_mantiene_estado()
+    {
+        var (datos, editor, rev, p, id) = await EntornoEdicion("ate-es1");
+        await rev.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "Falta certificado" });
+        Assert.Equal(HttpStatusCode.NoContent, (await editor.PutAsJsonAsync(UrlAte(p, id), Cap(horas: 16))).StatusCode);
+        await using var db = datos.Admin();
+        var x = await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id);
+        Assert.Equal(16m, x.Horas);
+        Assert.Equal(Gente360.Dominio.Expediente.Atestados.EstadoVerificacion.RequiereSubsanacion, x.EstadoVerificacion);
+        Assert.Equal("Falta certificado", x.Observacion);
+        Assert.True(await db.Bitacora.AnyAsync(b => b.Accion == "atestado_editado" && b.EntidadId == id.ToString()));
+    }
+
+    [Fact]
+    public async Task Editar_un_verificado_lo_regresa_a_pendiente()
+    {
+        var (datos, editor, rev, p, id) = await EntornoEdicion("ate-es2");
+        await rev.PostAsync(Url(p, id, "verificar"), null);
+        Assert.Equal(HttpStatusCode.NoContent, (await editor.PutAsJsonAsync(UrlAte(p, id), Cap(horas: 20))).StatusCode);
+        await using var db = datos.Admin();
+        var x = await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id);
+        Assert.Equal(20m, x.Horas);
+        Assert.Equal(Gente360.Dominio.Expediente.Atestados.EstadoVerificacion.Pendiente, x.EstadoVerificacion);
+        Assert.Null(x.VerificadoPor);
+        Assert.Null(x.FechaVerificacion);
+    }
+
+    [Theory]
+    [InlineData("pendiente")]
+    [InlineData("enrevision")]
+    [InlineData("rechazado")]
+    public async Task Editar_en_otros_estados_es_409(string estado)
+    {
+        var (_, editor, rev, p, id) = await EntornoEdicion("ate-e4" + estado[..3]);
+        if (estado == "enrevision") await rev.PostAsync(Url(p, id, "tomar"), null);
+        if (estado == "rechazado") await rev.PostAsJsonAsync(Url(p, id, "rechazar"), new { motivo = "m" });
+        Assert.Equal(HttpStatusCode.Conflict, (await editor.PutAsJsonAsync(UrlAte(p, id), Cap())).StatusCode);
+    }
+
+    [Fact]
+    public async Task Editar_valida_los_campos_como_el_alta()
+    {
+        var (datos, editor, rev, p, id) = await EntornoEdicion("ate-ev");
+        await rev.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "m" });
+        Assert.Equal(HttpStatusCode.BadRequest, (await editor.PutAsJsonAsync(UrlAte(p, id), Cap(horas: 0))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await editor.PutAsJsonAsync(UrlAte(p, id), Cap(modalidad: "Inexistente"))).StatusCode);
+        await using var db = datos.Admin();
+        Assert.Equal(8m, (await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id)).Horas);
+    }
+
+    [Fact]
+    public async Task Reenviar_desde_subsanacion_pasa_a_pendiente_y_limpia_observacion()
+    {
+        var (datos, editor, rev, p, id) = await EntornoEdicion("ate-re1");
+        await rev.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "Falta algo" });
+        Assert.Equal(HttpStatusCode.NoContent, (await editor.PostAsync(UrlAte(p, id, "reenviar"), null)).StatusCode);
+        var (estado, obs) = await Estado(datos, id);
+        Assert.Equal("Pendiente", estado);
+        Assert.Null(obs);
+        await using var db = datos.Admin();
+        Assert.True(await db.Bitacora.AnyAsync(b => b.Accion == "atestado_reenviado" && b.EntidadId == id.ToString()));
+        // ya no esta en subsanacion
+        Assert.Equal(HttpStatusCode.Conflict, (await editor.PostAsync(UrlAte(p, id, "reenviar"), null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Edicion_exige_permiso_y_alcance()
+    {
+        var (datos, editor, rev, p, id) = await EntornoEdicion("ate-ep");
+        await rev.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "m" });
+        // sin expediente.editar (el verificador no lo tiene) -> 403
+        Assert.Equal(HttpStatusCode.Forbidden, (await rev.PutAsJsonAsync(UrlAte(p, id), Cap())).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await rev.PostAsync(UrlAte(p, id, "reenviar"), null)).StatusCode);
+        // con permiso pero fuera de la institucion/alcance -> 404
+        var (_, otroEditor, otroRev, _, _) = await EntornoEdicion("ate-ep2");
+        Assert.Equal(HttpStatusCode.NotFound, (await otroEditor.PutAsJsonAsync(UrlAte(p, id), Cap())).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otroEditor.PostAsync(UrlAte(p, id, "reenviar"), null)).StatusCode);
+        // id de persona distinto -> 404
+        Assert.Equal(HttpStatusCode.NotFound, (await editor.PutAsJsonAsync(UrlAte(p + 9999, id), Cap())).StatusCode);
+    }
 }

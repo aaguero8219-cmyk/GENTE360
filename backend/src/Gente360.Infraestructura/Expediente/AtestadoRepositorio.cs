@@ -28,7 +28,7 @@ public sealed class AtestadoRepositorio(Gente360DbContext db) : IAtestadoReposit
             InstitucionId = institucionId,
             UsuarioId = usuarioId,
             Accion = "atestado_alta",
-            Entidad = typeof(T).Name.ToLowerInvariant(),
+            Entidad = atestado.GetType().Name.ToLowerInvariant(),
             EntidadId = atestado.Id.ToString(CultureInfo.InvariantCulture),
             ValorNuevo = $"{{\"personaId\":{atestado.PersonaId},\"estado\":\"Pendiente\"}}",
             Fecha = DateTimeOffset.UtcNow,
@@ -47,6 +47,12 @@ public sealed class AtestadoRepositorio(Gente360DbContext db) : IAtestadoReposit
         "idiomas" => await db.Idiomas.FirstOrDefaultAsync(x => x.InstitucionId == institucionId && x.Id == id, ct),
         _ => null,
     };
+
+    public async Task<bool> CatalogoValidoAsync(Atestado atestado, CancellationToken ct = default) =>
+        atestado is not GradoAcademico g
+        || (await db.NivelesAcademicos.AnyAsync(n => n.Id == g.NivelAcademicoId, ct)
+            && await db.InstitucionesEducativas.AnyAsync(i => i.Id == g.InstitucionEducativaId, ct)
+            && (g.PaisId is not { } pid || await db.Paises.AnyAsync(p => p.Id == pid, ct)));
 
     public async Task ActualizarAsync(Atestado atestado, string accion, long? usuarioId, string? valorNuevo, CancellationToken ct = default)
     {

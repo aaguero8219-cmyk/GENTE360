@@ -50,101 +50,9 @@ public static class AtestadosEndpoints
         {
             if (!await Puede(http, ctx, "editar", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
-            switch (tipo.ToLowerInvariant())
-            {
-                case "grados":
-                {
-                    if (a.NivelAcademicoId is null) return Invalido("nivelAcademicoId", "El nivel acad\u00e9mico es obligatorio.");
-                    if (a.InstitucionEducativaId is null) return Invalido("institucionEducativaId", "La instituci\u00f3n educativa es obligatoria.");
-                    if (FueraDeRango(a.Carrera, 300)) return Invalido("carrera", "La carrera es obligatoria (m\u00e1ximo 300 caracteres).");
-                    if (FueraDeRango(a.Titulo, 300)) return Invalido("titulo", "El t\u00edtulo es obligatorio (m\u00e1ximo 300 caracteres).");
-                    if (a.FechaObtencion is null) return Invalido("fechaObtencion", "La fecha de obtenci\u00f3n es obligatoria.");
-                    if (FueraDeRango(a.NumeroTituloRegistro, 100)) return Invalido("numeroTituloRegistro", "El n\u00famero de t\u00edtulo o registro es obligatorio (m\u00e1ximo 100 caracteres).");
-                    if (a.Enfasis?.Length > 300) return Invalido("enfasis", "M\u00e1ximo 300 caracteres.");
-                    if (a.ReconocimientoEquiparacion?.Length > 300) return Invalido("reconocimientoEquiparacion", "M\u00e1ximo 300 caracteres.");
-                    if (a.IncorporacionColegio?.Length > 300) return Invalido("incorporacionColegio", "M\u00e1ximo 300 caracteres.");
-                    var x = new GradoAcademico
-                    {
-                        PersonaId = id, NivelAcademicoId = a.NivelAcademicoId.Value, InstitucionEducativaId = a.InstitucionEducativaId.Value,
-                        PaisId = a.PaisId, Carrera = a.Carrera!.Trim(), Enfasis = Limpio(a.Enfasis), Titulo = a.Titulo!.Trim(),
-                        FechaObtencion = a.FechaObtencion.Value, NumeroTituloRegistro = a.NumeroTituloRegistro!.Trim(),
-                        ReconocimientoEquiparacion = Limpio(a.ReconocimientoEquiparacion), IncorporacionColegio = Limpio(a.IncorporacionColegio),
-                    };
-                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "grado", x.Id, x.PersonaId, x.Carrera, x.Titulo, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
-                }
-                case "certificaciones":
-                {
-                    if (FueraDeRango(a.Nombre, 300)) return Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 300 caracteres).");
-                    if (FueraDeRango(a.EntidadEmisora, 300)) return Invalido("entidadEmisora", "La entidad emisora es obligatoria (m\u00e1ximo 300 caracteres).");
-                    if (a.EnlaceVerificacionEmisor?.Length > 500) return Invalido("enlaceVerificacionEmisor", "M\u00e1ximo 500 caracteres.");
-                    if (a.NumeroCertificado?.Length > 100) return Invalido("numeroCertificado", "M\u00e1ximo 100 caracteres.");
-                    if (a.FechaEmision is { } e && a.FechaVencimiento is { } v && v < e)
-                        return Invalido("fechaVencimiento", "La fecha de vencimiento no puede ser anterior a la de emisi\u00f3n.");
-                    var x = new Certificacion
-                    {
-                        PersonaId = id, Nombre = a.Nombre!.Trim(), EntidadEmisora = a.EntidadEmisora!.Trim(),
-                        NumeroCertificado = Limpio(a.NumeroCertificado), EnlaceVerificacionEmisor = Limpio(a.EnlaceVerificacionEmisor), FechaEmision = a.FechaEmision, FechaVencimiento = a.FechaVencimiento,
-                    };
-                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
-                }
-                case "capacitaciones":
-                {
-                    if (FueraDeRango(a.Nombre, 300)) return Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 300 caracteres).");
-                    if (a.EntidadOrganizadora?.Length > 300) return Invalido("entidadOrganizadora", "M\u00e1ximo 300 caracteres.");
-                    if (a.AreaTematica?.Length > 200) return Invalido("areaTematica", "M\u00e1ximo 200 caracteres.");
-                    if (a.Certificado?.Length > 300) return Invalido("certificado", "M\u00e1ximo 300 caracteres.");
-                    if (!TryEnum<ModalidadCapacitacion>(a.Modalidad, out var mod))
-                        return Invalido("modalidad", "La modalidad no es v\u00e1lida (Aprovechamiento, Participacion, Asistencia, Impartido).");
-                    if (a.Horas is not { } h || h <= 0 || h > 99999 || decimal.Round(h, 1) != h)
-                        return Invalido("horas", "Las horas son obligatorias, mayores que cero y con un decimal como m\u00e1ximo.");
-                    if (a.FechaInicio is not { } ini) return Invalido("fechaInicio", "La fecha de inicio es obligatoria.");
-                    if (a.FechaFin is { } fin && fin < ini)
-                        return Invalido("fechaFin", "La fecha de finalizaci\u00f3n no puede ser anterior a la fecha de inicio.");
-                    var x = new Capacitacion
-                    {
-                        PersonaId = id, Nombre = a.Nombre!.Trim(), EntidadOrganizadora = Limpio(a.EntidadOrganizadora),
-                        Modalidad = mod, Horas = h, FechaInicio = ini, FechaFin = a.FechaFin, AreaTematica = Limpio(a.AreaTematica),
-                        FinanciamientoInstitucional = a.FinanciamientoInstitucional ?? false, Certificado = Limpio(a.Certificado),
-                    };
-                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.Horas, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
-                }
-                case "experiencias":
-                {
-                    if (FueraDeRango(a.Empleador, 300)) return Invalido("empleador", "El empleador es obligatorio (m\u00e1ximo 300 caracteres).");
-                    if (FueraDeRango(a.Puesto, 200)) return Invalido("puesto", "El puesto es obligatorio (m\u00e1ximo 200 caracteres).");
-                    if (!TryEnum<TipoExperiencia>(a.Tipo, out var tipoExp)) return Invalido("tipo", "El tipo no es v\u00e1lido (Profesional, Tecnica, Docente, Jefatura).");
-                    if (a.Constancia?.Length > 300) return Invalido("constancia", "M\u00e1ximo 300 caracteres.");
-                    if (a.Descripcion?.Length > 2000) return Invalido("descripcion", "M\u00e1ximo 2000 caracteres.");
-                    if (a.FechaInicio is not { } ini) return Invalido("fechaInicio", "La fecha de inicio es obligatoria.");
-                    if (a.FechaFin is { } fin && fin < ini)
-                        return Invalido("fechaFin", "La fecha de finalizaci\u00f3n no puede ser anterior a la fecha de inicio.");
-                    var x = new ExperienciaLaboral
-                    {
-                        PersonaId = id, Empleador = a.Empleador!.Trim(), Puesto = a.Puesto!.Trim(), SectorPublico = a.SectorPublico ?? false, Interna = a.Interna ?? false, Tipo = tipoExp, Constancia = Limpio(a.Constancia),
-                        FechaInicio = ini, FechaFin = a.FechaFin, Descripcion = Limpio(a.Descripcion),
-                    };
-                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
-                }
-                case "idiomas":
-                {
-                    if (FueraDeRango(a.Nombre, 100)) return Invalido("nombre", "El idioma es obligatorio (m\u00e1ximo 100 caracteres).");
-                    if (!TryEnum<NivelMcer>(a.Nivel, out var nivel))
-                        return Invalido("nivel", "El nivel no es v\u00e1lido (A1, A2, B1, B2, C1, C2).");
-                    if (a.Constancia?.Length > 300) return Invalido("constancia", "M\u00e1ximo 300 caracteres.");
-                    if (a.Colegio?.Length > 200) return Invalido("colegio", "M\u00e1ximo 200 caracteres.");
-                    if (a.NumeroCarne?.Length > 100) return Invalido("numeroCarne", "M\u00e1ximo 100 caracteres.");
-                    if (a.EstadoColegiatura?.Length > 50) return Invalido("estadoColegiatura", "M\u00e1ximo 50 caracteres.");
-                    var x = new Idioma
-                    {
-                        PersonaId = id, Nombre = a.Nombre!.Trim(), Nivel = nivel, Constancia = Limpio(a.Constancia), Colegio = Limpio(a.Colegio),
-                        NumeroCarne = Limpio(a.NumeroCarne), EstadoColegiatura = Limpio(a.EstadoColegiatura),
-                        FechaVencimientoColegiatura = a.FechaVencimientoColegiatura,
-                    };
-                    return await Guardar(repo, inst, usuario, x, () => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), estadoVerificacion = x.EstadoVerificacion.ToString() }, ct);
-                }
-                default:
-                    return Results.NotFound();
-            }
+            var (x, error, dto) = Construir(tipo, id, a);
+            if (error is not null) return error;
+            return await Guardar(repo, inst, usuario, x!, dto!, ct);
         });
 
         g.MapPost("/{tipo}/{aid:long}/tomar", (long id, string tipo, long aid, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -172,6 +80,146 @@ public static class AtestadosEndpoints
             Transicion(id, tipo, aid, "atestado_subsanacion", conSeparacion: true, cuerpo?.Motivo, http, ctx, repo, personas, usuario, ct,
                 (a, _, motivo) => { a.EstadoVerificacion = EstadoVerificacion.RequiereSubsanacion; a.Observacion = motivo; a.EnRevisionPor = null; },
                 motivoObligatorio: true));
+
+        g.MapPut("/{tipo}/{aid:long}", async (long id, string tipo, long aid, AtestadoAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
+        {
+            if (await ActorEditor(http, ctx, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var inst = ctx.InstitucionId!.Value;
+            if (await repo.ObtenerAsync(inst, tipo, aid, ct) is not { } atestado || atestado.PersonaId != id) return Results.NotFound();
+            if (await personas.ObtenerAsync(inst, atestado.PersonaId, ct) is not { } persona
+                || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
+            if (atestado.EstadoVerificacion is not (EstadoVerificacion.RequiereSubsanacion or EstadoVerificacion.Verificado))
+                return Results.Conflict(new { error = $"Solo se puede editar un atestado en subsanación o verificado (estado actual: {atestado.EstadoVerificacion})." });
+            var (nuevo, error, _) = Construir(tipo, id, a);
+            if (error is not null) return error;
+            if (!await repo.CatalogoValidoAsync(nuevo!, ct))
+                return Invalido("catalogo", "El nivel académico, la institución educativa o el país no existen en el catálogo.");
+            Aplicar(atestado, nuevo!);
+            if (atestado.EstadoVerificacion == EstadoVerificacion.Verificado)
+            {
+                atestado.EstadoVerificacion = EstadoVerificacion.Pendiente; atestado.VerificadoPor = null; atestado.FechaVerificacion = null;
+            }
+            await repo.ActualizarAsync(atestado, "atestado_editado", usuario.UsuarioId,
+                $"{{\"personaId\":{atestado.PersonaId},\"estado\":\"{atestado.EstadoVerificacion}\"}}", ct);
+            return Results.NoContent();
+        });
+
+        g.MapPost("/{tipo}/{aid:long}/reenviar", async (long id, string tipo, long aid, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
+        {
+            if (await ActorEditor(http, ctx, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var inst = ctx.InstitucionId!.Value;
+            if (await repo.ObtenerAsync(inst, tipo, aid, ct) is not { } atestado || atestado.PersonaId != id) return Results.NotFound();
+            if (await personas.ObtenerAsync(inst, atestado.PersonaId, ct) is not { } persona
+                || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
+            if (atestado.EstadoVerificacion != EstadoVerificacion.RequiereSubsanacion)
+                return Results.Conflict(new { error = $"Solo se puede reenviar un atestado en subsanación (estado actual: {atestado.EstadoVerificacion})." });
+            atestado.EstadoVerificacion = EstadoVerificacion.Pendiente; atestado.Observacion = null; atestado.EnRevisionPor = null;
+            await repo.ActualizarAsync(atestado, "atestado_reenviado", usuario.UsuarioId,
+                $"{{\"personaId\":{atestado.PersonaId},\"estado\":\"Pendiente\"}}", ct);
+            return Results.NoContent();
+        });
+    }
+
+    /// <summary>Valida los campos del tipo y arma la entidad (compartido por alta y edicion).</summary>
+    private static (Atestado? Entidad, IResult? Error, Func<object>? Dto) Construir(string tipo, long id, AtestadoAlta a)
+    {
+        switch (tipo.ToLowerInvariant())
+        {
+            case "grados":
+            {
+                if (a.NivelAcademicoId is null) return (null, Invalido("nivelAcademicoId", "El nivel acad\u00e9mico es obligatorio."), null);
+                if (a.InstitucionEducativaId is null) return (null, Invalido("institucionEducativaId", "La instituci\u00f3n educativa es obligatoria."), null);
+                if (FueraDeRango(a.Carrera, 300)) return (null, Invalido("carrera", "La carrera es obligatoria (m\u00e1ximo 300 caracteres)."), null);
+                if (FueraDeRango(a.Titulo, 300)) return (null, Invalido("titulo", "El t\u00edtulo es obligatorio (m\u00e1ximo 300 caracteres)."), null);
+                if (a.FechaObtencion is null) return (null, Invalido("fechaObtencion", "La fecha de obtenci\u00f3n es obligatoria."), null);
+                if (FueraDeRango(a.NumeroTituloRegistro, 100)) return (null, Invalido("numeroTituloRegistro", "El n\u00famero de t\u00edtulo o registro es obligatorio (m\u00e1ximo 100 caracteres)."), null);
+                if (a.Enfasis?.Length > 300) return (null, Invalido("enfasis", "M\u00e1ximo 300 caracteres."), null);
+                if (a.ReconocimientoEquiparacion?.Length > 300) return (null, Invalido("reconocimientoEquiparacion", "M\u00e1ximo 300 caracteres."), null);
+                if (a.IncorporacionColegio?.Length > 300) return (null, Invalido("incorporacionColegio", "M\u00e1ximo 300 caracteres."), null);
+                var x = new GradoAcademico
+                {
+                    PersonaId = id, NivelAcademicoId = a.NivelAcademicoId.Value, InstitucionEducativaId = a.InstitucionEducativaId.Value,
+                    PaisId = a.PaisId, Carrera = a.Carrera!.Trim(), Enfasis = Limpio(a.Enfasis), Titulo = a.Titulo!.Trim(),
+                    FechaObtencion = a.FechaObtencion.Value, NumeroTituloRegistro = a.NumeroTituloRegistro!.Trim(),
+                    ReconocimientoEquiparacion = Limpio(a.ReconocimientoEquiparacion), IncorporacionColegio = Limpio(a.IncorporacionColegio),
+                };
+                return (x, null, () => new { tipo = "grado", x.Id, x.PersonaId, x.Carrera, x.Titulo, estadoVerificacion = x.EstadoVerificacion.ToString() });
+            }
+            case "certificaciones":
+            {
+                if (FueraDeRango(a.Nombre, 300)) return (null, Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 300 caracteres)."), null);
+                if (FueraDeRango(a.EntidadEmisora, 300)) return (null, Invalido("entidadEmisora", "La entidad emisora es obligatoria (m\u00e1ximo 300 caracteres)."), null);
+                if (a.EnlaceVerificacionEmisor?.Length > 500) return (null, Invalido("enlaceVerificacionEmisor", "M\u00e1ximo 500 caracteres."), null);
+                if (a.NumeroCertificado?.Length > 100) return (null, Invalido("numeroCertificado", "M\u00e1ximo 100 caracteres."), null);
+                if (a.FechaEmision is { } e && a.FechaVencimiento is { } v && v < e)
+                    return (null, Invalido("fechaVencimiento", "La fecha de vencimiento no puede ser anterior a la de emisi\u00f3n."), null);
+                var x = new Certificacion
+                {
+                    PersonaId = id, Nombre = a.Nombre!.Trim(), EntidadEmisora = a.EntidadEmisora!.Trim(),
+                    NumeroCertificado = Limpio(a.NumeroCertificado), EnlaceVerificacionEmisor = Limpio(a.EnlaceVerificacionEmisor), FechaEmision = a.FechaEmision, FechaVencimiento = a.FechaVencimiento,
+                };
+                return (x, null, () => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, estadoVerificacion = x.EstadoVerificacion.ToString() });
+            }
+            case "capacitaciones":
+            {
+                if (FueraDeRango(a.Nombre, 300)) return (null, Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 300 caracteres)."), null);
+                if (a.EntidadOrganizadora?.Length > 300) return (null, Invalido("entidadOrganizadora", "M\u00e1ximo 300 caracteres."), null);
+                if (a.AreaTematica?.Length > 200) return (null, Invalido("areaTematica", "M\u00e1ximo 200 caracteres."), null);
+                if (a.Certificado?.Length > 300) return (null, Invalido("certificado", "M\u00e1ximo 300 caracteres."), null);
+                if (!TryEnum<ModalidadCapacitacion>(a.Modalidad, out var mod))
+                    return (null, Invalido("modalidad", "La modalidad no es v\u00e1lida (Aprovechamiento, Participacion, Asistencia, Impartido)."), null);
+                if (a.Horas is not { } h || h <= 0 || h > 99999 || decimal.Round(h, 1) != h)
+                    return (null, Invalido("horas", "Las horas son obligatorias, mayores que cero y con un decimal como m\u00e1ximo."), null);
+                if (a.FechaInicio is not { } ini) return (null, Invalido("fechaInicio", "La fecha de inicio es obligatoria."), null);
+                if (a.FechaFin is { } fin && fin < ini)
+                    return (null, Invalido("fechaFin", "La fecha de finalizaci\u00f3n no puede ser anterior a la fecha de inicio."), null);
+                var x = new Capacitacion
+                {
+                    PersonaId = id, Nombre = a.Nombre!.Trim(), EntidadOrganizadora = Limpio(a.EntidadOrganizadora),
+                    Modalidad = mod, Horas = h, FechaInicio = ini, FechaFin = a.FechaFin, AreaTematica = Limpio(a.AreaTematica),
+                    FinanciamientoInstitucional = a.FinanciamientoInstitucional ?? false, Certificado = Limpio(a.Certificado),
+                };
+                return (x, null, () => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.Horas, estadoVerificacion = x.EstadoVerificacion.ToString() });
+            }
+            case "experiencias":
+            {
+                if (FueraDeRango(a.Empleador, 300)) return (null, Invalido("empleador", "El empleador es obligatorio (m\u00e1ximo 300 caracteres)."), null);
+                if (FueraDeRango(a.Puesto, 200)) return (null, Invalido("puesto", "El puesto es obligatorio (m\u00e1ximo 200 caracteres)."), null);
+                if (!TryEnum<TipoExperiencia>(a.Tipo, out var tipoExp)) return (null, Invalido("tipo", "El tipo no es v\u00e1lido (Profesional, Tecnica, Docente, Jefatura)."), null);
+                if (a.Constancia?.Length > 300) return (null, Invalido("constancia", "M\u00e1ximo 300 caracteres."), null);
+                if (a.Descripcion?.Length > 2000) return (null, Invalido("descripcion", "M\u00e1ximo 2000 caracteres."), null);
+                if (a.FechaInicio is not { } ini) return (null, Invalido("fechaInicio", "La fecha de inicio es obligatoria."), null);
+                if (a.FechaFin is { } fin && fin < ini)
+                    return (null, Invalido("fechaFin", "La fecha de finalizaci\u00f3n no puede ser anterior a la fecha de inicio."), null);
+                var x = new ExperienciaLaboral
+                {
+                    PersonaId = id, Empleador = a.Empleador!.Trim(), Puesto = a.Puesto!.Trim(), SectorPublico = a.SectorPublico ?? false, Interna = a.Interna ?? false, Tipo = tipoExp, Constancia = Limpio(a.Constancia),
+                    FechaInicio = ini, FechaFin = a.FechaFin, Descripcion = Limpio(a.Descripcion),
+                };
+                return (x, null, () => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, estadoVerificacion = x.EstadoVerificacion.ToString() });
+            }
+            case "idiomas":
+            {
+                if (FueraDeRango(a.Nombre, 100)) return (null, Invalido("nombre", "El idioma es obligatorio (m\u00e1ximo 100 caracteres)."), null);
+                if (!TryEnum<NivelMcer>(a.Nivel, out var nivel))
+                    return (null, Invalido("nivel", "El nivel no es v\u00e1lido (A1, A2, B1, B2, C1, C2)."), null);
+                if (a.Constancia?.Length > 300) return (null, Invalido("constancia", "M\u00e1ximo 300 caracteres."), null);
+                if (a.Colegio?.Length > 200) return (null, Invalido("colegio", "M\u00e1ximo 200 caracteres."), null);
+                if (a.NumeroCarne?.Length > 100) return (null, Invalido("numeroCarne", "M\u00e1ximo 100 caracteres."), null);
+                if (a.EstadoColegiatura?.Length > 50) return (null, Invalido("estadoColegiatura", "M\u00e1ximo 50 caracteres."), null);
+                var x = new Idioma
+                {
+                    PersonaId = id, Nombre = a.Nombre!.Trim(), Nivel = nivel, Constancia = Limpio(a.Constancia), Colegio = Limpio(a.Colegio),
+                    NumeroCarne = Limpio(a.NumeroCarne), EstadoColegiatura = Limpio(a.EstadoColegiatura),
+                    FechaVencimientoColegiatura = a.FechaVencimientoColegiatura,
+                };
+                return (x, null, () => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), estadoVerificacion = x.EstadoVerificacion.ToString() });
+            }
+            default:
+                return (null, Results.NotFound(), null);
+        }
     }
 
     public sealed record MotivoRevision(string? Motivo);
@@ -202,6 +250,40 @@ public static class AtestadosEndpoints
         await repo.ActualizarAsync(atestado, accion, usuario.UsuarioId,
             $"{{\"personaId\":{atestado.PersonaId},\"estado\":\"{atestado.EstadoVerificacion}\"}}", ct);
         return Results.Ok(new { atestado.Id, atestado.PersonaId, estadoVerificacion = atestado.EstadoVerificacion.ToString(), observacion = atestado.Observacion });
+    }
+
+    private static async Task<Usuario?> ActorEditor(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is null) return null;
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        return actor is { InstitucionId: not null }
+            && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "expediente", "editar") ? actor : null;
+    }
+
+    /// <summary>Copia los campos de contenido de un atestado recien validado sobre el existente (mismo tipo).</summary>
+    private static void Aplicar(Atestado destino, Atestado origen)
+    {
+        switch (destino, origen)
+        {
+            case (GradoAcademico d, GradoAcademico o):
+                d.NivelAcademicoId = o.NivelAcademicoId; d.InstitucionEducativaId = o.InstitucionEducativaId; d.PaisId = o.PaisId;
+                d.Carrera = o.Carrera; d.Enfasis = o.Enfasis; d.Titulo = o.Titulo; d.FechaObtencion = o.FechaObtencion;
+                d.NumeroTituloRegistro = o.NumeroTituloRegistro; d.ReconocimientoEquiparacion = o.ReconocimientoEquiparacion;
+                d.IncorporacionColegio = o.IncorporacionColegio; break;
+            case (Certificacion d, Certificacion o):
+                d.Nombre = o.Nombre; d.EntidadEmisora = o.EntidadEmisora; d.NumeroCertificado = o.NumeroCertificado;
+                d.EnlaceVerificacionEmisor = o.EnlaceVerificacionEmisor; d.FechaEmision = o.FechaEmision; d.FechaVencimiento = o.FechaVencimiento; break;
+            case (Capacitacion d, Capacitacion o):
+                d.Nombre = o.Nombre; d.EntidadOrganizadora = o.EntidadOrganizadora; d.Modalidad = o.Modalidad; d.Horas = o.Horas;
+                d.FechaInicio = o.FechaInicio; d.FechaFin = o.FechaFin; d.AreaTematica = o.AreaTematica;
+                d.FinanciamientoInstitucional = o.FinanciamientoInstitucional; d.Certificado = o.Certificado; break;
+            case (ExperienciaLaboral d, ExperienciaLaboral o):
+                d.Empleador = o.Empleador; d.Puesto = o.Puesto; d.SectorPublico = o.SectorPublico; d.Interna = o.Interna; d.Tipo = o.Tipo;
+                d.Constancia = o.Constancia; d.FechaInicio = o.FechaInicio; d.FechaFin = o.FechaFin; d.Descripcion = o.Descripcion; break;
+            case (Idioma d, Idioma o):
+                d.Nombre = o.Nombre; d.Nivel = o.Nivel; d.Constancia = o.Constancia; d.Colegio = o.Colegio; d.NumeroCarne = o.NumeroCarne;
+                d.EstadoColegiatura = o.EstadoColegiatura; d.FechaVencimientoColegiatura = o.FechaVencimientoColegiatura; break;
+        }
     }
 
     private static async Task<Usuario?> ActorVerificador(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
