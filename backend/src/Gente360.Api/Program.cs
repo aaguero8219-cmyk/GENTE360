@@ -213,6 +213,7 @@ app.MapNombramientos();
 app.MapAtestados();
 app.MapVacacionesConfig();
 app.MapPermisosConfig();
+app.MapIncapacidadesConfig();
 app.MapPermisos();
 app.MapVacaciones();
 app.MapMisVacaciones();
