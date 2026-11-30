@@ -4,6 +4,7 @@ namespace Gente360.Dominio.Expediente.Antiguedad;
 public static class TipoPeriodoNoComputable
 {
     public const string LicenciaSinGoce = "licencia_sin_goce";
+    public const string Incapacidad = "incapacidad";
 }
 
 /// <summary>
