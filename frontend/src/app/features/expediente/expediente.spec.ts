@@ -5,6 +5,7 @@ import { ActivatedRoute, ParamMap, convertToParamMap, provideRouter } from '@ang
 import { BehaviorSubject } from 'rxjs';
 import { ExpedienteComponent } from './expediente';
 import { environment } from '@env/environment';
+import { Autorizacion } from '@core/auth/autorizacion';
 
 const base = `${environment.apiBase}/personas/7`;
 const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promise(r => setTimeout(r)); await f.whenStable(); };
@@ -23,12 +24,15 @@ const resumen = {
 describe('Expediente 360', () => {
   let http: HttpTestingController;
   let params: BehaviorSubject<ParamMap>;
+  let permisos: string[];
 
   beforeEach(() => {
     params = new BehaviorSubject(convertToParamMap({ id: '7' }));
+    permisos = [];
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-        { provide: ActivatedRoute, useValue: { paramMap: params.asObservable() } }],
+        { provide: ActivatedRoute, useValue: { paramMap: params.asObservable() } },
+        { provide: Autorizacion, useValue: { tienePermiso: (p: string) => permisos.includes(p) } }],
     });
     http = TestBed.inject(HttpTestingController);
   });
@@ -167,5 +171,115 @@ describe('Expediente 360', () => {
     const panel = el.querySelector('[role="tabpanel"]')!;
     expect(panel.getAttribute('aria-labelledby')).toBe(pestana(el, 'Atestados').id);
     expect(pestana(el, 'Atestados').getAttribute('aria-controls')).toBe(panel.id);
+  });
+
+  describe('verificacion y edicion de atestados', () => {
+    const vacios = { grados: [], certificaciones: [], capacitaciones: [], experiencias: [], idiomas: [] };
+    const idioma = (estado: string, extra: object = {}) => ({
+      tipo: 'idioma', id: 5, personaId: 7, nombre: 'Ingl\u00e9s', nivel: 'B2', constancia: 'C-1', estadoVerificacion: estado, ...extra,
+    });
+    async function conAtestados(estado: string, extra: object = {}) {
+      const { f, el } = await abrir();
+      pestana(el, 'Atestados').click();
+      http.expectOne(`${base}/atestados`).flush({ ...vacios, idiomas: [idioma(estado, extra)] });
+      await tick(f);
+      f.detectChanges();
+      return { f, el };
+    }
+    const btn = (el: HTMLElement, n: string) => el.querySelector<HTMLButtonElement>(`button[name="${n}"]`);
+    async function recargar(f: { whenStable(): Promise<unknown> }, estado = 'Pendiente') {
+      http.expectOne(`${base}/expediente`).flush(resumen);
+      http.expectOne(`${base}/atestados`).flush({ ...vacios, idiomas: [idioma(estado)] });
+      await tick(f);
+    }
+
+    it('La_fila_muestra_la_observacion_y_quien_verifico', async () => {
+      const { el } = await conAtestados('RequiereSubsanacion', { observacion: 'Falta la constancia', verificadoPor: 3, fechaVerificacion: '2026-11-20T10:00:00Z' });
+      expect(el.textContent).toContain('Requiere subsanaci\u00f3n');
+      expect(el.textContent).toContain('Falta la constancia');
+      expect(el.textContent).toContain('usuario 3');
+      expect(el.textContent).toContain('20 nov 2026');
+    });
+
+    it('Sin_permisos_no_se_muestra_ninguna_accion', async () => {
+      const { el } = await conAtestados('RequiereSubsanacion');
+      for (const n of ['tomar', 'verificar', 'rechazar', 'subsanar', 'editar', 'reenviar']) expect(btn(el, n)).toBeNull();
+    });
+
+    it('Verificar_postea_a_la_ruta_plural_y_recarga', async () => {
+      permisos = ['atestados.verificar'];
+      const { f, el } = await conAtestados('Pendiente');
+      expect(btn(el, 'editar')).toBeNull();
+      btn(el, 'verificar')!.click();
+      const r = http.expectOne(`${base}/atestados/idiomas/5/verificar`);
+      expect(r.request.method).toBe('POST');
+      r.flush(null);
+      await tick(f);
+      await recargar(f, 'Verificado');
+      expect(el.textContent).toContain('Atestado verificado.');
+    });
+
+    it('Rechazar_abre_el_motivo_y_lo_envia', async () => {
+      permisos = ['atestados.verificar'];
+      const { f, el } = await conAtestados('Pendiente');
+      btn(el, 'rechazar')!.click();
+      await f.whenStable();
+      f.detectChanges();
+      const ta = el.querySelector<HTMLTextAreaElement>('textarea')!;
+      ta.value = 'Documento ilegible';
+      ta.dispatchEvent(new Event('input'));
+      await f.whenStable();
+      el.querySelector<HTMLFormElement>('g360-motivo-form form')!.dispatchEvent(new Event('submit'));
+      const r = http.expectOne(`${base}/atestados/idiomas/5/rechazar`);
+      expect(r.request.body).toEqual({ motivo: 'Documento ilegible' });
+      r.flush(null);
+      await tick(f);
+      await recargar(f, 'Rechazado');
+    });
+
+    it('Con_expediente_editar_pero_sin_verificar_no_hay_acciones_de_verificador_ni_edicion_en_Pendiente', async () => {
+      permisos = ['expediente.editar'];
+      const a = await conAtestados('Pendiente');
+      expect(btn(a.el, 'editar')).toBeNull();
+      expect(btn(a.el, 'tomar')).toBeNull();
+    });
+
+    it('Editar_abre_el_formulario_prellenado_y_hace_PUT', async () => {
+      permisos = ['expediente.editar'];
+      const { f, el } = await conAtestados('RequiereSubsanacion');
+      btn(el, 'editar')!.click();
+      await f.whenStable();
+      f.detectChanges();
+      for (const c of ['niveles-academicos', 'instituciones-educativas', 'paises']) http.expectOne(`${environment.apiBase}/catalogos/${c}`).flush([]);
+      await tick(f);
+      f.detectChanges();
+      expect(el.querySelector<HTMLInputElement>('#f-nombre')!.value).toBe('Ingl\u00e9s');
+      expect(el.querySelector<HTMLSelectElement>('#tipo')!.disabled).toBe(true);
+      el.querySelector<HTMLFormElement>('g360-atestado-form form')!.dispatchEvent(new Event('submit'));
+      const r = http.expectOne(`${base}/atestados/idiomas/5`);
+      expect(r.request.method).toBe('PUT');
+      expect(r.request.body).toEqual({ nombre: 'Ingl\u00e9s', nivel: 'B2', constancia: 'C-1' });
+      r.flush(null, { status: 204, statusText: 'No Content' });
+      await tick(f);
+      await recargar(f);
+    });
+
+    it('Reenviar_postea_a_reenviar_en_subsanacion', async () => {
+      permisos = ['expediente.editar'];
+      const { f, el } = await conAtestados('RequiereSubsanacion');
+      btn(el, 'reenviar')!.click();
+      const r = http.expectOne(`${base}/atestados/idiomas/5/reenviar`);
+      expect(r.request.method).toBe('POST');
+      r.flush(null, { status: 204, statusText: 'No Content' });
+      await tick(f);
+      await recargar(f);
+    });
+
+    it('Verificado_permite_Editar_pero_no_Reenviar', async () => {
+      permisos = ['expediente.editar'];
+      const { el } = await conAtestados('Verificado');
+      expect(btn(el, 'editar')).toBeTruthy();
+      expect(btn(el, 'reenviar')).toBeNull();
+    });
   });
 });

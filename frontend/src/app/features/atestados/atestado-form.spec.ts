@@ -98,3 +98,40 @@ describe('Registrar atestado', () => {
     expect(el.textContent).toContain('El nivel no es v\u00e1lido.');
   });
 });
+
+describe('Editar atestado', () => {
+  let http: HttpTestingController;
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => http.verify());
+
+  it('Modo_edicion_prellena_bloquea_el_tipo_y_guarda_con_PUT', async () => {
+    const f = TestBed.createComponent(AtestadoFormComponent);
+    f.componentRef.setInput('personaId', 7);
+    f.componentRef.setInput('edicion', { tipo: 'idiomas', id: 5, valores: { nombre: 'Ingl\u00e9s', nivel: 'B2' } });
+    const editados: number[] = [];
+    f.componentInstance.editado.subscribe(() => editados.push(1));
+    await f.whenStable();
+    for (const c of ['niveles-academicos', 'instituciones-educativas', 'paises']) http.expectOne(`${api}/catalogos/${c}`).flush([]);
+    await new Promise(r => setTimeout(r));
+    await f.whenStable();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Editar atestado');
+    expect(el.querySelector<HTMLSelectElement>('#tipo')!.disabled).toBe(true);
+    expect(el.querySelector<HTMLInputElement>('#f-nombre')!.value).toBe('Ingl\u00e9s');
+    const i = el.querySelector<HTMLInputElement>('#f-nombre')!;
+    i.value = 'Franc\u00e9s';
+    i.dispatchEvent(new Event('input'));
+    await f.whenStable();
+    el.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    const req = http.expectOne(`${api}/personas/7/atestados/idiomas/5`);
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ nombre: 'Franc\u00e9s', nivel: 'B2' });
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    await new Promise(r => setTimeout(r));
+    await f.whenStable();
+    expect(editados.length).toBe(1);
+  });
+});

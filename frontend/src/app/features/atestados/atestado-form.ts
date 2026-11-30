@@ -86,6 +86,8 @@ const CAMPOS: Record<TipoAtestado, DefCampo[]> = {
 
 const FIN_ANTES = 'La fecha de finalizaci\u00f3n no puede ser anterior a la fecha de inicio.';
 
+export interface EdicionAtestado { tipo: TipoAtestado; id: number; valores: Record<string, string | boolean> }
+
 /** Registro de un atestado de la persona; nace Pendiente de verificacion. */
 @Component({
   selector: 'g360-atestado-form',
@@ -100,6 +102,10 @@ export class AtestadoFormComponent implements OnInit {
   readonly personaId = input.required<number>();
   /** Emite el estado de verificacion que devolvio el API. */
   readonly registrado = output<string>();
+  /** Modo edicion (subsanacion): fija el tipo, pre-llena los valores y guarda con PUT. */
+  readonly edicion = input<EdicionAtestado | null>(null);
+  /** Emite al guardar una edicion. */
+  readonly editado = output<void>();
   readonly cancelado = output<void>();
 
   protected readonly tipos: { id: TipoAtestado; texto: string }[] = [
@@ -121,6 +127,8 @@ export class AtestadoFormComponent implements OnInit {
   protected readonly enviando = signal(false);
 
   ngOnInit(): void {
+    const ed = this.edicion();
+    if (ed) { this.tipo.set(ed.tipo); this.valores.set({ ...ed.valores }); }
     const poner = (c: Cat, p: Promise<ItemCatalogo[]>) =>
       p.then(items => this.catalogo.update(a => ({ ...a, [c]: items })))
         .catch(() => this.errorCatalogo.set('No se pudieron cargar los cat\u00e1logos (nivel, instituci\u00f3n, pa\u00eds). Recargue la p\u00e1gina.'));
@@ -184,13 +192,20 @@ export class AtestadoFormComponent implements OnInit {
     if (falta.length) return;
     this.enviando.set(true);
     try {
+      const ed = this.edicion();
+      if (ed) {
+        await this.acciones.editarAtestado(this.personaId(), ed.tipo, ed.id, this.cuerpo());
+        this.exito.set('Atestado actualizado.');
+        this.editado.emit();
+        return;
+      }
       const r = await this.acciones.registrarAtestado(this.personaId(), this.tipo(), this.cuerpo());
       const estado = r?.estadoVerificacion ?? '';
       this.exito.set('Atestado registrado.' + (estado ? ' Estado de verificaci\u00f3n: ' + estado + '.' : ''));
       this.valores.set({});
       this.registrado.emit(estado);
     } catch (e) {
-      this.error.set(mensajeAccion(e, 'registrar atestados'));
+      this.error.set(mensajeAccion(e, this.edicion() ? 'editar atestados' : 'registrar atestados'));
     } finally {
       this.enviando.set(false);
     }

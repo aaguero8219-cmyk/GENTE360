@@ -116,24 +116,68 @@
       @if (panel() === 'atestado') {
         <g360-atestado-form [personaId]="idPersona()" (registrado)="alHecho('atestado', $event ? ' Estado de verificación: ' + $event + '.' : '')" (cancelado)="panel.set('')" />
       }
+      @if (errorAccion() && !accion()) {
+        <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
+      }
       @if (atestados().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (atestados().error) {
         <div class="nota n-er" role="alert">{{ atestados().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
       } @else if (atestados().datos) {
         <div class="card">
           <table class="tbl">
-            <thead><tr><th>Atestado</th><th>Tipo</th><th>Emisor</th><th>Fecha</th><th>Verificación</th></tr></thead>
+            <thead><tr><th>Atestado</th><th>Tipo</th><th>Emisor</th><th>Fecha</th><th>Verificación</th><th>Acciones</th></tr></thead>
             <tbody>
               @for (a of filasAtestados(); track a.clave) {
                 <tr>
                   <td><b>{{ a.titulo }}</b></td>
-                  <td><span class="badge b-gris">{{ a.tipo }}</span></td>
+                  <td><span class="badge b-gris">{{ a.tipoTexto }}</span></td>
                   <td>{{ a.emisor }}</td>
                   <td>{{ a.fecha }}</td>
-                  <td><span [class]="'badge ' + estadoVerif(a.estado).clase"><span class="dot"></span>{{ estadoVerif(a.estado).texto }}</span></td>
+                  <td>
+                    <span [class]="'badge ' + estadoVerif(a.estado).clase"><span class="dot"></span>{{ estadoVerif(a.estado).texto }}</span>
+                    @if (a.observacion) { <div class="muted">Observación: {{ a.observacion }}</div> }
+                    @if (a.verificadoPor) { <div class="muted">Verificado por el usuario {{ a.verificadoPor }} el {{ fecha(a.fechaVerificacion) }}</div> }
+                  </td>
+                  <td>
+                    <div class="row wrap-f" style="gap:6px">
+                      @if (auth.tienePermiso('atestados.verificar') && enVerificacion(a)) {
+                        <button type="button" class="btn btn-sec btn-mini" name="tomar" [disabled]="enviandoAccion()" (click)="tomar(a)"><span>Tomar</span></button>
+                        <button type="button" class="btn btn-mini" name="verificar" [disabled]="enviandoAccion()" (click)="verificar(a)"><span>Verificar</span></button>
+                        <button type="button" class="btn btn-sec btn-mini" name="rechazar" [disabled]="enviandoAccion()" (click)="abrirAccion(a, 'rechazar')"><span>Rechazar</span></button>
+                        <button type="button" class="btn btn-sec btn-mini" name="subsanar" [disabled]="enviandoAccion()" (click)="abrirAccion(a, 'subsanar')"><span>Pedir subsanación</span></button>
+                      }
+                      @if (puedeEditar(a)) {
+                        <button type="button" class="btn btn-sec btn-mini" name="editar" [disabled]="enviandoAccion()" (click)="abrirAccion(a, 'editar')"><span>Editar</span></button>
+                      }
+                      @if (a.estado === 'RequiereSubsanacion' && auth.tienePermiso('expediente.editar')) {
+                        <button type="button" class="btn btn-mini" name="reenviar" [disabled]="enviandoAccion()" (click)="reenviar(a)"><span>Reenviar</span></button>
+                      }
+                    </div>
+                  </td>
                 </tr>
+                @if (accion(); as x) {
+                  @if (x.clave === a.clave) {
+                    <tr>
+                      <td colspan="6">
+                        @if (x.kind === 'editar') {
+                          @for (k of [a.clave]; track k) {
+                            <g360-atestado-form [personaId]="idPersona()" [edicion]="edicionDe(a)"
+                                                (editado)="alHecho('atestado', '', 'Atestado actualizado.')" (cancelado)="accion.set(null)" />
+                          }
+                        } @else {
+                          @for (k of [a.clave + x.kind]; track k) {
+                            <g360-motivo-form [titulo]="x.kind === 'rechazar' ? 'Rechazar atestado' : 'Pedir subsanación'"
+                                              [etiquetaAccion]="x.kind === 'rechazar' ? 'Rechazar' : 'Pedir subsanación'"
+                                              [enviando]="enviandoAccion()" [error]="errorAccion()"
+                                              (confirmado)="confirmarMotivo(a, $event)" (cancelado)="accion.set(null)" />
+                          }
+                        }
+                      </td>
+                    </tr>
+                  }
+                }
               } @empty {
-                <tr><td colspan="5" class="muted">Sin atestados registrados.</td></tr>
+                <tr><td colspan="6" class="muted">Sin atestados registrados.</td></tr>
               }
             </tbody>
           </table>

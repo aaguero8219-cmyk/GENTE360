@@ -2,11 +2,15 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, injec
 import { KeyValuePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
+import { Autorizacion } from '@core/auth/autorizacion';
+import { AtestadosApi } from '@core/api/atestados.api';
+import { mensajeAccion } from '@core/api/errores-api';
 import {
-  Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteApi, ExpedienteResumen, Nombramiento,
+  AtestadoBase, Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
 } from '@core/api/expediente.api';
 import { ShellService } from '@shared/layout/shell.service';
-import { AtestadoFormComponent } from '@features/atestados/atestado-form';
+import { AtestadoFormComponent, EdicionAtestado } from '@features/atestados/atestado-form';
+import { MotivoFormComponent } from '@features/atestados/motivo-form';
 import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { NombramientoFormComponent } from './nombramiento-form';
@@ -21,7 +25,27 @@ const AVISOS: Record<Exclude<Panel, ''>, string> = {
   documento: 'Documento cargado.',
 };
 
-interface FilaAtestado { clave: string; titulo: string; tipo: string; emisor: string; fecha: string; estado: string }
+interface FilaAtestado {
+  clave: string; id: number; /** Tipo del API (singular). */ tipo: string; tipoTexto: string; titulo: string; emisor: string; fecha: string; estado: string;
+  observacion?: string | null; verificadoPor?: number | null; fechaVerificacion?: string | null; enRevisionPor?: number | null;
+  valores: Record<string, string | boolean>;
+}
+
+type AccionFila = { clave: string; kind: 'rechazar' | 'subsanar' | 'editar' };
+
+/** Valores del formulario de edicion a partir de la fila del API (las claves coinciden con el DTO). */
+function valoresDe(x: object): Record<string, string | boolean> {
+  const v: Record<string, string | boolean> = {};
+  for (const [k, val] of Object.entries(x as Record<string, unknown>)) {
+    if (val === null || val === undefined) continue;
+    if (typeof val === 'boolean') v[k] = val;
+    else if (typeof val === 'string') v[k] = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T/.test(val) ? val.slice(0, 10) : val;
+    else if (typeof val === 'number') v[k] = String(val);
+  }
+  const te = (x as { tipoExperiencia?: string }).tipoExperiencia;
+  if (te) v['tipo'] = te;
+  return v;
+}
 
 interface Carga<T> { datos: T | null; cargando: boolean; error: string }
 
@@ -43,11 +67,14 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, AtestadoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent],
+  imports: [KeyValuePipe, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
   private readonly api = inject(ExpedienteApi);
+  private readonly acciones = inject(ExpedienteAcciones);
+  private readonly verificacion = inject(AtestadosApi);
+  protected readonly auth = inject(Autorizacion);
   private readonly shell = inject(ShellService);
   private readonly ruta = inject(ActivatedRoute);
   private readonly destruido = inject(DestroyRef);
@@ -71,6 +98,10 @@ export class ExpedienteComponent implements OnInit {
   protected readonly documentos = signal<Carga<DocumentoMeta[]>>(vacio());
   protected readonly tiempo = signal<Carga<EventoLineaTiempo[]>>(vacio());
 
+  protected readonly accion = signal<AccionFila | null>(null);
+  protected readonly enviandoAccion = signal(false);
+  protected readonly errorAccion = signal('');
+
   protected readonly nombreCompleto = computed(() => {
     const p = this.resumen().datos?.persona;
     return p ? [p.nombre, p.primerApellido, p.segundoApellido].filter(Boolean).join(' ') : '';
@@ -84,12 +115,17 @@ export class ExpedienteComponent implements OnInit {
   protected readonly filasAtestados = computed<FilaAtestado[]>(() => {
     const a = this.atestados().datos;
     if (!a) return [];
+    const f = (x: object, p: Pick<FilaAtestado, 'clave' | 'tipoTexto' | 'titulo' | 'emisor' | 'fecha'>): FilaAtestado => {
+      const b = x as AtestadoBase;
+      return { ...p, id: b.id, tipo: b.tipo, estado: b.estadoVerificacion, observacion: b.observacion, verificadoPor: b.verificadoPor,
+        fechaVerificacion: b.fechaVerificacion, enRevisionPor: b.enRevisionPor, valores: valoresDe(x) };
+    };
     return [
-      ...a.grados.map(x => ({ clave: 'g' + x.id, titulo: x.titulo, tipo: 'Grado', emisor: x.carrera, fecha: this.fecha(x.fechaObtencion), estado: x.estadoVerificacion })),
-      ...a.certificaciones.map(x => ({ clave: 'c' + x.id, titulo: x.nombre, tipo: 'Certificaci\u00f3n', emisor: x.entidadEmisora, fecha: this.fecha(x.fechaEmision) + (x.fechaVencimiento ? ' \u00b7 vence ' + this.fecha(x.fechaVencimiento) : ''), estado: x.estadoVerificacion })),
-      ...a.capacitaciones.map(x => ({ clave: 'k' + x.id, titulo: x.nombre, tipo: 'Capacitaci\u00f3n', emisor: x.entidadOrganizadora ?? '\u2014', fecha: this.fecha(x.fechaInicio) + ' \u00b7 ' + x.horas + ' h', estado: x.estadoVerificacion })),
-      ...a.experiencias.map(x => ({ clave: 'e' + x.id, titulo: x.puesto, tipo: 'Experiencia', emisor: x.empleador, fecha: this.fecha(x.fechaInicio) + ' \u2014 ' + (x.fechaFin ? this.fecha(x.fechaFin) : 'actual'), estado: x.estadoVerificacion })),
-      ...a.idiomas.map(x => ({ clave: 'i' + x.id, titulo: x.nombre + ' (' + x.nivel + ')', tipo: 'Idioma', emisor: '\u2014', fecha: '\u2014', estado: x.estadoVerificacion })),
+      ...a.grados.map(x => f(x, { clave: 'g' + x.id, titulo: x.titulo, tipoTexto: 'Grado', emisor: x.carrera, fecha: this.fecha(x.fechaObtencion) })),
+      ...a.certificaciones.map(x => f(x, { clave: 'c' + x.id, titulo: x.nombre, tipoTexto: 'Certificaci\u00f3n', emisor: x.entidadEmisora, fecha: this.fecha(x.fechaEmision) + (x.fechaVencimiento ? ' \u00b7 vence ' + this.fecha(x.fechaVencimiento) : '') })),
+      ...a.capacitaciones.map(x => f(x, { clave: 'k' + x.id, titulo: x.nombre, tipoTexto: 'Capacitaci\u00f3n', emisor: x.entidadOrganizadora ?? '\u2014', fecha: this.fecha(x.fechaInicio) + ' \u00b7 ' + x.horas + ' h' })),
+      ...a.experiencias.map(x => f(x, { clave: 'e' + x.id, titulo: x.puesto, tipoTexto: 'Experiencia', emisor: x.empleador, fecha: this.fecha(x.fechaInicio) + ' \u2014 ' + (x.fechaFin ? this.fecha(x.fechaFin) : 'actual') })),
+      ...a.idiomas.map(x => f(x, { clave: 'i' + x.id, titulo: x.nombre + ' (' + x.nivel + ')', tipoTexto: 'Idioma', emisor: '\u2014', fecha: '\u2014' })),
     ];
   });
 
@@ -103,6 +139,7 @@ export class ExpedienteComponent implements OnInit {
     this.personaId = id;
     this.idPersona.set(id);
     this.panel.set('');
+    this.accion.set(null);
     this.aviso.set('');
     this.activa.set('resumen');
     this.nombramientos.set(vacio());
@@ -115,6 +152,7 @@ export class ExpedienteComponent implements OnInit {
   protected elegir(p: Pestana): void {
     this.activa.set(p);
     this.panel.set('');
+    this.accion.set(null);
     this.aviso.set('');
     void this.cargarPestana(p);
   }
@@ -125,9 +163,10 @@ export class ExpedienteComponent implements OnInit {
   }
 
   /** Tras una escritura exitosa: cierra el panel, avisa y refresca resumen y la pestana afectada. */
-  protected alHecho(p: Exclude<Panel, ''>, detalle = ''): void {
+  protected alHecho(p: Exclude<Panel, ''>, detalle = '', aviso?: string): void {
     this.panel.set('');
-    this.aviso.set(AVISOS[p] + detalle);
+    this.accion.set(null);
+    this.aviso.set(aviso ?? AVISOS[p] + detalle);
     void this.cargarResumen(true);
     const pestana: Pestana = p === 'atestado' ? 'atestados' : p === 'documento' ? 'documentos' : 'nombramientos';
     // Las demas pestanas se vuelven a pedir al abrirlas (resumen y linea de tiempo cambian con cualquier alta).
@@ -149,6 +188,61 @@ export class ExpedienteComponent implements OnInit {
   }
 
   protected condicion(c: string): string { return CONDICIONES[c] ?? c; }
+
+  protected enVerificacion(a: FilaAtestado): boolean { return a.estado === 'Pendiente' || a.estado === 'EnRevision'; }
+
+  protected puedeEditar(a: FilaAtestado): boolean {
+    return this.auth.tienePermiso('expediente.editar') && (a.estado === 'RequiereSubsanacion' || a.estado === 'Verificado');
+  }
+
+  protected enAccion(a: FilaAtestado, kind: AccionFila['kind']): boolean {
+    const x = this.accion();
+    return !!x && x.clave === a.clave && x.kind === kind;
+  }
+
+  protected abrirAccion(a: FilaAtestado, kind: AccionFila['kind']): void {
+    this.errorAccion.set('');
+    this.accion.set(this.enAccion(a, kind) ? null : { clave: a.clave, kind });
+  }
+
+  protected edicionDe(a: FilaAtestado): EdicionAtestado {
+    return { tipo: tipoPlural(a.tipo) as TipoAtestado, id: a.id, valores: a.valores };
+  }
+
+  /** Corre una accion sobre un atestado y recarga la pestana; el error queda visible sin cerrar el panel. */
+  private async correr(accion: () => Promise<void>, aviso: string, que: string): Promise<void> {
+    if (this.enviandoAccion()) return;
+    this.enviandoAccion.set(true);
+    this.errorAccion.set('');
+    try {
+      await accion();
+    } catch (e) {
+      this.errorAccion.set(mensajeAccion(e, que));
+      this.enviandoAccion.set(false);
+      return;
+    }
+    this.enviandoAccion.set(false);
+    this.alHecho('atestado', '', aviso);
+  }
+
+  protected tomar(a: FilaAtestado): Promise<void> {
+    return this.correr(() => this.verificacion.tomar(this.personaId, a.tipo, a.id), 'Atestado tomado en revisi\u00f3n.', 'verificar atestados');
+  }
+
+  protected verificar(a: FilaAtestado): Promise<void> {
+    return this.correr(() => this.verificacion.verificar(this.personaId, a.tipo, a.id), 'Atestado verificado.', 'verificar atestados');
+  }
+
+  protected confirmarMotivo(a: FilaAtestado, motivo: string): Promise<void> {
+    const rechazar = this.accion()?.kind === 'rechazar';
+    return this.correr(
+      () => rechazar ? this.verificacion.rechazar(this.personaId, a.tipo, a.id, motivo) : this.verificacion.subsanar(this.personaId, a.tipo, a.id, motivo),
+      rechazar ? 'Atestado rechazado.' : 'Subsanaci\u00f3n solicitada.', 'verificar atestados');
+  }
+
+  protected reenviar(a: FilaAtestado): Promise<void> {
+    return this.correr(() => this.acciones.reenviarAtestado(this.personaId, a.tipo, a.id), 'Atestado reenviado a verificaci\u00f3n.', 'editar atestados');
+  }
 
   protected estadoVerif(e: string): { texto: string; clase: string } {
     return ESTADOS_VERIFICACION[e] ?? { texto: e, clase: 'b-gris' };

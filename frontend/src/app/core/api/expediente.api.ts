@@ -37,7 +37,11 @@ export interface Nombramiento {
   jornada: string; condicion: string; numeroAccionPersonal?: string | null; vigenciaDesde: string; vigenciaHasta?: string | null;
 }
 
-export interface AtestadoBase { id: number; personaId: number; tipo: string; estadoVerificacion: string }
+export interface AtestadoBase {
+  id: number; personaId: number; tipo: string; estadoVerificacion: string;
+  creadoPor?: number | null; enRevisionPor?: number | null; verificadoPor?: number | null;
+  fechaVerificacion?: string | null; observacion?: string | null;
+}
 
 export interface Atestados {
   grados: (AtestadoBase & { carrera: string; titulo: string; fechaObtencion: string })[];
@@ -71,6 +75,14 @@ export class ExpedienteApi {
 
 export type TipoAtestado = 'grados' | 'certificaciones' | 'capacitaciones' | 'experiencias' | 'idiomas';
 
+const PLURAL: Record<string, TipoAtestado> = {
+  grado: 'grados', certificacion: 'certificaciones', capacitacion: 'capacitaciones',
+  experiencia: 'experiencias', idioma: 'idiomas',
+};
+
+/** El GET devuelve el tipo en singular; las rutas de escritura usan el plural. */
+export function tipoPlural(tipo: string): string { return PLURAL[tipo] ?? tipo; }
+
 export interface NombramientoAlta {
   puesto: string; clase: string; jornada: string; condicion: string; especialidad?: string; unidadId?: number;
   numeroAccionPersonal?: string; vigenciaDesde?: string; vigenciaHasta?: string;
@@ -85,6 +97,12 @@ export class ExpedienteAcciones {
 
   registrarAtestado(id: number, tipo: TipoAtestado, dto: Record<string, unknown>): Promise<{ estadoVerificacion: string }> {
     return this.api.post(`/personas/${id}/atestados/${tipo}`, dto);
+  }
+  editarAtestado(id: number, tipo: string, aid: number, dto: Record<string, unknown>): Promise<void> {
+    return this.api.put(`/personas/${id}/atestados/${tipoPlural(tipo)}/${aid}`, dto);
+  }
+  reenviarAtestado(id: number, tipo: string, aid: number): Promise<void> {
+    return this.api.post(`/personas/${id}/atestados/${tipoPlural(tipo)}/${aid}/reenviar`, null);
   }
   crearNombramiento(id: number, dto: NombramientoAlta): Promise<unknown> { return this.api.post(`/personas/${id}/nombramientos`, dto); }
   cesar(id: number, dto: CeseAlta): Promise<unknown> { return this.api.post(`/personas/${id}/cese`, dto); }
