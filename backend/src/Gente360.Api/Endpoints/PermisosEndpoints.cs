@@ -1,6 +1,7 @@
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Dominio.Vacaciones;
@@ -20,6 +21,8 @@ public static class PermisosEndpoints
     public sealed record SolicitudPermisoDto(long Id, long PersonaId, long TipoPermisoId, DateOnly? FechaDesde, DateOnly? FechaHasta,
         DateOnly? Fecha, TimeOnly? HoraInicio, TimeOnly? HoraFin, decimal Cantidad, string? Justificacion, string Estado,
         long SolicitadoPor, long? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion, DateTimeOffset FechaCreacion);
+
+    public sealed record MotivoRechazo(string? Motivo);
 
     public sealed record SaldoTipoDto(long TipoPermisoId, string Nombre, string Codigo, bool ConGoce, string Unidad,
         decimal? Tope, decimal Consumido, decimal? Disponible, bool TieneTope);
@@ -79,10 +82,89 @@ public static class PermisosEndpoints
             if (s.Estado is not (EstadoSolicitudPermiso.Solicitada or EstadoSolicitudPermiso.Aprobada))
                 return Results.Conflict(new { error = $"Solo se puede cancelar una solicitud Solicitada o Aprobada (estado actual: {s.Estado})." });
             s.Estado = EstadoSolicitudPermiso.Cancelada;
+            s.ResueltoPor = actor.Id;
             s.FechaResolucion = DateTimeOffset.UtcNow;
-            await solicitudes.ActualizarAsync(s, "permiso_solicitud_cancelada", actor.Id, ct);
+            // Si la aprobacion genero un periodo no computable, se elimina en la misma transaccion (revierte el efecto en antiguedad).
+            await solicitudes.ResolverAsync(s, "permiso_solicitud_cancelada", actor.Id, null, eliminarPeriodoLigado: true, ct);
             return Results.Ok(Dto(s));
         }).RequireAuthorization();
+
+        app.MapGet("/permisos/bandeja", async (int? pagina, int? tamano, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAlcancePoblacion alcance, ISolicitudPermisoRepositorio solicitudes, IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
+        {
+            if (await ActorAutenticado(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var inst = ctx.InstitucionId!.Value;
+            var designadas = await aprobacion.UnidadesAprobablesAsync(actor, inst, ct);
+            var central = http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "permisos", "aprobar")
+                ? await alcance.ResolverAsync(actor, inst, ct) : null;
+            if (designadas.Count == 0 && central is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var (items, total) = await solicitudes.BandejaAsync(inst, designadas, central,
+                Math.Max(pagina ?? 1, 1), Math.Clamp(tamano ?? 20, 1, 100), ct);
+            return Results.Ok(new { items, total });
+        }).RequireAuthorization();
+
+        app.MapPost("/permisos/{id:long}/aprobar", (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudPermisoRepositorio solicitudes, IPersonaRepositorio personas, ITipoPermisoRepositorio tipos,
+            IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
+            Resolver(id, aprobar: true, null, http, ctx, solicitudes, personas, tipos, aprobacion, ct)).RequireAuthorization();
+
+        app.MapPost("/permisos/{id:long}/rechazar", (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudPermisoRepositorio solicitudes, IPersonaRepositorio personas, ITipoPermisoRepositorio tipos,
+            IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
+            Resolver(id, aprobar: false, cuerpo?.Motivo, http, ctx, solicitudes, personas, tipos, aprobacion, ct)).RequireAuthorization();
+    }
+
+    // NOTA de concurrencia: validar el estado y guardar no es atomico; dos resoluciones simultaneas de la misma solicitud
+    // podrian pasar ambas la verificacion y gana la ultima escritura (misma brecha aceptada en Vacaciones y atestados).
+    // El efecto en antiguedad (periodo no computable) y la solicitud si se guardan juntos, en una sola transaccion.
+    private static async Task<IResult> Resolver(long id, bool aprobar, string? motivo, HttpContext http, ContextoInstitucionPeticion ctx,
+        ISolicitudPermisoRepositorio solicitudes, IPersonaRepositorio personas, ITipoPermisoRepositorio tipos,
+        IServicioAprobacionJerarquica aprobacion, CancellationToken ct)
+    {
+        if (await ActorAutenticado(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var inst = ctx.InstitucionId!.Value;
+        if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } s) return Results.NotFound();
+        // Contrato del motor compartido: la existencia de la persona se verifica aqui, ANTES de EsElegibleAsync.
+        if (await personas.ObtenerAsync(inst, s.PersonaId, ct) is not { } persona) return Results.NotFound();
+        if (!await aprobacion.EsElegibleAsync(actor, inst, persona, "permisos", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (aprobar && actor.PersonaId is { } pid && pid == s.PersonaId)
+            return Results.Conflict(new { error = "Separaci\u00f3n de deberes: no se puede aprobar la propia solicitud de permiso." });
+        if (s.Estado != EstadoSolicitudPermiso.Solicitada)
+            return Results.Conflict(new { error = $"Transici\u00f3n no permitida desde el estado {s.Estado}." });
+
+        string? m = null;
+        if (!aprobar)
+        {
+            m = motivo?.Trim();
+            if (string.IsNullOrEmpty(m) || m.Length > 1000) return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
+        }
+
+        PeriodoNoComputable? periodo = null;
+        if (aprobar && await tipos.ObtenerAsync(inst, s.TipoPermisoId, ct) is { AfectaAntiguedad: true }
+            && s.FechaDesde is { } desde && s.FechaHasta is { } hasta)
+        {
+            periodo = new PeriodoNoComputable
+            {
+                InstitucionId = inst, PersonaId = s.PersonaId, Tipo = TipoPeriodoNoComputable.LicenciaSinGoce,
+                Desde = desde, Hasta = hasta, FechaCreacion = DateTimeOffset.UtcNow,
+            };
+        }
+
+        s.Estado = aprobar ? EstadoSolicitudPermiso.Aprobada : EstadoSolicitudPermiso.Rechazada;
+        s.ResueltoPor = actor.Id;
+        s.FechaResolucion = DateTimeOffset.UtcNow;
+        if (!aprobar) s.MotivoResolucion = m;
+        await solicitudes.ResolverAsync(s, aprobar ? "permiso_solicitud_aprobada" : "permiso_solicitud_rechazada", actor.Id,
+            periodo, eliminarPeriodoLigado: !aprobar, ct);
+        return Results.Ok(Dto(s));
+    }
+
+    /// <summary>Actor autenticado de una institucion (null = 403). La elegibilidad concreta se evalua despues, por solicitud.</summary>
+    private static async Task<Usuario?> ActorAutenticado(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is null) return null;
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        return actor is { InstitucionId: not null } && actor.InstitucionId == ctx.InstitucionId ? actor : null;
     }
 
     private static async Task<Usuario?> ActorConPermiso(HttpContext http, ContextoInstitucionPeticion ctx, string recurso, string accion, CancellationToken ct)

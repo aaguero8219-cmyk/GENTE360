@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
@@ -31,6 +32,29 @@ public sealed class SolicitudPermisoRepositorio(Gente360DbContext db) : ISolicit
     public async Task ActualizarAsync(SolicitudPermiso s, string accion, long usuarioId, CancellationToken ct = default)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (db.Entry(s).State == EntityState.Detached) db.SolicitudesPermiso.Update(s);
+        await db.SaveChangesAsync(ct);
+        Registrar(s, accion, usuarioId);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task ResolverAsync(SolicitudPermiso s, string accion, long usuarioId, PeriodoNoComputable? periodoACrear,
+        bool eliminarPeriodoLigado, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (periodoACrear is not null)
+        {
+            db.PeriodosNoComputables.Add(periodoACrear);
+            await db.SaveChangesAsync(ct);
+            s.PeriodoNoComputableId = periodoACrear.Id;
+        }
+        else if (eliminarPeriodoLigado && s.PeriodoNoComputableId is { } pid)
+        {
+            var periodo = await db.PeriodosNoComputables.FirstOrDefaultAsync(p => p.InstitucionId == s.InstitucionId && p.Id == pid, ct);
+            if (periodo is not null) db.PeriodosNoComputables.Remove(periodo);
+            s.PeriodoNoComputableId = null;
+        }
         if (db.Entry(s).State == EntityState.Detached) db.SolicitudesPermiso.Update(s);
         await db.SaveChangesAsync(ct);
         Registrar(s, accion, usuarioId);
