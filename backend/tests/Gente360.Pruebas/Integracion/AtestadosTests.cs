@@ -431,4 +431,27 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         // id de persona distinto -> 404
         Assert.Equal(HttpStatusCode.NotFound, (await editor.PutAsJsonAsync(UrlAte(p + 9999, id), Cap())).StatusCode);
     }
+
+    [Fact]
+    public async Task Editar_sin_opcionales_los_deja_en_null()
+    {
+        var (datos, editor, rev, p, id) = await EntornoEdicion("ate-enu");
+        await rev.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "m" });
+        var cuerpo = new { nombre = "Curso", modalidad = "Aprovechamiento", horas = 8, fechaInicio = "2024-03-01" };
+        Assert.Equal(HttpStatusCode.NoContent, (await editor.PutAsJsonAsync(UrlAte(p, id), cuerpo)).StatusCode);
+        await using var db = datos.Admin();
+        var x = await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id);
+        Assert.Null(x.AreaTematica);
+        Assert.Null(x.Certificado);
+        Assert.Null(x.EntidadOrganizadora);
+        Assert.Null(x.FechaFin);
+    }
+
+    [Fact]
+    public async Task Editar_con_tipo_que_no_calza_es_404()
+    {
+        var (_, editor, rev, p, id) = await EntornoEdicion("ate-etp");
+        await rev.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "m" });
+        Assert.Equal(HttpStatusCode.NotFound, (await editor.PutAsJsonAsync($"/personas/{p}/atestados/grados/{id}", await Grado())).StatusCode);
+    }
 }
