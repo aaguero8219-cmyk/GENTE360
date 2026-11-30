@@ -93,14 +93,14 @@ public static class UsuariosEndpoints
 
             var correo = (cuerpo.Correo ?? "").Trim().ToLowerInvariant();
             if (!CorreoValido(correo))
-                return Results.BadRequest(new { error = "El correo no es v00e1lido." });
+                return Results.BadRequest(new { error = "El correo no es v\u00e1lido." });
             var nombre = (cuerpo.Nombre ?? "").Trim();
             if (nombre.Length == 0)
                 return Results.BadRequest(new { error = "El nombre es obligatorio." });
 
             var rolIds = (cuerpo.RolIds ?? []).Distinct().ToArray();
             if (!await RolesValidosAsync(db, inst, rolIds, ct))
-                return Results.BadRequest(new { error = "Alg00fan rol no existe o est00e1 inactivo." });
+                return Results.BadRequest(new { error = "Alg\u00fan rol no existe o est\u00e1 inactivo." });
 
             if (await db.Usuarios.AnyAsync(u => u.InstitucionId == inst && u.Correo == correo, ct))
                 return Results.Conflict(new { error = "Ya existe un usuario con ese correo." });
@@ -111,11 +111,21 @@ public static class UsuariosEndpoints
                 InstitucionId = inst, Correo = correo, Nombre = nombre,
                 ContrasenaHash = HashContrasena.Hash(clave), DebeCambiarClave = true, Activo = true,
             };
-            db.Usuarios.Add(usuario);
-            await db.SaveChangesAsync(ct);
-            foreach (var rid in rolIds)
-                db.UsuarioRoles.Add(new UsuarioRol { UsuarioId = usuario.Id, RolId = rid, InstitucionId = inst });
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                db.Usuarios.Add(usuario);
+                await db.SaveChangesAsync(ct);
+                foreach (var rid in rolIds)
+                    db.UsuarioRoles.Add(new UsuarioRol { UsuarioId = usuario.Id, RolId = rid, InstitucionId = inst });
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            }
+            catch (DbUpdateException)
+            {
+                // Carrera contra el indice unico (institucion_id, correo): mismo resultado que la pre-validacion.
+                return Results.Conflict(new { error = "Ya existe un usuario con ese correo." });
+            }
 
             await bitacora.Registrar("usuario_creado", "usuario", usuario.Id.ToString(), null, ct);
             return Results.Created($"/usuarios/{usuario.Id}", new { id = usuario.Id, claveTemporal = clave });
@@ -135,7 +145,7 @@ public static class UsuariosEndpoints
 
             if (!cuerpo.Activo && usuario.Activo
                 && await QuedariaSinAdminAsync(db, inst, id, activoNuevo: false, rolIdsNuevos: null, ct))
-                return Results.Conflict(new { error = "La instituci00f3n no puede quedar sin un administrador activo." });
+                return Results.Conflict(new { error = "La instituci\u00f3n no puede quedar sin un administrador activo." });
 
             var anterior = $"{{\"nombre\":\"{Escapar(usuario.Nombre)}\",\"activo\":{(usuario.Activo ? "true" : "false")}}}";
             usuario.Nombre = nombre;
@@ -158,10 +168,10 @@ public static class UsuariosEndpoints
 
             var rolIds = (cuerpo.RolIds ?? []).Distinct().ToArray();
             if (!await RolesValidosAsync(db, inst, rolIds, ct))
-                return Results.BadRequest(new { error = "Alg00fan rol no existe o est00e1 inactivo." });
+                return Results.BadRequest(new { error = "Alg\u00fan rol no existe o est\u00e1 inactivo." });
 
             if (await QuedariaSinAdminAsync(db, inst, id, activoNuevo: usuario.Activo, rolIdsNuevos: rolIds, ct))
-                return Results.Conflict(new { error = "La instituci00f3n no puede quedar sin un administrador activo." });
+                return Results.Conflict(new { error = "La instituci\u00f3n no puede quedar sin un administrador activo." });
 
             var anterior = "[" + string.Join(",", usuario.Roles.Select(r => r.RolId).Order()) + "]";
             db.UsuarioRoles.RemoveRange(usuario.Roles);
@@ -214,6 +224,9 @@ public static class UsuariosEndpoints
     /// Invariante: la institucion conserva al menos un usuario activo con un rol administrador activo.
     /// Evalua el estado posterior al cambio del usuario <paramref name="usuarioId"/>
     /// (activoNuevo / rolIdsNuevos; null = sin cambio) y devuelve true si quedaria sin ninguno.
+    /// Limitacion conocida: el chequeo y la escritura no son atomicos; dos degradaciones simultaneas de
+    /// administradores podrian dejar la institucion sin admin (requeriria SELECT FOR UPDATE / serializable).
+    /// Aceptado como brecha de endurecimiento para este incremento.
     /// </summary>
     private static async Task<bool> QuedariaSinAdminAsync(Gente360DbContext db, long inst, long usuarioId,
         bool activoNuevo, long[]? rolIdsNuevos, CancellationToken ct)

@@ -284,6 +284,24 @@ public class UsuariosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     }
 
     [Fact]
+    public async Task Un_admin_inactivo_no_cuenta_como_otro_admin()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-adminact");
+        var activo = await d.Usuario(a, "act@usr-adminact.test", admin: true);
+        var inactivo = await d.Usuario(a, "ina@usr-adminact.test", admin: true);
+        await using (var db0 = d.Admin())
+        {
+            (await db0.Usuarios.SingleAsync(u => u.Id == inactivo)).Activo = false;
+            await db0.SaveChangesAsync();
+        }
+
+        var r = await d.Cliente(activo, a).PutAsJsonAsync($"/usuarios/{activo}", new Editar("Act", false));
+
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+    }
+
+    [Fact]
     public async Task Desactivar_a_un_admin_si_hay_otro_admin_activo_ok()
     {
         var d = new DatosTenant(pg);
