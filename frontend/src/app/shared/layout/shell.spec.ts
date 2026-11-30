@@ -82,13 +82,13 @@ describe('ShellComponent menu', () => {
     const el = fixture.nativeElement as HTMLElement;
     const pronto = [...el.querySelectorAll('.nav-i.pronto')];
     const textos = pronto.map((n) => n.textContent ?? '');
-    for (const m of ['Vacaciones', 'Reportes', 'Asistente IA', 'Mi bandeja', 'Documentos']) {
+    for (const m of ['Reportes', 'Asistente IA', 'Mi bandeja', 'Documentos']) {
       expect(textos.some((t) => t.includes(m))).toBe(true);
     }
     expect(pronto.every((n) => n.tagName !== 'A' && n.getAttribute('aria-disabled') === 'true')).toBe(true);
     expect(pronto.every((n) => (n.textContent ?? '').includes('Pr\u00f3ximamente'))).toBe(true);
     const activos = [...el.querySelectorAll('a.nav-i')].map((n) => n.textContent ?? '');
-    for (const m of ['Inicio', 'Personas', 'Mi portal']) expect(activos.some((t) => t.includes(m))).toBe(true);
+    for (const m of ['Inicio', 'Personas', 'Mi portal', 'Vacaciones', 'Mis vacaciones']) expect(activos.some((t) => t.includes(m))).toBe(true);
   });
 });
 

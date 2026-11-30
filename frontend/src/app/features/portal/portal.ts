@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { DomSanitizer } from '@angular/platform-browser';
 import { MfaApi } from '@core/api/mfa.api';
+import { SaldoVacaciones, VacacionesApi } from '@core/api/vacaciones.api';
 import { CuentaApi } from '@core/api/cuenta.api';
 import { SesionStore } from '@core/auth/sesion.store';
 import { mensajeAccion } from '@core/api/errores-api';
@@ -13,7 +15,7 @@ type Fase = 'cargando' | 'inactivo' | 'enrolando' | 'activo' | 'desactivando';
 @Component({
   selector: 'g360-portal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   templateUrl: './portal.html',
 })
 export class PortalComponent implements OnInit {
@@ -21,6 +23,10 @@ export class PortalComponent implements OnInit {
   private readonly shell = inject(ShellService);
   private readonly cuenta = inject(CuentaApi);
   private readonly sesion = inject(SesionStore);
+  private readonly vacaciones = inject(VacacionesApi);
+
+  // Resumen de vacaciones (null mientras carga o si el usuario no tiene persona ligada).
+  protected readonly saldoVac = signal<SaldoVacaciones | null>(null);
 
   protected readonly fase = signal<Fase>('cargando');
   protected readonly secreto = signal('');
@@ -47,6 +53,11 @@ export class PortalComponent implements OnInit {
   ngOnInit(): void {
     this.shell.migas.set(['Autoservicio', 'Mi portal']);
     void this.cargar();
+    void this.cargarVacaciones();
+  }
+
+  private async cargarVacaciones(): Promise<void> {
+    try { this.saldoVac.set(await this.vacaciones.miSaldo()); } catch { this.saldoVac.set(null); }
   }
 
   private async cargar(): Promise<void> {

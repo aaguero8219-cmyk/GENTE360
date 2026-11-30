@@ -1,0 +1,55 @@
+<div class="ph">
+  <div>
+    <h1>Aprobación de vacaciones</h1>
+    <div class="sub">Solicitudes pendientes de su alcance &middot; {{ total() }} {{ total() === 1 ? 'pendiente' : 'pendientes' }}</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (errorAccion() && !rechazando()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
+}
+
+@for (k of claveMotivo(); track k) {
+  @let r = rechazando()!;
+  <g360-motivo-form
+    [titulo]="'Rechazar solicitud de ' + r.personaNombre"
+    etiquetaAccion="Rechazar"
+    [enviando]="enviando()" [error]="errorAccion()"
+    (confirmado)="confirmarRechazo($event)" (cancelado)="cerrarRechazo()" />
+}
+
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th>Persona</th><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Solicitada</th><th>Acciones</th></tr></thead>
+    <tbody>
+      @for (i of items(); track i.id) {
+        <tr>
+          <td>{{ i.personaNombre }}</td>
+          <td class="mono">{{ i.fechaDesde }}</td>
+          <td class="mono">{{ i.fechaHasta }}</td>
+          <td>{{ i.diasHabiles }}</td>
+          <td class="mono">{{ i.fechaCreacion.slice(0, 10) }}</td>
+          <td>
+            <span class="row" style="gap:6px">
+              <button type="button" class="btn" name="aprobar" [disabled]="enviando()" (click)="aprobar(i)"><span>Aprobar</span></button>
+              <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirRechazo(i)"><span>Rechazar</span></button>
+            </span>
+          </td>
+        </tr>
+      } @empty {
+        <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando…' : 'No hay solicitudes pendientes. Si no es aprobador de ninguna unidad, esta bandeja siempre estará vacía.' }}</td></tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+<div class="row" style="justify-content:space-between;margin-top:12px">
+  <span class="muted">{{ desde() }}&ndash;{{ hasta() }} de {{ total() }}</span>
+  <span class="row" style="gap:8px">
+    <button type="button" class="btn btn-sec" id="anterior" [disabled]="!hayAnterior() || cargando()" (click)="ir(-1)">Anterior</button>
+    <button type="button" class="btn btn-sec" id="siguiente" [disabled]="!haySiguiente() || cargando()" (click)="ir(1)">Siguiente</button>
+  </span>
+</div>

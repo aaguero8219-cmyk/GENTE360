@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideHttpClient } from '@angular/common/http';
+import { provideRouter } from '@angular/router';
 import { PortalComponent } from './portal';
 import { environment } from '@env/environment';
 
@@ -10,7 +11,7 @@ const base = `${environment.apiBase}/me/mfa`;
 describe('Portal (MFA)', () => {
   let http: HttpTestingController;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());
@@ -22,6 +23,7 @@ describe('Portal (MFA)', () => {
     const f = TestBed.createComponent(PortalComponent);
     await f.whenStable();
     http.expectOne(base).flush({ habilitado });
+    http.expectOne(`${environment.apiBase}/me/vacaciones/saldo`).flush({ devengado: 15, reservado: 5, disponible: 10, tienePrograma: true, solicitudes: [] });
     await tick(f);
     f.detectChanges();
     return f;
@@ -42,6 +44,12 @@ describe('Portal (MFA)', () => {
     i.value = v;
     i.dispatchEvent(new Event('input'));
   }
+
+  it('Portal_muestra_el_saldo_de_vacaciones_con_enlace', async () => {
+    const f = await abrir(false);
+    expect(el(f, '#saldo-vac').textContent).toContain('10');
+    expect(el<HTMLAnchorElement>(f, '#ir-vacaciones').getAttribute('href')).toBe('/mis-vacaciones');
+  });
 
   it('Portal_inactivo_ofrece_activar', async () => {
     const f = await abrir(false);

@@ -40,11 +40,12 @@ export class ShellComponent {
       { t: 'Verificaci\u00f3n', i: 'exp', ruta: '/bandeja-atestados', permiso: 'atestados.verificar' },
       { t: 'Expediente 360', i: 'exp', ruta: '/expediente', pronto: true },
       { t: 'Documentos', i: 'doc', ruta: '/documentos', pronto: true },
-      { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones', pronto: true },
+      { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones/bandeja' },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', pronto: true },
     ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
+      { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
     { g: 'Administraci\u00f3n', items: [
@@ -52,6 +53,7 @@ export class ShellComponent {
       { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos', solo: 'institucion' },
       { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
       { t: 'Usuarios', i: 'seg', ruta: '/usuarios', permiso: 'usuarios.ver' },
+      { t: 'Config. vacaciones', i: 'vac', ruta: '/vacaciones/configuracion', permiso: 'vacaciones.configurar' },
       { t: 'Roles', i: 'seg', ruta: '/roles', permiso: 'roles.ver' },
       { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', permiso: 'bitacora.ver' },
     ] },

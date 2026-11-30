@@ -49,6 +49,11 @@ export interface SaldoVacaciones {
   devengado: number; reservado: number; disponible: number; tienePrograma: boolean; solicitudes: SolicitudVacaciones[];
 }
 export interface AltaSolicitud { fechaDesde: string; fechaHasta: string }
+export interface ItemBandejaVacaciones {
+  id: number; personaNombre: string; unidadId?: number | null; fechaDesde: string; fechaHasta: string;
+  diasHabiles: number; fechaCreacion: string;
+}
+export interface PaginaBandejaVacaciones { items: ItemBandejaVacaciones[]; total: number }
 
 /** Saldo y solicitudes de vacaciones por persona (la API valida permisos y alcance). */
 @Injectable({ providedIn: 'root' })
@@ -64,4 +69,13 @@ export class VacacionesApi {
   aprobar(solicitudId: number): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/aprobar`, {}); }
   rechazar(solicitudId: number, motivo: string): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/rechazar`, { motivo }); }
   cancelar(solicitudId: number): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/cancelar`, {}); }
+
+  // Autoservicio (persona ligada al usuario; sin ella la API responde 409).
+  miSaldo(): Promise<SaldoVacaciones> { return this.api.get('/me/vacaciones/saldo'); }
+  misSolicitudes(): Promise<SolicitudVacaciones[]> { return this.api.get('/me/vacaciones'); }
+  crearMia(a: AltaSolicitud): Promise<SolicitudVacaciones> { return this.api.post('/me/vacaciones', a); }
+  cancelarMia(id: number): Promise<SolicitudVacaciones> { return this.api.post(`/me/vacaciones/${id}/cancelar`, {}); }
+  bandeja(pagina: number, tamano: number): Promise<PaginaBandejaVacaciones> {
+    return this.api.get(`/vacaciones/bandeja?pagina=${pagina}&tamano=${tamano}`);
+  }
 }
