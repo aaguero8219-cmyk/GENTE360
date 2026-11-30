@@ -80,7 +80,7 @@ public class PermisosNoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFix
     // Semana siguiente: no se traslapa con la solicitud sembrada de A, asi el rechazo se debe al tipo ajeno y no a un conflicto de fechas.
     private static Alta AltaOtraSemana(long tipo) => new(tipo, Lun.AddDays(14), Vie.AddDays(14), null, null, null, null);
 
-    // El alta con un tipo ajeno responde 409 "El tipo de permiso no existe o est00e1 inactivo" (la RLS lo oculta): rechazo sin revelar nada de B.
+    // El alta con un tipo ajeno responde 409 "El tipo de permiso no existe o esta inactivo" (la RLS lo oculta): rechazo sin revelar nada de B.
     private static async Task AssertTipoAjenoRechazado(HttpResponseMessage r)
     {
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);

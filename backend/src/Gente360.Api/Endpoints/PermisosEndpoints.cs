@@ -189,7 +189,7 @@ public static class PermisosEndpoints
             return (null, Results.Conflict(new { error = "El tipo de permiso no existe o est\u00e1 inactivo." }));
 
         var justificacion = a.Justificacion?.Trim();
-        if (justificacion is { Length: > 2000 }) return (null, Invalido("justificacion", "La justificaci\u00f3n no puede exceder 2000 caracteres."));
+        if (justificacion is { Length: > 1000 }) return (null, Invalido("justificacion", "La justificaci\u00f3n no puede exceder 1000 caracteres."));
         if (tipo.RequiereJustificacion && string.IsNullOrEmpty(justificacion))
             return (null, Invalido("justificacion", "El tipo de permiso requiere justificaci\u00f3n."));
 

@@ -100,6 +100,17 @@ public class PermisosSolicitudTests(PostgresFixture pg) : IClassFixture<Postgres
     }
 
     [Fact]
+    public async Task Justificacion_mayor_a_1000_caracteres_400_no_500()
+    {
+        var (d, inst, p, c) = await Entorno("ps-l");
+        var t = await Tipo(d, inst, "L", UnidadMedidaPermiso.Dias, justif: true);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await c.PostAsJsonAsync($"/personas/{p}/permisos", Dias(t, Lun, Lun, new string('x', 1001)))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,
+            (await c.PostAsJsonAsync($"/personas/{p}/permisos", Dias(t, Lun, Lun, new string('x', 1000)))).StatusCode);
+    }
+
+    [Fact]
     public async Task Solape_con_otra_vigente_409()
     {
         var (d, inst, p, c) = await Entorno("ps-f");

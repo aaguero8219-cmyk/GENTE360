@@ -48,7 +48,7 @@ public static class MisPermisosEndpoints
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
             var (s, error) = await PermisosEndpoints.CrearSolicitudPermisoAsync(p.Inst, p.PersonaId, p.ActorId, a, tipos, solicitudes, saldos, feriados, reloj, ct);
-            return error ?? Results.Created("/me/permisos", PermisosEndpoints.Dto(s!));
+            return error ?? Results.Created("/me/permisos/solicitudes",PermisosEndpoints.Dto(s!));
         });
 
         g.MapPost("/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
