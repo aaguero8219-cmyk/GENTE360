@@ -17,6 +17,7 @@ import { BandejaVacacionesComponent } from '@features/vacaciones/bandeja-vacacio
 import { MisPermisosComponent } from '@features/permisos/mis-permisos';
 import { BandejaPermisosComponent } from '@features/permisos/bandeja-permisos';
 import { ConfiguracionPermisosComponent } from '@features/permisos/configuracion-permisos';
+import { ConfiguracionIncapacidadesComponent } from '@features/incapacidades/configuracion-incapacidades';
 import { InstitucionesComponent } from '@features/parametrizacion/instituciones';
 import { DashboardComponent } from '@features/dashboard/dashboard';
 import { SeguridadComponent } from '@features/seguridad/seguridad';
@@ -52,6 +53,7 @@ export const rutas: Routes = [
       // Sin guard de permiso: los aprobadores designados por unidad no tienen permisos.aprobar; la API filtra y responde 403 (igual que vacaciones/bandeja).
       { path: 'permisos/bandeja', component: BandejaPermisosComponent },
       { path: 'permisos/configuracion', component: ConfiguracionPermisosComponent, canActivate: [permisoGuard('permisos.configurar')] },
+      { path: 'incapacidades/configuracion', component: ConfiguracionIncapacidadesComponent, canActivate: [permisoGuard('incapacidades.configurar')] },
       { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
     ],
   },

@@ -57,6 +57,7 @@ export class ShellComponent {
       { t: 'Usuarios', i: 'seg', ruta: '/usuarios', permiso: 'usuarios.ver' },
       { t: 'Config. vacaciones', i: 'vac', ruta: '/vacaciones/configuracion', permiso: 'vacaciones.configurar' },
       { t: 'Config. permisos', i: 'vac', ruta: '/permisos/configuracion', permiso: 'permisos.configurar' },
+      { t: 'Config. incapacidades', i: 'vac', ruta: '/incapacidades/configuracion', permiso: 'incapacidades.configurar' },
       { t: 'Roles', i: 'seg', ruta: '/roles', permiso: 'roles.ver' },
       { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', permiso: 'bitacora.ver' },
     ] },

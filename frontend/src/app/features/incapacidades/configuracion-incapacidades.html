@@ -1,0 +1,91 @@
+<div class="ph">
+  <div>
+    <h1>Configuración de incapacidades</h1>
+    <div class="sub">Tipos de incapacidad: emisora (CCSS/INS), porcentaje de subsidio, días de complemento y antigüedad</div>
+  </div>
+  @if (puedeEditar() && !form()) {
+    <div class="ph-act">
+      <button type="button" class="btn" (click)="nuevo()"><span>Nuevo tipo</span></button>
+    </div>
+  }
+</div>
+
+@if (!puedeEditar()) {
+  <div class="nota n-in" style="margin-bottom:14px">Consulta solamente: configurar incapacidades requiere el permiso «incapacidades.configurar».</div>
+}
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (form(); as f) {
+  <div class="card" style="margin-bottom:16px">
+    <form class="card-pad" (submit)="$event.preventDefault(); guardar()" novalidate>
+      <div class="form-sec" style="margin-top:0">{{ f.id === null ? 'Nuevo tipo' : 'Editar tipo' }}</div>
+      <div class="campo">
+        <label for="ti-nombre">Nombre</label>
+        <input id="ti-nombre" class="inp" type="text" maxlength="200" name="ti-nombre" [ngModel]="f.nombre" (ngModelChange)="cambiar('nombre', $event)">
+      </div>
+      <div class="campo">
+        <label for="ti-codigo">Código</label>
+        <input id="ti-codigo" class="inp" type="text" maxlength="50" name="ti-codigo" [ngModel]="f.codigo" (ngModelChange)="cambiar('codigo', $event)">
+      </div>
+      <div class="campo">
+        <label for="ti-emisora">Emisora</label>
+        <select id="ti-emisora" class="inp" name="ti-emisora" [ngModel]="f.emisora" (ngModelChange)="cambiar('emisora', $event)">
+          <option value="CCSS">CCSS</option>
+          <option value="INS">INS</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="ti-pct">Porcentaje de subsidio (0 a 100; vacío = sin porcentaje)</label>
+        <input id="ti-pct" class="inp" type="number" min="0" max="100" step="0.01" name="ti-pct" [ngModel]="f.porcentajeSubsidio" (ngModelChange)="cambiarNumero('porcentajeSubsidio', $event)">
+      </div>
+      <div class="campo">
+        <label for="ti-dias">Días de complemento (vacío = ninguno)</label>
+        <input id="ti-dias" class="inp" type="number" min="0" step="1" name="ti-dias" [ngModel]="f.diasComplemento" (ngModelChange)="cambiarNumero('diasComplemento', $event)">
+      </div>
+      <div class="campo">
+        <label><input type="checkbox" name="ti-antig" [checked]="f.cuentaAntiguedad" (change)="cambiar('cuentaAntiguedad', $any($event.target).checked)"> Cuenta para la antigüedad</label>
+      </div>
+      <div class="campo">
+        <label><input type="checkbox" name="ti-activo" [checked]="f.activo" (change)="cambiar('activo', $any($event.target).checked)"> Activo</label>
+      </div>
+      <div class="row" style="gap:10px">
+        <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar' }}</span></button>
+        <button type="button" class="btn btn-sec" (click)="cancelar()"><span>Cancelar</span></button>
+      </div>
+    </form>
+  </div>
+}
+
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th>Tipo</th><th>Código</th><th>Emisora</th><th>Subsidio</th><th>Días complemento</th><th>Antigüedad</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+      @for (t of tipos(); track t.id) {
+        <tr>
+          <td>{{ t.nombre }}</td>
+          <td>{{ t.codigo }}</td>
+          <td>{{ t.emisora }}</td>
+          <td>{{ t.porcentajeSubsidio === null ? '—' : t.porcentajeSubsidio + ' %' }}</td>
+          <td>{{ t.diasComplemento ?? '—' }}</td>
+          <td>{{ t.cuentaAntiguedad ? 'Sí' : 'No' }}</td>
+          <td>{{ t.activo ? 'Activo' : 'Inactivo' }}</td>
+          <td>
+            @if (puedeEditar()) {
+              <button type="button" class="btn btn-sec" (click)="editar(t)"><span>Editar</span></button>
+              @if (t.activo) {
+                <button type="button" class="btn btn-sec" (click)="desactivar(t)"><span>Desactivar</span></button>
+              }
+            }
+          </td>
+        </tr>
+      } @empty {
+        <tr><td colspan="8" class="muted">{{ cargando() ? 'Cargando…' : 'No hay tipos de incapacidad.' }}</td></tr>
+      }
+    </tbody>
+  </table>
+</div>
