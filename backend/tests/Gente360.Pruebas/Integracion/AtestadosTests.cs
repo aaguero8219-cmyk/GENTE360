@@ -319,4 +319,24 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{p + 9999}/atestados/capacitaciones/{id}/verificar", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{p}/atestados/otros/{id}/verificar", null)).StatusCode);
     }
+
+    [Fact]
+    public async Task Tomar_por_el_creador_esta_permitido()
+    {
+        var (datos, inst, _, p) = await NombramientosTests.Entorno(pg, "ate-tcr");
+        var dual = datos.Cliente(await datos.Usuario(inst, "dual@ate-tcr.test", permisos: [("personas", "ver"), ("personas", "editar"), ("atestados", "verificar"), ("personas", "ver.todas")]), inst);
+        var id = (await (await dual.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        // la separacion de deberes no aplica a tomar
+        Assert.Equal(HttpStatusCode.OK, (await dual.PostAsync(Url(p, id, "tomar"), null)).StatusCode);
+        Assert.Equal("EnRevision", (await Estado(datos, id)).Estado);
+    }
+
+    [Fact]
+    public async Task Tomar_un_atestado_resuelto_es_409()
+    {
+        var (datos, _, _, rev, p, id) = await EntornoRevision("ate-trs");
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsJsonAsync(Url(p, id, "rechazar"), new { motivo = "Ilegible" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsync(Url(p, id, "tomar"), null)).StatusCode);
+        Assert.Equal("Rechazado", (await Estado(datos, id)).Estado);
+    }
 }

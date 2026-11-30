@@ -176,6 +176,9 @@ public static class AtestadosEndpoints
 
     public sealed record MotivoRevision(string? Motivo);
 
+    // NOTA de concurrencia: la validacion del estado y el guardado NO son atomicos; dos revisores actuando a la vez sobre el
+    // mismo atestado podrian pasar ambos la verificacion y gana la ultima escritura. Brecha aceptada en este incremento
+    // (el bloqueo suave de tomar muestra quien lo tiene); un endurecimiento futuro puede usar SELECT ... FOR UPDATE o un token de concurrencia.
     private static async Task<IResult> Transicion(long id, string tipo, long aid, string accion, bool conSeparacion, string? motivo,
         HttpContext http, ContextoInstitucionPeticion ctx, IAtestadoRepositorio repo, IPersonaRepositorio personas,
         IContextoUsuario usuario, CancellationToken ct, Action<Atestado, Usuario, string?> mutar, bool motivoObligatorio = false)
