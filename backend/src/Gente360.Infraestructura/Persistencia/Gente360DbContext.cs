@@ -5,6 +5,7 @@ using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
+using Gente360.Dominio.Vacaciones;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Infraestructura.Persistencia;
@@ -35,6 +36,11 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Idioma> Idiomas => Set<Idioma>();
     public DbSet<PeriodoNoComputable> PeriodosNoComputables => Set<PeriodoNoComputable>();
     public DbSet<Documento> Documentos => Set<Documento>();
+    public DbSet<ProgramaVacaciones> ProgramasVacaciones => Set<ProgramaVacaciones>();
+    public DbSet<TramoVacaciones> TramosVacaciones => Set<TramoVacaciones>();
+    public DbSet<Feriado> Feriados => Set<Feriado>();
+    public DbSet<AprobadorVacaciones> AprobadoresVacaciones => Set<AprobadorVacaciones>();
+    public DbSet<SolicitudVacaciones> SolicitudesVacaciones => Set<SolicitudVacaciones>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -67,6 +73,107 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarSeguridad(modelBuilder);
         ConfigurarCatalogos(modelBuilder);
         ConfigurarExpediente(modelBuilder);
+        ConfigurarVacaciones(modelBuilder);
+    }
+
+    private static void ConfigurarVacaciones(ModelBuilder mb)
+    {
+        mb.Entity<ProgramaVacaciones>(e =>
+        {
+            e.ToTable("programa_vacaciones");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+        });
+
+        mb.Entity<TramoVacaciones>(e =>
+        {
+            e.ToTable("tramo_vacaciones");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.ProgramaId).HasColumnName("programa_id");
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.DesdeMeses).HasColumnName("desde_meses");
+            e.Property(x => x.DiasHabilesPorAnio).HasColumnName("dias_habiles_por_anio").HasPrecision(6, 2);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            // Unico caso Cascade: borrar el programa borra sus tramos.
+            e.HasOne<ProgramaVacaciones>().WithMany(p => p.Tramos)
+                .HasForeignKey(x => new { x.ProgramaId, x.InstitucionId })
+                .HasPrincipalKey(p => new { p.Id, p.InstitucionId })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ProgramaId, x.DesdeMeses }).IsUnique();
+        });
+
+        mb.Entity<Feriado>(e =>
+        {
+            e.ToTable("feriado");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasIndex(x => new { x.InstitucionId, x.Fecha }).IsUnique();
+        });
+
+        mb.Entity<AprobadorVacaciones>(e =>
+        {
+            e.ToTable("aprobador_vacaciones");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.UnidadId).HasColumnName("unidad_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Unidad>().WithMany()
+                .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.UnidadId, x.PersonaId }).IsUnique();
+        });
+
+        mb.Entity<SolicitudVacaciones>(e =>
+        {
+            e.ToTable("solicitud_vacaciones");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.FechaDesde).HasColumnName("fecha_desde");
+            e.Property(x => x.FechaHasta).HasColumnName("fecha_hasta");
+            e.Property(x => x.DiasHabiles).HasColumnName("dias_habiles");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<int>();
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(1000);
+            e.Property(x => x.SolicitadoPor).HasColumnName("solicitado_por");
+            e.Property(x => x.AprobadoPor).HasColumnName("aprobado_por");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+        });
+
+        // persona.programa_vacaciones_id: FK compuesta al programa de la MISMA institucion.
+        mb.Entity<Persona>(e =>
+        {
+            e.Property(x => x.ProgramaVacacionesId).HasColumnName("programa_vacaciones_id");
+            e.HasOne<ProgramaVacaciones>().WithMany()
+                .HasForeignKey(x => new { x.ProgramaVacacionesId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
     }
 
     private static void ConfigurarCatalogos(ModelBuilder mb)

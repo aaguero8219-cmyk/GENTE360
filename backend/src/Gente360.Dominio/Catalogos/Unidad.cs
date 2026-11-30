@@ -32,4 +32,17 @@ public class Unidad
         }
         return resultado;
     }
+
+    /// <summary>
+    /// Ancestros de esta unidad, del padre inmediato a la raiz, sin incluirla. Requiere la cadena de Padre cargada.
+    /// Tolerante a ciclos corruptos (cada unidad se visita una sola vez).
+    /// </summary>
+    public IReadOnlyList<Unidad> Ancestros()
+    {
+        var vistos = new HashSet<Unidad>(ReferenceEqualityComparer.Instance) { this };
+        var resultado = new List<Unidad>();
+        for (var u = Padre; u is not null && vistos.Add(u); u = u.Padre)
+            resultado.Add(u);
+        return resultado;
+    }
 }

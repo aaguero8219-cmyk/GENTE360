@@ -31,5 +31,7 @@ public class Persona
     public string BeneficiariosJson { get; set; } = "[]";
     /// <summary>jsonb: campos adicionales definidos por la institucion (solo se guarda y se muestra).</summary>
     public string CamposAdicionalesJson { get; set; } = "{}";
+    /// <summary>Programa de vacaciones asignado (null = sin programa).</summary>
+    public long? ProgramaVacacionesId { get; set; }
     public DateTimeOffset FechaCreacion { get; set; }
 }
