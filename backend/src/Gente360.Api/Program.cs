@@ -185,6 +185,7 @@ app.UseCors("frontend");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseMiddleware<ResolucionInstitucionMiddleware>();
+app.UseMiddleware<CambioClaveObligatorioMiddleware>();
 app.UseAuthorization();
 
 app.MapGet("/salud", () => Results.Ok(new { estado = "ok" }));
@@ -195,6 +196,7 @@ app.MapParametrizacion();
 app.MapInstitucionActual();
 app.MapPermisosActual();
 app.MapMfaEnrolamiento();
+app.MapCuenta();
 app.MapPersonas();
 app.MapNombramientos();
 app.MapAtestados();
