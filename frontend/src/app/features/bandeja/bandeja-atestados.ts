@@ -31,6 +31,8 @@ export class BandejaAtestadosComponent implements OnInit {
   protected readonly enviando = signal(false);
   protected readonly motivoPara = signal<{ item: ItemBandeja; accion: AccionMotivo } | null>(null);
 
+  /** Una clave por (atestado, accion): Angular recrea el formulario al cambiar de fila y arranca limpio. */
+  protected readonly claveMotivo = computed(() => { const m = this.motivoPara(); return m ? [m.item.tipo + m.item.id + m.accion] : []; });
   protected readonly desde = computed(() => (this.total() === 0 ? 0 : (this.pagina() - 1) * TAMANO + 1));
   protected readonly hasta = computed(() => Math.min(this.pagina() * TAMANO, this.total()));
   protected readonly hayAnterior = computed(() => this.pagina() > 1);

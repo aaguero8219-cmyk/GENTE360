@@ -71,6 +71,64 @@ public class BandejaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         return x.Id;
     }
 
+    private static async Task<long> Sembrar(DatosTenant d, long inst, long persona, EstadoVerificacion estado, string tipo)
+    {
+        await using var db = d.Admin();
+        Gente360.Dominio.Expediente.Atestados.Atestado x = tipo switch
+        {
+            "grado" => new GradoAcademico
+            {
+                NivelAcademicoId = await db.NivelesAcademicos.Select(n => n.Id).FirstAsync(),
+                InstitucionEducativaId = await db.InstitucionesEducativas.Select(n => n.Id).FirstAsync(),
+                Carrera = "C", Titulo = "T", FechaObtencion = new DateOnly(2015, 1, 1), NumeroTituloRegistro = "R",
+            },
+            "certificacion" => new Certificacion { Nombre = "Cert", EntidadEmisora = "E" },
+            "capacitacion" => new Gente360.Dominio.Expediente.Atestados.Capacitacion
+            {
+                Nombre = "Curso", Modalidad = ModalidadCapacitacion.Asistencia, Horas = 8, FechaInicio = new DateOnly(2024, 1, 1),
+            },
+            "experiencia" => new ExperienciaLaboral
+            {
+                Empleador = "Emp", Puesto = "Pue", Tipo = TipoExperiencia.Profesional, FechaInicio = new DateOnly(2020, 1, 1),
+            },
+            _ => new Gente360.Dominio.Expediente.Atestados.Idioma { Nombre = "Idioma", Nivel = NivelMcer.B2 },
+        };
+        x.InstitucionId = inst; x.PersonaId = persona; x.EstadoVerificacion = estado; x.FechaCreacion = DateTimeOffset.UtcNow;
+        db.Add(x);
+        await db.SaveChangesAsync();
+        return x.Id;
+    }
+
+    [Fact]
+    public async Task Alcance_y_estado_se_filtran_en_los_cinco_tipos()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ban-5t");
+        var uA = await Unidad(d, inst, "A");
+        var uB = await Unidad(d, inst, "B");
+        var jefe = await Persona(d, inst, "1", uA);
+        var enA = await Persona(d, inst, "2", uA);
+        var enB = await Persona(d, inst, "3", uB);
+        await Nombrar(d, inst, jefe, uA);
+        var esperados = new List<(string Tipo, long Id)>();
+        foreach (var tipo in new[] { "grado", "certificacion", "capacitacion", "experiencia", "idioma" })
+        {
+            esperados.Add((tipo, await Sembrar(d, inst, enA, EstadoVerificacion.Pendiente, tipo)));
+            await Sembrar(d, inst, enB, EstadoVerificacion.Pendiente, tipo);
+            await Sembrar(d, inst, enB, EstadoVerificacion.EnRevision, tipo);
+            await Sembrar(d, inst, enA, EstadoVerificacion.Verificado, tipo);
+            await Sembrar(d, inst, enA, EstadoVerificacion.Rechazado, tipo);
+        }
+
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "v@ban-5t.test", jefe, ("atestados", "verificar")), inst);
+        var p = (await c.GetFromJsonAsync<Pagina>("/atestados/bandeja"))!;
+
+        Assert.Equal(5, p.Total);
+        Assert.Equal(esperados.OrderBy(e => e.Tipo).ThenBy(e => e.Id),
+            p.Items.Select(i => (i.Tipo, i.Id)).OrderBy(e => e.Tipo).ThenBy(e => e.Id));
+        Assert.All(p.Items, i => Assert.Equal(enA, i.PersonaId));
+    }
+
     private record Item(string Tipo, long Id, long PersonaId, string PersonaNombre, string Titulo, string Estado);
     private record Pagina(List<Item> Items, int Total);
 

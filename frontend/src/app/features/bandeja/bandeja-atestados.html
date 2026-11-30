@@ -15,7 +15,8 @@
     <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
   }
 
-  @if (motivoPara(); as m) {
+  @for (k of claveMotivo(); track k) {
+    @let m = motivoPara()!;
     <g360-motivo-form
       [titulo]="(m.accion === 'rechazar' ? 'Rechazar: ' : 'Pedir subsanaci\u00f3n: ') + m.item.titulo"
       [etiquetaAccion]="m.accion === 'rechazar' ? 'Rechazar' : 'Pedir subsanaci\u00f3n'"

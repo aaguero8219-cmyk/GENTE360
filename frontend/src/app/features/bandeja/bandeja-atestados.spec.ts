@@ -79,6 +79,23 @@ describe('BandejaAtestados', () => {
     await tick(f);
   });
 
+  it('Motivo_arranca_limpio_al_cambiar_de_fila', async () => {
+    const f = await abrir([item(1), item(2)]);
+    const botones = el(f).querySelectorAll<HTMLButtonElement>('button[name="rechazar"]');
+    botones[0].click();
+    await tick(f);
+    f.detectChanges();
+    const ta = el(f).querySelector<HTMLTextAreaElement>('textarea')!;
+    ta.value = 'borrador';
+    ta.dispatchEvent(new Event('input'));
+    await f.whenStable();
+    botones[1].click();
+    await tick(f);
+    f.detectChanges();
+    await tick(f);
+    expect(el(f).querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+  });
+
   it('Subsanar_usa_la_ruta_subsanacion', async () => {
     const f = await abrir();
     boton(f, 'subsanar').click();
