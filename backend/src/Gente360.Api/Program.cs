@@ -203,6 +203,7 @@ app.MapCuenta();
 app.MapPersonas();
 app.MapNombramientos();
 app.MapAtestados();
+app.MapVacacionesConfig();
 app.MapAntiguedad();
 app.MapDocumentos();
 app.MapExpediente();
