@@ -79,16 +79,16 @@ public static class IncapacidadesConfigEndpoints
     {
         emisora = default;
         if (string.IsNullOrWhiteSpace(a.Nombre) || a.Nombre.Trim().Length > 200)
-            return Invalido("nombre", "El nombre es obligatorio (m00e1ximo 200 caracteres).");
+            return Invalido("nombre", "El nombre es obligatorio (m\u00e1ximo 200 caracteres).");
         if (string.IsNullOrWhiteSpace(a.Codigo) || a.Codigo.Trim().Length > 50)
-            return Invalido("codigo", "El c00f3digo es obligatorio (m00e1ximo 50 caracteres).");
+            return Invalido("codigo", "El c\u00f3digo es obligatorio (m\u00e1ximo 50 caracteres).");
         if (!Enum.TryParse(a.Emisora?.Trim(), true, out emisora) || !Enum.IsDefined(emisora)
             || int.TryParse(a.Emisora?.Trim(), out _))
             return Invalido("emisora", "La emisora debe ser CCSS o INS.");
         if (a.PorcentajeSubsidio is < 0 or > 100)
             return Invalido("porcentajeSubsidio", "El porcentaje de subsidio debe estar entre 0 y 100.");
         if (a.DiasComplemento is < 0)
-            return Invalido("diasComplemento", "Los d00edas de complemento no pueden ser negativos.");
+            return Invalido("diasComplemento", "Los d\u00edas de complemento no pueden ser negativos.");
         return null;
     }
 
@@ -100,7 +100,7 @@ public static class IncapacidadesConfigEndpoints
         if (otros.Any(x => string.Equals(x.Nombre, nombre, StringComparison.OrdinalIgnoreCase)))
             return Results.Conflict(new { error = "Ya existe un tipo de incapacidad con ese nombre." });
         if (otros.Any(x => string.Equals(x.Codigo, codigo, StringComparison.OrdinalIgnoreCase)))
-            return Results.Conflict(new { error = "Ya existe un tipo de incapacidad con ese c00f3digo." });
+            return Results.Conflict(new { error = "Ya existe un tipo de incapacidad con ese c\u00f3digo." });
         return null;
     }
 
