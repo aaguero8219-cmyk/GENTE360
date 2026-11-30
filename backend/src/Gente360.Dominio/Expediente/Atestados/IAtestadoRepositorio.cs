@@ -1,4 +1,10 @@
+using Gente360.Dominio.Seguridad;
+
 namespace Gente360.Dominio.Expediente.Atestados;
+
+/// <summary>Fila de la bandeja de verificacion. Tipo en singular (grado, certificacion, capacitacion, experiencia, idioma).</summary>
+public sealed record ItemBandeja(string Tipo, long Id, long PersonaId, string PersonaNombre, string Titulo,
+    string Estado, long? EnRevisionPor, DateTimeOffset FechaCreacion);
 
 public sealed record AtestadosPersona(
     IReadOnlyList<GradoAcademico> Grados, IReadOnlyList<Certificacion> Certificaciones,
@@ -19,6 +25,9 @@ public interface IAtestadoRepositorio
 
     /// <summary>Persiste los cambios del atestado + una fila de bitacora, en una transaccion.</summary>
     Task ActualizarAsync(Atestado atestado, string accion, long? usuarioId, string? valorNuevo, CancellationToken ct = default);
+
+    /// <summary>Bandeja de verificacion: atestados Pendiente/EnRevision de la institucion, de personas dentro del alcance, por fecha desc, paginada.</summary>
+    Task<(IReadOnlyList<ItemBandeja> Items, int Total)> BandejaAsync(long institucionId, AlcanceVisible visible, int pagina, int tamano, CancellationToken ct = default);
 
     Task<AtestadosPersona> ListarAsync(long institucionId, long personaId, CancellationToken ct = default);
 }

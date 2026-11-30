@@ -1,0 +1,62 @@
+<div class="ph">
+  <div>
+    <h1>Verificaci&oacute;n de atestados</h1>
+    <div class="sub">Atestados pendientes de su poblaci&oacute;n &middot; {{ total() }} {{ total() === 1 ? 'pendiente' : 'pendientes' }}</div>
+  </div>
+</div>
+
+@if (sinPermiso()) {
+  <div class="nota n-er" role="alert">No tiene permiso para verificar atestados (se requiere el permiso &laquo;atestados.verificar&raquo;).</div>
+} @else {
+  @if (error()) {
+    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+  }
+  @if (errorAccion() && !motivoPara()) {
+    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
+  }
+
+  @if (motivoPara(); as m) {
+    <g360-motivo-form
+      [titulo]="(m.accion === 'rechazar' ? 'Rechazar: ' : 'Pedir subsanaci\u00f3n: ') + m.item.titulo"
+      [etiquetaAccion]="m.accion === 'rechazar' ? 'Rechazar' : 'Pedir subsanaci\u00f3n'"
+      [enviando]="enviando()" [error]="errorAccion()"
+      (confirmado)="confirmarMotivo($event)" (cancelado)="cerrarMotivo()" />
+  }
+
+  <div class="card">
+    <table class="tbl">
+      <thead>
+        <tr><th>Persona</th><th>Tipo</th><th>Atestado</th><th>Estado</th><th>En revisi&oacute;n por</th><th>Acciones</th></tr>
+      </thead>
+      <tbody>
+        @for (i of items(); track i.tipo + i.id) {
+          <tr>
+            <td>{{ i.personaNombre }}</td>
+            <td>{{ etiquetaTipo(i.tipo) }}</td>
+            <td>{{ i.titulo }}</td>
+            <td>{{ etiquetaEstado(i.estado) }}</td>
+            <td class="mono">{{ i.enRevisionPor ?? '\u2014' }}</td>
+            <td>
+              <span class="row" style="gap:6px">
+                <button type="button" class="btn btn-sec" name="tomar" [disabled]="enviando()" (click)="tomar(i)"><span>Tomar</span></button>
+                <button type="button" class="btn" name="verificar" [disabled]="enviando()" (click)="verificar(i)"><span>Verificar</span></button>
+                <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirMotivo(i, 'rechazar')"><span>Rechazar</span></button>
+                <button type="button" class="btn btn-sec" name="subsanar" [disabled]="enviando()" (click)="abrirMotivo(i, 'subsanar')"><span>Pedir subsanaci&oacute;n</span></button>
+              </span>
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando\u2026' : 'No hay atestados pendientes de verificaci\u00f3n.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="row" style="justify-content:space-between;margin-top:12px">
+    <span class="muted">{{ desde() }}&ndash;{{ hasta() }} de {{ total() }}</span>
+    <span class="row" style="gap:8px">
+      <button type="button" class="btn btn-sec" id="anterior" [disabled]="!hayAnterior() || cargando()" (click)="ir(-1)">Anterior</button>
+      <button type="button" class="btn btn-sec" id="siguiente" [disabled]="!haySiguiente() || cargando()" (click)="ir(1)">Siguiente</button>
+    </span>
+  </div>
+}

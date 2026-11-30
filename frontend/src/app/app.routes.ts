@@ -17,6 +17,7 @@ import { SeguridadComponent } from '@features/seguridad/seguridad';
 import { UsuariosComponent } from '@features/usuarios/usuarios';
 import { PortalComponent } from '@features/portal/portal';
 import { RolesComponent } from '@features/roles/roles';
+import { BandejaAtestadosComponent } from '@features/bandeja/bandeja-atestados';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
@@ -32,6 +33,7 @@ export const rutas: Routes = [
       { path: 'seguridad', component: SeguridadComponent },
       { path: 'usuarios', component: UsuariosComponent, canActivate: [permisoGuard('usuarios.ver')] },
       { path: 'roles', component: RolesComponent, canActivate: [permisoGuard('roles.ver')] },
+      { path: 'bandeja-atestados', component: BandejaAtestadosComponent, canActivate: [permisoGuard('atestados.verificar')] },
       { path: 'personas', component: PersonasListaComponent },
       { path: 'personas/nueva', component: PersonaFormComponent },
       { path: 'personas/:id', component: ExpedienteComponent },

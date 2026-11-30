@@ -72,6 +72,54 @@ public sealed class AtestadoRepositorio(Gente360DbContext db) : IAtestadoReposit
         await tx.CommitAsync(ct);
     }
 
+    public async Task<(IReadOnlyList<ItemBandeja> Items, int Total)> BandejaAsync(long institucionId, AlcanceVisible visible, int pagina, int tamano, CancellationToken ct = default)
+    {
+        if (!visible.EsTotal && visible.UnidadIds!.Count == 0) return ([], 0);
+        var unidades = visible.UnidadIds?.ToList();
+        var personas = db.Personas.AsNoTracking().Where(p => p.InstitucionId == institucionId
+            && (unidades == null || (p.UnidadId != null && unidades.Contains(p.UnidadId.Value))));
+        var pend = new[] { EstadoVerificacion.Pendiente, EstadoVerificacion.EnRevision };
+        var todos = new List<ItemBandeja>();
+
+        todos.AddRange((await (from a in db.GradosAcademicos.AsNoTracking() join p in personas on a.PersonaId equals p.Id
+                where a.InstitucionId == institucionId && pend.Contains(a.EstadoVerificacion)
+                select new Proy { Tipo = "grado", Id = a.Id, PersonaId = a.PersonaId, Nombre = p.Nombre, PrimerApellido = p.PrimerApellido, SegundoApellido = p.SegundoApellido, Titulo = a.Titulo, Estado = a.EstadoVerificacion, EnRevisionPor = a.EnRevisionPor, FechaCreacion = a.FechaCreacion }).ToListAsync(ct)).Select(Fila));
+        todos.AddRange((await (from a in db.Certificaciones.AsNoTracking() join p in personas on a.PersonaId equals p.Id
+                where a.InstitucionId == institucionId && pend.Contains(a.EstadoVerificacion)
+                select new Proy { Tipo = "certificacion", Id = a.Id, PersonaId = a.PersonaId, Nombre = p.Nombre, PrimerApellido = p.PrimerApellido, SegundoApellido = p.SegundoApellido, Titulo = a.Nombre, Estado = a.EstadoVerificacion, EnRevisionPor = a.EnRevisionPor, FechaCreacion = a.FechaCreacion }).ToListAsync(ct)).Select(Fila));
+        todos.AddRange((await (from a in db.Capacitaciones.AsNoTracking() join p in personas on a.PersonaId equals p.Id
+                where a.InstitucionId == institucionId && pend.Contains(a.EstadoVerificacion)
+                select new Proy { Tipo = "capacitacion", Id = a.Id, PersonaId = a.PersonaId, Nombre = p.Nombre, PrimerApellido = p.PrimerApellido, SegundoApellido = p.SegundoApellido, Titulo = a.Nombre, Estado = a.EstadoVerificacion, EnRevisionPor = a.EnRevisionPor, FechaCreacion = a.FechaCreacion }).ToListAsync(ct)).Select(Fila));
+        todos.AddRange((await (from a in db.ExperienciasLaborales.AsNoTracking() join p in personas on a.PersonaId equals p.Id
+                where a.InstitucionId == institucionId && pend.Contains(a.EstadoVerificacion)
+                select new Proy { Tipo = "experiencia", Id = a.Id, PersonaId = a.PersonaId, Nombre = p.Nombre, PrimerApellido = p.PrimerApellido, SegundoApellido = p.SegundoApellido, Titulo = a.Empleador + " - " + a.Puesto, Estado = a.EstadoVerificacion, EnRevisionPor = a.EnRevisionPor, FechaCreacion = a.FechaCreacion }).ToListAsync(ct)).Select(Fila));
+        todos.AddRange((await (from a in db.Idiomas.AsNoTracking() join p in personas on a.PersonaId equals p.Id
+                where a.InstitucionId == institucionId && pend.Contains(a.EstadoVerificacion)
+                select new Proy { Tipo = "idioma", Id = a.Id, PersonaId = a.PersonaId, Nombre = p.Nombre, PrimerApellido = p.PrimerApellido, SegundoApellido = p.SegundoApellido, Titulo = a.Nombre, Estado = a.EstadoVerificacion, EnRevisionPor = a.EnRevisionPor, FechaCreacion = a.FechaCreacion }).ToListAsync(ct)).Select(Fila));
+
+        var items = todos.OrderByDescending(x => x.FechaCreacion).ThenBy(x => x.Tipo).ThenBy(x => x.Id)
+            .Skip((Math.Max(pagina, 1) - 1) * tamano).Take(tamano).ToList();
+        return (items, todos.Count);
+    }
+
+    private sealed class Proy
+    {
+        public string Tipo { get; set; } = "";
+        public long Id { get; set; }
+        public long PersonaId { get; set; }
+        public string Nombre { get; set; } = "";
+        public string PrimerApellido { get; set; } = "";
+        public string? SegundoApellido { get; set; }
+        public string Titulo { get; set; } = "";
+        public EstadoVerificacion Estado { get; set; }
+        public long? EnRevisionPor { get; set; }
+        public DateTimeOffset FechaCreacion { get; set; }
+    }
+
+    private static ItemBandeja Fila(Proy x) => new(x.Tipo, x.Id, x.PersonaId,
+        string.Join(' ', new[] { x.Nombre, x.PrimerApellido, x.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s))),
+        x.Titulo, x.Estado.ToString(), x.EnRevisionPor, x.FechaCreacion);
+
     public async Task<AtestadosPersona> ListarAsync(long institucionId, long personaId, CancellationToken ct = default) => new(
         await db.GradosAcademicos.AsNoTracking().Where(x => x.InstitucionId == institucionId && x.PersonaId == personaId).OrderBy(x => x.Id).ToListAsync(ct),
         await db.Certificaciones.AsNoTracking().Where(x => x.InstitucionId == institucionId && x.PersonaId == personaId).OrderBy(x => x.Id).ToListAsync(ct),

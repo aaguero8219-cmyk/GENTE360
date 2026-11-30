@@ -27,6 +27,16 @@ public static class AtestadosEndpoints
 
     public static void MapAtestados(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/atestados/bandeja", async (int? pagina, int? tamano, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAtestadoRepositorio repo, IAlcancePoblacion alcance, CancellationToken ct) =>
+        {
+            if (await ActorVerificador(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var inst = ctx.InstitucionId!.Value;
+            var visible = await alcance.ResolverAsync(actor, inst, ct);
+            var (items, total) = await repo.BandejaAsync(inst, visible, Math.Max(pagina ?? 1, 1), Math.Clamp(tamano ?? 20, 1, 100), ct);
+            return Results.Ok(new { items, total });
+        }).RequireAuthorization();
+
         var g = app.MapGroup("/personas/{id:long}/atestados").RequireAuthorization();
 
         g.MapGet("", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
