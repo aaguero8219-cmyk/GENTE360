@@ -211,6 +211,7 @@ app.MapNombramientos();
 app.MapAtestados();
 app.MapVacacionesConfig();
 app.MapPermisosConfig();
+app.MapPermisos();
 app.MapVacaciones();
 app.MapMisVacaciones();
 app.MapAntiguedad();
