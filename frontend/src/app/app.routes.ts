@@ -16,6 +16,7 @@ import { DashboardComponent } from '@features/dashboard/dashboard';
 import { SeguridadComponent } from '@features/seguridad/seguridad';
 import { UsuariosComponent } from '@features/usuarios/usuarios';
 import { PortalComponent } from '@features/portal/portal';
+import { RolesComponent } from '@features/roles/roles';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
@@ -30,6 +31,7 @@ export const rutas: Routes = [
       { path: 'portal', component: PortalComponent },
       { path: 'seguridad', component: SeguridadComponent },
       { path: 'usuarios', component: UsuariosComponent, canActivate: [permisoGuard('usuarios.ver')] },
+      { path: 'roles', component: RolesComponent, canActivate: [permisoGuard('roles.ver')] },
       { path: 'personas', component: PersonasListaComponent },
       { path: 'personas/nueva', component: PersonaFormComponent },
       { path: 'personas/:id', component: ExpedienteComponent },
