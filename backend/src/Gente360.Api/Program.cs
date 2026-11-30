@@ -205,6 +205,7 @@ app.MapDocumentos();
 app.MapExpediente();
 app.MapBitacora();
 app.MapUsuarios();
+app.MapRoles();
 
 app.Run();
 
