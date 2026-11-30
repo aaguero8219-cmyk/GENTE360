@@ -14,6 +14,7 @@ import { CatalogosComponent } from '@features/parametrizacion/catalogos';
 import { ConfiguracionVacacionesComponent } from '@features/vacaciones/configuracion-vacaciones';
 import { MisVacacionesComponent } from '@features/vacaciones/mis-vacaciones';
 import { BandejaVacacionesComponent } from '@features/vacaciones/bandeja-vacaciones';
+import { ConfiguracionPermisosComponent } from '@features/permisos/configuracion-permisos';
 import { InstitucionesComponent } from '@features/parametrizacion/instituciones';
 import { DashboardComponent } from '@features/dashboard/dashboard';
 import { SeguridadComponent } from '@features/seguridad/seguridad';
@@ -45,6 +46,7 @@ export const rutas: Routes = [
       { path: 'mis-vacaciones', component: MisVacacionesComponent },
       { path: 'vacaciones/bandeja', component: BandejaVacacionesComponent },
       { path: 'vacaciones/configuracion', component: ConfiguracionVacacionesComponent, canActivate: [permisoGuard('vacaciones.configurar')] },
+      { path: 'permisos/configuracion', component: ConfiguracionPermisosComponent, canActivate: [permisoGuard('permisos.configurar')] },
       { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
     ],
   },
