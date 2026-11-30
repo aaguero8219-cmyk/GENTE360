@@ -13,6 +13,10 @@ public sealed class CatalogoRepositorio(Gente360DbContext db) : ICatalogoReposit
         return todas.FirstOrDefault(u => u.Id == unidadId)?.Descendientes();
     }
 
+    // Filtro explicito por institucion (ademas de RLS); AsNoTracking: el arbol se enlaza en memoria en el servicio.
+    public async Task<IReadOnlyList<Unidad>> ListarAsync(long inst, CancellationToken ct = default) =>
+        await db.Unidades.AsNoTracking().Where(u => u.InstitucionId == inst).ToListAsync(ct);
+
     public async Task<string?> ValidarPadreAsync(long? unidadId, long? padreId, CancellationToken ct = default)
     {
         if (padreId is null) return null;

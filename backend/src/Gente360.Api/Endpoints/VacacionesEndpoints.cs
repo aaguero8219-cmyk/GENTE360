@@ -1,11 +1,9 @@
 using Gente360.Api.Seguridad;
-using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Seguridad;
 using Gente360.Dominio.Vacaciones;
 using Gente360.Infraestructura.Persistencia;
-using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Endpoints;
 
@@ -57,11 +55,11 @@ public static class VacacionesEndpoints
         }).RequireAuthorization();
 
         app.MapGet("/vacaciones/bandeja", async (int? pagina, int? tamano, HttpContext http, ContextoInstitucionPeticion ctx,
-            IAlcancePoblacion alcance, ISolicitudVacacionesRepositorio solicitudes, CancellationToken ct) =>
+            IAlcancePoblacion alcance, ISolicitudVacacionesRepositorio solicitudes, IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
         {
             if (await ActorVacaciones(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
-            var designadas = await UnidadesAprobablesAsync(http, actor, inst, ct);
+            var designadas = await aprobacion.UnidadesAprobablesAsync(actor, inst, ct);
             var central = http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "vacaciones", "aprobar")
                 ? await alcance.ResolverAsync(actor, inst, ct) : null;
             if (designadas.Count == 0 && central is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -71,14 +69,14 @@ public static class VacacionesEndpoints
         }).RequireAuthorization();
 
         app.MapPost("/vacaciones/{id:long}/aprobar", (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct) =>
-            Resolver(id, "vacaciones_solicitud_aprobada", conSeparacion: true, null, http, ctx, solicitudes, personas, alcance, ct,
+            ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas, IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
+            Resolver(id, "vacaciones_solicitud_aprobada", conSeparacion: true, null, http, ctx, solicitudes, personas, aprobacion, ct,
                 (s, actor, _) => { s.Estado = EstadoSolicitud.Aprobada; s.AprobadoPor = actor.Id; }))
             .RequireAuthorization();
 
         app.MapPost("/vacaciones/{id:long}/rechazar", (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct) =>
-            Resolver(id, "vacaciones_solicitud_rechazada", conSeparacion: false, cuerpo?.Motivo, http, ctx, solicitudes, personas, alcance, ct,
+            ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas, IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
+            Resolver(id, "vacaciones_solicitud_rechazada", conSeparacion: false, cuerpo?.Motivo, http, ctx, solicitudes, personas, aprobacion, ct,
                 (s, _, motivo) => { s.Estado = EstadoSolicitud.Rechazada; s.Observacion = motivo; }, motivoObligatorio: true))
             .RequireAuthorization();
 
@@ -109,13 +107,13 @@ public static class VacacionesEndpoints
     // podrian pasar ambas la verificacion y gana la ultima escritura (misma brecha aceptada que en la verificacion de atestados).
     private static async Task<IResult> Resolver(long id, string accion, bool conSeparacion, string? motivo, HttpContext http,
         ContextoInstitucionPeticion ctx, ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas,
-        IAlcancePoblacion alcance, CancellationToken ct, Action<SolicitudVacaciones, Usuario, string?> mutar, bool motivoObligatorio = false)
+        IServicioAprobacionJerarquica aprobacion, CancellationToken ct, Action<SolicitudVacaciones, Usuario, string?> mutar, bool motivoObligatorio = false)
     {
         if (await ActorVacaciones(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
         if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } s) return Results.NotFound();
         if (await personas.ObtenerAsync(inst, s.PersonaId, ct) is not { } persona) return Results.NotFound();
-        if (!await EsElegibleAsync(http, actor, inst, persona, personas, alcance, ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (!await aprobacion.EsElegibleAsync(actor, inst, persona, "vacaciones", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (conSeparacion && actor.PersonaId is { } pid && pid == s.PersonaId)
             return Results.Conflict(new { error = "Separaci\u00f3n de deberes: no se puede aprobar la propia solicitud de vacaciones." });
         if (s.Estado != EstadoSolicitud.Solicitada)
@@ -144,62 +142,6 @@ public static class VacacionesEndpoints
     {
         var actor = await ActorVacaciones(http, ctx, ct);
         return actor is not null && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, recurso, accion) ? actor : null;
-    }
-
-    /// <summary>
-    /// Puede el actor resolver la solicitud de esta persona? (1) aprobador designado de la unidad de la persona o de un ancestro
-    /// (no depende de la poblacion); o (2) respaldo central: vacaciones.aprobar Y la persona dentro de su alcance de poblacion.
-    /// </summary>
-    private static async Task<bool> EsElegibleAsync(HttpContext http, Usuario actor, long inst, Persona persona,
-        IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct)
-    {
-        if (persona.UnidadId is { } unidadId)
-        {
-            var designadas = await http.RequestServices.GetRequiredService<IAprobadorVacacionesRepositorio>().UnidadesDeActorAsync(actor, inst, ct);
-            if (designadas.Count > 0)
-            {
-                var arbol = await ArbolUnidadesAsync(http, inst, ct);
-                if (arbol.TryGetValue(unidadId, out var unidad)
-                    && (designadas.Contains(unidadId) || unidad.Ancestros().Any(a => designadas.Contains(a.Id)))) return true;
-            }
-        }
-        return http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "vacaciones", "aprobar")
-            && await AlcanceHelper.EnAlcanceAsync(actor, inst, persona.Id, personas, alcance, ct);
-    }
-
-    /// <summary>Unidades cuyas solicitudes puede ver como aprobador designado: cada unidad designada y todos sus descendientes.</summary>
-    private static async Task<IReadOnlyCollection<long>> UnidadesAprobablesAsync(HttpContext http, Usuario actor, long inst, CancellationToken ct)
-    {
-        var designadas = await http.RequestServices.GetRequiredService<IAprobadorVacacionesRepositorio>().UnidadesDeActorAsync(actor, inst, ct);
-        if (designadas.Count == 0) return [];
-        var arbol = await ArbolUnidadesAsync(http, inst, ct);
-        var resultado = new HashSet<long>();
-        foreach (var w in designadas)
-        {
-            if (!arbol.TryGetValue(w, out var unidad)) continue;
-            resultado.Add(w);
-            foreach (var d in unidad.Descendientes()) resultado.Add(d.Id);
-        }
-        return resultado;
-    }
-
-    private static Task<IReadOnlySet<long>> UnidadesDeActorAsync(this IAprobadorVacacionesRepositorio repo, Usuario actor, long inst, CancellationToken ct) =>
-        actor.PersonaId is { } personaId
-            ? repo.UnidadesDePersonaAsync(inst, personaId, ct)
-            : Task.FromResult<IReadOnlySet<long>>(new HashSet<long>());
-
-    /// <summary>Arbol de unidades de la institucion en memoria, con Padre e Hijos enlazados (una sola consulta).</summary>
-    private static async Task<Dictionary<long, Unidad>> ArbolUnidadesAsync(HttpContext http, long inst, CancellationToken ct)
-    {
-        var db = http.RequestServices.GetRequiredService<Gente360DbContext>();
-        var unidades = await db.Unidades.AsNoTracking().Where(u => u.InstitucionId == inst).ToListAsync(ct);
-        var porId = unidades.ToDictionary(u => u.Id);
-        foreach (var u in unidades) { u.Hijos.Clear(); u.Padre = null; }
-        foreach (var u in unidades)
-        {
-            if (u.PadreId is { } p && porId.TryGetValue(p, out var padre)) { padre.Hijos.Add(u); u.Padre = padre; }
-        }
-        return porId;
     }
 
     /// <summary>
