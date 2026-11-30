@@ -23,6 +23,11 @@ export class CambiarClaveComponent {
   protected readonly error = signal('');
   protected readonly enviando = signal(false);
 
+  protected salir(): void {
+    this.sesion.salir();
+    void this.router.navigate(['/login']);
+  }
+
   protected async cambiar(): Promise<void> {
     if (this.enviando()) return;
     this.error.set('');

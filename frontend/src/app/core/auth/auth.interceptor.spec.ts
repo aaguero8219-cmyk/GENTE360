@@ -48,6 +48,17 @@ describe('authInterceptor', () => {
     expect(nav).toHaveBeenCalledWith(['/cambiar-clave']);
   });
 
+  it('un 409 sin el codigo de cambio de clave no redirige ni cierra sesion', () => {
+    const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    sesion.entrar('tok.en.x');
+    cliente.get(API).subscribe({ error: () => {} });
+    http.expectOne(API).flush({ code: 'otro' }, { status: 409, statusText: 'Conflict' });
+    cliente.get(API).subscribe({ error: () => {} });
+    http.expectOne(API).flush({}, { status: 409, statusText: 'Conflict' });
+    expect(sesion.token()).toBe('tok.en.x');
+    expect(nav).not.toHaveBeenCalled();
+  });
+
   it('409 en /me/clave no redirige', () => {
     const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     sesion.entrar('tok.en.x');

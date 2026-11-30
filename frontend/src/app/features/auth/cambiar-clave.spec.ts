@@ -66,4 +66,12 @@ describe('CambiarClaveComponent', () => {
     expect(el.textContent).toContain('clave actual es incorrecta');
     expect(TestBed.inject(SesionStore).token()).toBe('tok.viejo.x');
   });
+
+  it('Cerrar sesion limpia el token y va a /login', async () => {
+    TestBed.inject(SesionStore).entrar('tok.viejo.x');
+    const { el } = await abrir('', '');
+    el.querySelector<HTMLElement>('#salir')!.click();
+    expect(TestBed.inject(SesionStore).token()).toBeNull();
+    expect(nav).toHaveBeenCalledWith(['/login']);
+  });
 });

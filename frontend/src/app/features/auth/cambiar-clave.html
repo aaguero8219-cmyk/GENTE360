@@ -33,6 +33,9 @@
           {{ enviando() ? 'Guardando...' : 'Cambiar contrase&ntilde;a' }}
         </button>
       </form>
+      <p style="margin:16px 0 0;text-align:center">
+        <a href="#" id="salir" (click)="$event.preventDefault(); salir()">Cerrar sesi&oacute;n</a>
+      </p>
     </div>
   </div>
 </div>

@@ -20,7 +20,7 @@ import { PortalComponent } from '@features/portal/portal';
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'mfa', component: MfaComponent },
-  { path: 'cambiar-clave', component: CambiarClaveComponent },
+  { path: 'cambiar-clave', component: CambiarClaveComponent, canActivate: [authGuard] },
   // Rutas protegidas bajo el cascaron; los modulos siguientes cuelgan de aqui.
   {
     path: '', component: ShellComponent, canActivate: [authGuard, cambioClaveGuard],

@@ -50,6 +50,15 @@ describe('Pantallas de ingreso', () => {
     expect(nav).toHaveBeenCalledWith(['/']);
   });
 
+  it('login con claim debe_cambiar_clave navega a /cambiar-clave', async () => {
+    const { f, el } = await abrirLogin();
+    enviar(el);
+    http.expectOne(`${environment.apiBase}/auth/login`).flush({ requiereMfa: false, token: jwt({ sub: 'u', debe_cambiar_clave: true }) });
+    await f.whenStable();
+    expect(nav).toHaveBeenCalledWith(['/cambiar-clave']);
+    expect(nav).not.toHaveBeenCalledWith(['/']);
+  });
+
   it('login con MFA navega a /mfa sin guardar token', async () => {
     const { f, el } = await abrirLogin();
     poner(el, '#institucion', 'IFAM');
