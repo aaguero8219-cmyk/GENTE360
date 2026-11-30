@@ -223,4 +223,32 @@ describe('Usuarios', () => {
     http.expectOne(url('/usuarios')).flush(usuarios);
     await tick(f);
   });
+
+  it('Usuarios_roles_si_falla_la_carga_no_permite_guardar_ni_borra_roles', async () => {
+    const f = await cargar();
+    boton(f, 'Roles', 0).click();
+    http.expectOne(url('/roles')).flush({}, { status: 403, statusText: 'Forbidden' });
+    await tick(f);
+    f.detectChanges();
+    expect((f.nativeElement as HTMLElement).textContent).toContain('No tiene permiso para consultar los roles');
+    const guardar = boton(f, 'Guardar roles') as HTMLButtonElement;
+    expect(guardar.disabled).toBe(true);
+    guardar.click();
+    http.expectNone(url('/usuarios/1/roles'));
+  });
+
+  it('Usuarios_roles_inactivos_se_avisan_en_el_panel', async () => {
+    const f = TestBed.createComponent(UsuariosComponent);
+    await f.whenStable();
+    http.expectOne(url('/usuarios')).flush([{ ...usuarios[1], roles: ['rrhh', 'viejo'] }]);
+    await tick(f);
+    f.detectChanges();
+    boton(f, 'Roles').click();
+    http.expectOne(url('/roles')).flush(roles);
+    await tick(f);
+    f.detectChanges();
+    const txt = (f.nativeElement as HTMLElement).textContent ?? '';
+    expect(txt).toContain('Roles inactivos que se quitar');
+    expect(txt).toContain('viejo');
+  });
 });

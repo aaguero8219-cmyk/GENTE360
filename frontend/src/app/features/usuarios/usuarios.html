@@ -72,13 +72,17 @@
                   </div>
                   @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-top:8px">{{ errorAccion() }}</div> }
                 } @else if (editando() === u.id && modo() === 'roles') {
+                  @if (errorRoles()) { <div class="nota n-er" role="alert" style="margin-bottom:8px">{{ errorRoles() }}</div> }
+                  @if (rolesInactivos().length) {
+                    <div class="nota" role="status" style="margin-bottom:8px">Roles inactivos que se quitar&aacute;n al guardar: {{ rolesInactivos().join(', ') }}.</div>
+                  }
                   <div>
                     @for (r of roles(); track r.id) {
                       <label style="margin-right:12px"><input type="checkbox" [attr.name]="'rol-' + r.id" [checked]="fRoles().has(r.id)"
                         (change)="alternarRol(r.id, $any($event.target).checked)"> {{ r.nombre }}</label>
                     }
                   </div>
-                  <button type="button" class="btn" (click)="guardarRoles(u)" [disabled]="guardando()"><span>Guardar roles</span></button>
+                  <button type="button" class="btn" (click)="guardarRoles(u)" [disabled]="guardando() || !rolesListos()"><span>Guardar roles</span></button>
                   <button type="button" class="btn" (click)="cancelar()"><span>Cancelar</span></button>
                   @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-top:8px">{{ errorAccion() }}</div> }
                 } @else if (editando() === u.id) {

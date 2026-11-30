@@ -44,6 +44,10 @@ export class UsuariosComponent implements OnInit, OnDestroy {
   protected readonly fActivo = signal(true);
   protected readonly fRoles = signal<Set<number>>(new Set());
   protected readonly errorForm = signal('');
+  /** Los roles activos se cargaron bien: sin esto no se permite guardar (evita borrar roles). */
+  protected readonly rolesListos = signal(false);
+  protected readonly errorRoles = signal('');
+  protected readonly rolesInactivos = signal<string[]>([]);
   /** Clave temporal recien generada: se muestra una sola vez. */
   protected readonly claveTemporal = signal<{ correo: string; clave: string } | null>(null);
 
@@ -128,12 +132,21 @@ export class UsuariosComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async cargarRoles(): Promise<void> {
+  private async cargarRoles(): Promise<boolean> {
+    this.rolesListos.set(false);
+    this.errorRoles.set('');
     try {
       this.roles.set((await this.rolesApi.listar()).filter(r => r.activo));
-    } catch {
+      this.rolesListos.set(true);
+      return true;
+    } catch (e) {
       this.roles.set([]);
-      this.errorForm.set('No se pudo cargar la lista de roles.');
+      const msg = e instanceof HttpErrorResponse && e.status === 403
+        ? 'No tiene permiso para consultar los roles (se requiere el permiso roles.ver).'
+        : 'No se pudo cargar la lista de roles. Intente de nuevo.';
+      this.errorRoles.set(msg);
+      this.errorForm.set(msg);
+      return false;
     }
   }
 
@@ -202,11 +215,15 @@ export class UsuariosComponent implements OnInit, OnDestroy {
     this.modo.set('roles');
     this.errorAccion.set('');
     this.fRoles.set(new Set());
-    await this.cargarRoles();
+    this.rolesInactivos.set([]);
+    if (!await this.cargarRoles()) return;
+    const activos = this.roles().map(r => r.nombre);
+    this.rolesInactivos.set(u.roles.filter(n => !activos.includes(n)));
     this.fRoles.set(new Set(this.roles().filter(r => u.roles.includes(r.nombre)).map(r => r.id)));
   }
 
   protected async guardarRoles(u: UsuarioLista): Promise<void> {
+    if (!this.rolesListos()) return;
     await this.ejecutar(async () => { await this.api.asignarRoles(u.id, [...this.fRoles()]); }, 'asignar los roles');
   }
 
