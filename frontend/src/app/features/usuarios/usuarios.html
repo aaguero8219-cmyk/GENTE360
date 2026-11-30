@@ -3,6 +3,9 @@
     <h1>Usuarios</h1>
     <div class="sub">Usuarios de la instituci&oacute;n y su persona ligada &middot; {{ items().length }} {{ items().length === 1 ? 'usuario' : 'usuarios' }}</div>
   </div>
+  @if (auth.tienePermiso('usuarios.editar')) {
+    <button type="button" class="btn" (click)="abrirNuevo()"><span>Nuevo usuario</span></button>
+  }
 </div>
 
 @if (sinPermiso()) {
@@ -12,10 +15,42 @@
     <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
   }
 
+  @if (errorAccion() && editando() === null) {
+    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
+  }
+
+  @if (claveTemporal(); as c) {
+    <div class="nota n-ok" role="status" style="margin-bottom:14px">
+      Clave temporal de <strong>{{ c.correo }}</strong>: <code data-testid="clave-temporal" style="font-size:16px;user-select:all">{{ c.clave }}</code><br>
+      C&oacute;piela ahora: <strong>no se volver&aacute; a mostrar</strong>. La persona deber&aacute; cambiarla al ingresar.
+      <button type="button" class="btn" (click)="claveTemporal.set(null)"><span>Entendido</span></button>
+    </div>
+  }
+
+  @if (nuevo()) {
+    <div class="card" style="padding:16px;margin-bottom:14px">
+      <h2>Nuevo usuario</h2>
+      <div class="row wrap-f" style="gap:12px">
+        <label>Correo <input type="email" name="nu-correo" [ngModel]="fCorreo()" (ngModelChange)="fCorreo.set($event)"></label>
+        <label>Nombre <input type="text" name="nu-nombre" [ngModel]="fNombre()" (ngModelChange)="fNombre.set($event)"></label>
+      </div>
+      <fieldset style="border:0;padding:0;margin:12px 0">
+        <legend>Roles</legend>
+        @for (r of roles(); track r.id) {
+          <label style="margin-right:14px"><input type="checkbox" [attr.name]="'nu-rol-' + r.id" [checked]="fRoles().has(r.id)"
+            (change)="alternarRol(r.id, $any($event.target).checked)"> {{ r.nombre }}</label>
+        }
+      </fieldset>
+      @if (errorForm()) { <div class="nota n-er" role="alert" style="margin-bottom:8px">{{ errorForm() }}</div> }
+      <button type="button" class="btn" (click)="crear()" [disabled]="guardando()"><span>Crear usuario</span></button>
+      <button type="button" class="btn" (click)="cancelarNuevo()"><span>Cancelar</span></button>
+    </div>
+  }
+
   <div class="card">
     <table class="tbl">
       <thead>
-        <tr><th>Correo</th><th>Nombre</th><th>Roles</th><th>MFA</th><th>Persona ligada</th>@if (auth.tienePermiso('usuarios.editar')) { <th></th> }</tr>
+        <tr><th>Correo</th><th>Nombre</th><th>Roles</th><th>Estado</th><th>MFA</th><th>Persona ligada</th>@if (auth.tienePermiso('usuarios.editar')) { <th></th> }</tr>
       </thead>
       <tbody>
         @for (u of items(); track u.id) {
@@ -23,11 +58,30 @@
             <td>{{ u.correo }}</td>
             <td>{{ u.nombre }}</td>
             <td>{{ u.roles.join(', ') || '-' }}</td>
+            <td>{{ u.activo ? 'Activo' : 'Inactivo' }}</td>
             <td>{{ u.mfaHabilitado ? 'S\u00ed' : 'No' }}</td>
             <td>{{ u.personaNombre ?? '-' }}</td>
             @if (auth.tienePermiso('usuarios.editar')) {
               <td>
-                @if (editando() === u.id) {
+                @if (editando() === u.id && modo() === 'datos') {
+                  <div class="row wrap-f" style="gap:8px">
+                    <input type="text" aria-label="Nombre" style="width:200px" [ngModel]="fNombre()" (ngModelChange)="fNombre.set($event)" name="nombre-{{ u.id }}">
+                    <label><input type="checkbox" [checked]="fActivo()" (change)="fActivo.set($any($event.target).checked)"> Activo</label>
+                    <button type="button" class="btn" (click)="guardarDatos(u)" [disabled]="guardando()"><span>Guardar</span></button>
+                    <button type="button" class="btn" (click)="cancelar()"><span>Cancelar</span></button>
+                  </div>
+                  @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-top:8px">{{ errorAccion() }}</div> }
+                } @else if (editando() === u.id && modo() === 'roles') {
+                  <div>
+                    @for (r of roles(); track r.id) {
+                      <label style="margin-right:12px"><input type="checkbox" [attr.name]="'rol-' + r.id" [checked]="fRoles().has(r.id)"
+                        (change)="alternarRol(r.id, $any($event.target).checked)"> {{ r.nombre }}</label>
+                    }
+                  </div>
+                  <button type="button" class="btn" (click)="guardarRoles(u)" [disabled]="guardando()"><span>Guardar roles</span></button>
+                  <button type="button" class="btn" (click)="cancelar()"><span>Cancelar</span></button>
+                  @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-top:8px">{{ errorAccion() }}</div> }
+                } @else if (editando() === u.id) {
                   <div class="row wrap-f" style="gap:8px">
                     <input type="search" aria-label="Buscar persona" placeholder="Buscar persona por nombre o c&eacute;dula"
                            style="width:240px" [ngModel]="texto()" (ngModelChange)="alEscribir($event)" name="persona-{{ u.id }}">
@@ -44,6 +98,10 @@
                   @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-top:8px">{{ errorAccion() }}</div> }
                 } @else {
                   <button type="button" class="btn" (click)="editar(u)"><span>{{ u.personaId === null ? 'Ligar' : 'Cambiar' }}</span></button>
+                  <button type="button" class="btn" (click)="abrirDatos(u)"><span>Editar</span></button>
+                  <button type="button" class="btn" (click)="abrirRoles(u)"><span>Roles</span></button>
+                  <button type="button" class="btn" (click)="alternarActivo(u)"><span>{{ u.activo ? 'Desactivar' : 'Activar' }}</span></button>
+                  <button type="button" class="btn" (click)="resetear(u)"><span>Restablecer clave</span></button>
                 }
               </td>
             }

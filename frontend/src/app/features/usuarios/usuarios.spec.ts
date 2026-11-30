@@ -95,4 +95,132 @@ describe('Usuarios', () => {
     expect(el.querySelectorAll('button').length).toBe(0);
     expect(el.querySelector('input[type=search]')).toBeNull();
   });
+
+  const roles = [
+    { id: 1, nombre: 'admin', esAdmin: true, activo: true, permisos: [] },
+    { id: 2, nombre: 'rrhh', esAdmin: false, activo: true, permisos: [] },
+    { id: 3, nombre: 'viejo', esAdmin: false, activo: false, permisos: [] },
+  ];
+  const cargar = async () => {
+    const f = TestBed.createComponent(UsuariosComponent);
+    await f.whenStable();
+    http.expectOne(url('/usuarios')).flush(usuarios);
+    await tick(f);
+    f.detectChanges();
+    return f;
+  };
+  const boton = (f: { nativeElement: unknown }, texto: string, i = 0) =>
+    Array.from((f.nativeElement as HTMLElement).querySelectorAll('button')).filter(b => b.textContent?.trim() === texto)[i]!;
+  const campo = (f: { nativeElement: unknown }, sel: string) => (f.nativeElement as HTMLElement).querySelector(sel) as HTMLInputElement;
+
+  it('Usuarios_crear_postea_el_body_y_muestra_la_clave_temporal', async () => {
+    const f = await cargar();
+    boton(f, 'Nuevo usuario').click();
+    f.detectChanges();
+    http.expectOne(url('/roles')).flush(roles);
+    await tick(f);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).not.toContain('viejo');
+    const c = campo(f, 'input[name=nu-correo]'); c.value = 'nuevo@ifam.go.cr'; c.dispatchEvent(new Event('input'));
+    const n = campo(f, 'input[name=nu-nombre]'); n.value = 'Nuevo'; n.dispatchEvent(new Event('input'));
+    const chk = campo(f, 'input[name=nu-rol-2]'); chk.checked = true; chk.dispatchEvent(new Event('change'));
+    f.detectChanges();
+    boton(f, 'Crear usuario').click();
+    const post = http.expectOne(url('/usuarios'));
+    expect(post.request.method).toBe('POST');
+    expect(post.request.body).toEqual({ correo: 'nuevo@ifam.go.cr', nombre: 'Nuevo', rolIds: [2] });
+    post.flush({ id: 9, claveTemporal: 'Tmp-1234' }, { status: 201, statusText: 'Created' });
+    await tick(f);
+    http.expectOne(url('/usuarios')).flush(usuarios);
+    await tick(f);
+    f.detectChanges();
+    expect(el.textContent).toContain('Tmp-1234');
+    expect(el.textContent).toContain('no se volver');
+  });
+
+  it('Usuarios_crear_con_correo_duplicado_muestra_mensaje_claro', async () => {
+    const f = await cargar();
+    boton(f, 'Nuevo usuario').click();
+    f.detectChanges();
+    http.expectOne(url('/roles')).flush(roles);
+    await tick(f);
+    const c = campo(f, 'input[name=nu-correo]'); c.value = 'ana@ifam.go.cr'; c.dispatchEvent(new Event('input'));
+    const n = campo(f, 'input[name=nu-nombre]'); n.value = 'Ana'; n.dispatchEvent(new Event('input'));
+    boton(f, 'Crear usuario').click();
+    http.expectOne(url('/usuarios')).flush({}, { status: 409, statusText: 'Conflict' });
+    await tick(f);
+    f.detectChanges();
+    expect((f.nativeElement as HTMLElement).textContent).toContain('Ya existe un usuario con ese correo');
+  });
+
+  it('Usuarios_asignar_roles_postea_los_rolIds_elegidos', async () => {
+    const f = await cargar();
+    boton(f, 'Roles', 1).click();
+    http.expectOne(url('/roles')).flush(roles);
+    await tick(f);
+    f.detectChanges();
+    const chk = campo(f, 'input[name=rol-2]'); chk.checked = true; chk.dispatchEvent(new Event('change'));
+    f.detectChanges();
+    boton(f, 'Guardar roles').click();
+    const put = http.expectOne(url('/usuarios/2/roles'));
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body).toEqual({ rolIds: [2] });
+    put.flush(null, { status: 204, statusText: 'No Content' });
+    await tick(f);
+    http.expectOne(url('/usuarios')).flush(usuarios);
+    await tick(f);
+  });
+
+  it('Usuarios_asignar_roles_sin_admin_muestra_el_conflicto', async () => {
+    const f = await cargar();
+    boton(f, 'Roles', 0).click();
+    http.expectOne(url('/roles')).flush(roles);
+    await tick(f);
+    f.detectChanges();
+    expect(campo(f, 'input[name=rol-1]').checked).toBe(true);
+    boton(f, 'Guardar roles').click();
+    http.expectOne(url('/usuarios/1/roles')).flush({ error: 'Debe quedar al menos un administrador.' }, { status: 409, statusText: 'Conflict' });
+    await tick(f);
+    f.detectChanges();
+    expect((f.nativeElement as HTMLElement).textContent).toContain('al menos un administrador');
+  });
+
+  it('Usuarios_restablecer_clave_muestra_la_nueva_clave', async () => {
+    const f = await cargar();
+    boton(f, 'Restablecer clave', 1).click();
+    const post = http.expectOne(url('/usuarios/2/reset-clave'));
+    expect(post.request.method).toBe('POST');
+    post.flush({ claveTemporal: 'Nueva-777' });
+    await tick(f);
+    f.detectChanges();
+    expect((f.nativeElement as HTMLElement).textContent).toContain('Nueva-777');
+  });
+
+  it('Usuarios_desactivar_postea_nombre_y_activo', async () => {
+    const f = await cargar();
+    boton(f, 'Desactivar', 1).click();
+    const put = http.expectOne(url('/usuarios/2'));
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body).toEqual({ nombre: 'Beto', activo: false });
+    put.flush(null, { status: 204, statusText: 'No Content' });
+    await tick(f);
+    http.expectOne(url('/usuarios')).flush(usuarios);
+    await tick(f);
+  });
+
+  it('Usuarios_editar_nombre_postea_el_nuevo_nombre', async () => {
+    const f = await cargar();
+    boton(f, 'Editar', 1).click();
+    f.detectChanges();
+    const n = campo(f, 'input[aria-label=Nombre]'); n.value = 'Alberto'; n.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    boton(f, 'Guardar').click();
+    const put = http.expectOne(url('/usuarios/2'));
+    expect(put.request.body).toEqual({ nombre: 'Alberto', activo: true });
+    put.flush(null, { status: 204, statusText: 'No Content' });
+    await tick(f);
+    http.expectOne(url('/usuarios')).flush(usuarios);
+    await tick(f);
+  });
 });
