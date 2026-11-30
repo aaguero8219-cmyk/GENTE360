@@ -43,7 +43,7 @@ export class RolesComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.shell.migas.set(['Administración', 'Roles']);
+    this.shell.migas.set(['Administraci\u00f3n', 'Roles']);
     void this.cargar();
   }
 
@@ -91,7 +91,7 @@ export class RolesComponent implements OnInit {
 
   private mensaje(e: unknown): string {
     if (e instanceof HttpErrorResponse && e.status === 409) {
-      return textoDelApi(e) || 'La institución no puede quedar sin un rol administrador activo, o el nombre ya existe.';
+      return textoDelApi(e) || 'La instituci\u00f3n no puede quedar sin un rol administrador activo, o el nombre ya existe.';
     }
     return mensajeAccion(e, 'guardar el rol');
   }
@@ -123,12 +123,12 @@ export class RolesComponent implements OnInit {
 
   protected async desactivar(r: RolLista): Promise<void> {
     if (!this.puedeEditar()) return;
-    if (!confirm(`¿Desactivar el rol «${r.nombre}»?`)) return;
+    if (!confirm(`\u00bfDesactivar el rol \u00ab${r.nombre}\u00bb?`)) return;
     this.error.set('');
     this.exito.set('');
     try {
       await this.api.desactivar(r.id);
-      this.exito.set(`Se desactivó «${r.nombre}».`);
+      this.exito.set(`Se desactiv\u00f3 \u00ab${r.nombre}\u00bb.`);
       await this.cargar();
     } catch (e) {
       this.error.set(this.mensaje(e));
