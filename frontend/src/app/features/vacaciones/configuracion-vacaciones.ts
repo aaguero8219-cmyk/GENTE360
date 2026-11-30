@@ -55,7 +55,7 @@ export class ConfiguracionVacacionesComponent implements OnInit {
   protected readonly puedeGuardar = computed(() => this.depsListas() && !this.enviando());
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gesti00f3n Humana', 'Configuraci00f3n de vacaciones']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Configuraci\u00f3n de vacaciones']);
     void this.cargarDeps();
     void this.cargar();
   }
@@ -95,7 +95,7 @@ export class ConfiguracionVacacionesComponent implements OnInit {
         if (id === this.peticion) this.aprobadores.set(r);
       }
     } catch (e) {
-      if (id === this.peticion) this.error.set(mensajeAccion(e, 'ver la configuraci00f3n'));
+      if (id === this.peticion) this.error.set(mensajeAccion(e, 'ver la configuraci\u00f3n'));
     } finally {
       if (id === this.peticion) this.cargando.set(false);
     }
@@ -143,7 +143,7 @@ export class ConfiguracionVacacionesComponent implements OnInit {
     if (!nombre) { this.error.set('El nombre es obligatorio.'); return; }
     if (f.tramos.length === 0) { this.error.set('Debe indicar al menos un tramo.'); return; }
     if (new Set(f.tramos.map((t) => t.desdeMeses)).size !== f.tramos.length) {
-      this.error.set('No puede repetir los meses de antigüedad entre tramos.');
+      this.error.set('No puede repetir los meses de antig\u00fcedad entre tramos.');
       return;
     }
     this.error.set('');
@@ -163,7 +163,7 @@ export class ConfiguracionVacacionesComponent implements OnInit {
   }
 
   protected async desactivarPrograma(p: Programa): Promise<void> {
-    if (!this.puedeEditar() || !confirm(`00bfDesactivar 00ab${p.nombre}00bb?`)) return;
+    if (!this.puedeEditar() || !confirm(`\u00bfDesactivar \u00ab${p.nombre}\u00bb?`)) return;
     await this.ejecutar(() => this.api.desactivarPrograma(p.id), 'desactivar programa');
   }
 
@@ -191,7 +191,7 @@ export class ConfiguracionVacacionesComponent implements OnInit {
   }
 
   protected async desactivarFeriado(x: Feriado): Promise<void> {
-    if (!this.puedeEditar() || !confirm(`00bfDar de baja 00ab${x.nombre}00bb?`)) return;
+    if (!this.puedeEditar() || !confirm(`\u00bfDar de baja \u00ab${x.nombre}\u00bb?`)) return;
     await this.ejecutar(() => this.api.desactivarFeriado(x.id), 'desactivar feriado');
   }
 
@@ -211,7 +211,7 @@ export class ConfiguracionVacacionesComponent implements OnInit {
   }
 
   protected async quitarAprobador(a: Aprobador): Promise<void> {
-    if (!this.puedeEditar() || !confirm(`00bfQuitar a 00ab${a.personaNombre}00bb como aprobador?`)) return;
+    if (!this.puedeEditar() || !confirm(`\u00bfQuitar a \u00ab${a.personaNombre}\u00bb como aprobador?`)) return;
     await this.ejecutar(() => this.api.eliminarAprobador(a.id), 'quitar aprobador');
   }
 
