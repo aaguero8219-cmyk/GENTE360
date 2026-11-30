@@ -18,7 +18,7 @@ public static class PermisosEfectivos
         if (usuario.InstitucionId is null) return [Todos];
 
         // Igual que AutorizacionServicio: solo cuentan los roles de su propia institucion.
-        var roles = usuario.Roles.Select(r => r.Rol).Where(r => r.InstitucionId == usuario.InstitucionId).ToList();
+        var roles = usuario.Roles.Select(r => r.Rol).Where(r => r.InstitucionId == usuario.InstitucionId && r.Activo).ToList();
         if (roles.Any(r => r.EsAdmin)) return [Todos];
 
         return roles.SelectMany(r => r.Permisos)

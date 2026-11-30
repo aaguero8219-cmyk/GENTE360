@@ -16,7 +16,7 @@ public sealed class AutorizacionServicio : IAutorizacion
         if (objetivo != usuario.InstitucionId) return false;
 
         // Solo cuentan los roles de su propia institucion.
-        var roles = usuario.Roles.Select(r => r.Rol).Where(r => r.InstitucionId == usuario.InstitucionId);
+        var roles = usuario.Roles.Select(r => r.Rol).Where(r => r.InstitucionId == usuario.InstitucionId && r.Activo);
         return roles.Any(r => r.EsAdmin
             || r.Permisos.Any(p => p.Permiso.Recurso == recurso && p.Permiso.Accion == accion));
     }

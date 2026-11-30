@@ -204,4 +204,37 @@ public class RolesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.Forbidden, (await d.Cliente(lector, a).PostAsJsonAsync("/roles", new Crear("n", false, []))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await d.Cliente(lector, a).DeleteAsync($"/roles/{rolLector}")).StatusCode);
     }
+
+    [Fact]
+    public async Task Desactivar_rol_retira_sus_permisos_a_quienes_lo_tienen()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("rol-desact-authz");
+        var admin = await d.Usuario(a, "adm@rol-desact-authz.test", admin: true);
+        var otro = await d.Usuario(a, "otro@rol-desact-authz.test");
+        var c = d.Cliente(admin, a);
+        var rolId = await CrearRolApi(c, "Temporal", false, "personas.ver");
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{otro}/roles", new AsignarRoles([rolId]))).StatusCode);
+        Assert.Contains("personas.ver", (await d.Cliente(otro, a).GetFromJsonAsync<string[]>("/me/permisos"))!);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/roles/{rolId}")).StatusCode);
+
+        Assert.DoesNotContain("personas.ver", (await d.Cliente(otro, a).GetFromJsonAsync<string[]>("/me/permisos"))!);
+    }
+
+    [Fact]
+    public async Task Editar_conservando_un_permiso_y_agregando_otro_da_exactamente_ambos()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("rol-solapa");
+        var admin = await d.Usuario(a, "adm@rol-solapa.test", admin: true);
+        var c = d.Cliente(admin, a);
+        var rolId = await CrearRolApi(c, "Solapado", false, "personas.ver");
+
+        var r = await c.PutAsJsonAsync($"/roles/{rolId}", new Editar("Solapado", false, true, ["personas.ver", "bitacora.ver"]));
+
+        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+        var rol = (await c.GetFromJsonAsync<List<RolDto>>("/roles"))!.Single(x => x.Id == rolId);
+        Assert.Equal(new[] { "bitacora.ver", "personas.ver" }, rol.Permisos);
+    }
 }

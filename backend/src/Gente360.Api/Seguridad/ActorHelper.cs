@@ -23,7 +23,7 @@ public static class ActorHelper
     /// <summary>Usuario de una institucion (nunca plataforma) con bypass de admin de SU institucion.</summary>
     public static bool EsAdminInstitucion(Usuario u) =>
         u is { Activo: true, InstitucionId: not null }
-        && u.Roles.Any(r => r.Rol.EsAdmin && r.Rol.InstitucionId == u.InstitucionId);
+        && u.Roles.Any(r => r.Rol.EsAdmin && r.Rol.Activo && r.Rol.InstitucionId == u.InstitucionId);
 
     /// <summary>
     /// Filtro de endpoint: exige permiso recurso.accion para los metodos de escritura (y solo autenticacion para lectura),
