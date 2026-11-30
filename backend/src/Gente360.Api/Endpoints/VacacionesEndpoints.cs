@@ -214,12 +214,12 @@ public static class VacacionesEndpoints
         if (a.FechaDesde is not { } desde) return (null, Invalido("fechaDesde", "La fecha de inicio es obligatoria."));
         if (a.FechaHasta is not { } hasta) return (null, Invalido("fechaHasta", "La fecha de fin es obligatoria."));
         if (hasta < desde) return (null, Invalido("fechaHasta", "La fecha de fin no puede ser anterior a la de inicio."));
-        if (hasta.DayNumber - desde.DayNumber >= MaxDiasPeriodo) return (null, Invalido("fechaHasta", "El período no puede exceder un año."));
+        if (hasta.DayNumber - desde.DayNumber >= MaxDiasPeriodo) return (null, Invalido("fechaHasta", "El per\u00edodo no puede exceder un a\u00f1o."));
 
         var dias = CalendarioHabil.DiasHabiles(desde, hasta, await feriados.FechasActivasAsync(inst, desde.Year, hasta.Year, ct));
-        if (dias == 0) return (null, Invalido("fechaDesde", "El período no tiene días hábiles."));
+        if (dias == 0) return (null, Invalido("fechaDesde", "El per\u00edodo no tiene d\u00edas h\u00e1biles."));
         if (await solicitudes.SolapaAsync(inst, personaId, desde, hasta, null, ct))
-            return (null, Results.Conflict(new { error = "Ya existe una solicitud de vacaciones que se traslapa con ese período." }));
+            return (null, Results.Conflict(new { error = "Ya existe una solicitud de vacaciones que se traslapa con ese per\u00edodo." }));
         var saldo = await saldos.CalcularAsync(inst, personaId, reloj.HoyCR(), ct);
         if (!saldo.TienePrograma) return (null, Results.Conflict(new { error = "La persona no tiene programa de vacaciones asignado." }));
         if (dias > saldo.Disponible) return (null, Results.Conflict(new { error = "La solicitud excede el saldo disponible." }));
