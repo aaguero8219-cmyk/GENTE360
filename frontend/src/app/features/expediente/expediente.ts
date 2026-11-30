@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { Autorizacion } from '@core/auth/autorizacion';
+import { PermisosSolicitudesApi, SaldoTipoPermiso, SolicitudPermiso } from '@core/api/permisos.api';
+import { construirAlta, puedeCancelarPermiso, textoCantidad, textoPeriodo } from '@features/permisos/alta-permiso';
 import { AtestadosApi } from '@core/api/atestados.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi } from '@core/api/vacaciones.api';
@@ -17,7 +19,7 @@ import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { NombramientoFormComponent } from './nombramiento-form';
 
-type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo' | 'vacaciones';
+type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo' | 'vacaciones' | 'permisos';
 type Panel = '' | 'atestado' | 'nombramiento' | 'cese' | 'documento';
 
 const AVISOS: Record<Exclude<Panel, ''>, string> = {
@@ -85,6 +87,7 @@ export class ExpedienteComponent implements OnInit {
   private readonly verificacion = inject(AtestadosApi);
   private readonly vacApi = inject(VacacionesApi);
   private readonly vacConfig = inject(VacacionesConfigApi);
+  private readonly permApi = inject(PermisosSolicitudesApi);
   protected readonly auth = inject(Autorizacion);
   private readonly shell = inject(ShellService);
   private readonly ruta = inject(ActivatedRoute);
@@ -97,6 +100,7 @@ export class ExpedienteComponent implements OnInit {
     { id: 'atestados', texto: 'Atestados' },
     { id: 'documentos', texto: 'Documentos' },
     { id: 'vacaciones', texto: 'Vacaciones' },
+    { id: 'permisos', texto: 'Permisos' },
     { id: 'tiempo', texto: 'L\u00ednea de tiempo' },
   ];
 
@@ -121,6 +125,22 @@ export class ExpedienteComponent implements OnInit {
   protected readonly vRechazo = signal<number | null>(null);
   /** Una clave por solicitud: Angular recrea el formulario de motivo al cambiar de fila y arranca limpio. */
   protected readonly claveMotivo = computed(() => { const id = this.vRechazo(); return id === null ? [] : ['vac' + id]; });
+
+  protected readonly permisos = signal<Carga<{ saldos: SaldoTipoPermiso[]; solicitudes: SolicitudPermiso[] }>>(vacio());
+  protected readonly pTipo = signal('');
+  protected readonly pDesde = signal('');
+  protected readonly pHasta = signal('');
+  protected readonly pFecha = signal('');
+  protected readonly pHoraInicio = signal('');
+  protected readonly pHoraFin = signal('');
+  protected readonly pJustificacion = signal('');
+  protected readonly pEnviando = signal(false);
+  protected readonly pError = signal('');
+  protected readonly pAviso = signal('');
+  protected readonly pTipoSel = computed(() => this.permisos().datos?.saldos.find(s => String(s.tipoPermisoId) === this.pTipo()));
+  protected readonly cantidadPerm = textoCantidad;
+  protected readonly periodoPerm = textoPeriodo;
+  protected readonly puedeCancelarPerm = (s: SolicitudPermiso) => puedeCancelarPermiso(s.estado);
 
   protected readonly accion = signal<AccionFila | null>(null);
   protected readonly enviandoAccion = signal(false);
@@ -178,6 +198,10 @@ export class ExpedienteComponent implements OnInit {
     this.vError.set('');
     this.vAviso.set('');
     this.vRechazo.set(null);
+    this.permisos.set(vacio());
+    this.pTipo.set('');
+    this.pError.set('');
+    this.pAviso.set('');
     void this.cargarResumen();
   }
 
@@ -316,6 +340,7 @@ export class ExpedienteComponent implements OnInit {
       case 'atestados': return this.cargar(this.atestados, () => this.api.atestados(this.personaId), forzar);
       case 'documentos': return this.cargar(this.documentos, () => this.api.documentos(this.personaId), forzar);
       case 'vacaciones': return this.cargarVacaciones(forzar);
+      case 'permisos': return this.cargar(this.permisos, () => this.pedirPermisos(this.personaId), forzar);
       case 'tiempo': return this.cargar(this.tiempo, () => this.api.lineaTiempo(this.personaId), forzar);
       default: return Promise.resolve();
     }
@@ -334,6 +359,49 @@ export class ExpedienteComponent implements OnInit {
       } catch { /* el selector queda vacio; el saldo se muestra igual */ }
     }
     await fue;
+  }
+
+  private async pedirPermisos(id: number): Promise<{ saldos: SaldoTipoPermiso[]; solicitudes: SolicitudPermiso[] }> {
+    const [saldos, solicitudes] = await Promise.all([this.permApi.saldosPersona(id), this.permApi.solicitudesPersona(id)]);
+    return { saldos, solicitudes };
+  }
+
+  protected nombreTipoPerm(id: number): string {
+    return this.permisos().datos?.saldos.find(s => s.tipoPermisoId === id)?.nombre ?? '#' + id;
+  }
+
+  protected async solicitarPermiso(): Promise<void> {
+    const r = construirAlta(this.pTipoSel(), {
+      desde: this.pDesde(), hasta: this.pHasta(), fecha: this.pFecha(), horaInicio: this.pHoraInicio(),
+      horaFin: this.pHoraFin(), justificacion: this.pJustificacion(),
+    });
+    if (!r.alta) { this.pError.set(r.error!); this.pAviso.set(''); return; }
+    await this.correrPerm(async () => {
+      await this.permApi.crearPersona(this.personaId, r.alta!);
+      for (const s of [this.pDesde, this.pHasta, this.pFecha, this.pHoraInicio, this.pHoraFin, this.pJustificacion]) s.set('');
+    }, 'Solicitud de permiso registrada.', 'solicitar el permiso');
+  }
+
+  protected cancelarPermiso(s: SolicitudPermiso): Promise<void> {
+    return this.correrPerm(() => this.permApi.cancelarPersona(this.personaId, s.id).then(() => undefined), 'Solicitud cancelada.', 'cancelar el permiso');
+  }
+
+  /** Corre una accion de permisos y refresca saldos y solicitudes; el error queda visible. */
+  private async correrPerm(accion: () => Promise<void>, aviso: string, que: string): Promise<void> {
+    if (this.pEnviando()) return;
+    this.pEnviando.set(true);
+    this.pError.set('');
+    this.pAviso.set('');
+    try {
+      await accion();
+    } catch (e) {
+      this.pError.set(mensajeAccion(e, que));
+      this.pEnviando.set(false);
+      return;
+    }
+    this.pEnviando.set(false);
+    this.pAviso.set(aviso);
+    await this.cargar(this.permisos, () => this.pedirPermisos(this.personaId), true);
   }
 
   protected estadoVac(e: string): { texto: string; clase: string } {

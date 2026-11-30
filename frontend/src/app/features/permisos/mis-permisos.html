@@ -1,0 +1,103 @@
+<div class="ph">
+  <div>
+    <h1>Mis permisos</h1>
+    <div class="sub">Saldos por tipo, nueva solicitud y seguimiento de sus solicitudes</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no está ligado a un funcionario, por lo que no tiene permisos que gestionar. Consulte con Gestión Humana.</div>
+} @else if (cargando() && saldos().length === 0) {
+  <p>Cargando&hellip;</p>
+} @else {
+  <div class="card" style="margin-bottom:16px">
+    <table class="tbl">
+      <thead><tr><th>Tipo</th><th>Tope anual</th><th>Consumido</th><th>Disponible</th></tr></thead>
+      <tbody>
+        @for (s of saldos(); track s.tipoPermisoId) {
+          <tr>
+            <td>{{ s.nombre }}</td>
+            <td>{{ s.tieneTope && s.tope !== null ? cantidad(s.tope, s.unidad) : 'Sin tope' }}</td>
+            <td>{{ cantidad(s.consumido, s.unidad) }}</td>
+            <td>{{ s.tieneTope && s.disponible !== null ? cantidad(s.disponible, s.unidad) : '—' }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="4" class="muted">No hay tipos de permiso activos.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <form class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); solicitar()" novalidate>
+      <div class="form-sec" style="margin-top:0">Nueva solicitud</div>
+      <div class="campo">
+        <label for="tipo">Tipo de permiso</label>
+        <select id="tipo" class="inp" name="tipo" [ngModel]="tipoId()" (ngModelChange)="tipoId.set($event)">
+          <option value="">Seleccione…</option>
+          @for (s of saldos(); track s.tipoPermisoId) { <option [value]="'' + s.tipoPermisoId">{{ s.nombre }}</option> }
+        </select>
+      </div>
+      @if (tipo(); as t) {
+        @if (t.unidad === 'Dias') {
+          <div class="campo">
+            <label for="fecha-desde">Desde</label>
+            <input id="fecha-desde" class="inp" type="date" name="desde" [ngModel]="desde()" (ngModelChange)="desde.set($event)">
+          </div>
+          <div class="campo">
+            <label for="fecha-hasta">Hasta</label>
+            <input id="fecha-hasta" class="inp" type="date" name="hasta" [ngModel]="hasta()" (ngModelChange)="hasta.set($event)">
+          </div>
+        } @else {
+          <div class="campo">
+            <label for="fecha">Fecha</label>
+            <input id="fecha" class="inp" type="date" name="fecha" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)">
+          </div>
+          <div class="campo">
+            <label for="hora-inicio">Hora de inicio</label>
+            <input id="hora-inicio" class="inp" type="time" name="horaInicio" [ngModel]="horaInicio()" (ngModelChange)="horaInicio.set($event)">
+          </div>
+          <div class="campo">
+            <label for="hora-fin">Hora final</label>
+            <input id="hora-fin" class="inp" type="time" name="horaFin" [ngModel]="horaFin()" (ngModelChange)="horaFin.set($event)">
+          </div>
+        }
+        <div class="campo">
+          <label for="justificacion">Justificación</label>
+          <textarea id="justificacion" class="inp" rows="2" name="justificacion" [ngModel]="justificacion()" (ngModelChange)="justificacion.set($event)"></textarea>
+        </div>
+      }
+      <button type="submit" name="solicitar" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando…' : 'Solicitar' }}</span></button>
+    </form>
+  </div>
+
+  <div class="card">
+    <table class="tbl">
+      <thead><tr><th>Tipo</th><th>Periodo</th><th>Cantidad</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (x of solicitudes(); track x.id) {
+          <tr>
+            <td>{{ nombreTipo(x.tipoPermisoId) }}</td>
+            <td class="mono">{{ periodo(x) }}</td>
+            <td>{{ x.cantidad }}</td>
+            <td>{{ x.estado }}@if (x.motivoResolucion) { <div class="muted">{{ x.motivoResolucion }}</div> }</td>
+            <td>
+              @if (puedeCancelar(x)) {
+                <button type="button" class="btn btn-sec" name="cancelar" [disabled]="enviando()" (click)="cancelar(x)"><span>Cancelar</span></button>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">Aún no ha registrado solicitudes.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

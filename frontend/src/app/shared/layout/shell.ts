@@ -41,11 +41,13 @@ export class ShellComponent {
       { t: 'Expediente 360', i: 'exp', ruta: '/expediente', pronto: true },
       { t: 'Documentos', i: 'doc', ruta: '/documentos', pronto: true },
       { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones/bandeja' },
+      { t: 'Permisos', i: 'vac', ruta: '/permisos/bandeja' },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', pronto: true },
     ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
       { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
+      { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
     { g: 'Administraci\u00f3n', items: [

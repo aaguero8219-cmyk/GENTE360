@@ -303,6 +303,100 @@
         </div>
       }
     }
+    @case ('permisos') {
+      @if (pAviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ pAviso() }}</div> }
+      @if (pError()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ pError() }}</div> }
+      @if (permisos().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
+      @else if (permisos().error) {
+        <div class="nota n-er" role="alert">{{ permisos().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+      } @else if (permisos().datos; as p) {
+        <div class="card" style="margin-bottom:16px">
+          <div class="card-h"><h3>Saldos por tipo de permiso</h3></div>
+          <table class="tbl">
+            <thead><tr><th>Tipo</th><th>Tope anual</th><th>Consumido</th><th>Disponible</th></tr></thead>
+            <tbody>
+              @for (s of p.saldos; track s.tipoPermisoId) {
+                <tr>
+                  <td>{{ s.nombre }}</td>
+                  <td>{{ s.tieneTope && s.tope !== null ? cantidadPerm(s.tope, s.unidad) : 'Sin tope' }}</td>
+                  <td>{{ cantidadPerm(s.consumido, s.unidad) }}</td>
+                  <td [attr.data-saldo-tipo]="s.tipoPermisoId">{{ s.tieneTope && s.disponible !== null ? cantidadPerm(s.disponible, s.unidad) : '—' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="muted">No hay tipos de permiso activos.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        @if (auth.tienePermiso('expediente.editar')) {
+          <form id="form-permisos" class="card card-pad" style="margin-bottom:16px" (submit)="$event.preventDefault(); solicitarPermiso()" novalidate>
+            <div class="campo">
+              <label for="perm-tipo">Tipo de permiso</label>
+              <select id="perm-tipo" class="inp" name="permTipo" [ngModel]="pTipo()" (ngModelChange)="pTipo.set($event)">
+                <option value="">Seleccione…</option>
+                @for (s of p.saldos; track s.tipoPermisoId) { <option [value]="'' + s.tipoPermisoId">{{ s.nombre }}</option> }
+              </select>
+            </div>
+            @if (pTipoSel(); as t) {
+              @if (t.unidad === 'Dias') {
+                <div class="campo">
+                  <label for="perm-desde">Desde</label>
+                  <input id="perm-desde" class="inp" type="date" name="permDesde" [ngModel]="pDesde()" (ngModelChange)="pDesde.set($event)">
+                </div>
+                <div class="campo">
+                  <label for="perm-hasta">Hasta</label>
+                  <input id="perm-hasta" class="inp" type="date" name="permHasta" [ngModel]="pHasta()" (ngModelChange)="pHasta.set($event)">
+                </div>
+              } @else {
+                <div class="campo">
+                  <label for="perm-fecha">Fecha</label>
+                  <input id="perm-fecha" class="inp" type="date" name="permFecha" [ngModel]="pFecha()" (ngModelChange)="pFecha.set($event)">
+                </div>
+                <div class="campo">
+                  <label for="perm-hora-inicio">Hora de inicio</label>
+                  <input id="perm-hora-inicio" class="inp" type="time" name="permHoraInicio" [ngModel]="pHoraInicio()" (ngModelChange)="pHoraInicio.set($event)">
+                </div>
+                <div class="campo">
+                  <label for="perm-hora-fin">Hora final</label>
+                  <input id="perm-hora-fin" class="inp" type="time" name="permHoraFin" [ngModel]="pHoraFin()" (ngModelChange)="pHoraFin.set($event)">
+                </div>
+              }
+              <div class="campo">
+                <label for="perm-just">Justificación</label>
+                <textarea id="perm-just" class="inp" rows="2" name="permJust" [ngModel]="pJustificacion()" (ngModelChange)="pJustificacion.set($event)"></textarea>
+              </div>
+            }
+            <button type="submit" class="btn btn-mini" [disabled]="pEnviando()">Solicitar permiso</button>
+          </form>
+        }
+
+        <div class="card">
+          <div class="card-h"><h3>Solicitudes</h3></div>
+          <table class="tbl">
+            <thead><tr><th>Tipo</th><th>Periodo</th><th>Cantidad</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              @for (s of p.solicitudes; track s.id) {
+                <tr>
+                  <td>{{ nombreTipoPerm(s.tipoPermisoId) }}</td>
+                  <td>{{ periodoPerm(s) }}</td>
+                  <td>{{ s.cantidad }}</td>
+                  <td><span class="badge" [class]="estadoVac(s.estado).clase">{{ estadoVac(s.estado).texto }}</span>
+                    @if (s.motivoResolucion) { <div class="muted">{{ s.motivoResolucion }}</div> }</td>
+                  <td>
+                    @if (puedeCancelarPerm(s) && auth.tienePermiso('expediente.editar')) {
+                      <button type="button" class="btn btn-sec btn-mini" name="cancelar-permiso" [disabled]="pEnviando()" (click)="cancelarPermiso(s)">Cancelar</button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="muted">Sin solicitudes registradas.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
     @case ('tiempo') {
       @if (tiempo().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (tiempo().error) {
