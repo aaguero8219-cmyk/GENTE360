@@ -133,7 +133,7 @@ public static class VacacionesConfigEndpoints
         {
             var lista = await repo.ListarPorUnidadAsync(ctx.InstitucionId!.Value, unidadId, ct);
             var ids = lista.Select(a => a.PersonaId).ToList();
-            var nombres = await db.Personas.AsNoTracking().Where(p => ids.Contains(p.Id))
+            var nombres = await db.Personas.AsNoTracking().Where(p => p.InstitucionId == ctx.InstitucionId!.Value && ids.Contains(p.Id))
                 .Select(p => new { p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido }).ToListAsync(ct);
             return Results.Ok(lista.Select(a => Dto(a, nombres.FirstOrDefault(n => n.Id == a.PersonaId) is { } n
                 ? NombreCompleto(n.Nombre, n.PrimerApellido, n.SegundoApellido) : "")));
@@ -142,7 +142,7 @@ public static class VacacionesConfigEndpoints
         g.MapPost("/unidades/{unidadId:long}/aprobadores", async (long unidadId, AprobadorAlta a, ContextoInstitucionPeticion ctx,
             IAprobadorVacacionesRepositorio repo, Gente360DbContext db, IContextoUsuario usuario, CancellationToken ct) =>
         {
-            var persona = await db.Personas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == a.PersonaId, ct);
+            var persona = await db.Personas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == a.PersonaId && p.InstitucionId == ctx.InstitucionId!.Value, ct);
             if (persona is null) return Invalido("personaId", "La persona no existe en esta instituci\u00f3n.");
             var x = new AprobadorVacaciones { InstitucionId = ctx.InstitucionId!.Value, UnidadId = unidadId, PersonaId = a.PersonaId };
             return await Guardar(async () =>
@@ -178,7 +178,7 @@ public static class VacacionesConfigEndpoints
             Gente360DbContext db, IProgramaVacacionesRepositorio programas, IContextoUsuario usuario, CancellationToken ct) =>
         {
             var inst = ctx.InstitucionId!.Value;
-            var persona = await db.Personas.FirstOrDefaultAsync(p => p.Id == id, ct);
+            var persona = await db.Personas.FirstOrDefaultAsync(p => p.Id == id && p.InstitucionId == inst, ct);
             if (persona is null) return Results.NotFound();
             if (a.ProgramaId is { } pid && await programas.ObtenerAsync(inst, pid, ct) is null)
                 return Invalido("programaId", "El programa no existe en esta instituci\u00f3n.");

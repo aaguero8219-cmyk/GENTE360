@@ -7,7 +7,7 @@ import { environment } from '@env/environment';
 const api = environment.apiBase;
 const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promise(r => setTimeout(r)); await f.whenStable(); };
 const saldo = { devengado: 15, reservado: 5, disponible: 10, tienePrograma: true, solicitudes: [] };
-const sol = (id: number, estado = 'Pendiente') => ({
+const sol = (id: number, estado = 'Solicitada') => ({
   id, personaId: 7, fechaDesde: '2026-12-07', fechaHasta: '2026-12-11', diasHabiles: 5, estado, observacion: null,
 });
 

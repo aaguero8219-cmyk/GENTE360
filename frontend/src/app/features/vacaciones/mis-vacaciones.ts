@@ -31,7 +31,7 @@ export class MisVacacionesComponent implements OnInit {
     void this.cargar();
   }
 
-  protected puedeCancelar(s: SolicitudVacaciones): boolean { return s.estado === 'Pendiente'; }
+  protected puedeCancelar(s: SolicitudVacaciones): boolean { return s.estado === 'Solicitada'; }
 
   protected async solicitar(): Promise<void> {
     if (this.enviando()) return;
