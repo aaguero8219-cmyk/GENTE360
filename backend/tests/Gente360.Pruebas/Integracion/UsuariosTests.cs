@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Seguridad;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Pruebas.Integracion;
@@ -134,6 +135,256 @@ public class UsuariosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var r = await c.PutAsJsonAsync($"/usuarios/{lector}/persona", new Asignar(p));
 
         Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+    }
+
+    private record Crear(string Correo, string Nombre, long[] RolIds);
+    private record Editar(string Nombre, bool Activo);
+    private record Roles(long[] RolIds);
+    private record CreadoDto(long Id, string ClaveTemporal);
+    private record ClaveDto(string ClaveTemporal);
+
+    private static async Task<long> NuevoRol(DatosTenant d, long inst, bool admin = false, bool activo = true)
+    {
+        await using var db = d.Admin();
+        var r = new Rol { InstitucionId = inst, Nombre = "rol-" + Guid.NewGuid().ToString("N"), EsAdmin = admin, Activo = activo };
+        db.Roles.Add(r);
+        await db.SaveChangesAsync();
+        return r.Id;
+    }
+
+    [Fact]
+    public async Task Crear_usuario_ok_201_con_clave_temporal_y_debe_cambiar()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-crear");
+        var admin = await d.Usuario(a, "adm@usr-crear.test", admin: true);
+        var rol = await NuevoRol(d, a);
+        var c = d.Cliente(admin, a);
+
+        var r = await c.PostAsJsonAsync("/usuarios", new Crear("Nuevo@Usr-Crear.test", "Nuevo", [rol]));
+
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var dto = (await r.Content.ReadFromJsonAsync<CreadoDto>())!;
+        Assert.False(string.IsNullOrWhiteSpace(dto.ClaveTemporal));
+        await using var db = d.Admin();
+        var u = await db.Usuarios.Include(x => x.Roles).SingleAsync(x => x.Id == dto.Id);
+        Assert.True(u.DebeCambiarClave);
+        Assert.True(u.Activo);
+        Assert.Equal("nuevo@usr-crear.test", u.Correo);
+        Assert.Equal(a, u.InstitucionId);
+        Assert.Equal(rol, Assert.Single(u.Roles).RolId);
+        Assert.NotEqual(dto.ClaveTemporal, u.ContrasenaHash);
+        Assert.True(await db.Bitacora.AnyAsync(x => x.InstitucionId == a && x.Accion == "usuario_creado"));
+    }
+
+    [Fact]
+    public async Task Crear_usuario_con_correo_duplicado_da_409()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-crear-dup");
+        var admin = await d.Usuario(a, "adm@usr-crear-dup.test", admin: true);
+        var c = d.Cliente(admin, a);
+
+        var r = await c.PostAsJsonAsync("/usuarios", new Crear("ADM@usr-crear-dup.test", "Otro", []));
+
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Crear_usuario_con_correo_invalido_da_400()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-crear-inv");
+        var admin = await d.Usuario(a, "adm@usr-crear-inv.test", admin: true);
+
+        var r = await d.Cliente(admin, a).PostAsJsonAsync("/usuarios", new Crear("no-es-correo", "X", []));
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Crear_usuario_con_rol_de_otra_institucion_da_400()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-rolaj-a");
+        var b = await d.Institucion("usr-rolaj-b");
+        var admin = await d.Usuario(a, "adm@usr-rolaj-a.test", admin: true);
+        var rolAjeno = await NuevoRol(d, b);
+
+        var r = await d.Cliente(admin, a).PostAsJsonAsync("/usuarios", new Crear("n@usr-rolaj-a.test", "N", [rolAjeno]));
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Crear_usuario_con_rol_inactivo_da_400()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-rolinact");
+        var admin = await d.Usuario(a, "adm@usr-rolinact.test", admin: true);
+        var rol = await NuevoRol(d, a, activo: false);
+
+        var r = await d.Cliente(admin, a).PostAsJsonAsync("/usuarios", new Crear("n@usr-rolinact.test", "N", [rol]));
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Actor_de_una_institucion_no_crea_ni_edita_en_otra()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-xt-a");
+        var b = await d.Institucion("usr-xt-b");
+        var adminA = await d.Usuario(a, "adm@usr-xt-a.test", admin: true);
+        var enB = await d.Usuario(b, "x@usr-xt-b.test");
+        var c = d.Cliente(adminA, a);
+
+        var crea = await c.PostAsJsonAsync("/usuarios", new Crear("nuevo@usr-xt-a.test", "N", []));
+        var dto = (await crea.Content.ReadFromJsonAsync<CreadoDto>())!;
+        await using var db = d.Admin();
+        Assert.Equal(a, (await db.Usuarios.SingleAsync(u => u.Id == dto.Id)).InstitucionId);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PutAsJsonAsync($"/usuarios/{enB}", new Editar("Hack", false))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PutAsJsonAsync($"/usuarios/{enB}/roles", new Roles([]))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/usuarios/{enB}/reset-clave", null)).StatusCode);
+        Assert.True((await db.Usuarios.SingleAsync(u => u.Id == enB)).Activo);
+    }
+
+    [Fact]
+    public async Task Editar_usuario_ok_204_y_desactivar_no_admin()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-edit");
+        var admin = await d.Usuario(a, "adm@usr-edit.test", admin: true);
+        var otro = await d.Usuario(a, "otro@usr-edit.test");
+
+        var r = await d.Cliente(admin, a).PutAsJsonAsync($"/usuarios/{otro}", new Editar("Nombre Nuevo", false));
+
+        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+        await using var db = d.Admin();
+        var u = await db.Usuarios.SingleAsync(x => x.Id == otro);
+        Assert.Equal("Nombre Nuevo", u.Nombre);
+        Assert.False(u.Activo);
+        Assert.True(await db.Bitacora.AnyAsync(x => x.InstitucionId == a && x.Accion == "usuario_editado"));
+    }
+
+    [Fact]
+    public async Task Desactivar_al_ultimo_admin_da_409()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-ultadm");
+        var admin = await d.Usuario(a, "adm@usr-ultadm.test", admin: true);
+        var gestor = await d.Usuario(a, "gestor@usr-ultadm.test", permisos: ("usuarios", "editar"));
+
+        var r = await d.Cliente(gestor, a).PutAsJsonAsync($"/usuarios/{admin}", new Editar("Admin", false));
+
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        await using var db = d.Admin();
+        Assert.True((await db.Usuarios.SingleAsync(u => u.Id == admin)).Activo);
+    }
+
+    [Fact]
+    public async Task Desactivar_a_un_admin_si_hay_otro_admin_activo_ok()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-dosadm");
+        var admin1 = await d.Usuario(a, "a1@usr-dosadm.test", admin: true);
+        var admin2 = await d.Usuario(a, "a2@usr-dosadm.test", admin: true);
+
+        var r = await d.Cliente(admin1, a).PutAsJsonAsync($"/usuarios/{admin2}", new Editar("A2", false));
+
+        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Quitar_el_rol_admin_al_ultimo_admin_da_409()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-quitadm");
+        var admin = await d.Usuario(a, "adm@usr-quitadm.test", admin: true);
+        var gestor = await d.Usuario(a, "gestor@usr-quitadm.test", permisos: ("usuarios", "editar"));
+        var rolComun = await NuevoRol(d, a);
+        var c = d.Cliente(gestor, a);
+
+        var r = await c.PutAsJsonAsync($"/usuarios/{admin}/roles", new Roles([rolComun]));
+        var vacio = await c.PutAsJsonAsync($"/usuarios/{admin}/roles", new Roles([]));
+
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, vacio.StatusCode);
+        await using var db = d.Admin();
+        Assert.Equal(1, await db.UsuarioRoles.CountAsync(x => x.UsuarioId == admin));
+    }
+
+    [Fact]
+    public async Task Reemplazar_roles_ok_204_y_conserva_admin_si_se_reasigna_rol_admin()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-roles");
+        var admin = await d.Usuario(a, "adm@usr-roles.test", admin: true);
+        var otro = await d.Usuario(a, "otro@usr-roles.test");
+        var rolAdmin = await NuevoRol(d, a, admin: true);
+        var rolComun = await NuevoRol(d, a);
+        var c = d.Cliente(admin, a);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{otro}/roles", new Roles([rolComun]))).StatusCode);
+        // El unico admin cambia a otro rol admin: la invariante se conserva.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{admin}/roles", new Roles([rolAdmin]))).StatusCode);
+
+        await using var db = d.Admin();
+        Assert.Equal([rolComun], await db.UsuarioRoles.Where(x => x.UsuarioId == otro).Select(x => x.RolId).ToArrayAsync());
+        Assert.Equal([rolAdmin], await db.UsuarioRoles.Where(x => x.UsuarioId == admin).Select(x => x.RolId).ToArrayAsync());
+        Assert.True(await db.Bitacora.AnyAsync(x => x.InstitucionId == a && x.Accion == "usuario_roles"));
+    }
+
+    [Fact]
+    public async Task Asignar_rol_de_otra_institucion_da_400()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-rolesaj-a");
+        var b = await d.Institucion("usr-rolesaj-b");
+        var admin = await d.Usuario(a, "adm@usr-rolesaj-a.test", admin: true);
+        var rolAjeno = await NuevoRol(d, b);
+
+        var r = await d.Cliente(admin, a).PutAsJsonAsync($"/usuarios/{admin}/roles", new Roles([rolAjeno]));
+
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_clave_devuelve_temporal_y_exige_cambio()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-reset");
+        var admin = await d.Usuario(a, "adm@usr-reset.test", admin: true);
+        var otro = await d.Usuario(a, "otro@usr-reset.test");
+        string hashAntes;
+        await using (var db0 = d.Admin()) hashAntes = (await db0.Usuarios.SingleAsync(u => u.Id == otro)).ContrasenaHash;
+
+        var r = await d.Cliente(admin, a).PostAsync($"/usuarios/{otro}/reset-clave", null);
+
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var dto = (await r.Content.ReadFromJsonAsync<ClaveDto>())!;
+        Assert.False(string.IsNullOrWhiteSpace(dto.ClaveTemporal));
+        await using var db = d.Admin();
+        var u = await db.Usuarios.SingleAsync(x => x.Id == otro);
+        Assert.True(u.DebeCambiarClave);
+        Assert.NotEqual(hashAntes, u.ContrasenaHash);
+        Assert.True(Gente360.Infraestructura.Seguridad.HashContrasena.Verificar(dto.ClaveTemporal, u.ContrasenaHash));
+        Assert.True(await db.Bitacora.AnyAsync(x => x.InstitucionId == a && x.Accion == "usuario_clave_reseteada"));
+    }
+
+    [Fact]
+    public async Task Escrituras_sin_permiso_editar_dan_403()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("usr-403crud");
+        var lector = await d.Usuario(a, "lec@usr-403crud.test", permisos: ("usuarios", "ver"));
+        var c = d.Cliente(lector, a);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsJsonAsync("/usuarios", new Crear("n@usr-403crud.test", "N", []))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PutAsJsonAsync($"/usuarios/{lector}", new Editar("N", true))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PutAsJsonAsync($"/usuarios/{lector}/roles", new Roles([]))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync($"/usuarios/{lector}/reset-clave", null)).StatusCode);
     }
 
     [Fact]

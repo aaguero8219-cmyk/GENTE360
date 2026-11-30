@@ -1,6 +1,7 @@
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Seguridad;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Endpoints;
@@ -15,9 +16,14 @@ public static class UsuariosEndpoints
 
     public sealed record AsignarPersona(long? PersonaId);
 
+    public sealed record CrearUsuario(string Correo, string Nombre, long[] RolIds);
+    public sealed record EditarUsuario(string Nombre, bool Activo);
+    public sealed record AsignarRoles(long[] RolIds);
+
     public static void MapUsuarios(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/usuarios").RequireAuthorization();
+        RegistrarCrud(g);
 
         g.MapGet("/", async (HttpContext http, Gente360DbContext db, CancellationToken ct) =>
         {
@@ -75,6 +81,153 @@ public static class UsuariosEndpoints
                 $"{{\"personaId\":{(anterior?.ToString() ?? "null")}}}", ct);
             return Results.NoContent();
         });
+    }
+
+    private static void RegistrarCrud(RouteGroupBuilder g)
+    {
+        g.MapPost("/", async (CrearUsuario cuerpo, HttpContext http, Gente360DbContext db,
+            IBitacoraServicio bitacora, CancellationToken ct) =>
+        {
+            if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+            var correo = (cuerpo.Correo ?? "").Trim().ToLowerInvariant();
+            if (!CorreoValido(correo))
+                return Results.BadRequest(new { error = "El correo no es válido." });
+            var nombre = (cuerpo.Nombre ?? "").Trim();
+            if (nombre.Length == 0)
+                return Results.BadRequest(new { error = "El nombre es obligatorio." });
+
+            var rolIds = (cuerpo.RolIds ?? []).Distinct().ToArray();
+            if (!await RolesValidosAsync(db, inst, rolIds, ct))
+                return Results.BadRequest(new { error = "Algún rol no existe o está inactivo." });
+
+            if (await db.Usuarios.AnyAsync(u => u.InstitucionId == inst && u.Correo == correo, ct))
+                return Results.Conflict(new { error = "Ya existe un usuario con ese correo." });
+
+            var clave = GeneradorClaves.Nueva();
+            var usuario = new Usuario
+            {
+                InstitucionId = inst, Correo = correo, Nombre = nombre,
+                ContrasenaHash = HashContrasena.Hash(clave), DebeCambiarClave = true, Activo = true,
+            };
+            db.Usuarios.Add(usuario);
+            await db.SaveChangesAsync(ct);
+            foreach (var rid in rolIds)
+                db.UsuarioRoles.Add(new UsuarioRol { UsuarioId = usuario.Id, RolId = rid, InstitucionId = inst });
+            await db.SaveChangesAsync(ct);
+
+            await bitacora.Registrar("usuario_creado", "usuario", usuario.Id.ToString(), null, ct);
+            return Results.Created($"/usuarios/{usuario.Id}", new { id = usuario.Id, claveTemporal = clave });
+        });
+
+        g.MapPut("/{id:long}", async (long id, EditarUsuario cuerpo, HttpContext http, Gente360DbContext db,
+            IBitacoraServicio bitacora, CancellationToken ct) =>
+        {
+            if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+            var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Id == id && u.InstitucionId == inst, ct);
+            if (usuario is null) return Results.NotFound();
+            var nombre = (cuerpo.Nombre ?? "").Trim();
+            if (nombre.Length == 0)
+                return Results.BadRequest(new { error = "El nombre es obligatorio." });
+
+            if (!cuerpo.Activo && usuario.Activo
+                && await QuedariaSinAdminAsync(db, inst, id, activoNuevo: false, rolIdsNuevos: null, ct))
+                return Results.Conflict(new { error = "La institución no puede quedar sin un administrador activo." });
+
+            var anterior = $"{{\"nombre\":\"{Escapar(usuario.Nombre)}\",\"activo\":{(usuario.Activo ? "true" : "false")}}}";
+            usuario.Nombre = nombre;
+            usuario.Activo = cuerpo.Activo;
+            await db.SaveChangesAsync(ct);
+
+            await bitacora.Registrar("usuario_editado", "usuario", id.ToString(), anterior, ct);
+            return Results.NoContent();
+        });
+
+        g.MapPut("/{id:long}/roles", async (long id, AsignarRoles cuerpo, HttpContext http, Gente360DbContext db,
+            IBitacoraServicio bitacora, CancellationToken ct) =>
+        {
+            if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+            var usuario = await db.Usuarios.Include(u => u.Roles)
+                .FirstOrDefaultAsync(u => u.Id == id && u.InstitucionId == inst, ct);
+            if (usuario is null) return Results.NotFound();
+
+            var rolIds = (cuerpo.RolIds ?? []).Distinct().ToArray();
+            if (!await RolesValidosAsync(db, inst, rolIds, ct))
+                return Results.BadRequest(new { error = "Algún rol no existe o está inactivo." });
+
+            if (await QuedariaSinAdminAsync(db, inst, id, activoNuevo: usuario.Activo, rolIdsNuevos: rolIds, ct))
+                return Results.Conflict(new { error = "La institución no puede quedar sin un administrador activo." });
+
+            var anterior = "[" + string.Join(",", usuario.Roles.Select(r => r.RolId).Order()) + "]";
+            db.UsuarioRoles.RemoveRange(usuario.Roles);
+            foreach (var rid in rolIds)
+                db.UsuarioRoles.Add(new UsuarioRol { UsuarioId = id, RolId = rid, InstitucionId = inst });
+            await db.SaveChangesAsync(ct);
+
+            await bitacora.Registrar("usuario_roles", "usuario", id.ToString(), anterior, ct);
+            return Results.NoContent();
+        });
+
+        g.MapPost("/{id:long}/reset-clave", async (long id, HttpContext http, Gente360DbContext db,
+            IBitacoraServicio bitacora, CancellationToken ct) =>
+        {
+            if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+            var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Id == id && u.InstitucionId == inst, ct);
+            if (usuario is null) return Results.NotFound();
+
+            var clave = GeneradorClaves.Nueva();
+            usuario.ContrasenaHash = HashContrasena.Hash(clave);
+            usuario.DebeCambiarClave = true;
+            await db.SaveChangesAsync(ct);
+
+            await bitacora.Registrar("usuario_clave_reseteada", "usuario", id.ToString(), null, ct);
+            return Results.Ok(new { claveTemporal = clave });
+        });
+    }
+
+    private static string Escapar(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+    private static bool CorreoValido(string correo)
+    {
+        if (correo.Length == 0 || correo.Length > 254) return false;
+        try { return new System.Net.Mail.MailAddress(correo).Address == correo; }
+        catch (FormatException) { return false; }
+    }
+
+    /// <summary>Todos los roles existen en la institucion y estan activos.</summary>
+    private static async Task<bool> RolesValidosAsync(Gente360DbContext db, long inst, long[] rolIds, CancellationToken ct)
+    {
+        if (rolIds.Length == 0) return true;
+        var validos = await db.Roles.Where(r => r.InstitucionId == inst && r.Activo && rolIds.Contains(r.Id))
+            .CountAsync(ct);
+        return validos == rolIds.Length;
+    }
+
+    /// <summary>
+    /// Invariante: la institucion conserva al menos un usuario activo con un rol administrador activo.
+    /// Evalua el estado posterior al cambio del usuario <paramref name="usuarioId"/>
+    /// (activoNuevo / rolIdsNuevos; null = sin cambio) y devuelve true si quedaria sin ninguno.
+    /// </summary>
+    private static async Task<bool> QuedariaSinAdminAsync(Gente360DbContext db, long inst, long usuarioId,
+        bool activoNuevo, long[]? rolIdsNuevos, CancellationToken ct)
+    {
+        var otrosAdmins = await db.Usuarios.AnyAsync(u => u.InstitucionId == inst && u.Id != usuarioId && u.Activo
+            && u.Roles.Any(ur => ur.Rol.EsAdmin && ur.Rol.Activo), ct);
+        if (otrosAdmins) return false;
+        if (!activoNuevo) return true;
+
+        var esAdminPropio = rolIdsNuevos is null
+            ? await db.UsuarioRoles.AnyAsync(ur => ur.UsuarioId == usuarioId && ur.Rol.EsAdmin && ur.Rol.Activo, ct)
+            : await db.Roles.AnyAsync(r => r.InstitucionId == inst && rolIdsNuevos.Contains(r.Id)
+                && r.EsAdmin && r.Activo, ct);
+        return !esAdminPropio;
     }
 
     /// <summary>Actor con permiso usuarios.{accion} dentro de una institucion (null = sin permiso).</summary>
