@@ -206,6 +206,7 @@ app.MapPersonas();
 app.MapNombramientos();
 app.MapAtestados();
 app.MapVacacionesConfig();
+app.MapVacaciones();
 app.MapAntiguedad();
 app.MapDocumentos();
 app.MapExpediente();
