@@ -8,8 +8,9 @@ using Gente360.Infraestructura.Persistencia;
 namespace Gente360.Api.Endpoints;
 
 /// <summary>
-/// Atestados de la persona (grados, certificaciones, capacitaciones, experiencia, idiomas). Todo nace Pendiente;
-/// NO hay verificacion en este incremento. Lectura = personas.ver; alta = personas.editar.
+/// Atestados de la persona (grados, certificaciones, capacitaciones, experiencia, idiomas). Nacen Pendiente.
+/// Lectura = personas.ver; alta = personas.editar; verificacion (tomar/verificar/rechazar/subsanacion + bandeja) = atestados.verificar;
+/// edicion de subsanacion y reenviar = expediente.editar. Las transiciones estan acotadas por poblacion y con separacion de deberes.
 /// </summary>
 public static class AtestadosEndpoints
 {
