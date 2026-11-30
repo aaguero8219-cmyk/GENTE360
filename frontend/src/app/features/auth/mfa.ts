@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '@core/auth/auth.service';
+import { SesionStore } from '@core/auth/sesion.store';
 import { mensajeError } from './mensaje-error';
 
 /** Segundo factor: confirma el codigo del reto emitido por /auth/login. Sin cascaron. */
@@ -14,6 +15,7 @@ import { mensajeError } from './mensaje-error';
 export class MfaComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly sesion = inject(SesionStore);
 
   protected readonly reto = this.auth.retoPendiente;
   protected readonly codigo = signal('');
@@ -27,7 +29,7 @@ export class MfaComponent {
     this.enviando.set(true);
     try {
       await this.auth.confirmarMfa(reto, this.codigo().trim());
-      await this.router.navigate(['/']);
+      await this.router.navigate([this.sesion.debeCambiarClave() ? '/cambiar-clave' : '/']);
     } catch (e) {
       this.error.set(mensajeError(e, 'El c\u00f3digo es incorrecto o venci\u00f3. Intente de nuevo.'));
     } finally {

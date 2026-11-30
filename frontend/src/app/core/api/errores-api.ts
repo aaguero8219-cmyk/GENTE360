@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
-interface CuerpoError { error?: unknown; detail?: unknown; title?: unknown; errors?: unknown }
+interface CuerpoError { code?: string; error?: unknown; detail?: unknown; title?: unknown; errors?: unknown }
 
 /** Texto del API (error, errors{}, detail o title) o cadena vacia si no trae ninguno. */
 export function textoDelApi(e: HttpErrorResponse): string {

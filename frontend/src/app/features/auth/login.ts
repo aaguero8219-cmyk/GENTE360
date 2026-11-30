@@ -32,7 +32,7 @@ export class LoginComponent {
       if (res.requiereMfa) {
         await this.router.navigate(['/mfa']);
       } else if (this.sesion.haySesion()) {
-        await this.router.navigate(['/']);
+        await this.router.navigate([this.sesion.debeCambiarClave() ? '/cambiar-clave' : '/']);
       } else {
         this.error.set('No se pudo iniciar la sesion. Intente de nuevo.');
       }

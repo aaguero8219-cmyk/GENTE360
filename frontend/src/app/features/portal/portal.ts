@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer } from '@angular/platform-browser';
 import { MfaApi } from '@core/api/mfa.api';
+import { CuentaApi } from '@core/api/cuenta.api';
+import { SesionStore } from '@core/auth/sesion.store';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
 
@@ -17,6 +19,8 @@ type Fase = 'cargando' | 'inactivo' | 'enrolando' | 'activo' | 'desactivando';
 export class PortalComponent implements OnInit {
   private readonly api = inject(MfaApi);
   private readonly shell = inject(ShellService);
+  private readonly cuenta = inject(CuentaApi);
+  private readonly sesion = inject(SesionStore);
 
   protected readonly fase = signal<Fase>('cargando');
   protected readonly secreto = signal('');
@@ -28,6 +32,14 @@ export class PortalComponent implements OnInit {
   protected readonly error = signal('');
   protected readonly exito = signal('');
   protected readonly enviando = signal(false);
+
+  // Cambio de contrasena (autoservicio voluntario).
+  protected readonly claveActual = signal('');
+  protected readonly claveNueva = signal('');
+  protected readonly claveConfirmar = signal('');
+  protected readonly errorClave = signal('');
+  protected readonly exitoClave = signal('');
+  protected readonly enviandoClave = signal(false);
 
   /** Secreto en grupos de 4 para teclearlo a mano. */
   protected readonly secretoFormateado = computed(() => this.secreto().replace(/(.{4})/g, '$1 ').trim());
@@ -86,6 +98,33 @@ export class PortalComponent implements OnInit {
       this.fase.set('inactivo');
       this.exito.set('La verificaci\u00f3n en dos pasos fue desactivada.');
     });
+  }
+
+  protected async cambiarClave(): Promise<void> {
+    if (this.enviandoClave()) return;
+    this.errorClave.set('');
+    this.exitoClave.set('');
+    if (this.claveNueva().length < 10) {
+      this.errorClave.set('La nueva contrase\u00f1a debe tener al menos 10 caracteres.');
+      return;
+    }
+    if (this.claveNueva() !== this.claveConfirmar()) {
+      this.errorClave.set('La confirmaci\u00f3n no coincide con la nueva contrase\u00f1a.');
+      return;
+    }
+    this.enviandoClave.set(true);
+    try {
+      const res = await this.cuenta.cambiarClave(this.claveActual(), this.claveNueva());
+      this.sesion.entrar(res.token);
+      this.claveActual.set('');
+      this.claveNueva.set('');
+      this.claveConfirmar.set('');
+      this.exitoClave.set('Su contrase\u00f1a fue actualizada.');
+    } catch (e) {
+      this.errorClave.set(mensajeAccion(e, 'cambiar la contrase\u00f1a'));
+    } finally {
+      this.enviandoClave.set(false);
+    }
   }
 
   private limpiarSecreto(): void {

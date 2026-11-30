@@ -39,6 +39,24 @@ describe('authInterceptor', () => {
     expect(nav).toHaveBeenCalledWith(['/login']);
   });
 
+  it('409 cambio_clave_requerido lleva a /cambiar-clave sin cerrar sesion', () => {
+    const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    sesion.entrar('tok.en.x');
+    cliente.get(API).subscribe({ error: () => {} });
+    http.expectOne(API).flush({ code: 'cambio_clave_requerido' }, { status: 409, statusText: 'Conflict' });
+    expect(sesion.token()).toBe('tok.en.x');
+    expect(nav).toHaveBeenCalledWith(['/cambiar-clave']);
+  });
+
+  it('409 en /me/clave no redirige', () => {
+    const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    sesion.entrar('tok.en.x');
+    const url = `${environment.apiBase}/me/clave`;
+    cliente.post(url, {}).subscribe({ error: () => {} });
+    http.expectOne(url).flush({ code: 'cambio_clave_requerido' }, { status: 409, statusText: 'Conflict' });
+    expect(nav).not.toHaveBeenCalled();
+  });
+
   it('sin token no agrega Authorization', () => {
     cliente.get(API).subscribe();
     const r = http.expectOne(API);

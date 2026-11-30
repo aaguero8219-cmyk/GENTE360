@@ -16,7 +16,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 
   return next(peticion).pipe(
     catchError((e: unknown) => {
-      if (e instanceof HttpErrorResponse && e.status === 401 && esApi && !esAuth) {
+      const cuerpo = e instanceof HttpErrorResponse && e.error && typeof e.error === 'object' ? (e.error as { code?: string }) : null;
+      if (e instanceof HttpErrorResponse && e.status === 409 && esApi && !esAuth
+          && cuerpo?.code === 'cambio_clave_requerido' && !/\/me\/clave(\?|$)/.test(req.url)) {
+        void router.navigate(['/cambiar-clave']);
+      } else if (e instanceof HttpErrorResponse && e.status === 401 && esApi && !esAuth) {
         sesion.salir();
         void router.navigate(['/login']);
       }

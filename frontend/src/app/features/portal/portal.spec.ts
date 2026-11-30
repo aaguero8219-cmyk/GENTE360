@@ -117,4 +117,22 @@ describe('Portal (MFA)', () => {
     f.detectChanges();
     expect(texto(f)).toContain('MFA no est\u00e1 habilitado.');
   });
+
+  it('Portal_cambia_la_clave_y_guarda_el_token_nuevo', async () => {
+    const f = await abrir(false);
+    const poner = (id: string, v: string) => { const i = el<HTMLInputElement>(f, id); i.value = v; i.dispatchEvent(new Event('input')); };
+    poner('#clave-actual', 'vieja');
+    poner('#clave-nueva', 'NuevaClave123');
+    poner('#clave-confirmar', 'NuevaClave123');
+    await f.whenStable();
+    f.detectChanges();
+    el(f, '#cambiar-clave').click();
+    await f.whenStable();
+    const r = http.expectOne(`${environment.apiBase}/me/clave`);
+    expect(r.request.body).toEqual({ claveActual: 'vieja', claveNueva: 'NuevaClave123' });
+    r.flush({ token: 'tok.nuevo.x' });
+    await tick(f);
+    f.detectChanges();
+    expect(texto(f)).toContain('actualizada');
+  });
 });

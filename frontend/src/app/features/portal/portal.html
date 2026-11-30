@@ -61,3 +61,26 @@
     }
   </div>
 </div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-pad" style="padding:20px">
+    <h2>Cambiar mi contrase&ntilde;a</h2>
+    @if (errorClave()) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorClave() }}</div>
+    }
+    @if (exitoClave()) {
+      <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exitoClave() }}</div>
+    }
+    <div class="row" style="gap:12px;flex-wrap:wrap">
+      <input id="clave-actual" type="password" autocomplete="current-password" aria-label="Contrase&ntilde;a actual" placeholder="Contrase&ntilde;a actual"
+             [ngModel]="claveActual()" (ngModelChange)="claveActual.set($event)" name="claveActual">
+      <input id="clave-nueva" type="password" autocomplete="new-password" aria-label="Contrase&ntilde;a nueva" placeholder="Nueva (m&iacute;nimo 10)"
+             [ngModel]="claveNueva()" (ngModelChange)="claveNueva.set($event)" name="claveNueva">
+      <input id="clave-confirmar" type="password" autocomplete="new-password" aria-label="Confirmar contrase&ntilde;a nueva" placeholder="Confirmar nueva"
+             [ngModel]="claveConfirmar()" (ngModelChange)="claveConfirmar.set($event)" name="claveConfirmar">
+      <button type="button" class="btn" id="cambiar-clave" [disabled]="enviandoClave() || !claveActual() || !claveNueva() || !claveConfirmar()" (click)="cambiarClave()">
+        <span>Cambiar contrase&ntilde;a</span>
+      </button>
+    </div>
+  </div>
+</div>

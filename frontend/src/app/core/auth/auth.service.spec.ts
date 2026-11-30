@@ -24,6 +24,15 @@ describe('AuthService / SesionStore', () => {
   });
   afterEach(() => http.verify());
 
+  it('decodifica debeCambiarClave solo cuando el claim es verdadero', () => {
+    sesion.entrar(jwt({ sub: 'u1', role: 'Admin', debe_cambiar_clave: true }));
+    expect(sesion.usuario()?.debeCambiarClave).toBe(true);
+    expect(sesion.debeCambiarClave()).toBe(true);
+    sesion.entrar(jwt({ sub: 'u1', role: 'Admin', debe_cambiar_clave: false }));
+    expect(sesion.usuario()).toEqual({ sub: 'u1', institucionId: null, roles: ['Admin'] });
+    expect(sesion.debeCambiarClave()).toBe(false);
+  });
+
   it('Login_correcto_sin_mfa_guarda_token_y_navega', async () => {
     const token = jwt({ sub: 'u1', institucion_id: 'i9', role: ['Admin', 'RRHH'] });
     const p = auth.login('a@b.cr', 'x', 'IFAM');

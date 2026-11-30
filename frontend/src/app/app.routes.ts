@@ -1,9 +1,11 @@
 import { Routes } from '@angular/router';
 import { authGuard } from '@core/auth/auth.guard';
+import { cambioClaveGuard } from '@core/auth/cambio-clave.guard';
 import { adminInstitucionGuard, adminPlataformaGuard, permisoGuard } from '@core/auth/roles.guard';
 import { ShellComponent } from '@shared/layout/shell';
 import { LoginComponent } from '@features/auth/login';
 import { MfaComponent } from '@features/auth/mfa';
+import { CambiarClaveComponent } from '@features/auth/cambiar-clave';
 import { PersonasListaComponent } from '@features/personas/personas-lista';
 import { PersonaFormComponent } from '@features/personas/persona-form';
 import { ExpedienteComponent } from '@features/expediente/expediente';
@@ -18,9 +20,10 @@ import { PortalComponent } from '@features/portal/portal';
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'mfa', component: MfaComponent },
+  { path: 'cambiar-clave', component: CambiarClaveComponent },
   // Rutas protegidas bajo el cascaron; los modulos siguientes cuelgan de aqui.
   {
-    path: '', component: ShellComponent, canActivate: [authGuard],
+    path: '', component: ShellComponent, canActivate: [authGuard, cambioClaveGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'inicio' },
       { path: 'inicio', component: DashboardComponent },

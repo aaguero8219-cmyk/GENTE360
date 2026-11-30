@@ -9,6 +9,8 @@ export interface UsuarioSesion {
   roles: string[];
   /** Permisos opcionales del claim "permisos" (la API sigue siendo la autoridad). */
   permisos?: string[];
+  /** La cuenta debe cambiar su clave (claim debe_cambiar_clave); ausente si no aplica. */
+  debeCambiarClave?: boolean;
 }
 
 function leerToken(): string | null {
@@ -30,6 +32,8 @@ function decodificar(token: string): UsuarioSesion | null {
     const per = p['permisos'];
     const usuario: UsuarioSesion = { sub: p['sub'], institucionId: inst ? String(inst) : null, roles };
     if (Array.isArray(per)) usuario.permisos = per.map(String);
+    const dcc = p['debe_cambiar_clave'];
+    if (dcc === true || dcc === 'true') usuario.debeCambiarClave = true;
     return usuario;
   } catch {
     return null;
@@ -54,6 +58,8 @@ export class SesionStore {
     const t = this.token();
     return t ? decodificar(t) : null;
   });
+
+  readonly debeCambiarClave = computed(() => this.usuario()?.debeCambiarClave ?? false);
 
   /** Reto MFA vigente entre /login y /mfa (solo en memoria). */
   readonly retoPendiente = signal<string | null>(null);
