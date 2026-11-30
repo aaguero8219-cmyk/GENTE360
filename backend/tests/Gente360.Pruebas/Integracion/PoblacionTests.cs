@@ -198,4 +198,39 @@ public class PoblacionTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/personas/{m.PJefe}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/personas/{m.PJefe}/expediente")).StatusCode);
     }
+
+    [Fact]
+    public async Task Revisor_acotado_solo_transiciona_atestados_de_su_poblacion()
+    {
+        var (d, m) = await Armar("pob-rev");
+        async Task<long> Atestado(long persona)
+        {
+            await using var db = d.Admin();
+            var x = new Gente360.Dominio.Expediente.Atestados.Capacitacion
+            {
+                InstitucionId = m.Inst, PersonaId = persona, Nombre = "Curso", Modalidad = Gente360.Dominio.Expediente.Atestados.ModalidadCapacitacion.Asistencia,
+                Horas = 4, FechaInicio = new DateOnly(2024, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            db.Capacitaciones.Add(x);
+            await db.SaveChangesAsync();
+            return x.Id;
+        }
+        var dentro = await Atestado(m.PHijo);
+        var fuera = await Atestado(m.PAjena);
+        var rev = d.Cliente(await d.UsuarioPoblacion(m.Inst, "rev@pob-rev.test", m.PJefe, ("atestados", "verificar")), m.Inst);
+        var admin = d.Cliente(await d.Usuario(m.Inst, "adm@pob-rev.test", admin: true), m.Inst);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{m.PAjena}/atestados/capacitaciones/{fuera}/verificar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{m.PAjena}/atestados/capacitaciones/{fuera}/tomar", null)).StatusCode);
+        // id de atestado ajeno bajo una persona dentro de alcance: tambien 404
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{fuera}/verificar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{dentro}/verificar", null)).StatusCode);
+        // el alcance total (admin) si llega a la persona ajena
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/personas/{m.PAjena}/atestados/capacitaciones/{fuera}/verificar", null)).StatusCode);
+
+        // otra institucion: 404
+        var otra = await d.Institucion("pob-rev-b");
+        var ajeno = d.Cliente(await d.Usuario(otra, "gh@pob-rev-b.test", permisos: [("atestados", "verificar")]), otra);
+        Assert.Equal(HttpStatusCode.NotFound, (await ajeno.PostAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{dentro}/verificar", null)).StatusCode);
+    }
 }

@@ -113,17 +113,20 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     }
 
     [Fact]
-    public async Task No_existe_endpoint_de_verificacion_en_inc1()
+    public async Task El_alta_no_acepta_estado_y_verificar_exige_permiso_de_verificador()
     {
-        var (_, _, c, p) = await NombramientosTests.Entorno(pg, "ate-ver");
+        var (datos, inst, c, p) = await NombramientosTests.Entorno(pg, "ate-ver");
         var r = await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap());
         var id = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
 
-        // "verificar" no es un tipo valido: 404 para un usuario autorizado (la ruta de verificacion no existe)
+        // "verificar" sigue sin ser un tipo valido de alta
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{p}/atestados/verificar", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{p}/atestados/desconocido", new { })).StatusCode);
+        // la ruta de verificacion existe pero exige atestados.verificar (el creador solo tiene personas.editar)
         var v = await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones/{id}/verificar", new { });
-        Assert.True(v.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, $"verificar -> {v.StatusCode}");
+        Assert.Equal(HttpStatusCode.Forbidden, v.StatusCode);
+        var ver = datos.Cliente(await datos.Usuario(inst, "ver@ate-ver.test", permisos: [("personas", "ver")]), inst);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ver.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones/{id}/tomar", new { })).StatusCode);
 
         // un cuerpo con estadoVerificacion se ignora: el atestado queda Pendiente
         var intento = await c.PostAsJsonAsync($"/personas/{p}/atestados/idiomas", new { nombre = "Franc\u00e9s", nivel = "A1", estadoVerificacion = "Verificado" });
@@ -216,5 +219,104 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
 
         Assert.Equal(1, await Contar(instA));
         Assert.Equal(0, await Contar(instB));
+    }
+
+    private async Task<(DatosTenant Datos, long Inst, HttpClient Creador, HttpClient Revisor, long Persona, long Id)> EntornoRevision(string codigo)
+    {
+        var (datos, inst, c, p) = await NombramientosTests.Entorno(pg, codigo);
+        var r = await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap());
+        var id = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        var rev = datos.Cliente(await datos.Usuario(inst, $"rev@{codigo}.test", permisos: [("atestados", "verificar"), ("personas", "ver.todas")]), inst);
+        return (datos, inst, c, rev, p, id);
+    }
+
+    private static string Url(long p, long id, string accion) => $"/personas/{p}/atestados/capacitaciones/{id}/{accion}";
+
+    private static async Task<(string Estado, string? Obs)> Estado(DatosTenant datos, long id)
+    {
+        await using var db = datos.Admin();
+        var x = await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id);
+        return (x.EstadoVerificacion.ToString(), x.Observacion);
+    }
+
+    [Fact]
+    public async Task Tomar_pone_en_revision_y_registra_revisor()
+    {
+        var (datos, _, _, rev, p, id) = await EntornoRevision("ate-tom");
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync(Url(p, id, "tomar"), null)).StatusCode);
+        await using var db = datos.Admin();
+        var x = await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id);
+        Assert.Equal(Gente360.Dominio.Expediente.Atestados.EstadoVerificacion.EnRevision, x.EstadoVerificacion);
+        Assert.NotNull(x.EnRevisionPor);
+        Assert.True(await db.Bitacora.AnyAsync(b => b.Accion == "atestado_tomado" && b.EntidadId == id.ToString()));
+        // re-tomar esta permitido
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync(Url(p, id, "tomar"), null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Verificar_marca_verificado_con_auditoria()
+    {
+        var (datos, _, _, rev, p, id) = await EntornoRevision("ate-vfy");
+        await rev.PostAsync(Url(p, id, "tomar"), null);
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        await using var db = datos.Admin();
+        var x = await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id);
+        Assert.Equal(Gente360.Dominio.Expediente.Atestados.EstadoVerificacion.Verificado, x.EstadoVerificacion);
+        Assert.NotNull(x.VerificadoPor);
+        Assert.NotNull(x.FechaVerificacion);
+        Assert.Null(x.EnRevisionPor);
+        Assert.True(await db.Bitacora.AnyAsync(b => b.Accion == "atestado_verificado" && b.EntidadId == id.ToString()));
+        // ya verificado: transicion ilegal
+        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsync(Url(p, id, "tomar"), null)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("rechazar", "Rechazado")]
+    [InlineData("subsanacion", "RequiereSubsanacion")]
+    public async Task Rechazar_y_subsanar_guardan_motivo_y_exigen_motivo(string accion, string esperado)
+    {
+        var (datos, _, _, rev, p, id) = await EntornoRevision("ate-" + accion[..4]);
+        Assert.Equal(HttpStatusCode.BadRequest, (await rev.PostAsJsonAsync(Url(p, id, accion), new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await rev.PostAsJsonAsync(Url(p, id, accion), new { motivo = "   " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await rev.PostAsJsonAsync(Url(p, id, accion), new { motivo = new string('x', 1001) })).StatusCode);
+        Assert.Equal("Pendiente", (await Estado(datos, id)).Estado);
+
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsJsonAsync(Url(p, id, accion), new { motivo = "Documento ilegible" })).StatusCode);
+        var (estado, obs) = await Estado(datos, id);
+        Assert.Equal(esperado, estado);
+        Assert.Equal("Documento ilegible", obs);
+        // transicion ilegal desde un estado ya resuelto
+        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsJsonAsync(Url(p, id, accion), new { motivo = "otra" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Separacion_de_deberes_impide_revisar_lo_que_uno_creo()
+    {
+        var (datos, inst, _, p) = await NombramientosTests.Entorno(pg, "ate-sod");
+        // el creador ademas tiene el permiso de verificador
+        var dual = datos.Cliente(await datos.Usuario(inst, "dual@ate-sod.test", permisos: [("personas", "ver"), ("personas", "editar"), ("atestados", "verificar"), ("personas", "ver.todas")]), inst);
+        var id = (await (await dual.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+
+        Assert.Equal(HttpStatusCode.Conflict, (await dual.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await dual.PostAsJsonAsync(Url(p, id, "rechazar"), new { motivo = "m" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await dual.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "m" })).StatusCode);
+        Assert.Equal("Pendiente", (await Estado(datos, id)).Estado);
+
+        // otro verificador si puede
+        var otro = datos.Cliente(await datos.Usuario(inst, "otro@ate-sod.test", permisos: [("atestados", "verificar"), ("personas", "ver.todas")]), inst);
+        Assert.Equal(HttpStatusCode.OK, (await otro.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Revision_aisla_instituciones_y_valida_ruta()
+    {
+        var (_, _, _, rev, p, id) = await EntornoRevision("ate-rv1");
+        var (_, _, _, rev2, _, _) = await EntornoRevision("ate-rv2");
+        Assert.Equal(HttpStatusCode.NotFound, (await rev2.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync(Url(p, id + 9999, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{p + 9999}/atestados/capacitaciones/{id}/verificar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{p}/atestados/otros/{id}/verificar", null)).StatusCode);
     }
 }

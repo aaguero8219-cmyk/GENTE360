@@ -146,6 +146,67 @@ public static class AtestadosEndpoints
                     return Results.NotFound();
             }
         });
+
+        g.MapPost("/{tipo}/{aid:long}/tomar", (long id, string tipo, long aid, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
+            Transicion(id, tipo, aid, "atestado_tomado", conSeparacion: false, null, http, ctx, repo, personas, usuario, ct,
+                (a, actor, _) => { a.EstadoVerificacion = EstadoVerificacion.EnRevision; a.EnRevisionPor = actor.Id; }));
+
+        g.MapPost("/{tipo}/{aid:long}/verificar", (long id, string tipo, long aid, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
+            Transicion(id, tipo, aid, "atestado_verificado", conSeparacion: true, null, http, ctx, repo, personas, usuario, ct,
+                (a, actor, _) =>
+                {
+                    a.EstadoVerificacion = EstadoVerificacion.Verificado; a.VerificadoPor = actor.Id;
+                    a.FechaVerificacion = DateTimeOffset.UtcNow; a.EnRevisionPor = null;
+                }));
+
+        g.MapPost("/{tipo}/{aid:long}/rechazar", (long id, string tipo, long aid, MotivoRevision? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
+            Transicion(id, tipo, aid, "atestado_rechazado", conSeparacion: true, cuerpo?.Motivo, http, ctx, repo, personas, usuario, ct,
+                (a, _, motivo) => { a.EstadoVerificacion = EstadoVerificacion.Rechazado; a.Observacion = motivo; a.EnRevisionPor = null; },
+                motivoObligatorio: true));
+
+        g.MapPost("/{tipo}/{aid:long}/subsanacion", (long id, string tipo, long aid, MotivoRevision? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
+            Transicion(id, tipo, aid, "atestado_subsanacion", conSeparacion: true, cuerpo?.Motivo, http, ctx, repo, personas, usuario, ct,
+                (a, _, motivo) => { a.EstadoVerificacion = EstadoVerificacion.RequiereSubsanacion; a.Observacion = motivo; a.EnRevisionPor = null; },
+                motivoObligatorio: true));
+    }
+
+    public sealed record MotivoRevision(string? Motivo);
+
+    private static async Task<IResult> Transicion(long id, string tipo, long aid, string accion, bool conSeparacion, string? motivo,
+        HttpContext http, ContextoInstitucionPeticion ctx, IAtestadoRepositorio repo, IPersonaRepositorio personas,
+        IContextoUsuario usuario, CancellationToken ct, Action<Atestado, Usuario, string?> mutar, bool motivoObligatorio = false)
+    {
+        if (await ActorVerificador(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var inst = ctx.InstitucionId!.Value;
+        if (await repo.ObtenerAsync(inst, tipo, aid, ct) is not { } atestado || atestado.PersonaId != id) return Results.NotFound();
+        if (await personas.ObtenerAsync(inst, atestado.PersonaId, ct) is not { } persona
+            || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
+        if (conSeparacion && atestado.CreadoPor == actor.Id)
+            return Results.Conflict(new { error = "Separacion de deberes: quien registro el atestado no puede revisarlo." });
+        if (atestado.EstadoVerificacion is not (EstadoVerificacion.Pendiente or EstadoVerificacion.EnRevision))
+            return Results.Conflict(new { error = $"Transicion no permitida desde el estado {atestado.EstadoVerificacion}." });
+        string? m = null;
+        if (motivoObligatorio)
+        {
+            m = motivo?.Trim();
+            if (string.IsNullOrEmpty(m) || m.Length > 1000) return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
+        }
+        mutar(atestado, actor, m);
+        await repo.ActualizarAsync(atestado, accion, usuario.UsuarioId,
+            $"{{\"personaId\":{atestado.PersonaId},\"estado\":\"{atestado.EstadoVerificacion}\"}}", ct);
+        return Results.Ok(new { atestado.Id, atestado.PersonaId, estadoVerificacion = atestado.EstadoVerificacion.ToString(), observacion = atestado.Observacion });
+    }
+
+    private static async Task<Usuario?> ActorVerificador(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is null) return null;
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        return actor is { InstitucionId: not null }
+            && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "atestados", "verificar") ? actor : null;
     }
 
     private static async Task<IResult> Guardar<T>(IAtestadoRepositorio repo, long inst, IContextoUsuario usuario, T x,

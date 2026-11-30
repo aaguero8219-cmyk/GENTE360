@@ -38,6 +38,34 @@ public sealed class AtestadoRepositorio(Gente360DbContext db) : IAtestadoReposit
         return ResultadoAtestado.Creado;
     }
 
+    public async Task<Atestado?> ObtenerAsync(long institucionId, string tipo, long id, CancellationToken ct = default) => tipo.ToLowerInvariant() switch
+    {
+        "grados" => await db.GradosAcademicos.FirstOrDefaultAsync(x => x.InstitucionId == institucionId && x.Id == id, ct),
+        "certificaciones" => await db.Certificaciones.FirstOrDefaultAsync(x => x.InstitucionId == institucionId && x.Id == id, ct),
+        "capacitaciones" => await db.Capacitaciones.FirstOrDefaultAsync(x => x.InstitucionId == institucionId && x.Id == id, ct),
+        "experiencias" => await db.ExperienciasLaborales.FirstOrDefaultAsync(x => x.InstitucionId == institucionId && x.Id == id, ct),
+        "idiomas" => await db.Idiomas.FirstOrDefaultAsync(x => x.InstitucionId == institucionId && x.Id == id, ct),
+        _ => null,
+    };
+
+    public async Task ActualizarAsync(Atestado atestado, string accion, long? usuarioId, string? valorNuevo, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.SaveChangesAsync(ct);
+        db.Bitacora.Add(new Bitacora
+        {
+            InstitucionId = atestado.InstitucionId,
+            UsuarioId = usuarioId,
+            Accion = accion,
+            Entidad = atestado.GetType().Name.ToLowerInvariant(),
+            EntidadId = atestado.Id.ToString(CultureInfo.InvariantCulture),
+            ValorNuevo = valorNuevo,
+            Fecha = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
     public async Task<AtestadosPersona> ListarAsync(long institucionId, long personaId, CancellationToken ct = default) => new(
         await db.GradosAcademicos.AsNoTracking().Where(x => x.InstitucionId == institucionId && x.PersonaId == personaId).OrderBy(x => x.Id).ToListAsync(ct),
         await db.Certificaciones.AsNoTracking().Where(x => x.InstitucionId == institucionId && x.PersonaId == personaId).OrderBy(x => x.Id).ToListAsync(ct),
