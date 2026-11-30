@@ -69,7 +69,7 @@ public static class IncapacidadesConfigEndpoints
         });
     }
 
-    private static TipoDto Dto(TipoIncapacidad t) => new(t.Id, t.Nombre, t.Codigo, t.Emisora.ToString(),
+    public static TipoDto Dto(TipoIncapacidad t) => new(t.Id, t.Nombre, t.Codigo, t.Emisora.ToString(),
         t.PorcentajeSubsidio, t.DiasComplemento, t.CuentaAntiguedad, t.Activo);
 
     private static IResult Invalido(string campo, string mensaje) =>

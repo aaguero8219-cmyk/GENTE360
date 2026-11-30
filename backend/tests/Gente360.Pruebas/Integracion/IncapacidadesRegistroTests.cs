@@ -202,4 +202,22 @@ public class IncapacidadesRegistroTests(PostgresFixture pg) : IClassFixture<Post
         var c = d.Cliente(await d.UsuarioPoblacion(inst, "x@ir-i.test", null), inst);
         Assert.Equal(HttpStatusCode.Conflict, (await c.GetAsync("/me/incapacidades")).StatusCode);
     }
+
+    private record TipoDtoP(long Id, string Codigo, bool Activo);
+
+    [Fact]
+    public async Task Tipos_activos_los_ve_quien_solo_registra_y_sin_permiso_es_403()
+    {
+        var (d, inst, _, c) = await Entorno("ir-tp");
+        var act = await Tipo(d, inst, "ACT", cuenta: true);
+        var ina = await Tipo(d, inst, "INA", cuenta: true, activo: false);
+        var r = await c.GetAsync("/incapacidades/tipos?soloActivos=true");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var lista = (await r.Content.ReadFromJsonAsync<List<TipoDtoP>>())!;
+        Assert.Contains(lista, x => x.Id == act);
+        Assert.DoesNotContain(lista, x => x.Id == ina);
+        Assert.All(lista, x => Assert.True(x.Activo));
+        var sinPermiso = d.Cliente(await d.UsuarioPoblacion(inst, "np@ir-tp.test", null, ("personas", "ver.todas")), inst);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sinPermiso.GetAsync("/incapacidades/tipos?soloActivos=true")).StatusCode);
+    }
 }

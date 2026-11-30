@@ -5,6 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { PermisosSolicitudesApi, SaldoTipoPermiso, SolicitudPermiso } from '@core/api/permisos.api';
+import { AltaIncapacidad, Incapacidad, IncapacidadesRegistroApi, TipoIncapacidad } from '@core/api/incapacidades.api';
 import { construirAlta, puedeCancelarPermiso, textoCantidad, textoPeriodo } from '@features/permisos/alta-permiso';
 import { AtestadosApi } from '@core/api/atestados.api';
 import { mensajeAccion } from '@core/api/errores-api';
@@ -19,7 +20,7 @@ import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { NombramientoFormComponent } from './nombramiento-form';
 
-type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo' | 'vacaciones' | 'permisos';
+type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo' | 'vacaciones' | 'permisos' | 'incapacidades';
 type Panel = '' | 'atestado' | 'nombramiento' | 'cese' | 'documento';
 
 const AVISOS: Record<Exclude<Panel, ''>, string> = {
@@ -70,6 +71,8 @@ const ESTADOS_VACACIONES: Record<string, { texto: string; clase: string }> = {
   Aprobada: { texto: 'Aprobada', clase: 'b-ok' },
   Rechazada: { texto: 'Rechazada', clase: 'b-er' },
   Cancelada: { texto: 'Cancelada', clase: 'b-gris' },
+  Registrada: { texto: 'Registrada', clase: 'b-ok' },
+  Anulada: { texto: 'Anulada', clase: 'b-gris' },
 };
 
 const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
@@ -88,6 +91,7 @@ export class ExpedienteComponent implements OnInit {
   private readonly vacApi = inject(VacacionesApi);
   private readonly vacConfig = inject(VacacionesConfigApi);
   private readonly permApi = inject(PermisosSolicitudesApi);
+  private readonly incApi = inject(IncapacidadesRegistroApi);
   protected readonly auth = inject(Autorizacion);
   private readonly shell = inject(ShellService);
   private readonly ruta = inject(ActivatedRoute);
@@ -101,6 +105,7 @@ export class ExpedienteComponent implements OnInit {
     { id: 'documentos', texto: 'Documentos' },
     { id: 'vacaciones', texto: 'Vacaciones' },
     { id: 'permisos', texto: 'Permisos' },
+    { id: 'incapacidades', texto: 'Incapacidades' },
     { id: 'tiempo', texto: 'L\u00ednea de tiempo' },
   ];
 
@@ -141,6 +146,21 @@ export class ExpedienteComponent implements OnInit {
   protected readonly cantidadPerm = textoCantidad;
   protected readonly periodoPerm = textoPeriodo;
   protected readonly puedeCancelarPerm = (s: SolicitudPermiso) => puedeCancelarPermiso(s.estado);
+
+  protected readonly incapacidades = signal<Carga<{ tipos: TipoIncapacidad[]; lista: Incapacidad[] }>>(vacio());
+  protected readonly iTipo = signal('');
+  protected readonly iDesde = signal('');
+  protected readonly iHasta = signal('');
+  protected readonly iBoleta = signal('');
+  protected readonly iDiagnostico = signal('');
+  protected readonly iEsProrroga = signal(false);
+  protected readonly iOrigen = signal('');
+  protected readonly iEnviando = signal(false);
+  protected readonly iError = signal('');
+  protected readonly iAviso = signal('');
+  protected readonly iAnulando = signal<number | null>(null);
+  /** Una clave por incapacidad: el formulario de motivo se recrea limpio al cambiar de fila. */
+  protected readonly claveAnulacion = computed(() => { const id = this.iAnulando(); return id === null ? [] : ['inc' + id]; });
 
   protected readonly accion = signal<AccionFila | null>(null);
   protected readonly enviandoAccion = signal(false);
@@ -202,6 +222,17 @@ export class ExpedienteComponent implements OnInit {
     this.pTipo.set('');
     this.pError.set('');
     this.pAviso.set('');
+    this.incapacidades.set(vacio());
+    this.iTipo.set('');
+    this.iDesde.set('');
+    this.iHasta.set('');
+    this.iBoleta.set('');
+    this.iDiagnostico.set('');
+    this.iEsProrroga.set(false);
+    this.iOrigen.set('');
+    this.iError.set('');
+    this.iAviso.set('');
+    this.iAnulando.set(null);
     void this.cargarResumen();
   }
 
@@ -341,6 +372,7 @@ export class ExpedienteComponent implements OnInit {
       case 'documentos': return this.cargar(this.documentos, () => this.api.documentos(this.personaId), forzar);
       case 'vacaciones': return this.cargarVacaciones(forzar);
       case 'permisos': return this.cargar(this.permisos, () => this.pedirPermisos(this.personaId), forzar);
+      case 'incapacidades': return this.cargar(this.incapacidades, () => this.pedirIncapacidades(this.personaId), forzar);
       case 'tiempo': return this.cargar(this.tiempo, () => this.api.lineaTiempo(this.personaId), forzar);
       default: return Promise.resolve();
     }
@@ -364,6 +396,70 @@ export class ExpedienteComponent implements OnInit {
   private async pedirPermisos(id: number): Promise<{ saldos: SaldoTipoPermiso[]; solicitudes: SolicitudPermiso[] }> {
     const [saldos, solicitudes] = await Promise.all([this.permApi.saldosPersona(id), this.permApi.solicitudesPersona(id)]);
     return { saldos, solicitudes };
+  }
+
+  private async pedirIncapacidades(id: number): Promise<{ tipos: TipoIncapacidad[]; lista: Incapacidad[] }> {
+    const [tipos, lista] = await Promise.all([this.incApi.tiposActivos(), this.incApi.listarPersona(id)]);
+    return { tipos, lista };
+  }
+
+  protected nombreTipoInc(id: number): string {
+    return this.incapacidades().datos?.tipos.find(t => t.id === id)?.nombre ?? '#' + id;
+  }
+
+  protected emisoraInc(id: number): string {
+    return this.incapacidades().datos?.tipos.find(t => t.id === id)?.emisora ?? '\u2014';
+  }
+
+  /** Posibles origenes de una prorroga: las incapacidades registradas (no anuladas) de la persona. */
+  protected origenesInc(): Incapacidad[] {
+    return (this.incapacidades().datos?.lista ?? []).filter(i => i.estado === 'Registrada');
+  }
+
+  protected async registrarIncapacidad(): Promise<void> {
+    const falla = (m: string) => { this.iError.set(m); this.iAviso.set(''); };
+    if (!this.iTipo()) return falla('Seleccione el tipo de incapacidad.');
+    if (!this.iDesde() || !this.iHasta()) return falla('Indique la fecha de inicio y la fecha de fin.');
+    if (this.iHasta() < this.iDesde()) return falla('La fecha de fin no puede ser anterior a la de inicio.');
+    if (!this.iBoleta().trim()) return falla('La boleta es obligatoria.');
+    if (this.iEsProrroga() && !this.iOrigen()) return falla('Seleccione la incapacidad de origen de la pr\u00f3rroga.');
+    const alta: AltaIncapacidad = {
+      tipoIncapacidadId: Number(this.iTipo()), fechaInicio: this.iDesde(), fechaFin: this.iHasta(), boleta: this.iBoleta().trim(),
+    };
+    if (this.iDiagnostico().trim()) alta.diagnostico = this.iDiagnostico().trim();
+    if (this.iEsProrroga()) alta.incapacidadOrigenId = Number(this.iOrigen());
+    await this.correrInc(async () => {
+      await this.incApi.registrar(this.personaId, alta);
+      for (const s of [this.iTipo, this.iDesde, this.iHasta, this.iBoleta, this.iDiagnostico, this.iOrigen]) s.set('');
+      this.iEsProrroga.set(false);
+    }, 'Incapacidad registrada.', 'registrar la incapacidad');
+  }
+
+  protected anularIncapacidad(i: Incapacidad, motivo: string): Promise<void> {
+    return this.correrInc(async () => { await this.incApi.anular(this.personaId, i.id, motivo); this.iAnulando.set(null); }, 'Incapacidad anulada.', 'anular la incapacidad');
+  }
+
+  protected abrirAnulacion(i: Incapacidad): void {
+    this.iError.set('');
+    this.iAnulando.set(this.iAnulando() === i.id ? null : i.id);
+  }
+
+  /** Corre una accion de incapacidades y refresca la pestana; el error queda visible. */
+  private async correrInc(accion: () => Promise<void>, aviso: string, que: string): Promise<void> {
+    if (this.iEnviando()) return;
+    this.iEnviando.set(true);
+    this.iError.set('');
+    this.iAviso.set('');
+    try {
+      await accion();
+    } catch (e) {
+      this.iError.set(mensajeAccion(e, que));
+      this.iEnviando.set(false);
+      return;
+    }
+    this.iEnviando.set(false);
+    this.iAviso.set(aviso);
+    await this.cargar(this.incapacidades, () => this.pedirIncapacidades(this.personaId), true);
   }
 
   protected nombreTipoPerm(id: number): string {

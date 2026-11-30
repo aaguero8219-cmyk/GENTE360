@@ -1,0 +1,35 @@
+<div class="ph">
+  <div>
+    <h1>Mis incapacidades</h1>
+    <div class="sub">Consulta de sus incapacidades registradas por Gestión Humana</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no está ligado a un funcionario, por lo que no tiene incapacidades que consultar. Consulte con Gestión Humana.</div>
+} @else if (cargando()) {
+  <p>Cargando&hellip;</p>
+} @else {
+  <div class="card">
+    <table class="tbl">
+      <thead><tr><th>Desde</th><th>Hasta</th><th>Días</th><th>Boleta</th><th>Estado</th></tr></thead>
+      <tbody>
+        @for (i of incapacidades(); track i.id) {
+          <tr>
+            <td>{{ fecha(i.fechaInicio) }}</td>
+            <td>{{ fecha(i.fechaFin) }}</td>
+            <td>{{ i.dias }}</td>
+            <td>{{ i.boleta }}</td>
+            <td>{{ i.estado }}@if (i.motivoAnulacion) { <div class="muted">{{ i.motivoAnulacion }}</div> }</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">No tiene incapacidades registradas.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

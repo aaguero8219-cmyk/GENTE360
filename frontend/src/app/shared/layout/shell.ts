@@ -48,6 +48,7 @@ export class ShellComponent {
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
       { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
       { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
+      { t: 'Mis incapacidades', i: 'vac', ruta: '/mis-incapacidades' },
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
     { g: 'Administraci\u00f3n', items: [

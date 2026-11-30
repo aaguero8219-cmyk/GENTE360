@@ -32,6 +32,10 @@ public static class IncapacidadesEndpoints
 
     public static void MapIncapacidades(this IEndpointRouteBuilder app)
     {
+        // Tipos activos para el formulario de registro: el GET de configuracion exige configurar, esto solo registrar.
+        app.MapGroup("/incapacidades/tipos").RequireAuthorization().RequierePermiso(Recurso, Accion).MapGet("", async (bool? soloActivos, ContextoInstitucionPeticion ctx, ITipoIncapacidadRepositorio tipos, CancellationToken ct) =>
+            Results.Ok((await tipos.ListarAsync(ctx.InstitucionId!.Value, soloActivos ?? true, ct)).Select(IncapacidadesConfigEndpoints.Dto)));
+
         var g = app.MapGroup("/personas/{id:long}/incapacidades").RequireAuthorization().RequierePermiso(Recurso, Accion);
 
         g.MapGet("", async (long id, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas,

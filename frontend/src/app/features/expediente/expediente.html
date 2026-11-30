@@ -397,6 +397,94 @@
         </div>
       }
     }
+    @case ('incapacidades') {
+      @if (iAviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ iAviso() }}</div> }
+      @if (iError() && !iAnulando()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ iError() }}</div> }
+      @if (incapacidades().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
+      @else if (incapacidades().error) {
+        <div class="nota n-er" role="alert">{{ incapacidades().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+      } @else if (incapacidades().datos; as d) {
+        @if (auth.tienePermiso('incapacidades.registrar')) {
+          <form id="form-incapacidades" class="card card-pad" style="margin-bottom:16px" (submit)="$event.preventDefault(); registrarIncapacidad()" novalidate>
+            <div class="campo">
+              <label for="inc-tipo">Tipo de incapacidad</label>
+              <select id="inc-tipo" class="inp" name="incTipo" [ngModel]="iTipo()" (ngModelChange)="iTipo.set($event)">
+                <option value="">Seleccione…</option>
+                @for (t of d.tipos; track t.id) { <option [value]="'' + t.id">{{ t.nombre }} ({{ t.emisora }})</option> }
+              </select>
+            </div>
+            <div class="campo">
+              <label for="inc-desde">Desde</label>
+              <input id="inc-desde" class="inp" type="date" name="incDesde" [ngModel]="iDesde()" (ngModelChange)="iDesde.set($event)">
+            </div>
+            <div class="campo">
+              <label for="inc-hasta">Hasta</label>
+              <input id="inc-hasta" class="inp" type="date" name="incHasta" [ngModel]="iHasta()" (ngModelChange)="iHasta.set($event)">
+            </div>
+            <div class="campo">
+              <label for="inc-boleta">Boleta</label>
+              <input id="inc-boleta" class="inp" type="text" name="incBoleta" maxlength="60" [ngModel]="iBoleta()" (ngModelChange)="iBoleta.set($event)">
+            </div>
+            <div class="campo">
+              <label for="inc-diag">Diagnóstico (opcional)</label>
+              <textarea id="inc-diag" class="inp" rows="2" name="incDiag" [ngModel]="iDiagnostico()" (ngModelChange)="iDiagnostico.set($event)"></textarea>
+            </div>
+            <div class="campo">
+              <label><input id="inc-prorroga" type="checkbox" name="incProrroga" [ngModel]="iEsProrroga()" (ngModelChange)="iEsProrroga.set($event)"> Es prórroga de otra incapacidad</label>
+            </div>
+            @if (iEsProrroga()) {
+              <div class="campo">
+                <label for="inc-origen">Incapacidad de origen</label>
+                <select id="inc-origen" class="inp" name="incOrigen" [ngModel]="iOrigen()" (ngModelChange)="iOrigen.set($event)">
+                  <option value="">Seleccione…</option>
+                  @for (o of origenesInc(); track o.id) { <option [value]="'' + o.id">{{ o.boleta }} · {{ fecha(o.fechaInicio) }} - {{ fecha(o.fechaFin) }}</option> }
+                </select>
+              </div>
+            }
+            <button type="submit" class="btn btn-mini" name="registrar-incapacidad" [disabled]="iEnviando()">Registrar incapacidad</button>
+          </form>
+        }
+
+        <div class="card">
+          <div class="card-h"><h3>Incapacidades</h3></div>
+          <table class="tbl">
+            <thead><tr><th>Tipo</th><th>Emisora</th><th>Desde</th><th>Hasta</th><th>Días</th><th>Boleta</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              @for (i of d.lista; track i.id) {
+                <tr>
+                  <td>{{ nombreTipoInc(i.tipoIncapacidadId) }}</td>
+                  <td>{{ emisoraInc(i.tipoIncapacidadId) }}</td>
+                  <td>{{ fecha(i.fechaInicio) }}</td>
+                  <td>{{ fecha(i.fechaFin) }}</td>
+                  <td>{{ i.dias }}</td>
+                  <td>{{ i.boleta }}</td>
+                  <td><span class="badge" [class]="estadoVac(i.estado).clase">{{ estadoVac(i.estado).texto }}</span>
+                    @if (i.motivoAnulacion) { <div class="muted">{{ i.motivoAnulacion }}</div> }</td>
+                  <td>
+                    @if (i.estado === 'Registrada' && auth.tienePermiso('incapacidades.registrar')) {
+                      <button type="button" class="btn btn-sec btn-mini" name="anular-incapacidad" [disabled]="iEnviando()" (click)="abrirAnulacion(i)">Anular</button>
+                    }
+                  </td>
+                </tr>
+                @if (iAnulando() === i.id) {
+                  <tr>
+                    <td colspan="8">
+                      @for (k of claveAnulacion(); track k) {
+                        <g360-motivo-form titulo="Anular incapacidad" etiquetaAccion="Anular incapacidad"
+                                          [enviando]="iEnviando()" [error]="iError()"
+                                          (confirmado)="anularIncapacidad(i, $event)" (cancelado)="iAnulando.set(null)" />
+                      }
+                    </td>
+                  </tr>
+                }
+              } @empty {
+                <tr><td colspan="8" class="muted">Sin incapacidades registradas.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
     @case ('tiempo') {
       @if (tiempo().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (tiempo().error) {
