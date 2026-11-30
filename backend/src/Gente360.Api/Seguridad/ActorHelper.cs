@@ -41,6 +41,17 @@ public static class ActorHelper
             return puede ? await next(ctx) : Results.StatusCode(StatusCodes.Status403Forbidden);
         });
 
+    /// <summary>Filtro de endpoint: exige permiso recurso.accion en TODOS los metodos (lectura incluida), dentro de una institucion.</summary>
+    public static RouteGroupBuilder RequierePermiso(this RouteGroupBuilder g, string recurso, string accion) =>
+        g.AddEndpointFilter(async (ctx, next) =>
+        {
+            var http = ctx.HttpContext;
+            var actor = await CargarAsync(http, http.RequestAborted);
+            var puede = actor is { InstitucionId: not null }
+                && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, recurso, accion);
+            return puede ? await next(ctx) : Results.StatusCode(StatusCodes.Status403Forbidden);
+        });
+
     /// <summary>Filtro de endpoint: solo administradores de institucion (lectura y escritura).</summary>
     public static RouteGroupBuilder RequiereAdminInstitucion(this RouteGroupBuilder g) =>
         g.AddEndpointFilter(async (ctx, next) =>

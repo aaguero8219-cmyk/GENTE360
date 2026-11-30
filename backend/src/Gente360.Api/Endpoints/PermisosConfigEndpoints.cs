@@ -8,7 +8,7 @@ using Npgsql;
 namespace Gente360.Api.Endpoints;
 
 /// <summary>
-/// Configuracion de tipos de permiso/licencia. Lectura: cualquier autenticado; escritura: permiso permisos.configurar.
+/// Configuracion de tipos de permiso/licencia. Lectura y escritura exigen el permiso permisos.configurar.
 /// </summary>
 public static class PermisosConfigEndpoints
 {
@@ -22,7 +22,7 @@ public static class PermisosConfigEndpoints
 
     public static void MapPermisosConfig(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/permisos/config/tipos").RequireAuthorization().RequierePermisoEscritura(Recurso, Accion);
+        var g = app.MapGroup("/permisos/config/tipos").RequireAuthorization().RequierePermiso(Recurso, Accion);
 
         g.MapGet("/", async (bool? soloActivos, ContextoInstitucionPeticion ctx, ITipoPermisoRepositorio repo, CancellationToken ct) =>
             Results.Ok((await repo.ListarAsync(ctx.InstitucionId!.Value, soloActivos ?? false, ct)).Select(Dto)));

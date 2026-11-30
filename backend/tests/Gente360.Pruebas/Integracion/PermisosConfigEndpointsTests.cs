@@ -105,6 +105,13 @@ public class PermisosConfigEndpointsTests(PostgresFixture pg) : IClassFixture<Po
     }
 
     [Fact]
+    public async Task Sin_permiso_GET_da_403()
+    {
+        var (_, _, c) = await Entorno("pc-403g", permiso: false);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync(Ruta)).StatusCode);
+    }
+
+    [Fact]
     public async Task Put_de_tipo_de_otra_institucion_da_404()
     {
         var (_, _, ca) = await Entorno("pc-xa");
