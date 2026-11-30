@@ -23,6 +23,7 @@ public sealed class JwtEmisor(IOptions<JwtOpciones> opciones)
             // Solo para la UI (el servidor autoriza por su cuenta); admin = ["*"] para no inflar el token.
             ["permisos"] = PermisosEfectivos.De(usuario),
         };
+        if (usuario.DebeCambiarClave) claims["debe_cambiar_clave"] = true;
         if (usuario.InstitucionId is { } inst)
             claims["institucion_id"] = inst.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Crear(claims, _o.Audiencia, _o.MinutosVigencia);

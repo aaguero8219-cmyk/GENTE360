@@ -1135,6 +1135,12 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<bool>("Activo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("activo");
+
                     b.Property<bool>("EsAdmin")
                         .HasColumnType("boolean")
                         .HasColumnName("es_admin");
@@ -1204,6 +1210,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("correo");
+
+                    b.Property<bool>("DebeCambiarClave")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("debe_cambiar_clave");
 
                     b.Property<long?>("InstitucionId")
                         .HasColumnType("bigint")

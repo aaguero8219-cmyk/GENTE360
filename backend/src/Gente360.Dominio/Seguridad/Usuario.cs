@@ -19,6 +19,8 @@ public class Usuario
     /// <summary>Persona (expediente) a la que esta ligada la cuenta; null = sin ligar. Determina su alcance por poblacion (RF-SEG-02).</summary>
     public long? PersonaId { get; set; }
     public bool MfaHabilitado { get; set; }
+    /// <summary>Clave temporal: el usuario debe cambiarla antes de operar (claim debe_cambiar_clave).</summary>
+    public bool DebeCambiarClave { get; set; }
     /// <summary>Ultimo time-step TOTP aceptado: un codigo con step menor o igual se rechaza (anti-replay).</summary>
     public long? TotpUltimoStep { get; set; }
     public List<UsuarioRol> Roles { get; set; } = [];

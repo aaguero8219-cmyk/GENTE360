@@ -90,7 +90,7 @@ public static class Sembrador
         string? etiqueta = null, long? personaId = null)
     {
         if (await db.Usuarios.AnyAsync(u => u.InstitucionId == institucionId && u.Correo == correo, ct)) return;
-        var clave = GenerarClave();
+        var clave = GeneradorClaves.Nueva();
         var u = new Usuario
         {
             InstitucionId = institucionId, Correo = correo, Nombre = nombre,
@@ -349,14 +349,6 @@ public static class Sembrador
             db.RolPermisos.Add(new RolPermiso { RolId = rolId, PermisoId = permisoId, InstitucionId = institucionId });
         }
         await db.SaveChangesAsync(ct);
-    }
-
-    private static string GenerarClave()
-    {
-        const string alfabeto = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-        var sb = new StringBuilder();
-        for (var i = 0; i < 20; i++) sb.Append(alfabeto[RandomNumberGenerator.GetInt32(alfabeto.Length)]);
-        return sb + "-9a"; // cumple mayuscula, minuscula y digito sin importar el azar
     }
 
     private static void EscribirCredenciales(string ruta, List<(string Rol, string Correo, string Clave)> nuevas)

@@ -8,5 +8,7 @@ public class Rol
     public string Nombre { get; set; } = "";
     /// <summary>Administrador de la institucion: bypass de permisos dentro de su institucion.</summary>
     public bool EsAdmin { get; set; }
+    /// <summary>Rol desactivado: no se puede asignar a nuevos usuarios.</summary>
+    public bool Activo { get; set; } = true;
     public List<RolPermiso> Permisos { get; set; } = [];
 }

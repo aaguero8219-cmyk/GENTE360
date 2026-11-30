@@ -401,6 +401,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
             e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(100);
             e.Property(x => x.EsAdmin).HasColumnName("es_admin");
+            e.Property(x => x.Activo).HasColumnName("activo").HasDefaultValue(true);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasIndex(x => new { x.InstitucionId, x.Nombre }).IsUnique().AreNullsDistinct(false);
             e.HasMany(x => x.Permisos).WithOne(x => x.Rol).HasForeignKey(x => x.RolId);
@@ -419,6 +420,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.TotpSecret).HasColumnName("totp_secret").HasMaxLength(500); // cifrado (Data Protection), no base32
             e.Property(x => x.TotpUltimoStep).HasColumnName("totp_ultimo_step");
             e.Property(x => x.MfaHabilitado).HasColumnName("mfa_habilitado").HasDefaultValue(false);
+            e.Property(x => x.DebeCambiarClave).HasColumnName("debe_cambiar_clave").HasDefaultValue(false);
             e.Property(x => x.PersonaId).HasColumnName("persona_id");
             // FK compuesta: la persona ligada debe ser de la MISMA institucion (las FK no respetan RLS).
             e.HasOne<Persona>().WithMany()
