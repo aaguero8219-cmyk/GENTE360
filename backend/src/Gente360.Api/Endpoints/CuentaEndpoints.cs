@@ -21,14 +21,18 @@ public static class CuentaEndpoints
             IBitacoraServicio bitacora, CancellationToken ct) =>
         {
             var usuario = actor.UsuarioId is { } uid
-                ? await db.Usuarios.FirstOrDefaultAsync(u => u.Id == uid && u.Activo, ct)
+                ? await db.Usuarios.Include(u => u.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
+                    .FirstOrDefaultAsync(u => u.Id == uid && u.Activo, ct)
                 : null;
             if (usuario is null) return Results.Unauthorized();
 
             // 400 (no 401): el front cierra la sesion ante cualquier 401 fuera de /auth.
             if (string.IsNullOrEmpty(p.ClaveActual) || !HashContrasena.Verificar(p.ClaveActual, usuario.ContrasenaHash))
+            {
+                await bitacora.Registrar("clave_cambio_fallido", "usuario", usuario.Id.ToString(), ct: ct);
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
                     title: "La contrase\u00f1a actual no es correcta.");
+            }
             if (string.IsNullOrEmpty(p.ClaveNueva) || p.ClaveNueva.Length < LargoMinimoClave)
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
                     title: $"La contrase\u00f1a nueva debe tener al menos {LargoMinimoClave} caracteres.");

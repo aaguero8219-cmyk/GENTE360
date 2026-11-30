@@ -30,8 +30,8 @@ public sealed class CambioClaveObligatorioMiddleware(RequestDelegate siguiente)
     private static bool EsExenta(HttpRequest r)
     {
         var ruta = r.Path;
-        if (HttpMethods.IsPost(r.Method) && ruta.Equals("/me/clave", StringComparison.OrdinalIgnoreCase)) return true;
-        if (ruta.Equals("/salud", StringComparison.OrdinalIgnoreCase)) return true;
+        if (HttpMethods.IsPost(r.Method) && ruta.StartsWithSegments("/me/clave", StringComparison.OrdinalIgnoreCase)) return true;
+        if (ruta.StartsWithSegments("/salud", StringComparison.OrdinalIgnoreCase)) return true;
         return ruta.StartsWithSegments("/auth", StringComparison.OrdinalIgnoreCase);
     }
 }

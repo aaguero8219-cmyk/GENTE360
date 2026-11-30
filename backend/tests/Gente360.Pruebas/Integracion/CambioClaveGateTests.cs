@@ -69,9 +69,11 @@ public class CambioClaveGateTests(PostgresFixture pg) : IClassFixture<PostgresFi
         var token = (await r.Content.ReadFromJsonAsync<TokenResp>())!.Token;
         var jwt = new JsonWebTokenHandler().ReadJsonWebToken(token);
         Assert.False(jwt.TryGetPayloadValue<bool>("debe_cambiar_clave", out _));
+        Assert.True(jwt.TryGetPayloadValue<string[]>("permisos", out var permisos) && permisos.Length > 0);
+        Assert.NotEmpty(jwt.Claims.Where(x => x.Type == "role" || x.Type == "roles"));
 
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        Assert.NotEqual(HttpStatusCode.Conflict, (await c.GetAsync("/usuarios")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/usuarios")).StatusCode);
     }
 
     [Fact]
