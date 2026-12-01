@@ -65,6 +65,7 @@ export class ProponerAccionComponent implements OnInit {
     if (!p) falta.push('Seleccione la persona.');
     if (!this.tipoId()) falta.push('Seleccione el tipo de acci\u00f3n.');
     if (!this.puesto().trim()) falta.push('El puesto es obligatorio.');
+    if (!this.clase().trim()) falta.push('La clase es obligatoria.');
     if (!this.jornada().trim()) falta.push('La jornada es obligatoria.');
     if (!this.condicion()) falta.push('La condici\u00f3n es obligatoria.');
     if (!this.fechaEfectiva()) falta.push('La fecha efectiva es obligatoria.');
@@ -75,9 +76,8 @@ export class ProponerAccionComponent implements OnInit {
 
     const dto: AltaAccion = {
       personaId: p.id, tipoAccionPersonalId: Number(this.tipoId()), puesto: this.puesto().trim(),
-      jornada: this.jornada().trim(), condicion: this.condicion(), fechaEfectiva: this.fechaEfectiva(),
+      clase: this.clase().trim(), jornada: this.jornada().trim(), condicion: this.condicion(), fechaEfectiva: this.fechaEfectiva(),
     };
-    if (this.clase().trim()) dto.clase = this.clase().trim();
     if (this.especialidad().trim()) dto.especialidad = this.especialidad().trim();
     if (u) dto.unidadId = Number(u);
     if (this.numero().trim()) dto.numeroAccionPersonal = this.numero().trim();

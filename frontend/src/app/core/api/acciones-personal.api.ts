@@ -24,7 +24,7 @@ export interface TipoAccion extends AltaTipoAccion { id: number }
 // ---- Flujo ----
 export interface TipoAccionLista { id: number; nombre: string; codigo: string; clase: ClaseMovimiento }
 export interface AltaAccion {
-  personaId: number; tipoAccionPersonalId: number; puesto: string; clase?: string; especialidad?: string; unidadId?: number;
+  personaId: number; tipoAccionPersonalId: number; puesto: string; clase: string; especialidad?: string; unidadId?: number;
   jornada: string; condicion: string; fechaEfectiva: string; numeroAccionPersonal?: string; justificacion?: string;
 }
 export interface SolicitudAccion {

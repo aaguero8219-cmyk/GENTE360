@@ -58,6 +58,7 @@ describe('ProponerAccion', () => {
     f.detectChanges();
     escribir(f, 'ap-tipo', '7');
     escribir(f, 'ap-puesto', 'Profesional 2');
+    escribir(f, 'ap-clase', 'P2');
     escribir(f, 'ap-jornada', 'Tiempo completo');
     escribir(f, 'ap-cond', 'Propiedad');
     escribir(f, 'ap-fecha', '2027-01-15');
@@ -68,7 +69,7 @@ describe('ProponerAccion', () => {
     const post = http.expectOne(`${api}/acciones-personal`);
     expect(post.request.method).toBe('POST');
     expect(post.request.body).toEqual({
-      personaId: 5, tipoAccionPersonalId: 7, puesto: 'Profesional 2', jornada: 'Tiempo completo', condicion: 'Propiedad',
+      personaId: 5, tipoAccionPersonalId: 7, puesto: 'Profesional 2', clase: 'P2', jornada: 'Tiempo completo', condicion: 'Propiedad',
       fechaEfectiva: '2027-01-15', numeroAccionPersonal: 'AP-9', justificacion: 'Reorganizaci\u00f3n',
     });
     post.flush({ id: 1 });
@@ -90,6 +91,7 @@ describe('ProponerAccion', () => {
     f.detectChanges();
     escribir(f, 'ap-tipo', '7');
     escribir(f, 'ap-puesto', 'P');
+    escribir(f, 'ap-clase', 'P2');
     escribir(f, 'ap-jornada', 'J');
     escribir(f, 'ap-cond', 'Interino');
     escribir(f, 'ap-fecha', '2027-01-15');
