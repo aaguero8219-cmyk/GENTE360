@@ -98,7 +98,7 @@ export class ExpedienteComponent implements OnInit {
   private readonly destruido = inject(DestroyRef);
   private personaId = NaN;
 
-  protected readonly pestanas: { id: Pestana; texto: string }[] = [
+  private readonly todasPestanas: { id: Pestana; texto: string }[] = [
     { id: 'resumen', texto: 'Resumen 360' },
     { id: 'nombramientos', texto: 'Nombramientos' },
     { id: 'atestados', texto: 'Atestados' },
@@ -108,6 +108,10 @@ export class ExpedienteComponent implements OnInit {
     { id: 'incapacidades', texto: 'Incapacidades' },
     { id: 'tiempo', texto: 'L\u00ednea de tiempo' },
   ];
+
+  /** La pestana de incapacidades (dato de salud) solo se ofrece a quien puede registrar. */
+  protected readonly pestanas = computed(() =>
+    this.todasPestanas.filter(p => p.id !== 'incapacidades' || this.auth.tienePermiso('incapacidades.registrar')));
 
   protected readonly activa = signal<Pestana>('resumen');
   protected readonly panel = signal<Panel>('');

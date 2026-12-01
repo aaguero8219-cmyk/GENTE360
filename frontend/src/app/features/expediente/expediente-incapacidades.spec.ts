@@ -131,11 +131,16 @@ describe('Expediente: pestana Incapacidades', () => {
     await recargar(f, [inc(5, 'Anulada')]);
   });
 
-  it('Sin_el_permiso_registrar_no_hay_formulario_ni_boton_anular', async () => {
+  it('Sin_el_permiso_registrar_la_pestana_no_se_ofrece', async () => {
     config([]);
-    const { el } = await abrir();
-    expect(el.querySelector('#form-incapacidades')).toBeNull();
-    expect(el.querySelector('button[name="anular-incapacidad"]')).toBeNull();
+    const f = TestBed.createComponent(ExpedienteComponent);
+    await f.whenStable();
+    http.expectOne(`${base}/expediente`).flush(resumen);
+    await tick(f);
+    const el = f.nativeElement as HTMLElement;
+    const botones = [...el.querySelectorAll<HTMLElement>('button')].map(b => b.textContent ?? '');
+    expect(botones.some(t => t.includes('Incapacidades'))).toBe(false);
+    expect(botones.some(t => t.includes('Permisos'))).toBe(true);
   });
 
   it('Anulada_no_ofrece_anular', async () => {

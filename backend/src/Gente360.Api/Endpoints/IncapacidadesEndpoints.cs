@@ -59,6 +59,9 @@ public static class IncapacidadesEndpoints
             if (!await Visible(http, personas, inst, id, ct)) return Results.NotFound();
             if (a.TipoIncapacidadId is not { } tipoId) return Invalido("tipoIncapacidadId", "El tipo de incapacidad es obligatorio.");
             if (string.IsNullOrWhiteSpace(a.Boleta)) return Invalido("boleta", "La boleta es obligatoria.");
+            if (a.Boleta.Trim().Length > 100) return Invalido("boleta", "La boleta no puede superar los 100 caracteres.");
+            if (a.Diagnostico is { } diag && diag.Trim().Length > 500) return Invalido("diagnostico", "El diagn\u00f3stico no puede superar los 500 caracteres.");
+            if (a.Observacion is { } obs && obs.Trim().Length > 1000) return Invalido("observacion", "La observaci\u00f3n no puede superar los 1000 caracteres.");
             if (a.FechaInicio is not { } ini) return Invalido("fechaInicio", "La fecha de inicio es obligatoria.");
             if (a.FechaFin is not { } fin) return Invalido("fechaFin", "La fecha de fin es obligatoria.");
             if (fin < ini) return Invalido("fechaFin", "La fecha de fin no puede ser anterior a la de inicio.");

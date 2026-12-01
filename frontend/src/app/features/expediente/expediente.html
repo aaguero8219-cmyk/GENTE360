@@ -25,7 +25,7 @@
   </div>
 
   <div class="tabs" role="tablist" aria-label="Secciones del expediente">
-    @for (p of pestanas; track p.id) {
+    @for (p of pestanas(); track p.id) {
       <button type="button" role="tab" class="tab" [id]="'tab-' + p.id" aria-controls="panel-expediente" [class.on]="activa() === p.id" [attr.aria-selected]="activa() === p.id"
               (click)="elegir(p.id)"><span>{{ p.texto }}</span>
         @if (p.id === 'atestados') { <b class="tag">{{ r.atestados.total }}</b> }
@@ -423,11 +423,11 @@
             </div>
             <div class="campo">
               <label for="inc-boleta">Boleta</label>
-              <input id="inc-boleta" class="inp" type="text" name="incBoleta" maxlength="60" [ngModel]="iBoleta()" (ngModelChange)="iBoleta.set($event)">
+              <input id="inc-boleta" class="inp" type="text" name="incBoleta" maxlength="100" [ngModel]="iBoleta()" (ngModelChange)="iBoleta.set($event)">
             </div>
             <div class="campo">
               <label for="inc-diag">Diagnóstico (opcional)</label>
-              <textarea id="inc-diag" class="inp" rows="2" name="incDiag" [ngModel]="iDiagnostico()" (ngModelChange)="iDiagnostico.set($event)"></textarea>
+              <textarea id="inc-diag" class="inp" rows="2" maxlength="500" name="incDiag"[ngModel]="iDiagnostico()" (ngModelChange)="iDiagnostico.set($event)"></textarea>
             </div>
             <div class="campo">
               <label><input id="inc-prorroga" type="checkbox" name="incProrroga" [ngModel]="iEsProrroga()" (ngModelChange)="iEsProrroga.set($event)"> Es prórroga de otra incapacidad</label>

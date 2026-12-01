@@ -100,6 +100,18 @@ public class IncapacidadesRegistroTests(PostgresFixture pg) : IClassFixture<Post
     }
 
     [Fact]
+    public async Task Textos_demasiado_largos_dan_400_y_no_500()
+    {
+        var (d, inst, p, c) = await Entorno("ir-len");
+        var t = await Tipo(d, inst, "C", cuenta: true);
+        var url = $"/personas/{p}/incapacidades";
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, new Alta(t, "B-1", Ini, Fin, new string('d', 501), null, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, Nueva(t, new string('b', 101)))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, new Alta(t, "B-1", Ini, Fin, null, null, new string('o', 1001)))).StatusCode);
+        Assert.Empty(await Periodos(d, p));
+    }
+
+    [Fact]
     public async Task Tipo_inexistente_400_e_inactivo_409()
     {
         var (d, inst, p, c) = await Entorno("ir-t");
