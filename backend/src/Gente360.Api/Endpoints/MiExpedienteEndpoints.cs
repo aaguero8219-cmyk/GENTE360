@@ -87,6 +87,17 @@ public static class MiExpedienteEndpoints
             var docs = await repo.ListarAsync(p.Inst, p.PersonaId, ct);
             return Results.Ok(docs.Where(d => d.Confidencialidad == NivelConfidencialidad.Normal).Select(DocumentosEndpoints.Dto).ToList());
         });
+
+        // Descarga propia: solo documentos propios de confidencialidad normal; lo demas responde 404 (no revela que existe).
+        g.MapGet("/documentos/{docId:long}", async (long docId, HttpContext http, ContextoInstitucionPeticion ctx,
+            IDocumentoRepositorio repo, IAlmacenObjetos almacen, CancellationToken ct) =>
+        {
+            var p = await Propia(http, ctx, ct);
+            if (p.Error is { } fallo) return fallo;
+            if (await repo.ObtenerAsync(p.Inst, docId, ct) is not { } doc || doc.PersonaId != p.PersonaId
+                || doc.Confidencialidad != NivelConfidencialidad.Normal) return Results.NotFound();
+            return await DocumentosEndpoints.Descargar(doc, almacen, ct);
+        });
     }
 
     private static MiPersonaDto MiPersona(Persona x) => new(

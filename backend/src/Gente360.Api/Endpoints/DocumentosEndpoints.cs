@@ -36,6 +36,16 @@ public static class DocumentosEndpoints
             return Results.Ok(docs.Select(Dto));
         });
 
+        g.MapGet("/{docId:long}", async (long id, long docId, HttpContext http, ContextoInstitucionPeticion ctx,
+            IPersonaRepositorio personas, IDocumentoRepositorio repo, IAlmacenObjetos almacen, CancellationToken ct) =>
+        {
+            if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var inst = ctx.InstitucionId!.Value;
+            if (await personas.ObtenerAsync(inst, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
+            if (await repo.ObtenerAsync(inst, docId, ct) is not { } doc || doc.PersonaId != id) return Results.NotFound();
+            return await Descargar(doc, almacen, ct);
+        });
+
         // Es una API con JWT en cabecera (sin cookies): no aplica antiforgery de formularios.
         g.MapPost("", async (long id, HttpContext http, ContextoInstitucionPeticion ctx, IConfiguration config,
             IPersonaRepositorio personas, IDocumentoRepositorio repo, IAlmacenObjetos almacen,
@@ -100,6 +110,15 @@ public static class DocumentosEndpoints
                 _ => Results.NotFound(),
             };
         }).DisableAntiforgery();
+    }
+
+    /// <summary>Respuesta de descarga compartida (RH y autoservicio): abre el objeto del almacen y lo entrega como adjunto con el nombre del documento.</summary>
+    internal static async Task<IResult> Descargar(Documento doc, IAlmacenObjetos almacen, CancellationToken ct)
+    {
+        Stream contenido;
+        try { contenido = await almacen.AbrirAsync(doc.ReferenciaObjeto, ct); }
+        catch (FileNotFoundException) { return Results.NotFound(); }
+        return Results.File(contenido, "application/octet-stream", fileDownloadName: doc.Nombre);
     }
 
     /// <summary>Solo metadatos: ni el contenido ni la referencia interna al almacen salen por la API.</summary>

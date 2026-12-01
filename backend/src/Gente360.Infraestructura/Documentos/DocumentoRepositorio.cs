@@ -40,4 +40,7 @@ public sealed class DocumentoRepositorio(Gente360DbContext db) : IDocumentoRepos
         await db.Documentos.AsNoTracking()
             .Where(d => d.InstitucionId == institucionId && d.PersonaId == personaId)
             .OrderBy(d => d.Id).ToListAsync(ct);
+
+    public Task<Documento?> ObtenerAsync(long institucionId, long id, CancellationToken ct = default) =>
+        db.Documentos.AsNoTracking().FirstOrDefaultAsync(d => d.InstitucionId == institucionId && d.Id == id, ct);
 }
