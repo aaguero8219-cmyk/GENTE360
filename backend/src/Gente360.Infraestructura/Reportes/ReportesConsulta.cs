@@ -5,6 +5,8 @@ using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Incapacidades;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Reportes;
+using Gente360.Dominio.Vacaciones;
+using Gente360.Infraestructura.Vacaciones;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 
@@ -108,11 +110,81 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
 
     // ---------------------------------------------------------------- Vacaciones (Task 3)
 
-    public Task<VacacionesReporte> VacacionesAsync(long inst, DateOnly corte, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    public async Task<VacacionesReporte> VacacionesAsync(long inst, DateOnly corte, CancellationToken ct = default)
+    {
+        var (filas, unidades) = await FilasVacaciones(inst, corte, ct);
+        var porUnidad = filas
+            .GroupBy(f => f.UnidadId is { } id && unidades.ContainsKey(id) ? f.UnidadId : null)
+            .Select(g => new VacacionesUnidad(g.Key, g.Key is { } id ? unidades[id] : SinUnidad,
+                g.Sum(f => f.Devengado), g.Sum(f => f.Reservado), g.Sum(f => f.Disponible), g.Sum(f => f.Consumido)))
+            .OrderBy(x => x.Unidad, StringComparer.CurrentCulture)
+            .ToList();
+        return new VacacionesReporte(
+            filas.Sum(f => f.Devengado), filas.Sum(f => f.Reservado), filas.Sum(f => f.Disponible), filas.Sum(f => f.Consumido),
+            porUnidad);
+    }
 
-    public Task<IReadOnlyList<VacacionesFila>> VacacionesDetalleAsync(long inst, DateOnly corte, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    public async Task<IReadOnlyList<VacacionesFila>> VacacionesDetalleAsync(long inst, DateOnly corte, CancellationToken ct = default)
+    {
+        var (filas, unidades) = await FilasVacaciones(inst, corte, ct);
+        return filas
+            .OrderBy(f => f.PrimerApellido, StringComparer.CurrentCulture).ThenBy(f => f.Nombre, StringComparer.CurrentCulture).ThenBy(f => f.PersonaId)
+            .Select(f => new VacacionesFila(f.Identificacion, f.NombreCompleto, NombreDe(unidades, f.UnidadId), f.Programa,
+                f.Devengado, f.Reservado, f.Disponible, f.Consumido))
+            .ToList();
+    }
+
+    private sealed record FilaVac(
+        long PersonaId, string Identificacion, string Nombre, string? PrimerApellido, string NombreCompleto, long? UnidadId,
+        string Programa, decimal Devengado, int Reservado, decimal Disponible, int Consumido);
+
+    /// <summary>
+    /// Enfoque batch (5 consultas, sin N+1 ni <c>SaldoVacacionesServicio</c> en bucle): personas activas, programas con tramos,
+    /// periodos no computables, reservado (GROUP BY) y consumido (GROUP BY); el devengado se calcula en memoria con el motor puro.
+    /// Replica la semantica del saldo: sin programa (o programa no resuelto) -> devengado 0 y disponible 0; con programa
+    /// disponible = devengado - reservado (sin recortar negativos).
+    /// </summary>
+    private async Task<(List<FilaVac> Filas, Dictionary<long, string> Unidades)> FilasVacaciones(long inst, DateOnly corte, CancellationToken ct)
+    {
+        var personas = await db.Personas.AsNoTracking()
+            .Where(p => p.InstitucionId == inst && p.Estado == EstadoPersona.Activo)
+            .Select(p => new
+            {
+                p.Id, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, p.SegundoApellido,
+                p.UnidadId, p.FechaBaseAntiguedad, p.ProgramaVacacionesId,
+            })
+            .ToListAsync(ct);
+        var programas = (await new ProgramaVacacionesRepositorio(db).ListarAsync(inst, ct)).ToDictionary(p => p.Id);
+        var periodos = (await db.PeriodosNoComputables.AsNoTracking().Where(x => x.InstitucionId == inst).ToListAsync(ct))
+            .GroupBy(x => x.PersonaId).ToDictionary(g => g.Key, g => g.ToList());
+        var reservado = await db.SolicitudesVacaciones.AsNoTracking()
+            .Where(s => s.InstitucionId == inst && (s.Estado == EstadoSolicitud.Solicitada || s.Estado == EstadoSolicitud.Aprobada))
+            .GroupBy(s => s.PersonaId)
+            .Select(g => new { PersonaId = g.Key, Suma = g.Sum(s => s.DiasHabiles) })
+            .ToDictionaryAsync(x => x.PersonaId, x => x.Suma, ct);
+        var desde = new DateOnly(corte.Year, 1, 1);
+        var hasta = new DateOnly(corte.Year + 1, 1, 1);
+        var consumido = await db.SolicitudesVacaciones.AsNoTracking()
+            .Where(s => s.InstitucionId == inst && s.Estado == EstadoSolicitud.Aprobada && s.FechaDesde >= desde && s.FechaDesde < hasta)
+            .GroupBy(s => s.PersonaId)
+            .Select(g => new { PersonaId = g.Key, Suma = g.Sum(s => s.DiasHabiles) })
+            .ToDictionaryAsync(x => x.PersonaId, x => x.Suma, ct);
+        var unidades = await NombresUnidad(inst, ct);
+
+        var filas = personas.Select(p =>
+        {
+            var res = reservado.GetValueOrDefault(p.Id);
+            var cons = consumido.GetValueOrDefault(p.Id);
+            var nombre = string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }
+                .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
+            if (p.ProgramaVacacionesId is not { } progId || !programas.TryGetValue(progId, out var prog))
+                return new FilaVac(p.Id, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, nombre, p.UnidadId, "(sin programa)", 0m, res, 0m, cons);
+            var ant = CalculadoraAntiguedad.Calcular(p.FechaBaseAntiguedad, corte, periodos.TryGetValue(p.Id, out var l) ? l : []);
+            var dev = CalculadoraDevengo.Devengado(prog.Tramos, ant);
+            return new FilaVac(p.Id, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, nombre, p.UnidadId, prog.Nombre, dev, res, dev - res, cons);
+        }).ToList();
+        return (filas, unidades);
+    }
 
     // ---------------------------------------------------------------- Permisos
 
