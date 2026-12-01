@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { CatalogosApi, ItemCatalogo } from '@core/api/catalogos.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ExpedienteAcciones, TipoAtestado } from '@core/api/expediente.api';
+import { AutoservicioApi } from '@core/api/autoservicio.api';
 
 type KindCampo = 'text' | 'area' | 'date' | 'number' | 'select' | 'check' | 'cat';
 type Cat = 'niveles' | 'instituciones' | 'paises';
@@ -98,8 +99,11 @@ export interface EdicionAtestado { tipo: TipoAtestado; id: number; valores: Reco
 export class AtestadoFormComponent implements OnInit {
   private readonly acciones = inject(ExpedienteAcciones);
   private readonly catalogos = inject(CatalogosApi);
+  private readonly autoApi = inject(AutoservicioApi);
 
-  readonly personaId = input.required<number>();
+  readonly personaId = input(0);
+  /** Modo autoservicio: opera sobre /me/atestados (la persona ligada al usuario) en vez de /personas/{id}. */
+  readonly autoservicio = input(false);
   /** Emite el estado de verificacion que devolvio el API. */
   readonly registrado = output<string>();
   /** Modo edicion (subsanacion): fija el tipo, pre-llena los valores y guarda con PUT. */
@@ -194,12 +198,15 @@ export class AtestadoFormComponent implements OnInit {
     try {
       const ed = this.edicion();
       if (ed) {
-        await this.acciones.editarAtestado(this.personaId(), ed.tipo, ed.id, this.cuerpo());
+        if (this.autoservicio()) await this.autoApi.editarAtestado(ed.tipo, ed.id, this.cuerpo());
+        else await this.acciones.editarAtestado(this.personaId(), ed.tipo, ed.id, this.cuerpo());
         this.exito.set('Atestado actualizado.');
         this.editado.emit();
         return;
       }
-      const r = await this.acciones.registrarAtestado(this.personaId(), this.tipo(), this.cuerpo());
+      const r = this.autoservicio()
+        ? await this.autoApi.registrarAtestado(this.tipo(), this.cuerpo())
+        : await this.acciones.registrarAtestado(this.personaId(), this.tipo(), this.cuerpo());
       const estado = r?.estadoVerificacion ?? '';
       this.exito.set('Atestado registrado.' + (estado ? ' Estado de verificaci\u00f3n: ' + estado + '.' : ''));
       this.valores.set({});

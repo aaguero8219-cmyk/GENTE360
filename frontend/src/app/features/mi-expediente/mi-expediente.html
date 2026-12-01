@@ -1,0 +1,149 @@
+<div class="ph">
+  <div>
+    <h1>Mi expediente</h1>
+    <div class="sub">Consulte su información, actualice sus datos de contacto y gestione sus atestados</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no está ligado a un funcionario, por lo que no tiene un expediente que consultar. Consulte con Gestión Humana.</div>
+} @else if (cargando()) {
+  <p>Cargando&hellip;</p>
+} @else if (persona(); as p) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Datos personales</h3></div>
+    <div class="card-pad">
+      <div class="row wrap-f" style="gap:32px;margin-bottom:16px">
+        <div><div class="muted">Nombre</div><b>{{ nombreCompleto() }}</b></div>
+        <div><div class="muted">Identificación</div><b>{{ p.numeroIdentificacion }}</b> <span class="muted">({{ p.tipoIdentificacion }})</span></div>
+        <div><div class="muted">Estado</div><b>{{ p.estado }}</b></div>
+        <div><div class="muted">Fecha de ingreso</div><b>{{ fecha(p.fechaIngreso) }}</b></div>
+      </div>
+      <form name="contacto" (submit)="$event.preventDefault(); guardarContacto()" novalidate>
+        <div class="campo">
+          <label for="c-correo">Correo electrónico</label>
+          <input id="c-correo" name="correo" class="inp" type="email" autocomplete="off" [ngModel]="correo()" (ngModelChange)="correo.set($event)">
+        </div>
+        <div class="campo">
+          <label for="c-telefono">Teléfono</label>
+          <input id="c-telefono" name="telefono" class="inp" type="text" autocomplete="off" [ngModel]="telefono()" (ngModelChange)="telefono.set($event)">
+        </div>
+        <div class="campo">
+          <label for="c-direccion">Dirección</label>
+          <textarea id="c-direccion" name="direccion" class="inp" rows="2" [ngModel]="direccion()" (ngModelChange)="direccion.set($event)"></textarea>
+        </div>
+        @if (errorContacto()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorContacto() }}</div> }
+        @if (avisoContacto()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ avisoContacto() }}</div> }
+        <button type="submit" class="btn" [disabled]="guardando()"><span>{{ guardando() ? 'Guardando…' : 'Guardar contacto' }}</span></button>
+      </form>
+      @if (p.contactosEmergencia.length || p.beneficiarios.length) {
+        <p class="muted" style="margin-top:14px">Contactos de emergencia: {{ p.contactosEmergencia.length }} · Beneficiarios: {{ p.beneficiarios.length }}</p>
+      }
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Nombramientos</h3></div>
+    <table class="tbl">
+      <thead><tr><th>Puesto</th><th>Clase</th><th>Jornada</th><th>Condición</th><th>Desde</th><th>Hasta</th></tr></thead>
+      <tbody>
+        @for (n of nombramientos(); track n.id) {
+          <tr>
+            <td><b>{{ n.puesto }}</b> @if (!n.vigenciaHasta) { <span class="badge b-ok"><span class="dot"></span>Vigente</span> }</td>
+            <td>{{ n.clase }}</td>
+            <td>{{ n.jornada }}</td>
+            <td>{{ n.condicion }}</td>
+            <td>{{ fecha(n.vigenciaDesde) }}</td>
+            <td>{{ n.vigenciaHasta ? fecha(n.vigenciaHasta) : '—' }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6" class="muted">Sin nombramientos registrados.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Antigüedad</h3></div>
+    <div class="card-pad">
+      @if (antiguedad(); as a) {
+        <b>{{ a.anios }} años, {{ a.meses }} meses, {{ a.dias }} días</b>
+        <div class="muted">Desde {{ fecha(a.fechaBase) }} hasta {{ fecha(a.fechaCorte) }}</div>
+      }
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Atestados</h3></div>
+    <div class="card-pad">
+      <button type="button" class="btn btn-mini" name="nuevo-atestado" (click)="altaAbierta.set(!altaAbierta())"><span>Registrar atestado</span></button>
+      @if (avisoAtestado()) { <div class="nota n-ok" role="status" style="margin-top:14px">{{ avisoAtestado() }}</div> }
+      @if (errorAtestado()) { <div class="nota n-er" role="alert" style="margin-top:14px">{{ errorAtestado() }}</div> }
+    </div>
+    @if (altaAbierta()) {
+      <div class="card-pad">
+        <g360-atestado-form [autoservicio]="true" (registrado)="alRegistrar($event)" (cancelado)="altaAbierta.set(false)" />
+      </div>
+    }
+    <table class="tbl">
+      <thead><tr><th>Atestado</th><th>Tipo</th><th>Emisor</th><th>Fecha</th><th>Verificación</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (a of filas(); track a.clave) {
+          <tr>
+            <td><b>{{ a.titulo }}</b></td>
+            <td><span class="badge b-gris">{{ a.tipoTexto }}</span></td>
+            <td>{{ a.emisor }}</td>
+            <td>{{ a.fecha }}</td>
+            <td>
+              <span [class]="'badge ' + estado(a.estado).clase"><span class="dot"></span>{{ estado(a.estado).texto }}</span>
+              @if (a.observacion) { <div class="muted">Observación: {{ a.observacion }}</div> }
+            </td>
+            <td>
+              @if (a.estado === 'RequiereSubsanacion') {
+                <div class="row wrap-f" style="gap:6px">
+                  <button type="button" class="btn btn-sec btn-mini" name="editar" [disabled]="enviando()" (click)="edicion.set(a.clave)"><span>Editar</span></button>
+                  <button type="button" class="btn btn-mini" name="reenviar" [disabled]="enviando()" (click)="reenviar(a)"><span>Reenviar</span></button>
+                </div>
+              }
+            </td>
+          </tr>
+          @if (edicion() === a.clave) {
+            <tr>
+              <td colspan="6">
+                @for (k of [a.clave]; track k) {
+                  <g360-atestado-form [autoservicio]="true" [edicion]="edicionDe(a)" (editado)="alEditar()" (cancelado)="edicion.set(null)" />
+                }
+              </td>
+            </tr>
+          }
+        } @empty {
+          <tr><td colspan="6" class="muted">Sin atestados registrados.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h3>Documentos</h3></div>
+    @if (errorDocumento()) { <div class="nota n-er" role="alert" style="margin:14px">{{ errorDocumento() }}</div> }
+    <table class="tbl">
+      <thead><tr><th>Documento</th><th>Tamaño</th><th>Fecha</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (d of documentos(); track d.id) {
+          <tr>
+            <td><b>{{ d.nombre }}</b></td>
+            <td>{{ tamano(d.tamanoBytes) }}</td>
+            <td>{{ fecha(d.fecha) }}</td>
+            <td><button type="button" class="btn btn-sec btn-mini" name="descargar" (click)="descargar(d)"><span>Descargar</span></button></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="4" class="muted">Sin documentos.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
