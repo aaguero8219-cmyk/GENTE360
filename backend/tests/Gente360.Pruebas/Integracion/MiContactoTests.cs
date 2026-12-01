@@ -57,6 +57,7 @@ public class MiContactoTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         Assert.Equal(antes.TipoIdentificacion, des.TipoIdentificacion);
         Assert.Equal(antes.NumeroIdentificacion, des.NumeroIdentificacion);
         Assert.Equal(antes.UnidadId, des.UnidadId);
+        Assert.Equal(antes.ProgramaVacacionesId, des.ProgramaVacacionesId);
         Assert.Equal(antes.Estado, des.Estado);
         Assert.Equal(antes.FechaIngreso, des.FechaIngreso);
         Assert.Equal(antes.FechaBaseAntiguedad, des.FechaBaseAntiguedad);
@@ -88,6 +89,9 @@ public class MiContactoTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         if (dir == "DIRLARGA") dir = new string('d', 301);
         var r = await c.PutAsJsonAsync("/me/persona/contacto", new { correo, telefono = tel, direccion = dir });
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        var msg = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()!;
+        Assert.Matches("v\u00e1lido|tel\u00e9fono|direcci\u00f3n", msg);
+        Assert.DoesNotContain("00e", msg);
         await using var db = d.Admin();
         Assert.Equal("viejo@x.test", (await db.Personas.AsNoTracking().SingleAsync(x => x.Id == persona)).Correo);
     }

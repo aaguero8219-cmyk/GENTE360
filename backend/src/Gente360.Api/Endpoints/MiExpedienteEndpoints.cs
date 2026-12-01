@@ -43,11 +43,11 @@ public static class MiExpedienteEndpoints
             var telefono = Limpio(dto.Telefono);
             var direccion = Limpio(dto.Direccion);
             if (correo is not null && (correo.Length > 200 || !CorreoValido(correo)))
-                return Results.BadRequest(new { error = "El correo no tiene un formato v00e1lido." });
+                return Results.BadRequest(new { error = "El correo no tiene un formato v\u00e1lido." });
             if (telefono is not null && telefono.Length > 40)
-                return Results.BadRequest(new { error = "El tel00e9fono excede los 40 caracteres." });
+                return Results.BadRequest(new { error = "El tel\u00e9fono excede los 40 caracteres." });
             if (direccion is not null && direccion.Length > 300)
-                return Results.BadRequest(new { error = "La direcci00f3n excede los 300 caracteres." });
+                return Results.BadRequest(new { error = "La direcci\u00f3n excede los 300 caracteres." });
             await personas.ActualizarContactoAsync(p.Inst, p.PersonaId, correo, telefono, direccion, p.ActorId, ct);
             if (await personas.ObtenerAsync(p.Inst, p.PersonaId, ct) is not { } x) return Results.NotFound();
             return Results.Ok(MiPersona(x));
