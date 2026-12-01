@@ -356,8 +356,9 @@ namespace Gente360.Infraestructura.Migraciones
 
                     b.HasIndex("AprobadorPersonaId", "InstitucionId");
 
-                    b.HasIndex("SolicitudId", "InstitucionId", "Orden")
-                        .IsUnique();
+                    b.HasIndex("SolicitudId", "InstitucionId", "Orden", "AprobadorPersonaId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_aprob_accion_sol_inst_orden_aprobador");
 
                     b.ToTable("aprobacion_accion", (string)null);
                 });
@@ -395,8 +396,9 @@ namespace Gente360.Infraestructura.Migraciones
 
                     b.HasIndex("AprobadorPersonaId", "InstitucionId");
 
-                    b.HasIndex("TipoAprobacionId", "InstitucionId", "Orden")
-                        .IsUnique();
+                    b.HasIndex("TipoAprobacionId", "InstitucionId", "Orden", "AprobadorPersonaId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_paso_aprob_tipo_inst_orden_aprobador");
 
                     b.ToTable("paso_aprobacion_tipo", (string)null);
                 });

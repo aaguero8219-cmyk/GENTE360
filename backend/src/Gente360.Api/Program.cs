@@ -218,6 +218,7 @@ app.MapAtestados();
 app.MapVacacionesConfig();
 app.MapPermisosConfig();
 app.MapIncapacidadesConfig();
+app.MapAccionesPersonalConfig();
 app.MapPermisos();
 app.MapVacaciones();
 app.MapMiExpediente();

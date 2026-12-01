@@ -124,7 +124,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.AprobadorPersonaId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
-            e.HasIndex(x => new { x.TipoAprobacionId, x.InstitucionId, x.Orden }).IsUnique();
+            e.HasIndex(x => new { x.TipoAprobacionId, x.InstitucionId, x.Orden, x.AprobadorPersonaId }).IsUnique().HasDatabaseName("IX_paso_aprob_tipo_inst_orden_aprobador");
             e.HasIndex(x => new { x.AprobadorPersonaId, x.InstitucionId });
         });
 
@@ -218,7 +218,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.AprobadorPersonaId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
-            e.HasIndex(x => new { x.SolicitudId, x.InstitucionId, x.Orden }).IsUnique();
+            e.HasIndex(x => new { x.SolicitudId, x.InstitucionId, x.Orden, x.AprobadorPersonaId }).IsUnique().HasDatabaseName("IX_aprob_accion_sol_inst_orden_aprobador");
             e.HasIndex(x => new { x.AprobadorPersonaId, x.InstitucionId });
         });
     }
