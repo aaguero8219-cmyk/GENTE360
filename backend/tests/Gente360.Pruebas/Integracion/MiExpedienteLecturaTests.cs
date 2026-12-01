@@ -66,6 +66,8 @@ public class MiExpedienteLecturaTests(PostgresFixture pg) : IClassFixture<Postgr
 
         var e = await c.GetFromJsonAsync<JsonElement>("/me/expediente");
         Assert.Equal(persona, e.GetProperty("persona").GetProperty("id").GetInt64());
+        // Documentos cuenta solo los normales (1 de los 3 sembrados), igual que /me/documentos.
+        Assert.Equal(1, e.GetProperty("documentos").GetInt32());
 
         var n = await c.GetFromJsonAsync<JsonElement>("/me/nombramientos");
         Assert.Equal("Puesto-Ana", n.EnumerateArray().Single().GetProperty("puesto").GetString());

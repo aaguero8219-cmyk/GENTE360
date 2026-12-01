@@ -53,11 +53,14 @@ public static class MiExpedienteEndpoints
             return Results.Ok(MiPersona(x));
         });
 
-        g.MapGet("/expediente", async (HttpContext http, ContextoInstitucionPeticion ctx, IExpedienteConsulta consulta, CancellationToken ct) =>
+        // El conteo de documentos es solo de los normales, coherente con /me/documentos (RH sigue viendo el total).
+        g.MapGet("/expediente", async (HttpContext http, ContextoInstitucionPeticion ctx, IExpedienteConsulta consulta, IDocumentoRepositorio repo, CancellationToken ct) =>
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
-            return await consulta.ObtenerResumenAsync(p.Inst, p.PersonaId, ct) is { } r ? Results.Ok(r) : Results.NotFound();
+            if (await consulta.ObtenerResumenAsync(p.Inst, p.PersonaId, ct) is not { } r) return Results.NotFound();
+            var normales = (await repo.ListarAsync(p.Inst, p.PersonaId, ct)).Count(d => d.Confidencialidad == NivelConfidencialidad.Normal);
+            return Results.Ok(r with { Documentos = normales });
         });
 
         g.MapGet("/nombramientos", async (HttpContext http, ContextoInstitucionPeticion ctx, INombramientoRepositorio repo, CancellationToken ct) =>

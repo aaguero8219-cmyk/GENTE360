@@ -17,7 +17,6 @@ export interface AntiguedadMe extends Antiguedad { personaId: number; fechaBase:
 /** Campos de contacto que la persona puede actualizar por si misma. */
 export interface ContactoDto {
   correo?: string | null; telefono?: string | null; direccion?: string | null;
-  contactosEmergencia?: unknown[]; beneficiarios?: unknown[];
 }
 
 /** Autoservicio ("Lo mio"): todo opera sobre la persona ligada al usuario autenticado (/me/*). */
