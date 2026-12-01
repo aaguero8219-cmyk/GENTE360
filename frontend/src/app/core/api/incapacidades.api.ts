@@ -25,6 +25,7 @@ export interface Incapacidad {
   id: number; personaId: number; tipoIncapacidadId: number; boleta: string; fechaInicio: string; fechaFin: string; dias: number;
   diagnostico: string | null; incapacidadOrigenId: number | null; observacion: string | null; estado: EstadoIncapacidad;
   fechaCreacion: string; fechaAnulacion: string | null; motivoAnulacion: string | null; periodoNoComputableId: number | null;
+  tipoNombre: string; emisora: EmisoraIncapacidad;
 }
 export interface AltaIncapacidad {
   tipoIncapacidadId: number; fechaInicio: string; fechaFin: string; boleta: string;

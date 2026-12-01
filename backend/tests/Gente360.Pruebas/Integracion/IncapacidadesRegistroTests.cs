@@ -220,4 +220,24 @@ public class IncapacidadesRegistroTests(PostgresFixture pg) : IClassFixture<Post
         var sinPermiso = d.Cliente(await d.UsuarioPoblacion(inst, "np@ir-tp.test", null, ("personas", "ver.todas")), inst);
         Assert.Equal(HttpStatusCode.Forbidden, (await sinPermiso.GetAsync("/incapacidades/tipos?soloActivos=true")).StatusCode);
     }
+
+    private record IncConTipo(long Id, string TipoNombre, string Emisora);
+
+    [Fact]
+    public async Task Incapacidad_de_un_tipo_desactivado_conserva_nombre_y_emisora_en_la_lista()
+    {
+        var (d, inst, p, c) = await Entorno("ir-tn");
+        var t = await Tipo(d, inst, "TN", cuenta: true);
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync($"/personas/{p}/incapacidades", Nueva(t))).StatusCode);
+        await using (var db = d.Admin())
+        {
+            var tipo = await db.TiposIncapacidad.FirstAsync(x => x.Id == t);
+            tipo.Activo = false;
+            await db.SaveChangesAsync();
+        }
+        var lista = (await c.GetFromJsonAsync<List<IncConTipo>>($"/personas/{p}/incapacidades"))!;
+        var x = Assert.Single(lista);
+        Assert.Equal("TTN", x.TipoNombre);
+        Assert.Equal("CCSS", x.Emisora);
+    }
 }

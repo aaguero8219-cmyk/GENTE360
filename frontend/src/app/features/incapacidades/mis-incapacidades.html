@@ -16,10 +16,11 @@
 } @else {
   <div class="card">
     <table class="tbl">
-      <thead><tr><th>Desde</th><th>Hasta</th><th>Días</th><th>Boleta</th><th>Estado</th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Desde</th><th>Hasta</th><th>Días</th><th>Boleta</th><th>Estado</th></tr></thead>
       <tbody>
         @for (i of incapacidades(); track i.id) {
           <tr>
+            <td>{{ i.tipoNombre }} ({{ i.emisora }})</td>
             <td>{{ fecha(i.fechaInicio) }}</td>
             <td>{{ fecha(i.fechaFin) }}</td>
             <td>{{ i.dias }}</td>
@@ -27,7 +28,7 @@
             <td>{{ i.estado }}@if (i.motivoAnulacion) { <div class="muted">{{ i.motivoAnulacion }}</div> }</td>
           </tr>
         } @empty {
-          <tr><td colspan="5" class="muted">No tiene incapacidades registradas.</td></tr>
+          <tr><td colspan="6" class="muted">No tiene incapacidades registradas.</td></tr>
         }
       </tbody>
     </table>

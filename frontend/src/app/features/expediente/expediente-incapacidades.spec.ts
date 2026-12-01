@@ -26,7 +26,7 @@ const tipos = [
 const inc = (id: number, estado: string) => ({
   id, personaId: 7, tipoIncapacidadId: 1, boleta: 'B-' + id, fechaInicio: '2026-12-01', fechaFin: '2026-12-10', dias: 10,
   diagnostico: null, incapacidadOrigenId: null, observacion: null, estado, fechaCreacion: '2026-11-30T10:00:00Z',
-  fechaAnulacion: null, motivoAnulacion: null, periodoNoComputableId: null,
+  fechaAnulacion: null, motivoAnulacion: null, periodoNoComputableId: null, tipoNombre: "Enfermedad desact", emisora: "CCSS",
 });
 
 describe('Expediente: pestana Incapacidades', () => {
@@ -73,7 +73,7 @@ describe('Expediente: pestana Incapacidades', () => {
   it('Lista_las_incapacidades_con_tipo_y_emisora', async () => {
     config(['incapacidades.registrar']);
     const { el } = await abrir();
-    expect(el.textContent).toContain('Enfermedad');
+    expect(el.textContent).toContain('Enfermedad desact');
     expect(el.textContent).toContain('CCSS');
     expect(el.textContent).toContain('B-5');
   });

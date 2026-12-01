@@ -9,7 +9,7 @@ const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promis
 const inc = (id: number, estado: string) => ({
   id, personaId: 7, tipoIncapacidadId: 1, boleta: 'B-' + id, fechaInicio: '2026-12-01', fechaFin: '2026-12-10', dias: 10,
   diagnostico: null, incapacidadOrigenId: null, observacion: null, estado, fechaCreacion: '2026-11-30T10:00:00Z',
-  fechaAnulacion: null, motivoAnulacion: null, periodoNoComputableId: null,
+  fechaAnulacion: null, motivoAnulacion: null, periodoNoComputableId: null, tipoNombre: "Enfermedad desact", emisora: "CCSS",
 });
 
 describe('MisIncapacidades', () => {
@@ -28,6 +28,7 @@ describe('MisIncapacidades', () => {
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('B-1');
+    expect(el(f).textContent).toContain('Enfermedad desact (CCSS)');
     expect(el(f).textContent).toContain('01/12/2026');
     expect(el(f).textContent).toContain('Anulada');
     expect(el(f).querySelectorAll('button').length).toBe(0);

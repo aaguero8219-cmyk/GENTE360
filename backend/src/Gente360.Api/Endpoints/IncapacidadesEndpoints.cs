@@ -24,11 +24,16 @@ public static class IncapacidadesEndpoints
     public sealed record IncapacidadDto(long Id, long PersonaId, long TipoIncapacidadId, string Boleta, DateOnly FechaInicio,
         DateOnly FechaFin, int Dias, string? Diagnostico, long? IncapacidadOrigenId, string? Observacion, string Estado,
         long? CreadoPor, DateTimeOffset FechaCreacion, long? AnuladaPor, DateTimeOffset? FechaAnulacion, string? MotivoAnulacion,
-        long? PeriodoNoComputableId);
+        long? PeriodoNoComputableId, string TipoNombre, string Emisora);
 
-    public static IncapacidadDto Dto(Incapacidad i) => new(i.Id, i.PersonaId, i.TipoIncapacidadId, i.Boleta, i.FechaInicio,
+    public static IncapacidadDto Dto(Incapacidad i, IReadOnlyDictionary<long, TipoIncapacidad> tipos) => new(i.Id, i.PersonaId, i.TipoIncapacidadId, i.Boleta, i.FechaInicio,
         i.FechaFin, i.Dias, i.Diagnostico, i.IncapacidadOrigenId, i.Observacion, i.Estado.ToString(), i.CreadoPor,
-        i.FechaCreacion, i.AnuladaPor, i.FechaAnulacion, i.MotivoAnulacion, i.PeriodoNoComputableId);
+        i.FechaCreacion, i.AnuladaPor, i.FechaAnulacion, i.MotivoAnulacion, i.PeriodoNoComputableId,
+        tipos.TryGetValue(i.TipoIncapacidadId, out var t) ? t.Nombre : "", tipos.TryGetValue(i.TipoIncapacidadId, out var t2) ? t2.Emisora.ToString() : "");
+
+    /// <summary>Todos los tipos de la institucion (activos e inactivos): una incapacidad historica conserva el nombre de su tipo.</summary>
+    private static async Task<IReadOnlyDictionary<long, TipoIncapacidad>> Tipos(ITipoIncapacidadRepositorio tipos, long inst, CancellationToken ct) =>
+        (await tipos.ListarAsync(inst, false, ct)).ToDictionary(x => x.Id);
 
     public static void MapIncapacidades(this IEndpointRouteBuilder app)
     {
@@ -39,11 +44,12 @@ public static class IncapacidadesEndpoints
         var g = app.MapGroup("/personas/{id:long}/incapacidades").RequireAuthorization().RequierePermiso(Recurso, Accion);
 
         g.MapGet("", async (long id, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas,
-            IIncapacidadRepositorio repo, CancellationToken ct) =>
+            IIncapacidadRepositorio repo, ITipoIncapacidadRepositorio tiposRepo, CancellationToken ct) =>
         {
             var inst = ctx.InstitucionId!.Value;
             if (!await Visible(http, personas, inst, id, ct)) return Results.NotFound();
-            return Results.Ok((await repo.ListarDePersonaAsync(inst, id, ct)).Select(Dto).ToList());
+            var mapa = await Tipos(tiposRepo, inst, ct);
+            return Results.Ok((await repo.ListarDePersonaAsync(inst, id, ct)).Select(x => Dto(x, mapa)).ToList());
         });
 
         g.MapPost("", async (long id, IncapacidadAlta a, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas,
@@ -78,14 +84,14 @@ public static class IncapacidadesEndpoints
             };
             return await repo.AgregarAsync(inc, periodo, usuario.UsuarioId ?? 0, ct) switch
             {
-                ResultadoIncapacidad.Creado => Results.Created($"/personas/{id}/incapacidades/{inc.Id}", Dto(inc)),
+                ResultadoIncapacidad.Creado => Results.Created($"/personas/{id}/incapacidades/{inc.Id}", Dto(inc, await Tipos(tipos, inst, ct))),
                 ResultadoIncapacidad.PersonaInexistente => Results.NotFound(),
                 _ => Results.Conflict(new { error = "El tipo de incapacidad no es v\u00e1lido." }),
             };
         });
 
         g.MapPost("/{iid:long}/anular", async (long id, long iid, AnulacionAlta? a, HttpContext http, ContextoInstitucionPeticion ctx,
-            IPersonaRepositorio personas, IIncapacidadRepositorio repo, IContextoUsuario usuario, CancellationToken ct) =>
+            IPersonaRepositorio personas, IIncapacidadRepositorio repo, ITipoIncapacidadRepositorio tiposRepo, IContextoUsuario usuario, CancellationToken ct) =>
         {
             var inst = ctx.InstitucionId!.Value;
             if (!await Visible(http, personas, inst, id, ct)) return Results.NotFound();
@@ -95,17 +101,18 @@ public static class IncapacidadesEndpoints
             if (inc.Estado != EstadoIncapacidad.Registrada)
                 return Results.Conflict(new { error = $"Solo se puede anular una incapacidad Registrada (estado actual: {inc.Estado})." });
             await repo.AnularAsync(inc, usuario.UsuarioId ?? 0, a.Motivo.Trim(), ct);
-            return Results.Ok(Dto(inc));
+            return Results.Ok(Dto(inc, await Tipos(tiposRepo, inst, ct)));
         });
 
-        app.MapGet("/me/incapacidades", async (HttpContext http, ContextoInstitucionPeticion ctx, IIncapacidadRepositorio repo, CancellationToken ct) =>
+        app.MapGet("/me/incapacidades", async (HttpContext http, ContextoInstitucionPeticion ctx, IIncapacidadRepositorio repo, ITipoIncapacidadRepositorio tiposRepo, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var actor = await ActorHelper.CargarAsync(http, ct);
             if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (actor.PersonaId is not { } personaId)
                 return Results.Conflict(new { error = "Tu usuario no est\u00e1 ligado a un funcionario." });
-            return Results.Ok((await repo.ListarDePersonaAsync(inst, personaId, ct)).Select(Dto).ToList());
+            var mapa = await Tipos(tiposRepo, inst, ct);
+            return Results.Ok((await repo.ListarDePersonaAsync(inst, personaId, ct)).Select(x => Dto(x, mapa)).ToList());
         }).RequireAuthorization();
     }
 

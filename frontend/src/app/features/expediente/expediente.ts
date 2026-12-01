@@ -403,14 +403,6 @@ export class ExpedienteComponent implements OnInit {
     return { tipos, lista };
   }
 
-  protected nombreTipoInc(id: number): string {
-    return this.incapacidades().datos?.tipos.find(t => t.id === id)?.nombre ?? '#' + id;
-  }
-
-  protected emisoraInc(id: number): string {
-    return this.incapacidades().datos?.tipos.find(t => t.id === id)?.emisora ?? '\u2014';
-  }
-
   /** Posibles origenes de una prorroga: las incapacidades registradas (no anuladas) de la persona. */
   protected origenesInc(): Incapacidad[] {
     return (this.incapacidades().datos?.lista ?? []).filter(i => i.estado === 'Registrada');
