@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Gente360.Dominio.Reportes;
@@ -8,12 +9,27 @@ public static class CsvEscribir
     private const string Bom = "\uFEFF";
     private const string Crlf = "\r\n";
 
-    /// <summary>Escapa un campo: si contiene coma, comillas o saltos de linea lo cita y duplica las comillas.</summary>
+    private static readonly char[] Especiales = { ',', '"', '\r', '\n' };
+
+    /// <summary>
+    /// Escapa un campo: neutraliza formulas (prefijo ') salvo numeros legitimos y, si contiene coma,
+    /// comillas o saltos de linea, lo cita y duplica las comillas.
+    /// </summary>
     public static string Campo(string? valor)
     {
         if (string.IsNullOrEmpty(valor)) return "";
-        if (valor.IndexOfAny(new[] { ',', '"', '\r', '\n' }) < 0) return valor;
+        if (ParecerFormula(valor)) valor = "'" + valor;
+        if (valor.IndexOfAny(Especiales) < 0) return valor;
         return "\"" + valor.Replace("\"", "\"\"") + "\"";
+    }
+
+    private static bool ParecerFormula(string valor)
+    {
+        var c0 = valor[0];
+        if (c0 is '=' or '@' or '\t' or '\r') return true;
+        if (c0 is '+' or '-')
+            return !decimal.TryParse(valor, NumberStyles.Number | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);
+        return false;
     }
 
     /// <summary>Genera el CSV completo: BOM, encabezados y filas; cada linea (incluida la ultima) termina en CRLF.</summary>

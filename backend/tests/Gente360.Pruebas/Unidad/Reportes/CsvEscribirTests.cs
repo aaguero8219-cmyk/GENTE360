@@ -20,6 +20,18 @@ public class CsvEscribirTests
         Assert.Equal("\"a\rb\"", CsvEscribir.Campo("a\rb"));
     }
 
+    [Theory]
+    [InlineData("=SUM(A1)", "'=SUM(A1)")]
+    [InlineData("@x", "'@x")]
+    [InlineData("-2+3+cmd|' /C calc'!A0", "'-2+3+cmd|' /C calc'!A0")]
+    public void Campo_neutraliza_formulas(string entrada, string esperado) => Assert.Equal(esperado, CsvEscribir.Campo(entrada));
+
+    [Theory]
+    [InlineData("-3")]
+    [InlineData("-3.5")]
+    [InlineData("+1")]
+    public void Campo_numeros_legitimos_no_se_alteran(string numero) => Assert.Equal(numero, CsvEscribir.Campo(numero));
+
     [Fact]
     public void Campo_nulo_es_vacio() => Assert.Equal("", CsvEscribir.Campo(null));
 

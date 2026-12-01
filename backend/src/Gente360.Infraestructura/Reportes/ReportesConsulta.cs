@@ -41,7 +41,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
         var porUnidad = activasPorUnidad
             .GroupBy(x => x.UnidadId is { } id && unidades.ContainsKey(id) ? x.UnidadId : null)
             .Select(g => new ConteoUnidad(g.Key, g.Key is { } id ? unidades[id] : SinUnidad, g.Sum(x => x.Cantidad)))
-            .OrderBy(x => x.Unidad, StringComparer.CurrentCulture)
+            .OrderBy(x => x.Unidad, StringComparer.Ordinal)
             .ToList();
 
         // Condicion del nombramiento vigente al corte: UNA sola query. Rango [desde, hasta) como en NombramientoRepositorio.
@@ -104,8 +104,10 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
     private static string NombreDe(Dictionary<long, string> unidades, long? id) =>
         id is { } v && unidades.TryGetValue(v, out var n) ? n : SinUnidad;
 
-    private static string NombreCompleto(Persona p) =>
-        string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }
+    private static string NombreCompleto(Persona p) => NombreCompleto(p.Nombre, p.PrimerApellido, p.SegundoApellido);
+
+    private static string NombreCompleto(string? nombre, string? primerApellido, string? segundoApellido) =>
+        string.Join(' ', new[] { nombre, primerApellido, segundoApellido }
             .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
 
     // ---------------------------------------------------------------- Vacaciones (Task 3)
@@ -117,7 +119,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
             .GroupBy(f => f.UnidadId is { } id && unidades.ContainsKey(id) ? f.UnidadId : null)
             .Select(g => new VacacionesUnidad(g.Key, g.Key is { } id ? unidades[id] : SinUnidad,
                 g.Sum(f => f.Devengado), g.Sum(f => f.Reservado), g.Sum(f => f.Disponible), g.Sum(f => f.Consumido)))
-            .OrderBy(x => x.Unidad, StringComparer.CurrentCulture)
+            .OrderBy(x => x.Unidad, StringComparer.Ordinal)
             .ToList();
         return new VacacionesReporte(
             filas.Sum(f => f.Devengado), filas.Sum(f => f.Reservado), filas.Sum(f => f.Disponible), filas.Sum(f => f.Consumido),
@@ -128,7 +130,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
     {
         var (filas, unidades) = await FilasVacaciones(inst, corte, ct);
         return filas
-            .OrderBy(f => f.PrimerApellido, StringComparer.CurrentCulture).ThenBy(f => f.Nombre, StringComparer.CurrentCulture).ThenBy(f => f.PersonaId)
+            .OrderBy(f => f.PrimerApellido, StringComparer.Ordinal).ThenBy(f => f.Nombre, StringComparer.Ordinal).ThenBy(f => f.PersonaId)
             .Select(f => new VacacionesFila(f.Identificacion, f.NombreCompleto, NombreDe(unidades, f.UnidadId), f.Programa,
                 f.Devengado, f.Reservado, f.Disponible, f.Consumido))
             .ToList();
@@ -175,8 +177,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
         {
             var res = reservado.GetValueOrDefault(p.Id);
             var cons = consumido.GetValueOrDefault(p.Id);
-            var nombre = string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }
-                .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
+            var nombre = NombreCompleto(p.Nombre, p.PrimerApellido, p.SegundoApellido);
             if (p.ProgramaVacacionesId is not { } progId || !programas.TryGetValue(progId, out var prog))
                 return new FilaVac(p.Id, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, nombre, p.UnidadId, "(sin programa)", 0m, res, 0m, cons);
             var ant = CalculadoraAntiguedad.Calcular(p.FechaBaseAntiguedad, corte, periodos.TryGetValue(p.Id, out var l) ? l : []);
@@ -216,7 +217,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
             porTipo.Select(x => tipos.TryGetValue(x.TipoId, out var t)
                     ? new PermisosTipo(x.TipoId, t.Nombre, t.UnidadMedida.ToString(), x.Cantidad, x.Solicitudes)
                     : new PermisosTipo(x.TipoId, "(tipo " + x.TipoId.ToString(CultureInfo.InvariantCulture) + ")", "", x.Cantidad, x.Solicitudes))
-                .OrderBy(x => x.Tipo, StringComparer.CurrentCulture).ToList(),
+                .OrderBy(x => x.Tipo, StringComparer.Ordinal).ToList(),
             porEstado.Select(x => new ConteoEtiqueta(x.Estado.ToString(), x.Cantidad)).OrderBy(x => x.Etiqueta, StringComparer.Ordinal).ToList());
     }
 
@@ -272,7 +273,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
         return new IncapacidadesReporte(grupos.Select(x => tipos.TryGetValue(x.TipoId, out var t)
                 ? new IncapacidadesGrupo(x.TipoId, t.Nombre, t.Emisora.ToString(), x.Cantidad, x.Dias)
                 : new IncapacidadesGrupo(x.TipoId, "(tipo " + x.TipoId.ToString(CultureInfo.InvariantCulture) + ")", "", x.Cantidad, x.Dias))
-            .OrderBy(x => x.Tipo, StringComparer.CurrentCulture).ToList());
+            .OrderBy(x => x.Tipo, StringComparer.Ordinal).ToList());
     }
 
     // Detalle: todas las del anio, incluidas Anuladas (con su Estado) para auditoria.
@@ -342,7 +343,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
                 var (ident, nombre) = DatosPersona(personas, f.PersonaId);
                 return (Fila: new AtestadosFila(ident, nombre, f.Tipo, f.Estado.ToString()), f.Id);
             })
-            .OrderBy(x => x.Fila.Nombre, StringComparer.CurrentCulture).ThenBy(x => x.Fila.Tipo, StringComparer.Ordinal).ThenBy(x => x.Id)
+            .OrderBy(x => x.Fila.Nombre, StringComparer.Ordinal).ThenBy(x => x.Fila.Tipo, StringComparer.Ordinal).ThenBy(x => x.Id)
             .Select(x => x.Fila).ToList();
     }
 
@@ -353,8 +354,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
             .Select(p => new { p.Id, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, p.SegundoApellido })
             .ToListAsync(ct))
         .ToDictionary(p => p.Id, p => (p.NumeroIdentificacion,
-            string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }
-                .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()))));
+            NombreCompleto(p.Nombre, p.PrimerApellido, p.SegundoApellido)));
 
     private static (string Identificacion, string Nombre) DatosPersona(Dictionary<long, (string Identificacion, string Nombre)> d, long id) =>
         d.TryGetValue(id, out var v) ? v : ("", "");

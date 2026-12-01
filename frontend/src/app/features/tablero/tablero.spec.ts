@@ -79,6 +79,14 @@ describe('Tablero', () => {
 });
 
 describe('ApiService.descargar', () => {
+  const urlOriginal = { crear: URL.createObjectURL, revocar: URL.revokeObjectURL };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    (URL as unknown as { createObjectURL: unknown }).createObjectURL = urlOriginal.crear;
+    (URL as unknown as { revokeObjectURL: unknown }).revokeObjectURL = urlOriginal.revocar;
+  });
+
   it('pide un blob, dispara la descarga con el nombre y libera la URL', async () => {
     const blob = new Blob(['a,b']);
     const get = vi.fn().mockReturnValue(of(blob));
@@ -104,6 +112,5 @@ describe('ApiService.descargar', () => {
     expect(nombre).toBe('reportes-dotacion.csv');
     expect(click).toHaveBeenCalledTimes(1);
     expect(revocar).toHaveBeenCalledWith('blob:x');
-    vi.restoreAllMocks();
   });
 });
