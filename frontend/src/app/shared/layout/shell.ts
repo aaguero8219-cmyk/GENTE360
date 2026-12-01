@@ -42,6 +42,9 @@ export class ShellComponent {
       { t: 'Documentos', i: 'doc', ruta: '/documentos', pronto: true },
       { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones/bandeja' },
       { t: 'Permisos', i: 'vac', ruta: '/permisos/bandeja' },
+      { t: 'Proponer acci\u00f3n', i: 'exp', ruta: '/acciones-personal/proponer' },
+      { t: 'Seguimiento de acciones', i: 'exp', ruta: '/acciones-personal/seguimiento' },
+      { t: 'Aprobar acciones', i: 'exp', ruta: '/acciones-personal/bandeja' },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
     ] },
     { g: 'Autoservicio', items: [

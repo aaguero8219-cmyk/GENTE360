@@ -1,0 +1,100 @@
+<div class="ph">
+  <div>
+    <h1>Proponer acción de personal</h1>
+    <div class="sub">Indique la persona, el tipo de acción y el nombramiento destino; la propuesta entra a la cadena de aprobación</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+<div class="card">
+  <form class="card-pad" (submit)="$event.preventDefault(); proponer()" novalidate>
+    <div class="form-sec" style="margin-top:0">Persona</div>
+    @if (persona(); as p) {
+      <div class="campo">
+        <strong>{{ p.nombre }} {{ p.primerApellido }}</strong> <span class="muted">{{ p.numeroIdentificacion }}</span>
+        <button type="button" class="btn btn-sec" name="cambiar-persona" (click)="persona.set(null)"><span>Cambiar</span></button>
+      </div>
+    } @else {
+      <div class="campo">
+        <label for="ap-buscar">Buscar persona (nombre o identificación)</label>
+        <span class="row" style="gap:8px">
+          <input id="ap-buscar" class="inp" type="text" name="ap-buscar" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)">
+          <button type="button" class="btn btn-sec" name="buscar" (click)="buscar()"><span>Buscar</span></button>
+        </span>
+      </div>
+      @for (r of resultados(); track r.id) {
+        <div class="campo">
+          <button type="button" class="btn btn-sec" name="elegir" (click)="elegir(r)"><span>{{ r.nombre }} {{ r.primerApellido }} · {{ r.numeroIdentificacion }}</span></button>
+        </div>
+      }
+    }
+
+    <div class="form-sec">Acción y nombramiento destino</div>
+    <div class="campo">
+      <label for="ap-tipo">Tipo de acción</label>
+      <select id="ap-tipo" class="inp" name="ap-tipo" [ngModel]="tipoId()" (ngModelChange)="tipoId.set($event)">
+        <option value="">— Seleccione —</option>
+        @for (t of tipos(); track t.id) {
+          <option [value]="'' + t.id">{{ t.nombre }}</option>
+        }
+      </select>
+    </div>
+    <div class="campo">
+      <label for="ap-puesto">Puesto</label>
+      <input id="ap-puesto" class="inp" type="text" name="ap-puesto" [ngModel]="puesto()" (ngModelChange)="puesto.set($event)">
+    </div>
+    <div class="campo">
+      <label for="ap-clase">Clase <span class="muted">(opcional)</span></label>
+      <input id="ap-clase" class="inp" type="text" name="ap-clase" [ngModel]="clase()" (ngModelChange)="clase.set($event)">
+    </div>
+    <div class="campo">
+      <label for="ap-esp">Especialidad <span class="muted">(opcional)</span></label>
+      <input id="ap-esp" class="inp" type="text" name="ap-esp" [ngModel]="especialidad()" (ngModelChange)="especialidad.set($event)">
+    </div>
+    <div class="campo">
+      <label for="ap-unidad">Unidad (ID) <span class="muted">(opcional)</span></label>
+      <input id="ap-unidad" class="inp" type="number" min="1" name="ap-unidad" [ngModel]="unidad()" (ngModelChange)="unidad.set($event === null ? '' : '' + $event)">
+    </div>
+    <div class="campo">
+      <label for="ap-jornada">Jornada</label>
+      <input id="ap-jornada" class="inp" type="text" name="ap-jornada" [ngModel]="jornada()" (ngModelChange)="jornada.set($event)">
+    </div>
+    <div class="campo">
+      <label for="ap-cond">Condición</label>
+      <select id="ap-cond" class="inp" name="ap-cond" [ngModel]="condicion()" (ngModelChange)="condicion.set($event)">
+        <option value="">Seleccione…</option>
+        <option value="Propiedad">Propiedad</option>
+        <option value="Interino">Interino</option>
+        <option value="Confianza">Confianza</option>
+        <option value="PlazoFijo">Plazo fijo</option>
+      </select>
+    </div>
+    <div class="campo">
+      <label for="ap-fecha">Fecha efectiva</label>
+      <input id="ap-fecha" class="inp" type="date" name="ap-fecha" [ngModel]="fechaEfectiva()" (ngModelChange)="fechaEfectiva.set($event)">
+    </div>
+    <div class="campo">
+      <label for="ap-num">Número de acción de personal <span class="muted">(opcional)</span></label>
+      <input id="ap-num" class="inp" type="text" name="ap-num" [ngModel]="numero()" (ngModelChange)="numero.set($event)">
+    </div>
+    <div class="campo">
+      <label for="ap-just">Justificación <span class="muted">(opcional)</span></label>
+      <textarea id="ap-just" class="inp" rows="3" name="ap-just" [ngModel]="justificacion()" (ngModelChange)="justificacion.set($event)"></textarea>
+    </div>
+
+    @if (faltantes().length) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">
+        @for (f of faltantes(); track f) { <div>{{ f }}</div> }
+      </div>
+    }
+    <div class="row" style="gap:10px">
+      <button type="submit" class="btn" name="proponer" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando…' : 'Proponer acción' }}</span></button>
+    </div>
+  </form>
+</div>

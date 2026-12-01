@@ -22,6 +22,9 @@ import { ConfiguracionPermisosComponent } from '@features/permisos/configuracion
 import { ConfiguracionIncapacidadesComponent } from '@features/incapacidades/configuracion-incapacidades';
 import { ConfiguracionTiposAprobacionComponent } from '@features/acciones-personal/configuracion-tipos-aprobacion';
 import { ConfiguracionTiposAccionComponent } from '@features/acciones-personal/configuracion-tipos-accion';
+import { ProponerAccionComponent } from '@features/acciones-personal/proponer';
+import { BandejaAccionesComponent } from '@features/acciones-personal/bandeja';
+import { SeguimientoAccionesComponent } from '@features/acciones-personal/seguimiento';
 import { InstitucionesComponent } from '@features/parametrizacion/instituciones';
 import { DashboardComponent } from '@features/dashboard/dashboard';
 import { SeguridadComponent } from '@features/seguridad/seguridad';
@@ -61,6 +64,10 @@ export const rutas: Routes = [
       { path: 'permisos/bandeja', component: BandejaPermisosComponent },
       { path: 'permisos/configuracion', component: ConfiguracionPermisosComponent, canActivate: [permisoGuard('permisos.configurar')] },
       { path: 'incapacidades/configuracion', component: ConfiguracionIncapacidadesComponent, canActivate: [permisoGuard('incapacidades.configurar')] },
+      // Flujo de acciones de personal: solo autenticado; la API filtra por persona/poblacion/aprobador.
+      { path: 'acciones-personal/proponer', component: ProponerAccionComponent },
+      { path: 'acciones-personal/bandeja', component: BandejaAccionesComponent },
+      { path: 'acciones-personal/seguimiento', component: SeguimientoAccionesComponent },
       { path: 'acciones-personal/configuracion/aprobacion', component: ConfiguracionTiposAprobacionComponent, canActivate: [permisoGuard('acciones-personal.configurar')] },
       { path: 'acciones-personal/configuracion/tipos', component: ConfiguracionTiposAccionComponent, canActivate: [permisoGuard('acciones-personal.configurar')] },
       { path: 'reportes', component: TableroComponent, canActivate: [permisoGuard('reportes.ver')] },

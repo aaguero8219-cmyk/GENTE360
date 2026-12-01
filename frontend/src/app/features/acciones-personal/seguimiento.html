@@ -1,0 +1,60 @@
+<div class="ph">
+  <div>
+    <h1>Seguimiento de acciones de personal</h1>
+    <div class="sub">Estado y nivel de aprobación de las acciones que usted propuso</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (detalle(); as d) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad">
+      <div class="form-sec" style="margin-top:0">Cadena de aprobación · acción {{ d.solicitud.id }} ({{ d.solicitud.estado }})</div>
+      @if (d.solicitud.motivoRechazo) {
+        <div class="nota n-er" style="margin-bottom:10px">Motivo de rechazo: {{ d.solicitud.motivoRechazo }}</div>
+      }
+      <table class="tbl">
+        <thead><tr><th>Nivel</th><th>Aprobador (persona)</th><th>Estado</th><th>Fecha</th></tr></thead>
+        <tbody>
+          @for (p of d.cadena; track p.orden) {
+            <tr><td>{{ p.orden }}</td><td>{{ p.aprobadorPersonaId }}</td><td>{{ p.estado }}</td><td class="mono">{{ p.fecha ? p.fecha.slice(0, 10) : '' }}</td></tr>
+          }
+        </tbody>
+      </table>
+      <div class="row" style="gap:10px;margin-top:12px">
+        <button type="button" class="btn btn-sec" name="cerrar-detalle" (click)="cerrarDetalle()"><span>Cerrar</span></button>
+      </div>
+    </div>
+  </div>
+}
+
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th>N.º</th><th>Persona (ID)</th><th>Puesto destino</th><th>Fecha efectiva</th><th>Estado</th><th>Nivel</th><th>Acciones</th></tr></thead>
+    <tbody>
+      @for (s of items(); track s.id) {
+        <tr>
+          <td>{{ s.id }}</td>
+          <td>{{ s.personaId }}</td>
+          <td>{{ s.puesto }}</td>
+          <td class="mono">{{ s.fechaEfectiva }}</td>
+          <td>{{ s.estado }}</td>
+          <td>{{ s.estado === 'EnAprobacion' ? s.nivelActual : '—' }}</td>
+          <td>
+            <span class="row" style="gap:6px">
+              <button type="button" class="btn btn-sec" name="ver" (click)="ver(s)"><span>Ver cadena</span></button>
+              @if (s.estado === 'EnAprobacion') {
+                <button type="button" class="btn btn-sec" name="cancelar" [disabled]="enviando()" (click)="cancelar(s)"><span>Cancelar</span></button>
+              }
+            </span>
+          </td>
+        </tr>
+      } @empty {
+        <tr><td colspan="7" class="muted">{{ cargando() ? 'Cargando…' : 'No hay acciones propuestas.' }}</td></tr>
+      }
+    </tbody>
+  </table>
+</div>
