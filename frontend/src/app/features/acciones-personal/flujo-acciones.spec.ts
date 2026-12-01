@@ -26,10 +26,10 @@ describe('ProponerAccion', () => {
   beforeEach(() => { http = setup(); });
   afterEach(() => http.verify());
 
-  async function abrir() {
+  async function abrir(tipos: { id: number; nombre: string; codigo: string; clase: string }[] = [{ id: 7, nombre: 'Traslado', codigo: 'TRAS', clase: 'Traslado' }]) {
     const f = TestBed.createComponent(ProponerAccionComponent);
     await f.whenStable();
-    http.expectOne(`${api}/acciones-personal/tipos-accion`).flush([{ id: 7, nombre: 'Traslado', codigo: 'TRAS', clase: 'Traslado' }]);
+    http.expectOne(`${api}/acciones-personal/tipos-accion`).flush(tipos);
     await tick(f);
     f.detectChanges();
     return f;
@@ -76,6 +76,39 @@ describe('ProponerAccion', () => {
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('Acci\u00f3n propuesta');
+  });
+
+  it('Prorroga_exige_vigencia_hasta_y_la_envia', async () => {
+    const f = await abrir([{ id: 8, nombre: 'Pr\u00f3rroga', codigo: 'PRO', clase: 'Prorroga' }]);
+    escribir(f, 'ap-buscar', 'ana');
+    await f.whenStable();
+    el(f).querySelector<HTMLButtonElement>('button[name="buscar"]')!.click();
+    http.expectOne(r => r.url.startsWith(`${api}/personas`))
+      .flush({ items: [{ id: 5, nombre: 'Ana', primerApellido: 'Mora', numeroIdentificacion: '1-1111-1111' }], total: 1, pagina: 1, tamano: 10 });
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="elegir"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    escribir(f, 'ap-tipo', '8');
+    escribir(f, 'ap-puesto', 'Profesional 2');
+    escribir(f, 'ap-clase', 'P2');
+    escribir(f, 'ap-jornada', 'Tiempo completo');
+    escribir(f, 'ap-cond', 'PlazoFijo');
+    escribir(f, 'ap-fecha', '2027-01-15');
+    await f.whenStable();
+    el(f).querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).textContent).toContain('vigencia hasta');
+
+    escribir(f, 'ap-hasta', '2028-01-15');
+    await f.whenStable();
+    el(f).querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    const post = http.expectOne(`${api}/acciones-personal`);
+    expect(post.request.body.vigenciaHastaDestino).toBe('2028-01-15');
+    post.flush({ id: 1 });
+    await tick(f);
   });
 
   it('Muestra_el_error_de_la_API_ante_409', async () => {

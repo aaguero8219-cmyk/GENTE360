@@ -73,7 +73,30 @@ public class ReglasMovimientoTests
     [Fact]
     public void Prorroga_exige_vigente_plazo_fijo()
     {
-        Assert.False(ReglasMovimiento.Validar(ClaseMovimiento.Prorroga, Destino(), Vigente(Condicion.Propiedad)).Ok);
-        Assert.True(ReglasMovimiento.Validar(ClaseMovimiento.Prorroga, Destino(), Vigente(Condicion.PlazoFijo)).Ok);
+        var d = Destino(s => s.VigenciaHastaDestino = new DateOnly(2027, 6, 1));
+        Assert.False(ReglasMovimiento.Validar(ClaseMovimiento.Prorroga, d, Vigente(Condicion.Propiedad)).Ok);
+        Assert.True(ReglasMovimiento.Validar(ClaseMovimiento.Prorroga, d, Vigente(Condicion.PlazoFijo)).Ok);
+    }
+
+    [Fact]
+    public void Prorroga_sin_vigencia_hasta_destino_es_error()
+    {
+        var (ok, error) = ReglasMovimiento.Validar(ClaseMovimiento.Prorroga, Destino(), Vigente(Condicion.PlazoFijo));
+        Assert.False(ok);
+        Assert.Contains("fin de vigencia", error);
+    }
+
+    [Fact]
+    public void Prorroga_con_vigencia_hasta_no_posterior_a_la_fecha_efectiva_es_error()
+    {
+        var d = Destino(s => s.VigenciaHastaDestino = new DateOnly(2026, 6, 1)); // == FechaEfectiva
+        Assert.False(ReglasMovimiento.Validar(ClaseMovimiento.Prorroga, d, Vigente(Condicion.PlazoFijo)).Ok);
+    }
+
+    [Fact]
+    public void Prorroga_con_vigencia_hasta_posterior_es_valida()
+    {
+        var d = Destino(s => s.VigenciaHastaDestino = new DateOnly(2027, 6, 1));
+        Assert.True(ReglasMovimiento.Validar(ClaseMovimiento.Prorroga, d, Vigente(Condicion.PlazoFijo)).Ok);
     }
 }

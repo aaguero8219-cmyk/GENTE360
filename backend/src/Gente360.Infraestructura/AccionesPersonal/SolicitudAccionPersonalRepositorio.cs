@@ -124,7 +124,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
         }
 
         // ultimo nivel: auto-aplicar. Si falla (sin vigente / rango vacio / carrera / solape) la tx se revierte al disponer.
-        if (!await AplicarAsync(inst, sol, usuarioId, ct)) return ResultadoResolucionAccion.NombramientoInvalido;
+        var aplicacion = await AplicarAsync(inst, sol, usuarioId, ct);
+        if (aplicacion != ResultadoResolucionAccion.Resuelta) return aplicacion;
 
         paso.Estado = EstadoPasoAprobacion.Aprobado;
         paso.ResueltoPor = usuarioId;
@@ -174,30 +175,30 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
 
     /// <summary>
     /// Aplicacion del nombramiento (espeja CesarAsync): cierra CONDICIONALMENTE el vigente a FechaEfectiva y da de alta
-    /// el destino, dejando enlazado NombramientoResultanteId y una bitacora. Devuelve false (sin aplicar) si no hay vigente,
+    /// el destino, dejando enlazado NombramientoResultanteId y una bitacora. Devuelve la causa (sin aplicar) si no hay vigente,
     /// el rango quedaria vacio, se perdio la carrera o el nuevo solapa (restriccion de exclusion); el llamador revierte.
     /// NUNCA cambia Persona.Estado (esto no es un cese).
     /// </summary>
-    private async Task<bool> AplicarAsync(long inst, SolicitudAccionPersonal sol, long usuarioId, CancellationToken ct)
+    private async Task<ResultadoResolucionAccion> AplicarAsync(long inst, SolicitudAccionPersonal sol, long usuarioId, CancellationToken ct)
     {
         var vigente = await db.Nombramientos.AsNoTracking().FirstOrDefaultAsync(n => n.InstitucionId == inst
             && n.PersonaId == sol.PersonaId && n.VigenciaDesde <= sol.FechaEfectiva
             && (n.VigenciaHasta == null || n.VigenciaHasta > sol.FechaEfectiva), ct);
-        if (vigente is null) return false;                           // no hay nombramiento vigente a la fecha efectiva
-        if (sol.FechaEfectiva <= vigente.VigenciaDesde) return false; // el rango del cerrado quedaria vacio
+        if (vigente is null) return ResultadoResolucionAccion.SinVigenteAlAplicar;                           // no hay nombramiento vigente a la fecha efectiva
+        if (sol.FechaEfectiva <= vigente.VigenciaDesde) return ResultadoResolucionAccion.RangoVacioAlAplicar; // el rango del cerrado quedaria vacio
 
         var original = vigente.VigenciaHasta;
         // cierre CONDICIONAL: solo prospera si el vigente sigue como lo leimos (gana el primero ante aplicaciones concurrentes)
         var cerrados = await db.Nombramientos
             .Where(n => n.Id == vigente.Id && n.InstitucionId == inst && n.VigenciaHasta == original)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.VigenciaHasta, (DateOnly?)sol.FechaEfectiva), ct);
-        if (cerrados == 0) return false;                             // perdio la carrera
+        if (cerrados == 0) return ResultadoResolucionAccion.SinVigenteAlAplicar;                         // perdio la carrera
 
         var nuevo = new Nombramiento
         {
             InstitucionId = inst, PersonaId = sol.PersonaId, Puesto = sol.Puesto, Clase = sol.Clase,
             Especialidad = sol.Especialidad, UnidadId = sol.UnidadId, Jornada = sol.Jornada, Condicion = sol.Condicion,
-            NumeroAccionPersonal = sol.NumeroAccionPersonal, VigenciaDesde = sol.FechaEfectiva, VigenciaHasta = null,
+            NumeroAccionPersonal = sol.NumeroAccionPersonal, VigenciaDesde = sol.FechaEfectiva, VigenciaHasta = sol.VigenciaHastaDestino,
             FechaCreacion = DateTimeOffset.UtcNow,
         };
         db.Nombramientos.Add(nuevo);
@@ -207,7 +208,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
         }
         catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation })
         {
-            return false; // solape: el llamador no hace commit y la tx se revierte (incluido el cierre del vigente)
+            return ResultadoResolucionAccion.TraslapeAlAplicar; // solape: el llamador no hace commit y la tx se revierte (incluido el cierre del vigente)
         }
 
         sol.NombramientoResultanteId = nuevo.Id;
@@ -226,7 +227,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
                 desde = vigente.VigenciaDesde.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 hasta = original?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             });
-        return true;
+        return ResultadoResolucionAccion.Resuelta;
     }
 
     private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;

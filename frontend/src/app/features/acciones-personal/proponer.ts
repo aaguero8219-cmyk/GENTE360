@@ -29,6 +29,7 @@ export class ProponerAccionComponent implements OnInit {
   protected readonly jornada = signal('');
   protected readonly condicion = signal('');
   protected readonly fechaEfectiva = signal('');
+  protected readonly vigenciaHasta = signal('');
   protected readonly numero = signal('');
   protected readonly justificacion = signal('');
   protected readonly faltantes = signal<string[]>([]);
@@ -69,6 +70,10 @@ export class ProponerAccionComponent implements OnInit {
     if (!this.jornada().trim()) falta.push('La jornada es obligatoria.');
     if (!this.condicion()) falta.push('La condici\u00f3n es obligatoria.');
     if (!this.fechaEfectiva()) falta.push('La fecha efectiva es obligatoria.');
+    const clase = this.tipos().find(t => String(t.id) === this.tipoId())?.clase;
+    if (clase === 'Prorroga' && !this.vigenciaHasta()) falta.push('La vigencia hasta (destino) es obligatoria en una pr\u00f3rroga.');
+    if (this.vigenciaHasta() && this.fechaEfectiva() && this.vigenciaHasta() <= this.fechaEfectiva())
+      falta.push('La vigencia hasta debe ser posterior a la fecha efectiva.');
     const u = this.unidad().trim();
     if (u && (!Number.isInteger(Number(u)) || Number(u) <= 0)) falta.push('La unidad debe ser un n\u00famero entero positivo.');
     this.faltantes.set(falta);
@@ -80,6 +85,7 @@ export class ProponerAccionComponent implements OnInit {
     };
     if (this.especialidad().trim()) dto.especialidad = this.especialidad().trim();
     if (u) dto.unidadId = Number(u);
+    if (this.vigenciaHasta()) dto.vigenciaHastaDestino = this.vigenciaHasta();
     if (this.numero().trim()) dto.numeroAccionPersonal = this.numero().trim();
     if (this.justificacion().trim()) dto.justificacion = this.justificacion().trim();
     this.enviando.set(true);

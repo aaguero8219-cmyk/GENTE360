@@ -21,9 +21,19 @@ public static class ReglasMovimiento
                 ? (true, null) : (false, "El cambio de condici\u00f3n exige una condici\u00f3n distinta a la vigente."),
             ClaseMovimiento.Ascenso or ClaseMovimiento.Reasignacion => destino.Puesto != vigente.Puesto || destino.Clase != vigente.Clase
                 ? (true, null) : (false, "El movimiento exige un puesto o una clase distintos a los vigentes."),
-            ClaseMovimiento.Prorroga => vigente.Condicion == Condicion.PlazoFijo
-                ? (true, null) : (false, "La pr\u00f3rroga solo aplica a un nombramiento vigente a plazo fijo."),
+            ClaseMovimiento.Prorroga => ValidarProrroga(destino, vigente),
             _ => (false, "Clase de movimiento no soportada."),
         };
+    }
+
+    private static (bool Ok, string? Error) ValidarProrroga(SolicitudAccionPersonal destino, Nombramiento vigente)
+    {
+        if (vigente.Condicion != Condicion.PlazoFijo)
+            return (false, "La pr\u00f3rroga solo aplica a un nombramiento vigente a plazo fijo.");
+        if (destino.VigenciaHastaDestino is not { } hasta)
+            return (false, "La pr\u00f3rroga exige la nueva fecha de fin de vigencia del nombramiento.");
+        if (hasta <= destino.FechaEfectiva)
+            return (false, "La nueva fecha de fin de vigencia debe ser posterior a la fecha efectiva.");
+        return (true, null);
     }
 }

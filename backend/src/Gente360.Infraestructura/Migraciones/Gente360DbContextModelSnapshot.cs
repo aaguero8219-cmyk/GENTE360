@@ -506,6 +506,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("unidad_id");
 
+                    b.Property<DateOnly?>("VigenciaHastaDestino")
+                        .HasColumnType("date")
+                        .HasColumnName("vigencia_hasta_destino");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InstitucionId", "Estado");

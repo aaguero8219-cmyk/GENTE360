@@ -80,6 +80,10 @@
       <input id="ap-fecha" class="inp" type="date" name="ap-fecha" [ngModel]="fechaEfectiva()" (ngModelChange)="fechaEfectiva.set($event)">
     </div>
     <div class="campo">
+      <label for="ap-hasta">Vigencia hasta (destino) <span class="muted">(obligatoria en prórroga)</span></label>
+      <input id="ap-hasta" class="inp" type="date" name="ap-hasta" [ngModel]="vigenciaHasta()" (ngModelChange)="vigenciaHasta.set($event)">
+    </div>
+    <div class="campo">
       <label for="ap-num">Número de acción de personal <span class="muted">(opcional)</span></label>
       <input id="ap-num" class="inp" type="text" name="ap-num" [ngModel]="numero()" (ngModelChange)="numero.set($event)">
     </div>

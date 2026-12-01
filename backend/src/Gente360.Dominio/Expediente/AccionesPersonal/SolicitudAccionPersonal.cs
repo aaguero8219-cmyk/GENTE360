@@ -17,6 +17,8 @@ public class SolicitudAccionPersonal
     public string Jornada { get; set; } = "";
     public Condicion Condicion { get; set; }
     public DateOnly FechaEfectiva { get; set; }
+    /// <summary>Fin de vigencia del nombramiento destino (obligatorio en una pr\u00f3rroga de plazo fijo; nulo = indefinido).</summary>
+    public DateOnly? VigenciaHastaDestino { get; set; }
     public string? NumeroAccionPersonal { get; set; }
     public string? Justificacion { get; set; }
     public EstadoSolicitudAccion Estado { get; set; }

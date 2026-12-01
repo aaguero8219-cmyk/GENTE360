@@ -13,7 +13,7 @@ namespace Gente360.Pruebas.Integracion;
 public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
 {
     private record AccionAlta(long PersonaId, long TipoAccionPersonalId, string Puesto, string Clase, long? UnidadId, string Jornada,
-        string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal = null);
+        string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal = null, DateOnly? VigenciaHastaDestino = null);
     private record SolDto(long Id, long PersonaId, string Estado, int NivelActual, long SolicitadoPor,
         DateOnly FechaEfectiva, string? NumeroAccionPersonal, long? NombramientoResultanteId);
     private record PasoDto(int Orden, long AprobadorPersonaId, string Estado);
@@ -43,13 +43,14 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         return p.Id;
     }
 
-    private static async Task Nombrar(DatosTenant d, long inst, long personaId, long? unidad, DateOnly desde, DateOnly? hasta)
+    private static async Task Nombrar(DatosTenant d, long inst, long personaId, long? unidad, DateOnly desde, DateOnly? hasta,
+        Condicion condicion = Condicion.Propiedad)
     {
         await using var db = d.Admin();
         db.Nombramientos.Add(new Nombramiento
         {
             InstitucionId = inst, PersonaId = personaId, Puesto = "Profesional", Clase = "P1", UnidadId = unidad,
-            Jornada = "Tiempo completo", Condicion = Condicion.Propiedad, VigenciaDesde = desde, VigenciaHasta = hasta,
+            Jornada = "Tiempo completo", Condicion = condicion, VigenciaDesde = desde, VigenciaHasta = hasta,
             FechaCreacion = DateTimeOffset.UtcNow,
         });
         await db.SaveChangesAsync();
@@ -78,7 +79,9 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
     }
 
     /// <summary>Crea una cadena de aprobacion con los pasos dados y un tipo de accion de Traslado que la usa; devuelve el tipo.</summary>
-    private static async Task<long> TipoConCadena(Mundo m, params (int Orden, long Persona)[] pasos)
+    private static Task<long> TipoConCadena(Mundo m, params (int Orden, long Persona)[] pasos) => TipoConCadenaClase(m, "Traslado", pasos);
+
+    private static async Task<long> TipoConCadenaClase(Mundo m, string clase, params (int Orden, long Persona)[] pasos)
     {
         var sufijo = Guid.NewGuid().ToString("N")[..8];
         var ar = await m.Admin.PostAsJsonAsync("/acciones-personal/config/tipos-aprobacion", new { nombre = "Cadena " + sufijo });
@@ -87,7 +90,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         Assert.Equal(HttpStatusCode.OK, (await m.Admin.PutAsJsonAsync($"/acciones-personal/config/tipos-aprobacion/{aprob}/pasos",
             pasos.Select(p => new PasoAlta(p.Orden, p.Persona)).ToArray())).StatusCode);
         var tr = await m.Admin.PostAsJsonAsync("/acciones-personal/config/tipos-accion",
-            new { nombre = "Traslado " + sufijo, codigo = "TRA-" + sufijo, clase = "Traslado", tipoAprobacionId = aprob });
+            new { nombre = "Traslado " + sufijo, codigo = "TRA-" + sufijo, clase, tipoAprobacionId = aprob });
         Assert.Equal(HttpStatusCode.Created, tr.StatusCode);
         return (await tr.Content.ReadFromJsonAsync<IdDto>())!.Id;
     }
@@ -224,6 +227,32 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         var noms = await db.Nombramientos.Where(n => n.PersonaId == choca).OrderBy(n => n.VigenciaDesde).ToListAsync();
         Assert.Equal(2, noms.Count); // no se creo ninguno
         Assert.Equal(new DateOnly(2030, 1, 1), noms[0].VigenciaHasta); // el vigente NO se cerro a la fecha efectiva
+    }
+
+    // Prorroga de un plazo fijo: la propuesta lleva VigenciaHastaDestino y, al aprobarse, el nuevo nombramiento la hereda.
+    [Fact]
+    public async Task Prorroga_con_vigencia_hasta_destino_la_hereda_el_nuevo_nombramiento()
+    {
+        var m = await Preparar("apa-pro");
+        var pf = await Persona(m.D, m.Inst, "pf", m.Hija);
+        await Nombrar(m.D, m.Inst, pf, m.Hija, new DateOnly(2020, 1, 1), null, Condicion.PlazoFijo);
+        var tipo = await TipoConCadenaClase(m, "Prorroga", (1, m.Ap1));
+        var hasta = new DateOnly(2028, 1, 1);
+
+        var sin = await m.ClienteJefe.PostAsJsonAsync("/acciones-personal",
+            new AccionAlta(pf, tipo, "Profesional", "P1", m.Hija, "Tiempo completo", "PlazoFijo", Efectiva));
+        Assert.Equal(HttpStatusCode.BadRequest, sin.StatusCode); // la pr\u00f3rroga exige el fin de vigencia
+
+        var r = await m.ClienteJefe.PostAsJsonAsync("/acciones-personal",
+            new AccionAlta(pf, tipo, "Profesional", "P1", m.Hija, "Tiempo completo", "PlazoFijo", Efectiva, null, hasta));
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var s = (await r.Content.ReadFromJsonAsync<SolDto>())!;
+
+        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        var det = await Detalle(m.Admin, s.Id);
+        await using var db = m.D.Admin();
+        var nuevo = await db.Nombramientos.SingleAsync(n => n.Id == det.Solicitud.NombramientoResultanteId);
+        Assert.Equal(hasta, nuevo.VigenciaHasta);
     }
 
     // (e'): si no hay vigente a la fecha efectiva, no se aplica: 409 y la solicitud queda EnAprobacion.

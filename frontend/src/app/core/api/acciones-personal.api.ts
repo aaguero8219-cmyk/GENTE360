@@ -26,12 +26,14 @@ export interface TipoAccionLista { id: number; nombre: string; codigo: string; c
 export interface AltaAccion {
   personaId: number; tipoAccionPersonalId: number; puesto: string; clase: string; especialidad?: string; unidadId?: number;
   jornada: string; condicion: string; fechaEfectiva: string; numeroAccionPersonal?: string; justificacion?: string;
+  vigenciaHastaDestino?: string;
 }
 export interface SolicitudAccion {
   id: number; personaId: number; tipoAccionPersonalId: number; puesto: string; clase: string; especialidad: string | null;
   unidadId: number | null; jornada: string; condicion: string; fechaEfectiva: string; numeroAccionPersonal: string | null;
   justificacion: string | null; estado: EstadoSolicitudAccion; nivelActual: number; solicitadoPor: number;
   fechaCreacion: string; fechaResolucion: string | null; motivoRechazo: string | null; nombramientoResultanteId: number | null;
+  vigenciaHastaDestino?: string | null;
 }
 export interface PasoCadena { orden: number; aprobadorPersonaId: number; estado: EstadoPasoAprobacion; fecha: string | null; motivo: string | null }
 export interface DetalleAccion { solicitud: SolicitudAccion; cadena: PasoCadena[] }

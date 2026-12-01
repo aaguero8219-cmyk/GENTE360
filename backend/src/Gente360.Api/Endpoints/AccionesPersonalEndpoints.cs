@@ -17,7 +17,7 @@ public static class AccionesPersonalEndpoints
 {
     public sealed record AccionAlta(
         long? PersonaId, long? TipoAccionPersonalId, string? Puesto, string? Clase, string? Especialidad, long? UnidadId,
-        string? Jornada, string? Condicion, DateOnly? FechaEfectiva, string? NumeroAccionPersonal, string? Justificacion);
+        string? Jornada, string? Condicion, DateOnly? FechaEfectiva, string? NumeroAccionPersonal, string? Justificacion, DateOnly? VigenciaHastaDestino = null);
 
     public sealed record PasoCadenaDto(int Orden, long AprobadorPersonaId, string Estado, DateTimeOffset? Fecha, string? Motivo);
 
@@ -25,7 +25,7 @@ public static class AccionesPersonalEndpoints
         long Id, long PersonaId, long TipoAccionPersonalId, string Puesto, string Clase, string? Especialidad, long? UnidadId,
         string Jornada, string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal, string? Justificacion,
         string Estado, int NivelActual, long SolicitadoPor, DateTimeOffset FechaCreacion, DateTimeOffset? FechaResolucion,
-        string? MotivoRechazo, long? NombramientoResultanteId);
+        string? MotivoRechazo, long? NombramientoResultanteId, DateOnly? VigenciaHastaDestino = null);
 
     public sealed record DetalleDto(SolicitudDto Solicitud, IReadOnlyList<PasoCadenaDto> Cadena);
 
@@ -63,6 +63,10 @@ public static class AccionesPersonalEndpoints
             if (cadena is null || cadena.Value.Pasos.Count == 0)
                 return Results.Conflict(new { error = "El tipo de aprobaci\u00f3n del tipo de acci\u00f3n no tiene pasos." });
 
+            // La pr\u00f3rroga debe traer el nuevo fin de vigencia (400, igual que cualquier campo obligatorio faltante).
+            if (tipo.Clase == ClaseMovimiento.Prorroga && destino.VigenciaHastaDestino is null)
+                return Invalido("vigenciaHastaDestino", "La pr\u00f3rroga exige la nueva fecha de fin de vigencia.");
+
             var vigente = await nombramientos.VigenteEnAsync(inst, destino.PersonaId, reloj.HoyCR(), ct);
             var (ok, mensaje) = ReglasMovimiento.Validar(tipo.Clase, destino, vigente);
             if (!ok) return Results.Conflict(new { error = mensaje });
@@ -75,6 +79,11 @@ public static class AccionesPersonalEndpoints
             try
             {
                 await solicitudes.CrearAsync(destino, actor.Id, ct);
+            }
+            catch (InvalidOperationException)
+            {
+                // carrera con la configuraci\u00f3n: el tipo de aprobaci\u00f3n se qued\u00f3 sin pasos entre la verificaci\u00f3n y el snapshot
+                return Results.Conflict(new { error = "El tipo de aprobaci\u00f3n del tipo de acci\u00f3n no tiene pasos." });
             }
             catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
             {
@@ -202,15 +211,19 @@ public static class AccionesPersonalEndpoints
                     .Select(c => new PasoCadenaDto(c.Orden, c.AprobadorPersonaId, c.Estado.ToString(), c.Fecha, c.Motivo)).ToList()))
                 : Results.NoContent(),
             ResultadoResolucionAccion.NoEncontrada => Results.NotFound(),
-            ResultadoResolucionAccion.NombramientoInvalido => Results.Conflict(new { error =
-                "No se pudo aplicar la acci\u00f3n: la persona no tiene un nombramiento vigente compatible a la fecha efectiva, o el resultante se traslapa con otro." }),
+            ResultadoResolucionAccion.SinVigenteAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: no hay nombramiento vigente a la fecha efectiva." }),
+            ResultadoResolucionAccion.RangoVacioAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la fecha efectiva deja un rango vac\u00edo en el nombramiento vigente." }),
+            ResultadoResolucionAccion.TraslapeAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: el nombramiento resultante se traslapa con otro." }),
             _ => Results.Conflict(new { error = "La acci\u00f3n de personal no permite esta operaci\u00f3n en su estado actual." }),
         };
 
     public static SolicitudDto Dto(SolicitudAccionPersonal s) => new(
         s.Id, s.PersonaId, s.TipoAccionPersonalId, s.Puesto, s.Clase, s.Especialidad, s.UnidadId, s.Jornada,
         s.Condicion.ToString(), s.FechaEfectiva, s.NumeroAccionPersonal, s.Justificacion, s.Estado.ToString(), s.NivelActual,
-        s.SolicitadoPor, s.FechaCreacion, s.FechaResolucion, s.MotivoRechazo, s.NombramientoResultanteId);
+        s.SolicitadoPor, s.FechaCreacion, s.FechaResolucion, s.MotivoRechazo, s.NombramientoResultanteId, s.VigenciaHastaDestino);
 
     private static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
@@ -231,6 +244,8 @@ public static class AccionesPersonalEndpoints
         if (a.FechaEfectiva is null) return (null, Invalido("fechaEfectiva", "La fecha efectiva es obligatoria."));
         if (a.NumeroAccionPersonal?.Length > 100) return (null, Invalido("numeroAccionPersonal", "M\u00e1ximo 100 caracteres."));
         if (a.Justificacion?.Length > 1000) return (null, Invalido("justificacion", "M\u00e1ximo 1000 caracteres."));
+        if (a.VigenciaHastaDestino is { } vh && vh <= a.FechaEfectiva.Value)
+            return (null, Invalido("vigenciaHastaDestino", "La vigencia hasta debe ser posterior a la fecha efectiva."));
         return (new SolicitudAccionPersonal
         {
             PersonaId = a.PersonaId.Value,
@@ -242,6 +257,7 @@ public static class AccionesPersonalEndpoints
             Jornada = a.Jornada.Trim(),
             Condicion = condicion,
             FechaEfectiva = a.FechaEfectiva.Value,
+            VigenciaHastaDestino = a.VigenciaHastaDestino,
             NumeroAccionPersonal = string.IsNullOrWhiteSpace(a.NumeroAccionPersonal) ? null : a.NumeroAccionPersonal.Trim(),
             Justificacion = string.IsNullOrWhiteSpace(a.Justificacion) ? null : a.Justificacion.Trim(),
         }, null);

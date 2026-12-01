@@ -164,6 +164,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
             e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.FechaEfectiva).HasColumnName("fecha_efectiva");
+            e.Property(x => x.VigenciaHastaDestino).HasColumnName("vigencia_hasta_destino");
             e.Property(x => x.NumeroAccionPersonal).HasColumnName("numero_accion_personal").HasMaxLength(100);
             e.Property(x => x.Justificacion).HasColumnName("justificacion").HasMaxLength(1000);
             e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
