@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
+using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Gente360.Infraestructura.AccionesPersonal;
 
@@ -62,9 +64,172 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
             .Where(x => x.InstitucionId == inst && (estado == null || x.Estado == estado))
             .OrderByDescending(x => x.FechaCreacion).ThenByDescending(x => x.Id).ToListAsync(ct);
 
-    public Task<IReadOnlyList<SolicitudAccionPersonal>> BandejaAsync(long inst, long personaAprobadoraId, int pagina, int tamano, CancellationToken ct = default) => throw new NotImplementedException("T4");
-    public Task<ResultadoResolucionAccion> AprobarAsync(long inst, long id, long personaAprobadoraId, long usuarioId, CancellationToken ct = default) => throw new NotImplementedException("T4");
-    public Task<ResultadoResolucionAccion> RechazarAsync(long inst, long id, long personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default) => throw new NotImplementedException("T4");
+    public async Task<(IReadOnlyList<ItemBandejaAccion> Items, int Total)> BandejaAsync(
+        long inst, long? personaAprobadoraId, bool todas, int pagina, int tamano, CancellationToken ct = default)
+    {
+        if (!todas && personaAprobadoraId is null) return ([], 0);
+        var consulta =
+            from s in db.SolicitudesAccionPersonal.AsNoTracking()
+            join p in db.Personas.AsNoTracking() on s.PersonaId equals p.Id
+            join t in db.TiposAccionPersonal.AsNoTracking() on s.TipoAccionPersonalId equals t.Id
+            where s.InstitucionId == inst && p.InstitucionId == inst && t.InstitucionId == inst
+                  && s.Estado == EstadoSolicitudAccion.EnAprobacion
+                  // el admin ve todas; el aprobador solo si le toca el NIVEL ACTUAL (una fila Pendiente en Orden==NivelActual)
+                  && (todas || db.AprobacionesAccion.Any(a => a.InstitucionId == inst && a.SolicitudId == s.Id
+                        && a.Orden == s.NivelActual && a.AprobadorPersonaId == personaAprobadoraId!.Value
+                        && a.Estado == EstadoPasoAprobacion.Pendiente))
+            orderby s.FechaCreacion, s.Id
+            select new
+            {
+                s.Id, s.PersonaId, p.Nombre, p.PrimerApellido, p.SegundoApellido, p.UnidadId,
+                s.TipoAccionPersonalId, TipoNombre = t.Nombre, s.NivelActual, s.FechaEfectiva, s.FechaCreacion,
+            };
+        var total = await consulta.CountAsync(ct);
+        var filas = await consulta.Skip((Math.Max(pagina, 1) - 1) * tamano).Take(tamano).ToListAsync(ct);
+        var items = filas.Select(f => new ItemBandejaAccion(f.Id, f.PersonaId,
+            string.Join(' ', new[] { f.Nombre, f.PrimerApellido, f.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x))),
+            f.UnidadId, f.TipoAccionPersonalId, f.TipoNombre, f.NivelActual, f.FechaEfectiva, f.FechaCreacion)).ToList();
+        return (items, total);
+    }
+
+    /// <summary>
+    /// Aprueba el NIVEL ACTUAL (cualquier aprobador del nivel lo satisface, R2): si no es el ultimo nivel avanza
+    /// NivelActual al siguiente orden; si lo es, auto-aplica el nombramiento en la MISMA transaccion. La autorizacion
+    /// del actor (nivel actual + separacion de deberes) la resuelve el endpoint; aqui se re-verifica el estado.
+    /// </summary>
+    public async Task<ResultadoResolucionAccion> AprobarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var sol = await db.SolicitudesAccionPersonal.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (sol is null) return ResultadoResolucionAccion.NoEncontrada;
+        if (sol.Estado != EstadoSolicitudAccion.EnAprobacion) return ResultadoResolucionAccion.EstadoInvalido;
+
+        var cadena = await db.AprobacionesAccion.Where(x => x.InstitucionId == inst && x.SolicitudId == id)
+            .OrderBy(x => x.Orden).ThenBy(x => x.AprobadorPersonaId).ToListAsync(ct);
+        var paso = PasoAMarcar(cadena, sol.NivelActual, personaAprobadoraId);
+        if (paso is null) return ResultadoResolucionAccion.NoEsAprobador;
+
+        var ahora = DateTimeOffset.UtcNow;
+        var ultimoOrden = cadena.Max(c => c.Orden);
+        if (sol.NivelActual < ultimoOrden)
+        {
+            paso.Estado = EstadoPasoAprobacion.Aprobado;
+            paso.ResueltoPor = usuarioId;
+            paso.Fecha = ahora;
+            sol.NivelActual = cadena.Where(c => c.Orden > sol.NivelActual).Min(c => c.Orden); // siguiente orden presente
+            Registrar(inst, id, "accion_personal_nivel_aprobado", usuarioId, new { nivel = paso.Orden, nivelActual = sol.NivelActual });
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return ResultadoResolucionAccion.Resuelta;
+        }
+
+        // ultimo nivel: auto-aplicar. Si falla (sin vigente / rango vacio / carrera / solape) la tx se revierte al disponer.
+        if (!await AplicarAsync(inst, sol, usuarioId, ct)) return ResultadoResolucionAccion.NombramientoInvalido;
+
+        paso.Estado = EstadoPasoAprobacion.Aprobado;
+        paso.ResueltoPor = usuarioId;
+        paso.Fecha = ahora;
+        sol.Estado = EstadoSolicitudAccion.Aprobada;
+        sol.ResueltoPor = usuarioId;
+        sol.FechaResolucion = ahora;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ResultadoResolucionAccion.Resuelta;
+    }
+
+    public async Task<ResultadoResolucionAccion> RechazarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var sol = await db.SolicitudesAccionPersonal.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (sol is null) return ResultadoResolucionAccion.NoEncontrada;
+        if (sol.Estado != EstadoSolicitudAccion.EnAprobacion) return ResultadoResolucionAccion.EstadoInvalido;
+
+        var cadena = await db.AprobacionesAccion.Where(x => x.InstitucionId == inst && x.SolicitudId == id)
+            .OrderBy(x => x.Orden).ThenBy(x => x.AprobadorPersonaId).ToListAsync(ct);
+        var paso = PasoAMarcar(cadena, sol.NivelActual, personaAprobadoraId);
+        if (paso is null) return ResultadoResolucionAccion.NoEsAprobador;
+
+        var ahora = DateTimeOffset.UtcNow;
+        paso.Estado = EstadoPasoAprobacion.Rechazado;
+        paso.ResueltoPor = usuarioId;
+        paso.Fecha = ahora;
+        paso.Motivo = motivo;
+        sol.Estado = EstadoSolicitudAccion.Rechazada;
+        sol.MotivoRechazo = motivo;
+        sol.ResueltoPor = usuarioId;
+        sol.FechaResolucion = ahora;
+        Registrar(inst, id, "accion_personal_rechazada", usuarioId, new { estado = "Rechazada", nivel = paso.Orden, motivo });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ResultadoResolucionAccion.Resuelta;
+    }
+
+    /// <summary>El paso del nivel a marcar: el de la propia persona aprobadora, o (bypass admin) cualquiera pendiente del nivel.</summary>
+    private static AprobacionAccion? PasoAMarcar(IReadOnlyList<AprobacionAccion> cadena, int nivelActual, long? personaAprobadoraId)
+    {
+        var pendientes = cadena.Where(c => c.Orden == nivelActual && c.Estado == EstadoPasoAprobacion.Pendiente).ToList();
+        if (pendientes.Count == 0) return null;
+        return pendientes.FirstOrDefault(c => personaAprobadoraId is { } pid && c.AprobadorPersonaId == pid) ?? pendientes[0];
+    }
+
+    /// <summary>
+    /// Aplicacion del nombramiento (espeja CesarAsync): cierra CONDICIONALMENTE el vigente a FechaEfectiva y da de alta
+    /// el destino, dejando enlazado NombramientoResultanteId y una bitacora. Devuelve false (sin aplicar) si no hay vigente,
+    /// el rango quedaria vacio, se perdio la carrera o el nuevo solapa (restriccion de exclusion); el llamador revierte.
+    /// NUNCA cambia Persona.Estado (esto no es un cese).
+    /// </summary>
+    private async Task<bool> AplicarAsync(long inst, SolicitudAccionPersonal sol, long usuarioId, CancellationToken ct)
+    {
+        var vigente = await db.Nombramientos.AsNoTracking().FirstOrDefaultAsync(n => n.InstitucionId == inst
+            && n.PersonaId == sol.PersonaId && n.VigenciaDesde <= sol.FechaEfectiva
+            && (n.VigenciaHasta == null || n.VigenciaHasta > sol.FechaEfectiva), ct);
+        if (vigente is null) return false;                           // no hay nombramiento vigente a la fecha efectiva
+        if (sol.FechaEfectiva <= vigente.VigenciaDesde) return false; // el rango del cerrado quedaria vacio
+
+        var original = vigente.VigenciaHasta;
+        // cierre CONDICIONAL: solo prospera si el vigente sigue como lo leimos (gana el primero ante aplicaciones concurrentes)
+        var cerrados = await db.Nombramientos
+            .Where(n => n.Id == vigente.Id && n.InstitucionId == inst && n.VigenciaHasta == original)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.VigenciaHasta, (DateOnly?)sol.FechaEfectiva), ct);
+        if (cerrados == 0) return false;                             // perdio la carrera
+
+        var nuevo = new Nombramiento
+        {
+            InstitucionId = inst, PersonaId = sol.PersonaId, Puesto = sol.Puesto, Clase = sol.Clase,
+            Especialidad = sol.Especialidad, UnidadId = sol.UnidadId, Jornada = sol.Jornada, Condicion = sol.Condicion,
+            NumeroAccionPersonal = sol.NumeroAccionPersonal, VigenciaDesde = sol.FechaEfectiva, VigenciaHasta = null,
+            FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.Nombramientos.Add(nuevo);
+        try
+        {
+            await db.SaveChangesAsync(ct); // la restriccion de exclusion rechaza el solape aqui
+        }
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation })
+        {
+            return false; // solape: el llamador no hace commit y la tx se revierte (incluido el cierre del vigente)
+        }
+
+        sol.NombramientoResultanteId = nuevo.Id;
+        Registrar(inst, sol.Id, "accion_personal_aplicada", usuarioId,
+            new
+            {
+                nombramientoAnteriorId = vigente.Id, nombramientoNuevoId = nuevo.Id,
+                desde = sol.FechaEfectiva.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                puesto = sol.Puesto, clase = sol.Clase, unidadId = sol.UnidadId, jornada = sol.Jornada,
+                condicion = sol.Condicion.ToString(), numeroAccionPersonal = sol.NumeroAccionPersonal,
+            },
+            valorAnterior: new
+            {
+                id = vigente.Id, puesto = vigente.Puesto, clase = vigente.Clase, unidadId = vigente.UnidadId,
+                jornada = vigente.Jornada, condicion = vigente.Condicion.ToString(),
+                desde = vigente.VigenciaDesde.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                hasta = original?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            });
+        return true;
+    }
+
+    private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;
 
     /// <summary>Cancelacion condicional: solo prospera si la solicitud sigue EnAprobacion (la autorizacion del actor la resuelve el endpoint).</summary>
     public async Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default)
@@ -86,13 +251,14 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
         return ResultadoResolucionAccion.Resuelta;
     }
 
-    private void Registrar(long inst, long id, string accion, long usuarioId, object valor) => db.Bitacora.Add(new Bitacora
+    private void Registrar(long inst, long id, string accion, long usuarioId, object valor, object? valorAnterior = null) => db.Bitacora.Add(new Bitacora
     {
         InstitucionId = inst,
         UsuarioId = usuarioId,
         Accion = accion,
         Entidad = nameof(SolicitudAccionPersonal).ToLowerInvariant(),
         EntidadId = id.ToString(CultureInfo.InvariantCulture),
+        ValorAnterior = valorAnterior is null ? null : JsonSerializer.Serialize(valorAnterior),
         ValorNuevo = JsonSerializer.Serialize(valor),
         Fecha = DateTimeOffset.UtcNow,
     });

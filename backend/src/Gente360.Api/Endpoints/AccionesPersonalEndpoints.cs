@@ -29,6 +29,8 @@ public static class AccionesPersonalEndpoints
 
     public sealed record DetalleDto(SolicitudDto Solicitud, IReadOnlyList<PasoCadenaDto> Cadena);
 
+    public sealed record MotivoRechazo(string? Motivo);
+
     public sealed record TipoAccionLista(long Id, string Nombre, string Codigo, string Clase);
 
     public static void MapAccionesPersonal(this IEndpointRouteBuilder app)
@@ -133,7 +135,77 @@ public static class AccionesPersonalEndpoints
                 _ => Results.Conflict(new { error = "Solo se puede cancelar una acci\u00f3n de personal en aprobaci\u00f3n." }),
             };
         });
+
+        // Bandeja (auth, sin permiso): el aprobador del NIVEL ACTUAL ve lo que le toca; el admin de institucion ve todo EnAprobacion.
+        g.MapGet("/bandeja", async (int? pagina, int? tamano, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var esAdmin = ActorHelper.EsAdminInstitucion(actor);
+            if (!esAdmin && actor.PersonaId is null) return Results.Ok(new { items = Array.Empty<ItemBandejaAccion>(), total = 0 });
+            var (items, total) = await solicitudes.BandejaAsync(inst, actor.PersonaId, esAdmin,
+                Math.Max(pagina ?? 1, 1), Math.Clamp(tamano ?? 20, 1, 100), ct);
+            return Results.Ok(new { items, total });
+        });
+
+        g.MapPost("/{id:long}/aprobar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
+            if (Elegibilidad(actor, det) is { } err) return err;
+            return await Finalizar(await solicitudes.AprobarAsync(inst, id, actor.PersonaId, actor.Id, ct), inst, id, solicitudes, ct);
+        });
+
+        g.MapPost("/{id:long}/rechazar", async (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
+            if (Elegibilidad(actor, det) is { } err) return err;
+            var motivo = cuerpo?.Motivo?.Trim();
+            if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
+                return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
+            return await Finalizar(await solicitudes.RechazarAsync(inst, id, actor.PersonaId, actor.Id, motivo, ct), inst, id, solicitudes, ct);
+        });
     }
+
+    /// <summary>
+    /// Elegibilidad para resolver (aprobar/rechazar): admin de institucion (bypass) o aprobador del NIVEL ACTUAL.
+    /// Quien no es admin ni esta en la cadena no debe saber que existe (404); quien esta pero no en el nivel actual, 403.
+    /// Separacion de deberes: nadie resuelve la accion que propuso (409). Devuelve el error, o null si es elegible.
+    /// </summary>
+    private static IResult? Elegibilidad(Usuario actor, SolicitudAccionDetalle det)
+    {
+        var s = det.Solicitud;
+        if (!ActorHelper.EsAdminInstitucion(actor))
+        {
+            if (actor.PersonaId is not { } pid || !det.Cadena.Any(c => c.AprobadorPersonaId == pid)) return Results.NotFound();
+            if (!det.Cadena.Any(c => c.Orden == s.NivelActual && c.AprobadorPersonaId == pid && c.Estado == EstadoPasoAprobacion.Pendiente))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+        if (s.Estado != EstadoSolicitudAccion.EnAprobacion)
+            return Results.Conflict(new { error = "La acci\u00f3n de personal no est\u00e1 en aprobaci\u00f3n." });
+        if (s.SolicitadoPor == actor.Id)
+            return Results.Conflict(new { error = "Separaci\u00f3n de deberes: no se puede resolver la acci\u00f3n que uno mismo propuso." });
+        return null;
+    }
+
+    private static async Task<IResult> Finalizar(ResultadoResolucionAccion resultado, long inst, long id,
+        ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) => resultado switch
+        {
+            ResultadoResolucionAccion.Resuelta => await solicitudes.ObtenerAsync(inst, id, ct) is { } det
+                ? Results.Ok(new DetalleDto(Dto(det.Solicitud), det.Cadena.OrderBy(c => c.Orden).ThenBy(c => c.AprobadorPersonaId)
+                    .Select(c => new PasoCadenaDto(c.Orden, c.AprobadorPersonaId, c.Estado.ToString(), c.Fecha, c.Motivo)).ToList()))
+                : Results.NoContent(),
+            ResultadoResolucionAccion.NoEncontrada => Results.NotFound(),
+            ResultadoResolucionAccion.NombramientoInvalido => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la persona no tiene un nombramiento vigente compatible a la fecha efectiva, o el resultante se traslapa con otro." }),
+            _ => Results.Conflict(new { error = "La acci\u00f3n de personal no permite esta operaci\u00f3n en su estado actual." }),
+        };
 
     public static SolicitudDto Dto(SolicitudAccionPersonal s) => new(
         s.Id, s.PersonaId, s.TipoAccionPersonalId, s.Puesto, s.Clase, s.Especialidad, s.UnidadId, s.Jornada,
