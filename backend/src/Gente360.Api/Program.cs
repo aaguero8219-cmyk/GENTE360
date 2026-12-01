@@ -217,6 +217,7 @@ app.MapPermisosConfig();
 app.MapIncapacidadesConfig();
 app.MapPermisos();
 app.MapVacaciones();
+app.MapMiExpediente();
 app.MapMisVacaciones();
 app.MapMisPermisos();
 app.MapAntiguedad();

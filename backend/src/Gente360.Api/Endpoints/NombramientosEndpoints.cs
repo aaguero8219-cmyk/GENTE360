@@ -120,7 +120,7 @@ public static class NombramientosEndpoints
         }, null);
     }
 
-    private static NombramientoDto Dto(Nombramiento n) => new(
+    internal static NombramientoDto Dto(Nombramiento n) => new(
         n.Id, n.PersonaId, n.Puesto, n.Clase, n.Especialidad, n.UnidadId, n.Jornada, n.Condicion.ToString(),
         n.NumeroAccionPersonal, n.VigenciaDesde, n.VigenciaHasta);
 

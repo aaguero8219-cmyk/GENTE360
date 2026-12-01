@@ -103,7 +103,7 @@ public static class DocumentosEndpoints
     }
 
     /// <summary>Solo metadatos: ni el contenido ni la referencia interna al almacen salen por la API.</summary>
-    private static object Dto(Documento d) => new
+    internal static object Dto(Documento d) => new
     {
         d.Id, d.PersonaId, d.TipoDocumentalId, d.Nombre, huellaSha256 = d.HuellaSha256, d.TamanoBytes,
         d.Confidencialidad, d.CreadoPor, d.Fecha,
