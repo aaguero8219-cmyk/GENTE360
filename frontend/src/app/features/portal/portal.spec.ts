@@ -19,11 +19,23 @@ describe('Portal (MFA)', () => {
   const texto = (f: { nativeElement: unknown }) => ((f.nativeElement as HTMLElement).textContent ?? '');
   const el = <T extends HTMLElement>(f: { nativeElement: unknown }, sel: string) => (f.nativeElement as HTMLElement).querySelector<T>(sel)!;
 
-  async function abrir(habilitado: boolean) {
+  const RESUMEN = {
+    persona: { id: 7, tipoIdentificacion: 'Cedula', numeroIdentificacion: '1-1111-1111', nombre: 'Ana', primerApellido: 'Mora', segundoApellido: 'Soto', estado: 'Activo', fechaIngreso: '2015-03-01', fechaBaseAntiguedad: '2015-03-01' },
+    fecha: '2026-12-01',
+    nombramientoVigente: { id: 1, puesto: 'Analista de Sistemas', clase: 'Profesional 2', jornada: 'Completa', condicion: 'Propiedad', vigenciaDesde: '2015-03-01' },
+    antiguedad: { anios: 11, meses: 9, semanas: 0, dias: 0, diasTotales: 4300, diasNoComputables: 0 },
+    atestados: { grados: 1, certificaciones: 2, capacitaciones: 0, experiencias: 0, idiomas: 0, total: 3, porEstado: { Verificado: 3 } },
+    documentos: 4,
+  };
+
+  async function abrir(habilitado: boolean, expediente: 'ok' | 409 = 'ok') {
     const f = TestBed.createComponent(PortalComponent);
     await f.whenStable();
     http.expectOne(base).flush({ habilitado });
     http.expectOne(`${environment.apiBase}/me/vacaciones/saldo`).flush({ devengado: 15, reservado: 5, disponible: 10, tienePrograma: true, solicitudes: [] });
+    const re = http.expectOne(`${environment.apiBase}/me/expediente`);
+    if (expediente === 'ok') re.flush(RESUMEN);
+    else re.flush({ title: 'Su usuario no est\u00e1 ligado a una persona.' }, { status: 409, statusText: 'Conflict' });
     await tick(f);
     f.detectChanges();
     return f;
@@ -49,6 +61,25 @@ describe('Portal (MFA)', () => {
     const f = await abrir(false);
     expect(el(f, '#saldo-vac').textContent).toContain('10');
     expect(el<HTMLAnchorElement>(f, '#ir-vacaciones').getAttribute('href')).toBe('/mis-vacaciones');
+  });
+
+  it('Portal_muestra_la_tarjeta_Mi_expediente_con_resumen_y_enlace', async () => {
+    const f = await abrir(false);
+    expect(el(f, '#exp-nombre').textContent).toContain('Ana Mora Soto');
+    const t = el(f, '#mi-expediente').textContent ?? '';
+    expect(t).toContain('Analista de Sistemas');
+    expect(t).toContain('11 a\u00f1os');
+    expect(t).toContain('9 meses');
+    expect(el(f, '#exp-atestados').textContent).toContain('3');
+    expect(el<HTMLAnchorElement>(f, '#ir-expediente').getAttribute('href')).toBe('/mi-expediente');
+  });
+
+  it('Portal_con_409_en_expediente_muestra_aviso_y_no_rompe', async () => {
+    const f = await abrir(false, 409);
+    expect(el(f, '#exp-aviso')).toBeTruthy();
+    expect((f.nativeElement as HTMLElement).querySelector('#exp-nombre')).toBeNull();
+    expect(el(f, '#saldo-vac').textContent).toContain('10');
+    expect(texto(f)).toContain('Activar la autenticaci\u00f3n en dos pasos');
   });
 
   it('Portal_inactivo_ofrece_activar', async () => {

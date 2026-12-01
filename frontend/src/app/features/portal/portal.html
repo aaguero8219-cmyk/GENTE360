@@ -12,6 +12,23 @@
   <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
 }
 
+<div class="card" id="mi-expediente" style="margin-bottom:16px">
+  <div class="card-pad" style="padding:20px">
+    <h2>Mi expediente</h2>
+    @if (expediente(); as x) {
+      <p><strong id="exp-nombre">{{ nombreExpediente() }}</strong></p>
+      <p>Nombramiento vigente: {{ x.nombramientoVigente?.puesto ?? 'Sin nombramiento vigente' }}</p>
+      <p>Antig&uuml;edad: {{ x.antiguedad.anios }} a&ntilde;os, {{ x.antiguedad.meses }} meses</p>
+      <p>Atestados: <strong id="exp-atestados">{{ x.atestados.total }}</strong> registrados &middot; Documentos: {{ x.documentos }}</p>
+    } @else if (expedienteCargado()) {
+      <p class="muted" id="exp-aviso">Su usuario no tiene un expediente de persona asociado; consulte con Gesti&oacute;n Humana.</p>
+    } @else {
+      <p class="muted">Cargando&hellip;</p>
+    }
+    <a class="btn" id="ir-expediente" routerLink="/mi-expediente"><span>Ir a Mi expediente</span></a>
+  </div>
+</div>
+
 <div class="card" style="margin-bottom:16px">
   <div class="card-pad" style="padding:20px">
     <h2>Mis vacaciones</h2>

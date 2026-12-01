@@ -1,0 +1,49 @@
+import { Injectable, inject } from '@angular/core';
+import { ApiService } from './api';
+import { Antiguedad, Atestados, DocumentoMeta, ExpedienteResumen, Nombramiento, tipoPlural } from './expediente.api';
+
+export type { ExpedienteResumen, Atestados, DocumentoMeta, Nombramiento };
+
+/** Datos de la persona ligada al usuario (espejo del DTO de /me/persona). */
+export interface MiPersona {
+  id: number; tipoIdentificacion: string; numeroIdentificacion: string; nombre: string; primerApellido: string;
+  segundoApellido?: string | null; fechaNacimiento?: string | null; correo?: string | null; telefono?: string | null;
+  direccion?: string | null; unidadId?: number | null; estado: string; fechaIngreso: string; fechaBaseAntiguedad: string;
+  contactosEmergencia: unknown[]; beneficiarios: unknown[];
+}
+
+export interface AntiguedadMe extends Antiguedad { personaId: number; fechaBase: string; fechaCorte: string }
+
+/** Campos de contacto que la persona puede actualizar por si misma. */
+export interface ContactoDto {
+  correo?: string | null; telefono?: string | null; direccion?: string | null;
+  contactosEmergencia?: unknown[]; beneficiarios?: unknown[];
+}
+
+/** Autoservicio ("Lo mio"): todo opera sobre la persona ligada al usuario autenticado (/me/*). */
+@Injectable({ providedIn: 'root' })
+export class AutoservicioApi {
+  private readonly api = inject(ApiService);
+
+  miPersona(): Promise<MiPersona> { return this.api.get('/me/persona'); }
+  miExpediente(): Promise<ExpedienteResumen> { return this.api.get('/me/expediente'); }
+  misNombramientos(): Promise<Nombramiento[]> { return this.api.get('/me/nombramientos'); }
+  miAntiguedad(fecha?: string): Promise<AntiguedadMe> {
+    return this.api.get('/me/antiguedad' + (fecha ? `?fecha=${encodeURIComponent(fecha)}` : ''));
+  }
+  misAtestados(): Promise<Atestados> { return this.api.get('/me/atestados'); }
+  misDocumentos(): Promise<DocumentoMeta[]> { return this.api.get('/me/documentos'); }
+
+  actualizarContacto(dto: ContactoDto): Promise<MiPersona> { return this.api.put('/me/persona/contacto', dto); }
+  registrarAtestado(tipo: string, alta: Record<string, unknown>): Promise<{ estadoVerificacion: string }> {
+    return this.api.post(`/me/atestados/${tipoPlural(tipo)}`, alta);
+  }
+  editarAtestado(tipo: string, id: number, alta: Record<string, unknown>): Promise<void> {
+    return this.api.put(`/me/atestados/${tipoPlural(tipo)}/${id}`, alta);
+  }
+  reenviarAtestado(tipo: string, id: number): Promise<void> {
+    return this.api.post(`/me/atestados/${tipoPlural(tipo)}/${id}/reenviar`, null);
+  }
+
+  descargarDocumento(id: number, nombre: string): Promise<void> { return this.api.descargar(`/me/documentos/${id}`, nombre); }
+}

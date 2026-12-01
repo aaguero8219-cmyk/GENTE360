@@ -46,6 +46,7 @@ export class ShellComponent {
     ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
+      { t: 'Mi expediente', i: 'exp', ruta: '/mi-expediente' },
       { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
       { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
       { t: 'Mis incapacidades', i: 'vac', ruta: '/mis-incapacidades' },

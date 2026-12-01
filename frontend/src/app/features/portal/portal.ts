@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { DomSanitizer } from '@angular/platform-browser';
 import { MfaApi } from '@core/api/mfa.api';
 import { SaldoVacaciones, VacacionesApi } from '@core/api/vacaciones.api';
+import { AutoservicioApi, ExpedienteResumen } from '@core/api/autoservicio.api';
 import { CuentaApi } from '@core/api/cuenta.api';
 import { SesionStore } from '@core/auth/sesion.store';
 import { mensajeAccion } from '@core/api/errores-api';
@@ -27,6 +28,15 @@ export class PortalComponent implements OnInit {
 
   // Resumen de vacaciones (null mientras carga o si el usuario no tiene persona ligada).
   protected readonly saldoVac = signal<SaldoVacaciones | null>(null);
+
+  // Resumen de "Mi expediente" (null mientras carga o si el usuario no tiene persona ligada: 409).
+  private readonly autoservicio = inject(AutoservicioApi);
+  protected readonly expediente = signal<ExpedienteResumen | null>(null);
+  protected readonly expedienteCargado = signal(false);
+  protected readonly nombreExpediente = computed(() => {
+    const p = this.expediente()?.persona;
+    return p ? [p.nombre, p.primerApellido, p.segundoApellido].filter(Boolean).join(' ') : '';
+  });
 
   protected readonly fase = signal<Fase>('cargando');
   protected readonly secreto = signal('');
@@ -54,6 +64,12 @@ export class PortalComponent implements OnInit {
     this.shell.migas.set(['Autoservicio', 'Mi portal']);
     void this.cargar();
     void this.cargarVacaciones();
+    void this.cargarExpediente();
+  }
+
+  private async cargarExpediente(): Promise<void> {
+    try { this.expediente.set(await this.autoservicio.miExpediente()); } catch { this.expediente.set(null); }
+    this.expedienteCargado.set(true);
   }
 
   private async cargarVacaciones(): Promise<void> {
