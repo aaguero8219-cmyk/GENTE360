@@ -60,6 +60,8 @@ export class ShellComponent {
       { t: 'Config. vacaciones', i: 'vac', ruta: '/vacaciones/configuracion', permiso: 'vacaciones.configurar' },
       { t: 'Config. permisos', i: 'vac', ruta: '/permisos/configuracion', permiso: 'permisos.configurar' },
       { t: 'Config. incapacidades', i: 'vac', ruta: '/incapacidades/configuracion', permiso: 'incapacidades.configurar' },
+      { t: 'Cadenas de aprobaci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/aprobacion', permiso: 'acciones-personal.configurar' },
+      { t: 'Tipos de acci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/tipos', permiso: 'acciones-personal.configurar' },
       { t: 'Roles', i: 'seg', ruta: '/roles', permiso: 'roles.ver' },
       { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', permiso: 'bitacora.ver' },
     ] },
