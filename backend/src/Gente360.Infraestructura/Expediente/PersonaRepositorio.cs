@@ -128,6 +128,32 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         }
     }
 
+    public async Task ActualizarContactoAsync(long institucionId, long personaId, string? correo, string? telefono, string? direccion,
+        long usuarioId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Solo estas tres columnas: identidad y datos laborales quedan fuera por construccion.
+        var filas = await db.Personas
+            .Where(p => p.InstitucionId == institucionId && p.Id == personaId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Correo, correo)
+                .SetProperty(p => p.Telefono, telefono)
+                .SetProperty(p => p.Direccion, direccion), ct);
+        if (filas == 0) return;
+        db.Bitacora.Add(new Bitacora
+        {
+            InstitucionId = institucionId,
+            UsuarioId = usuarioId,
+            Accion = "persona_contacto_actualizado",
+            Entidad = "persona",
+            EntidadId = personaId.ToString(CultureInfo.InvariantCulture),
+            ValorNuevo = System.Text.Json.JsonSerializer.Serialize(new { correo, telefono, direccion }),
+            Fecha = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
     public static string Normalizar(string numero) => numero.Trim().ToUpperInvariant();
 
     private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;

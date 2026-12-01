@@ -24,4 +24,11 @@ public interface IPersonaRepositorio
     /// </summary>
     Task<(ResultadoAlta Resultado, Persona? Persona)> AltaOReingresoAsync(
         long institucionId, long? usuarioId, Persona datos, DateOnly? fechaBaseAntiguedad, CancellationToken ct = default);
+
+    /// <summary>
+    /// Autoservicio: actualiza SOLO Correo/Telefono/Direccion de la persona (nunca identidad ni datos laborales)
+    /// y escribe la bitacora, en una transaccion.
+    /// </summary>
+    Task ActualizarContactoAsync(long institucionId, long personaId, string? correo, string? telefono, string? direccion,
+        long usuarioId, CancellationToken ct = default);
 }

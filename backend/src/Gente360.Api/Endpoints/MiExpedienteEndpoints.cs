@@ -21,6 +21,8 @@ public static class MiExpedienteEndpoints
         long? UnidadId, string Estado, DateOnly FechaIngreso, DateOnly FechaBaseAntiguedad,
         JsonElement ContactosEmergencia, JsonElement Beneficiarios);
 
+    public sealed record ContactoAlta(string? Correo, string? Telefono, string? Direccion);
+
     public static void MapMiExpediente(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/me").RequireAuthorization();
@@ -30,10 +32,25 @@ public static class MiExpedienteEndpoints
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
             if (await personas.ObtenerAsync(p.Inst, p.PersonaId, ct) is not { } x) return Results.NotFound();
-            return Results.Ok(new MiPersonaDto(
-                x.Id, x.TipoIdentificacion.ToString(), x.NumeroIdentificacion, x.Nombre, x.PrimerApellido, x.SegundoApellido,
-                x.FechaNacimiento, x.Correo, x.Telefono, x.Direccion, x.UnidadId, x.Estado.ToString(), x.FechaIngreso,
-                x.FechaBaseAntiguedad, ComoArreglo(x.ContactosEmergenciaJson), ComoArreglo(x.BeneficiariosJson)));
+            return Results.Ok(MiPersona(x));
+        });
+
+        g.MapPut("/persona/contacto", async (ContactoAlta dto, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas, CancellationToken ct) =>
+        {
+            var p = await Propia(http, ctx, ct);
+            if (p.Error is { } fallo) return fallo;
+            var correo = Limpio(dto.Correo);
+            var telefono = Limpio(dto.Telefono);
+            var direccion = Limpio(dto.Direccion);
+            if (correo is not null && (correo.Length > 200 || !CorreoValido(correo)))
+                return Results.BadRequest(new { error = "El correo no tiene un formato v00e1lido." });
+            if (telefono is not null && telefono.Length > 40)
+                return Results.BadRequest(new { error = "El tel00e9fono excede los 40 caracteres." });
+            if (direccion is not null && direccion.Length > 300)
+                return Results.BadRequest(new { error = "La direcci00f3n excede los 300 caracteres." });
+            await personas.ActualizarContactoAsync(p.Inst, p.PersonaId, correo, telefono, direccion, p.ActorId, ct);
+            if (await personas.ObtenerAsync(p.Inst, p.PersonaId, ct) is not { } x) return Results.NotFound();
+            return Results.Ok(MiPersona(x));
         });
 
         g.MapGet("/expediente", async (HttpContext http, ContextoInstitucionPeticion ctx, IExpedienteConsulta consulta, CancellationToken ct) =>
@@ -70,6 +87,19 @@ public static class MiExpedienteEndpoints
             var docs = await repo.ListarAsync(p.Inst, p.PersonaId, ct);
             return Results.Ok(docs.Where(d => d.Confidencialidad == NivelConfidencialidad.Normal).Select(DocumentosEndpoints.Dto).ToList());
         });
+    }
+
+    private static MiPersonaDto MiPersona(Persona x) => new(
+        x.Id, x.TipoIdentificacion.ToString(), x.NumeroIdentificacion, x.Nombre, x.PrimerApellido, x.SegundoApellido,
+        x.FechaNacimiento, x.Correo, x.Telefono, x.Direccion, x.UnidadId, x.Estado.ToString(), x.FechaIngreso,
+        x.FechaBaseAntiguedad, ComoArreglo(x.ContactosEmergenciaJson), ComoArreglo(x.BeneficiariosJson));
+
+    private static string? Limpio(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static bool CorreoValido(string s)
+    {
+        try { return new System.Net.Mail.MailAddress(s).Address == s; }
+        catch (FormatException) { return false; }
     }
 
     private static JsonElement ComoArreglo(string? json)
