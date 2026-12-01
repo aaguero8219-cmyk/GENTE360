@@ -304,6 +304,300 @@ namespace Gente360.Infraestructura.Migraciones
                         });
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.AprobacionAccion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AprobadorPersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("aprobador_persona_id");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTimeOffset?>("Fecha")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Motivo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("motivo");
+
+                    b.Property<int>("Orden")
+                        .HasColumnType("integer")
+                        .HasColumnName("orden");
+
+                    b.Property<long?>("ResueltoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelto_por");
+
+                    b.Property<long>("SolicitudId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("solicitud_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId");
+
+                    b.HasIndex("AprobadorPersonaId", "InstitucionId");
+
+                    b.HasIndex("SolicitudId", "InstitucionId", "Orden")
+                        .IsUnique();
+
+                    b.ToTable("aprobacion_accion", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.PasoAprobacionTipo", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AprobadorPersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("aprobador_persona_id");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<int>("Orden")
+                        .HasColumnType("integer")
+                        .HasColumnName("orden");
+
+                    b.Property<long>("TipoAprobacionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tipo_aprobacion_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId");
+
+                    b.HasIndex("AprobadorPersonaId", "InstitucionId");
+
+                    b.HasIndex("TipoAprobacionId", "InstitucionId", "Orden")
+                        .IsUnique();
+
+                    b.ToTable("paso_aprobacion_tipo", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.SolicitudAccionPersonal", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Clase")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("clase");
+
+                    b.Property<string>("Condicion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("condicion");
+
+                    b.Property<string>("Especialidad")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("especialidad");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTimeOffset>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_creacion");
+
+                    b.Property<DateOnly>("FechaEfectiva")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_efectiva");
+
+                    b.Property<DateTimeOffset?>("FechaResolucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_resolucion");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Jornada")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("jornada");
+
+                    b.Property<string>("Justificacion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("justificacion");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("motivo_rechazo");
+
+                    b.Property<int>("NivelActual")
+                        .HasColumnType("integer")
+                        .HasColumnName("nivel_actual");
+
+                    b.Property<long?>("NombramientoResultanteId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nombramiento_resultante_id");
+
+                    b.Property<string>("NumeroAccionPersonal")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("numero_accion_personal");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<string>("Puesto")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("puesto");
+
+                    b.Property<long?>("ResueltoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelto_por");
+
+                    b.Property<long>("SolicitadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("solicitado_por");
+
+                    b.Property<long>("TipoAccionPersonalId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tipo_accion_personal_id");
+
+                    b.Property<long?>("UnidadId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("unidad_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId", "Estado");
+
+                    b.HasIndex("InstitucionId", "PersonaId");
+
+                    b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.HasIndex("TipoAccionPersonalId", "InstitucionId");
+
+                    b.HasIndex("UnidadId", "InstitucionId");
+
+                    b.ToTable("solicitud_accion_personal", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.TipoAccionPersonal", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<string>("Clase")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("clase");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("codigo");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre");
+
+                    b.Property<long>("TipoAprobacionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tipo_aprobacion_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId", "Codigo")
+                        .IsUnique();
+
+                    b.HasIndex("TipoAprobacionId", "InstitucionId");
+
+                    b.ToTable("tipo_accion_personal", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.TipoAprobacion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId");
+
+                    b.ToTable("tipo_aprobacion", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Expediente.Antiguedad.PeriodoNoComputable", b =>
                 {
                     b.Property<long>("Id")
@@ -1980,6 +2274,106 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("TipoDocumentalId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.AprobacionAccion", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("AprobadorPersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.AccionesPersonal.SolicitudAccionPersonal", null)
+                        .WithMany()
+                        .HasForeignKey("SolicitudId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.PasoAprobacionTipo", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("AprobadorPersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.AccionesPersonal.TipoAprobacion", null)
+                        .WithMany()
+                        .HasForeignKey("TipoAprobacionId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.SolicitudAccionPersonal", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.AccionesPersonal.TipoAccionPersonal", null)
+                        .WithMany()
+                        .HasForeignKey("TipoAccionPersonalId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Catalogos.Unidad", null)
+                        .WithMany()
+                        .HasForeignKey("UnidadId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.TipoAccionPersonal", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.AccionesPersonal.TipoAprobacion", null)
+                        .WithMany()
+                        .HasForeignKey("TipoAprobacionId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.AccionesPersonal.TipoAprobacion", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

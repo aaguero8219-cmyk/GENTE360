@@ -1,0 +1,29 @@
+namespace Gente360.Dominio.Expediente.AccionesPersonal;
+
+/// <summary>Validacion pura de una accion de personal contra el nombramiento vigente (sin I/O).</summary>
+public static class ReglasMovimiento
+{
+    public static (bool Ok, string? Error) Validar(ClaseMovimiento clase, SolicitudAccionPersonal destino, Nombramiento? vigente)
+    {
+        if (vigente is null)
+            return (false, "La persona no tiene un nombramiento vigente sobre el cual aplicar la acci\u00f3n; sin nombramiento vigente.");
+
+        if (destino.FechaEfectiva <= vigente.VigenciaDesde)
+            return (false, "La fecha efectiva debe ser posterior al inicio del nombramiento vigente.");
+
+        return clase switch
+        {
+            ClaseMovimiento.Traslado => destino.UnidadId != vigente.UnidadId
+                ? (true, null) : (false, "El traslado exige una unidad distinta a la del nombramiento vigente."),
+            ClaseMovimiento.CambioJornada => destino.Jornada != vigente.Jornada
+                ? (true, null) : (false, "El cambio de jornada exige una jornada distinta a la vigente."),
+            ClaseMovimiento.CambioCondicion => destino.Condicion != vigente.Condicion
+                ? (true, null) : (false, "El cambio de condici\u00f3n exige una condici\u00f3n distinta a la vigente."),
+            ClaseMovimiento.Ascenso or ClaseMovimiento.Reasignacion => destino.Puesto != vigente.Puesto || destino.Clase != vigente.Clase
+                ? (true, null) : (false, "El movimiento exige un puesto o una clase distintos a los vigentes."),
+            ClaseMovimiento.Prorroga => vigente.Condicion == Condicion.PlazoFijo
+                ? (true, null) : (false, "La pr\u00f3rroga solo aplica a un nombramiento vigente a plazo fijo."),
+            _ => (false, "Clase de movimiento no soportada."),
+        };
+    }
+}

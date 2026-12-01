@@ -82,6 +82,9 @@ builder.Services.AddScoped<Gente360.Dominio.Permisos.ISolicitudPermisoRepositori
 builder.Services.AddScoped<Gente360.Dominio.Permisos.ISaldoPermisosServicio, Gente360.Infraestructura.Permisos.SaldoPermisosServicio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Incapacidades.ITipoIncapacidadRepositorio, Gente360.Infraestructura.Incapacidades.TipoIncapacidadRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Incapacidades.IIncapacidadRepositorio, Gente360.Infraestructura.Incapacidades.IncapacidadRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ITipoAprobacionRepositorio, Gente360.Infraestructura.AccionesPersonal.TipoAprobacionRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ITipoAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.TipoAccionPersonalRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ISolicitudAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.SolicitudAccionPersonalRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IReportesConsulta, Gente360.Infraestructura.Reportes.ReportesConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();

@@ -1,6 +1,7 @@
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Expediente.Incapacidades;
@@ -47,6 +48,11 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<SolicitudPermiso> SolicitudesPermiso => Set<SolicitudPermiso>();
     public DbSet<TipoIncapacidad> TiposIncapacidad => Set<TipoIncapacidad>();
     public DbSet<Incapacidad> Incapacidades => Set<Incapacidad>();
+    public DbSet<TipoAprobacion> TiposAprobacion => Set<TipoAprobacion>();
+    public DbSet<PasoAprobacionTipo> PasosAprobacionTipo => Set<PasoAprobacionTipo>();
+    public DbSet<TipoAccionPersonal> TiposAccionPersonal => Set<TipoAccionPersonal>();
+    public DbSet<SolicitudAccionPersonal> SolicitudesAccionPersonal => Set<SolicitudAccionPersonal>();
+    public DbSet<AprobacionAccion> AprobacionesAccion => Set<AprobacionAccion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -82,6 +88,139 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarVacaciones(modelBuilder);
         ConfigurarPermisos(modelBuilder);
         ConfigurarIncapacidades(modelBuilder);
+        ConfigurarAccionesPersonal(modelBuilder);
+    }
+
+    private static void ConfigurarAccionesPersonal(ModelBuilder mb)
+    {
+        mb.Entity<TipoAprobacion>(e =>
+        {
+            e.ToTable("tipo_aprobacion");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+        });
+
+        mb.Entity<PasoAprobacionTipo>(e =>
+        {
+            e.ToTable("paso_aprobacion_tipo");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.TipoAprobacionId).HasColumnName("tipo_aprobacion_id");
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.Property(x => x.AprobadorPersonaId).HasColumnName("aprobador_persona_id");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<TipoAprobacion>().WithMany()
+                .HasForeignKey(x => new { x.TipoAprobacionId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.AprobadorPersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.TipoAprobacionId, x.InstitucionId, x.Orden }).IsUnique();
+            e.HasIndex(x => new { x.AprobadorPersonaId, x.InstitucionId });
+        });
+
+        mb.Entity<TipoAccionPersonal>(e =>
+        {
+            e.ToTable("tipo_accion_personal");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
+            e.Property(x => x.Clase).HasColumnName("clase").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.TipoAprobacionId).HasColumnName("tipo_aprobacion_id");
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<TipoAprobacion>().WithMany()
+                .HasForeignKey(x => new { x.TipoAprobacionId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique();
+            e.HasIndex(x => new { x.TipoAprobacionId, x.InstitucionId });
+        });
+
+        mb.Entity<SolicitudAccionPersonal>(e =>
+        {
+            e.ToTable("solicitud_accion_personal");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.TipoAccionPersonalId).HasColumnName("tipo_accion_personal_id");
+            e.Property(x => x.Puesto).HasColumnName("puesto").HasMaxLength(200);
+            e.Property(x => x.Clase).HasColumnName("clase").HasMaxLength(200);
+            e.Property(x => x.Especialidad).HasColumnName("especialidad").HasMaxLength(200);
+            e.Property(x => x.UnidadId).HasColumnName("unidad_id");
+            e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
+            e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FechaEfectiva).HasColumnName("fecha_efectiva");
+            e.Property(x => x.NumeroAccionPersonal).HasColumnName("numero_accion_personal").HasMaxLength(100);
+            e.Property(x => x.Justificacion).HasColumnName("justificacion").HasMaxLength(1000);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.NivelActual).HasColumnName("nivel_actual");
+            e.Property(x => x.SolicitadoPor).HasColumnName("solicitado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.MotivoRechazo).HasColumnName("motivo_rechazo").HasMaxLength(1000);
+            e.Property(x => x.NombramientoResultanteId).HasColumnName("nombramiento_resultante_id");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TipoAccionPersonal>().WithMany()
+                .HasForeignKey(x => new { x.TipoAccionPersonalId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Unidad>().WithMany()
+                .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            e.HasIndex(x => new { x.PersonaId, x.InstitucionId });
+            e.HasIndex(x => new { x.TipoAccionPersonalId, x.InstitucionId });
+            e.HasIndex(x => new { x.UnidadId, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
+
+        mb.Entity<AprobacionAccion>(e =>
+        {
+            e.ToTable("aprobacion_accion");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.Property(x => x.AprobadorPersonaId).HasColumnName("aprobador_persona_id");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(1000);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<SolicitudAccionPersonal>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.AprobadorPersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SolicitudId, x.InstitucionId, x.Orden }).IsUnique();
+            e.HasIndex(x => new { x.AprobadorPersonaId, x.InstitucionId });
+        });
     }
 
     private static void ConfigurarIncapacidades(ModelBuilder mb)

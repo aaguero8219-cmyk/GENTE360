@@ -1,0 +1,30 @@
+namespace Gente360.Dominio.Expediente.AccionesPersonal;
+
+/// <summary>
+/// Solicitud de accion de personal. Los campos Puesto/Clase/Especialidad/UnidadId/Jornada/Condicion describen el
+/// nombramiento DESTINO (Clase aqui es la clase de puesto, no la ClaseMovimiento del tipo de accion).
+/// </summary>
+public class SolicitudAccionPersonal
+{
+    public long Id { get; set; }
+    public long InstitucionId { get; set; }
+    public long PersonaId { get; set; }
+    public long TipoAccionPersonalId { get; set; }
+    public string Puesto { get; set; } = "";
+    public string Clase { get; set; } = "";
+    public string? Especialidad { get; set; }
+    public long? UnidadId { get; set; }
+    public string Jornada { get; set; } = "";
+    public Condicion Condicion { get; set; }
+    public DateOnly FechaEfectiva { get; set; }
+    public string? NumeroAccionPersonal { get; set; }
+    public string? Justificacion { get; set; }
+    public EstadoSolicitudAccion Estado { get; set; }
+    public int NivelActual { get; set; }
+    public long SolicitadoPor { get; set; }
+    public DateTimeOffset FechaCreacion { get; set; }
+    public long? ResueltoPor { get; set; }
+    public DateTimeOffset? FechaResolucion { get; set; }
+    public string? MotivoRechazo { get; set; }
+    public long? NombramientoResultanteId { get; set; }
+}
