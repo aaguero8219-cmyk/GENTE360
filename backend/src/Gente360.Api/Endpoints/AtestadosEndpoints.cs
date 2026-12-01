@@ -46,14 +46,7 @@ public static class AtestadosEndpoints
             if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await personas.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, ctx.InstitucionId!.Value, persona, ct)) return Results.NotFound();
             var a = await repo.ListarAsync(ctx.InstitucionId!.Value, id, ct);
-            return Results.Ok(new
-            {
-                grados = a.Grados.Select(x => new { tipo = "grado", x.Id, x.PersonaId, x.NivelAcademicoId, x.InstitucionEducativaId, x.PaisId, x.Carrera, x.Enfasis, x.Titulo, x.FechaObtencion, x.NumeroTituloRegistro, x.ReconocimientoEquiparacion, x.IncorporacionColegio, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
-                certificaciones = a.Certificaciones.Select(x => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, x.EntidadEmisora, x.NumeroCertificado, x.FechaEmision, x.FechaVencimiento, x.EnlaceVerificacionEmisor, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
-                capacitaciones = a.Capacitaciones.Select(x => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.EntidadOrganizadora, modalidad = x.Modalidad.ToString(), x.Horas, x.FechaInicio, x.FechaFin, x.AreaTematica, x.FinanciamientoInstitucional, x.Certificado, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
-                experiencias = a.Experiencias.Select(x => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, x.Interna, x.SectorPublico, x.Puesto, tipoExperiencia = x.Tipo.ToString(), x.FechaInicio, x.FechaFin, x.Descripcion, x.Constancia, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
-                idiomas = a.Idiomas.Select(x => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), x.Constancia, x.Colegio, x.NumeroCarne, x.EstadoColegiatura, x.FechaVencimientoColegiatura, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
-            });
+            return Results.Ok(Listado(a));
         });
 
         g.MapPost("/{tipo}", async (long id, string tipo, AtestadoAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -133,8 +126,18 @@ public static class AtestadosEndpoints
         });
     }
 
+    /// <summary>Forma comun del listado de atestados de una persona (RH y autoservicio).</summary>
+    internal static object Listado(AtestadosPersona a) => new
+    {
+        grados = a.Grados.Select(x => new { tipo = "grado", x.Id, x.PersonaId, x.NivelAcademicoId, x.InstitucionEducativaId, x.PaisId, x.Carrera, x.Enfasis, x.Titulo, x.FechaObtencion, x.NumeroTituloRegistro, x.ReconocimientoEquiparacion, x.IncorporacionColegio, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
+        certificaciones = a.Certificaciones.Select(x => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, x.EntidadEmisora, x.NumeroCertificado, x.FechaEmision, x.FechaVencimiento, x.EnlaceVerificacionEmisor, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
+        capacitaciones = a.Capacitaciones.Select(x => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.EntidadOrganizadora, modalidad = x.Modalidad.ToString(), x.Horas, x.FechaInicio, x.FechaFin, x.AreaTematica, x.FinanciamientoInstitucional, x.Certificado, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
+        experiencias = a.Experiencias.Select(x => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, x.Interna, x.SectorPublico, x.Puesto, tipoExperiencia = x.Tipo.ToString(), x.FechaInicio, x.FechaFin, x.Descripcion, x.Constancia, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
+        idiomas = a.Idiomas.Select(x => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), x.Constancia, x.Colegio, x.NumeroCarne, x.EstadoColegiatura, x.FechaVencimientoColegiatura, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
+    };
+
     /// <summary>Valida los campos del tipo y arma la entidad (compartido por alta y edicion).</summary>
-    private static (Atestado? Entidad, IResult? Error, Func<object>? Dto) Construir(string tipo, long id, AtestadoAlta a)
+    internal static (Atestado? Entidad, IResult? Error, Func<object>? Dto) Construir(string tipo, long id, AtestadoAlta a)
     {
         switch (tipo.ToLowerInvariant())
         {
@@ -272,7 +275,7 @@ public static class AtestadosEndpoints
     }
 
     /// <summary>Copia los campos de contenido de un atestado recien validado sobre el existente (mismo tipo).</summary>
-    private static void Aplicar(Atestado destino, Atestado origen)
+    internal static void Aplicar(Atestado destino, Atestado origen)
     {
         switch (destino, origen)
         {
@@ -305,7 +308,7 @@ public static class AtestadosEndpoints
             && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "atestados", "verificar") ? actor : null;
     }
 
-    private static async Task<IResult> Guardar<T>(IAtestadoRepositorio repo, long inst, IContextoUsuario usuario, T x,
+    internal static async Task<IResult> Guardar<T>(IAtestadoRepositorio repo, long inst, IContextoUsuario usuario, T x,
         Func<object> dto, CancellationToken ct) where T : Atestado =>
         await repo.AgregarAsync(inst, usuario.UsuarioId, x, ct) switch
         {
@@ -334,6 +337,6 @@ public static class AtestadosEndpoints
             && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, Recurso, accion);
     }
 
-    private static IResult Invalido(string campo, string mensaje) =>
+    internal static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
 }

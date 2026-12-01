@@ -220,6 +220,7 @@ app.MapVacaciones();
 app.MapMiExpediente();
 app.MapMisVacaciones();
 app.MapMisPermisos();
+app.MapMisAtestados();
 app.MapAntiguedad();
 app.MapIncapacidades();
 app.MapReportes();
