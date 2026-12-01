@@ -25,6 +25,7 @@ import { SeguridadComponent } from '@features/seguridad/seguridad';
 import { UsuariosComponent } from '@features/usuarios/usuarios';
 import { PortalComponent } from '@features/portal/portal';
 import { RolesComponent } from '@features/roles/roles';
+import { TableroComponent } from '@features/tablero/tablero';
 import { BandejaAtestadosComponent } from '@features/bandeja/bandeja-atestados';
 
 export const rutas: Routes = [
@@ -56,6 +57,7 @@ export const rutas: Routes = [
       { path: 'permisos/bandeja', component: BandejaPermisosComponent },
       { path: 'permisos/configuracion', component: ConfiguracionPermisosComponent, canActivate: [permisoGuard('permisos.configurar')] },
       { path: 'incapacidades/configuracion', component: ConfiguracionIncapacidadesComponent, canActivate: [permisoGuard('incapacidades.configurar')] },
+      { path: 'reportes', component: TableroComponent, canActivate: [permisoGuard('reportes.ver')] },
       { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
     ],
   },

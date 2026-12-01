@@ -82,7 +82,7 @@ describe('ShellComponent menu', () => {
     const el = fixture.nativeElement as HTMLElement;
     const pronto = [...el.querySelectorAll('.nav-i.pronto')];
     const textos = pronto.map((n) => n.textContent ?? '');
-    for (const m of ['Reportes', 'Asistente IA', 'Mi bandeja', 'Documentos']) {
+    for (const m of ['Asistente IA', 'Mi bandeja', 'Documentos']) {
       expect(textos.some((t) => t.includes(m))).toBe(true);
     }
     expect(pronto.every((n) => n.tagName !== 'A' && n.getAttribute('aria-disabled') === 'true')).toBe(true);

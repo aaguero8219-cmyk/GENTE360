@@ -1,0 +1,92 @@
+<div class="ph">
+  <div>
+    <h1>Reportes</h1>
+    <div class="sub">Tablero de Gestión Humana: dotación, vacaciones, permisos, incapacidades y atestados</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (cargando()) {
+  <div class="nota n-in" role="status">Cargando reportes…</div>
+}
+
+@if (dotacion(); as d) {
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:16px">
+    <div class="kpi" data-kpi="activos"><div class="kv">{{ d.totalActivos }}</div><div class="kl">Personas activas</div></div>
+    <div class="kpi" data-kpi="vacaciones-consumido"><div class="kv">{{ vacaciones()?.totalConsumido }}</div><div class="kl">Vacaciones consumidas (de {{ vacaciones()?.totalDevengado }} devengadas)</div></div>
+    <div class="kpi" data-kpi="permisos"><div class="kv">{{ totalPermisos() }}</div><div class="kl">Solicitudes de permisos</div></div>
+    <div class="kpi" data-kpi="incapacidades"><div class="kv">{{ totalIncapacidades() }}</div><div class="kl">Incapacidades</div></div>
+    <div class="kpi" data-kpi="atestados"><div class="kv">{{ atestados()?.totalPendientes }}</div><div class="kl">Atestados pendientes</div></div>
+  </div>
+
+  <div class="ph"><div><h2>Dotación por unidad</h2></div>
+    <div class="ph-act"><button type="button" class="btn" (click)="exportar('dotacion')"><span>Exportar CSV</span></button></div></div>
+  <div class="card" style="margin-bottom:16px">
+    <table class="tbl">
+      <thead><tr><th>Unidad</th><th>Personas</th></tr></thead>
+      <tbody>
+        @for (u of d.porUnidad; track $index) { <tr><td>{{ u.unidad }}</td><td>{{ u.cantidad }}</td></tr> }
+      </tbody>
+    </table>
+  </div>
+}
+
+@if (vacaciones(); as v) {
+  <div class="ph"><div><h2>Vacaciones por unidad</h2></div>
+    <div class="ph-act"><button type="button" class="btn" (click)="exportar('vacaciones')"><span>Exportar CSV</span></button></div></div>
+  <div class="card" style="margin-bottom:16px">
+    <table class="tbl">
+      <thead><tr><th>Unidad</th><th>Devengado</th><th>Reservado</th><th>Disponible</th><th>Consumido</th></tr></thead>
+      <tbody>
+        @for (u of v.porUnidad; track $index) {
+          <tr><td>{{ u.unidad }}</td><td>{{ u.devengado }}</td><td>{{ u.reservado }}</td><td>{{ u.disponible }}</td><td>{{ u.consumido }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+@if (permisos(); as p) {
+  <div class="ph"><div><h2>Permisos por tipo</h2></div>
+    <div class="ph-act"><button type="button" class="btn" (click)="exportar('permisos')"><span>Exportar CSV</span></button></div></div>
+  <div class="card" style="margin-bottom:16px">
+    <table class="tbl">
+      <thead><tr><th>Tipo</th><th>Unidad de medida</th><th>Cantidad</th><th>Solicitudes</th></tr></thead>
+      <tbody>
+        @for (t of p.porTipo; track t.tipoId) {
+          <tr><td>{{ t.tipo }}</td><td>{{ t.unidadMedida }}</td><td>{{ t.cantidad }}</td><td>{{ t.solicitudes }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+@if (incapacidades(); as i) {
+  <div class="ph"><div><h2>Incapacidades por tipo y emisora</h2></div>
+    <div class="ph-act"><button type="button" class="btn" (click)="exportar('incapacidades')"><span>Exportar CSV</span></button></div></div>
+  <div class="card" style="margin-bottom:16px">
+    <table class="tbl">
+      <thead><tr><th>Tipo</th><th>Emisora</th><th>Cantidad</th><th>Días</th></tr></thead>
+      <tbody>
+        @for (t of i.porTipo; track t.tipoId) {
+          <tr><td>{{ t.tipo }}</td><td>{{ t.emisora }}</td><td>{{ t.cantidad }}</td><td>{{ t.dias }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+@if (atestados(); as a) {
+  <div class="ph"><div><h2>Atestados por estado</h2></div>
+    <div class="ph-act"><button type="button" class="btn" (click)="exportar('atestados')"><span>Exportar CSV</span></button></div></div>
+  <div class="card" style="margin-bottom:16px">
+    <table class="tbl">
+      <thead><tr><th>Estado</th><th>Cantidad</th></tr></thead>
+      <tbody>
+        @for (e of a.porEstado; track $index) { <tr><td>{{ e.etiqueta }}</td><td>{{ e.cantidad }}</td></tr> }
+      </tbody>
+    </table>
+  </div>
+}

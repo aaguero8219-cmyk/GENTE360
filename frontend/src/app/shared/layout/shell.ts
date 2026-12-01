@@ -42,7 +42,7 @@ export class ShellComponent {
       { t: 'Documentos', i: 'doc', ruta: '/documentos', pronto: true },
       { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones/bandeja' },
       { t: 'Permisos', i: 'vac', ruta: '/permisos/bandeja' },
-      { t: 'Reportes', i: 'rep', ruta: '/reportes', pronto: true },
+      { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
     ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },

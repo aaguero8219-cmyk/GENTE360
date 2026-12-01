@@ -23,4 +23,17 @@ export class ApiService {
   delete<T = void>(ruta: string): Promise<T> {
     return firstValueFrom(this.http.delete<T>(environment.apiBase + ruta));
   }
+
+  /** Descarga un archivo (blob) autenticado: el token lo pone el authInterceptor. */
+  async descargar(ruta: string, archivo: string): Promise<void> {
+    const blob = await firstValueFrom(this.http.get(environment.apiBase + ruta, { responseType: 'blob' }));
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = archivo;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
 }
