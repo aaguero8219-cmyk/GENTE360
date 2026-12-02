@@ -16,7 +16,7 @@ public class ReglasMovimientoTests
         var s = new SolicitudAccionPersonal
         {
             Puesto = "Profesional 1", Clase = "P1", UnidadId = 10, Jornada = "Completa",
-            Condicion = Condicion.Propiedad, FechaEfectiva = new DateOnly(2026, 6, 1),
+            Condicion = Condicion.Propiedad, FechaEfectiva = new DateOnly(2026, 6, 1), PlazaIdDestino = 1,
         };
         ajuste?.Invoke(s);
         return s;
@@ -37,6 +37,15 @@ public class ReglasMovimientoTests
         var (ok, error) = ReglasMovimiento.Validar(ClaseMovimiento.Traslado, d, Vigente());
         Assert.False(ok);
         Assert.Contains("posterior", error);
+    }
+
+    [Fact]
+    public void Sin_plaza_destino_es_error()
+    {
+        var d = Destino(s => { s.UnidadId = 11; s.PlazaIdDestino = null; });
+        var (ok, error) = ReglasMovimiento.Validar(ClaseMovimiento.Traslado, d, Vigente());
+        Assert.False(ok);
+        Assert.Contains("plaza", error);
     }
 
     [Fact]

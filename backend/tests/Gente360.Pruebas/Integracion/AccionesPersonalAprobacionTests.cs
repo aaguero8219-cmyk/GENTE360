@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Plazas;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Pruebas.Integracion;
@@ -13,7 +14,7 @@ namespace Gente360.Pruebas.Integracion;
 public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
 {
     private record AccionAlta(long PersonaId, long TipoAccionPersonalId, string Puesto, string Clase, long? UnidadId, string Jornada,
-        string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal = null, DateOnly? VigenciaHastaDestino = null);
+        string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal = null, DateOnly? VigenciaHastaDestino = null, long? PlazaIdDestino = null);
     private record SolDto(long Id, long PersonaId, string Estado, int NivelActual, long SolicitadoPor,
         DateOnly FechaEfectiva, string? NumeroAccionPersonal, long? NombramientoResultanteId);
     private record PasoDto(int Orden, long AprobadorPersonaId, string Estado);
@@ -27,7 +28,22 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
 
     private sealed record Mundo(DatosTenant D, long Inst, long Raiz, long Hija, long Otra, long Jefe, HttpClient ClienteJefe,
         long Sub, long Ap1, long Ap2, HttpClient ClienteAp1, HttpClient ClienteAp2, long Ajeno, HttpClient ClienteAjeno,
-        HttpClient Admin);
+        HttpClient Admin, long PlazaDestino);
+
+    /// <summary>Plaza sembrada (contexto admin) con el calce dado; devuelve su id para enviarla como PlazaIdDestino.</summary>
+    private static async Task<long> SembrarPlaza(DatosTenant d, long inst, string numero, long? unidad, string clase, string jornada,
+        EstadoPlaza estado = EstadoPlaza.Activa)
+    {
+        await using var db = d.Admin();
+        var p = new Plaza
+        {
+            InstitucionId = inst, Numero = numero, Clase = clase, Jornada = jornada, UnidadId = unidad,
+            Condicion = Condicion.Propiedad, Estado = estado, FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.Plazas.Add(p);
+        await db.SaveChangesAsync();
+        return p.Id;
+    }
 
     private static async Task<long> Persona(DatosTenant d, long inst, string numero, long? unidad)
     {
@@ -75,7 +91,9 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         var cAp2 = d.Cliente(await d.UsuarioPoblacion(inst, "ap2@" + codigo + ".test", ap2), inst);
         var cAjeno = d.Cliente(await d.UsuarioPoblacion(inst, "ajeno@" + codigo + ".test", ajeno), inst);
         var admin = d.Cliente(await d.Usuario(inst, "adm@" + codigo + ".test", admin: true), inst);
-        return new Mundo(d, inst, raiz, hija, otra, jefe, cJefe, sub, ap1, ap2, cAp1, cAp2, ajeno, cAjeno, admin);
+        // El destino del traslado por defecto (unidad Otra, clase P2, jornada Medio tiempo): plaza que calza para ocuparla.
+        var plazaDestino = await SembrarPlaza(d, inst, "P-DEST", otra, "P2", "Medio tiempo");
+        return new Mundo(d, inst, raiz, hija, otra, jefe, cJefe, sub, ap1, ap2, cAp1, cAp2, ajeno, cAjeno, admin, plazaDestino);
     }
 
     /// <summary>Crea una cadena de aprobacion con los pasos dados y un tipo de accion de Traslado que la usa; devuelve el tipo.</summary>
@@ -95,12 +113,12 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         return (await tr.Content.ReadFromJsonAsync<IdDto>())!.Id;
     }
 
-    private static AccionAlta Traslado(long tipo, long persona, long destino) =>
-        new(persona, tipo, "Analista", "P2", destino, "Medio tiempo", "Interino", Efectiva, "AP-2027-001");
+    private static AccionAlta Traslado(long tipo, long persona, long destino, long? plaza) =>
+        new(persona, tipo, "Analista", "P2", destino, "Medio tiempo", "Interino", Efectiva, "AP-2027-001", null, plaza);
 
-    private static async Task<SolDto> Proponer(HttpClient c, long tipo, long persona, long destino)
+    private static async Task<SolDto> Proponer(HttpClient c, long tipo, long persona, long destino, long plaza)
     {
-        var r = await c.PostAsJsonAsync("/acciones-personal", Traslado(tipo, persona, destino));
+        var r = await c.PostAsJsonAsync("/acciones-personal", Traslado(tipo, persona, destino, plaza));
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return (await r.Content.ReadFromJsonAsync<SolDto>())!;
     }
@@ -117,7 +135,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
     {
         var m = await Preparar("apa-band");
         var tipo = await TipoConCadena(m, (1, m.Ap1), (2, m.Ap2));
-        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra);
+        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
 
         Assert.Contains(s.Id, await IdsBandeja(m.ClienteAp1));   // aprobador del nivel actual (1)
         Assert.DoesNotContain(s.Id, await IdsBandeja(m.ClienteAp2)); // nivel 2, aun no
@@ -142,7 +160,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
     {
         var m = await Preparar("apa-niv");
         var tipo = await TipoConCadena(m, (1, m.Ap1), (2, m.Ap2));
-        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra);
+        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
 
         // aprobador del nivel 2 intentando saltar: en la cadena pero no en el nivel actual -> 403
         Assert.Equal(HttpStatusCode.Forbidden, (await m.ClienteAp2.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
@@ -159,7 +177,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
     {
         var m = await Preparar("apa-sod");
         var tipo = await TipoConCadena(m, (1, m.Jefe)); // el proponente es tambien aprobador del nivel 1
-        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra);
+        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
 
         Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteJefe.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
         Assert.Equal("EnAprobacion", (await Detalle(m.Admin, s.Id)).Solicitud.Estado);
@@ -172,7 +190,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
     {
         var m = await Preparar("apa-apl");
         var tipo = await TipoConCadena(m, (1, m.Ap1), (2, m.Ap2));
-        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra);
+        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
 
         Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp2.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
@@ -197,6 +215,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         Assert.Equal("Medio tiempo", nuevo.Jornada);
         Assert.Equal(Condicion.Interino, nuevo.Condicion);
         Assert.Equal("AP-2027-001", nuevo.NumeroAccionPersonal);
+        Assert.Equal(m.PlazaDestino, nuevo.PlazaId); // el nuevo nombramiento OCUPA la plaza destino
         // el Estado de la persona NO cambia (esto no es un cese)
         Assert.Equal(EstadoPersona.Activo, (await db.Personas.SingleAsync(p => p.Id == m.Sub)).Estado);
         Assert.True(await db.Bitacora.AnyAsync(b => b.Accion == "accion_personal_aplicada" && b.EntidadId == s.Id.ToString()));
@@ -214,7 +233,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         await Nombrar(m.D, m.Inst, choca, m.Hija, new DateOnly(2020, 1, 1), new DateOnly(2030, 1, 1));
         await Nombrar(m.D, m.Inst, choca, m.Otra, new DateOnly(2030, 1, 1), null);
         var tipo = await TipoConCadena(m, (1, m.Ap1));
-        var s = await Proponer(m.ClienteJefe, tipo, choca, m.Otra);
+        var s = await Proponer(m.ClienteJefe, tipo, choca, m.Otra, m.PlazaDestino);
 
         var r = await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null);
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
@@ -238,13 +257,15 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         await Nombrar(m.D, m.Inst, pf, m.Hija, new DateOnly(2020, 1, 1), null, Condicion.PlazoFijo);
         var tipo = await TipoConCadenaClase(m, "Prorroga", (1, m.Ap1));
         var hasta = new DateOnly(2028, 1, 1);
+        // La prorroga conserva el destino (unidad Hija, clase P1, jornada Tiempo completo): plaza que calza para ocuparla.
+        var plazaPro = await SembrarPlaza(m.D, m.Inst, "P-PRO", m.Hija, "P1", "Tiempo completo");
 
         var sin = await m.ClienteJefe.PostAsJsonAsync("/acciones-personal",
-            new AccionAlta(pf, tipo, "Profesional", "P1", m.Hija, "Tiempo completo", "PlazoFijo", Efectiva));
+            new AccionAlta(pf, tipo, "Profesional", "P1", m.Hija, "Tiempo completo", "PlazoFijo", Efectiva, null, null, plazaPro));
         Assert.Equal(HttpStatusCode.BadRequest, sin.StatusCode); // la pr\u00f3rroga exige el fin de vigencia
 
         var r = await m.ClienteJefe.PostAsJsonAsync("/acciones-personal",
-            new AccionAlta(pf, tipo, "Profesional", "P1", m.Hija, "Tiempo completo", "PlazoFijo", Efectiva, null, hasta));
+            new AccionAlta(pf, tipo, "Profesional", "P1", m.Hija, "Tiempo completo", "PlazoFijo", Efectiva, null, hasta, plazaPro));
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         var s = (await r.Content.ReadFromJsonAsync<SolDto>())!;
 
@@ -297,7 +318,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
     {
         var m = await Preparar("apa-rech");
         var tipo = await TipoConCadena(m, (1, m.Ap1), (2, m.Ap2));
-        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra);
+        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
 
         var r = await m.ClienteAp1.PostAsJsonAsync($"/acciones-personal/{s.Id}/rechazar", new { motivo = "No procede el traslado" });
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
@@ -324,7 +345,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
     {
         var m = await Preparar("apa-rechmot");
         var tipo = await TipoConCadena(m, (1, m.Ap1));
-        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra);
+        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
         Assert.Equal(HttpStatusCode.BadRequest, (await m.ClienteAp1.PostAsJsonAsync($"/acciones-personal/{s.Id}/rechazar", new { motivo = "  " })).StatusCode);
         Assert.Equal("EnAprobacion", (await Detalle(m.Admin, s.Id)).Solicitud.Estado);
     }
@@ -336,7 +357,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         var a = await Preparar("apa-iso-a");
         var b = await Preparar("apa-iso-b");
         var tipoB = await TipoConCadena(b, (1, b.Ap1));
-        var s = await Proponer(b.ClienteJefe, tipoB, b.Sub, b.Otra);
+        var s = await Proponer(b.ClienteJefe, tipoB, b.Sub, b.Otra, b.PlazaDestino);
 
         Assert.DoesNotContain(s.Id, await IdsBandeja(a.ClienteAp1));
         Assert.DoesNotContain(s.Id, await IdsBandeja(a.Admin));

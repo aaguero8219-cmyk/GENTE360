@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
@@ -187,6 +188,15 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
         if (vigente is null) return ResultadoResolucionAccion.SinVigenteAlAplicar;                           // no hay nombramiento vigente a la fecha efectiva
         if (sol.FechaEfectiva <= vigente.VigenciaDesde) return ResultadoResolucionAccion.RangoVacioAlAplicar; // el rango del cerrado quedaria vacio
 
+        // El destino OCUPA una plaza (espeja el alta de T4). Se valida ANTES de cerrar el vigente: si es invalida,
+        // se retorna sin tocar nada y el llamador revierte la tx (el vigente sigue abierto). Calce = Unidad + Clase +
+        // Jornada (NO la condicion); la plaza debe existir en la misma institucion y estar Activa.
+        if (sol.PlazaIdDestino is not { } plazaId) return ResultadoResolucionAccion.PlazaInvalidaAlAplicar;
+        var plaza = await db.Plazas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == plazaId && p.InstitucionId == inst, ct);
+        if (plaza is null || plaza.Estado != EstadoPlaza.Activa
+            || plaza.UnidadId != sol.UnidadId || plaza.Clase != sol.Clase || plaza.Jornada != sol.Jornada)
+            return ResultadoResolucionAccion.PlazaInvalidaAlAplicar;
+
         var original = vigente.VigenciaHasta;
         // cierre CONDICIONAL: solo prospera si el vigente sigue como lo leimos (gana el primero ante aplicaciones concurrentes)
         var cerrados = await db.Nombramientos
@@ -199,16 +209,20 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
             InstitucionId = inst, PersonaId = sol.PersonaId, Puesto = sol.Puesto, Clase = sol.Clase,
             Especialidad = sol.Especialidad, UnidadId = sol.UnidadId, Jornada = sol.Jornada, Condicion = sol.Condicion,
             NumeroAccionPersonal = sol.NumeroAccionPersonal, VigenciaDesde = sol.FechaEfectiva, VigenciaHasta = sol.VigenciaHastaDestino,
-            FechaCreacion = DateTimeOffset.UtcNow,
+            PlazaId = sol.PlazaIdDestino, FechaCreacion = DateTimeOffset.UtcNow,
         };
         db.Nombramientos.Add(nuevo);
         try
         {
-            await db.SaveChangesAsync(ct); // la restriccion de exclusion rechaza el solape aqui
+            await db.SaveChangesAsync(ct); // las restricciones de exclusion rechazan el solape (persona) y la doble ocupacion (plaza) aqui
         }
-        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation })
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation } pgex)
         {
-            return ResultadoResolucionAccion.TraslapeAlAplicar; // solape: el llamador no hace commit y la tx se revierte (incluido el cierre del vigente)
+            // Desambiguar por el nombre de la restriccion: doble ocupacion de la plaza vs. solape de la persona.
+            // En ambos casos el llamador no hace commit y la tx se revierte (incluido el cierre del vigente).
+            return pgex.ConstraintName == "ex_nombramiento_plaza_ocupacion"
+                ? ResultadoResolucionAccion.PlazaOcupadaAlAplicar
+                : ResultadoResolucionAccion.TraslapeAlAplicar;
         }
 
         sol.NombramientoResultanteId = nuevo.Id;

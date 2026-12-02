@@ -11,6 +11,10 @@ public static class ReglasMovimiento
         if (destino.FechaEfectiva <= vigente.VigenciaDesde)
             return (false, "La fecha efectiva debe ser posterior al inicio del nombramiento vigente.");
 
+        // Decision Inc 11 (ruling 4.2): el nombramiento destino debe ocupar una plaza (se valida su calce al aplicar).
+        if (destino.PlazaIdDestino is null)
+            return (false, "La acci\u00f3n debe indicar la plaza que ocupar\u00e1 el nombramiento destino.");
+
         return clase switch
         {
             ClaseMovimiento.Traslado => destino.UnidadId != vigente.UnidadId

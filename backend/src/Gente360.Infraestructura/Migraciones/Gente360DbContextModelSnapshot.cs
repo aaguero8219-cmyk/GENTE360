@@ -484,6 +484,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
 
+                    b.Property<long?>("PlazaIdDestino")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plaza_id_destino");
+
                     b.Property<string>("Puesto")
                         .IsRequired()
                         .HasMaxLength(200)

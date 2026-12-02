@@ -17,7 +17,8 @@ public static class AccionesPersonalEndpoints
 {
     public sealed record AccionAlta(
         long? PersonaId, long? TipoAccionPersonalId, string? Puesto, string? Clase, string? Especialidad, long? UnidadId,
-        string? Jornada, string? Condicion, DateOnly? FechaEfectiva, string? NumeroAccionPersonal, string? Justificacion, DateOnly? VigenciaHastaDestino = null);
+        string? Jornada, string? Condicion, DateOnly? FechaEfectiva, string? NumeroAccionPersonal, string? Justificacion,
+        DateOnly? VigenciaHastaDestino = null, long? PlazaIdDestino = null);
 
     public sealed record PasoCadenaDto(int Orden, long AprobadorPersonaId, string Estado, DateTimeOffset? Fecha, string? Motivo);
 
@@ -25,7 +26,7 @@ public static class AccionesPersonalEndpoints
         long Id, long PersonaId, long TipoAccionPersonalId, string Puesto, string Clase, string? Especialidad, long? UnidadId,
         string Jornada, string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal, string? Justificacion,
         string Estado, int NivelActual, long SolicitadoPor, DateTimeOffset FechaCreacion, DateTimeOffset? FechaResolucion,
-        string? MotivoRechazo, long? NombramientoResultanteId, DateOnly? VigenciaHastaDestino = null);
+        string? MotivoRechazo, long? NombramientoResultanteId, DateOnly? VigenciaHastaDestino = null, long? PlazaIdDestino = null);
 
     public sealed record DetalleDto(SolicitudDto Solicitud, IReadOnlyList<PasoCadenaDto> Cadena);
 
@@ -217,13 +218,17 @@ public static class AccionesPersonalEndpoints
                 "No se pudo aplicar la acci\u00f3n: la fecha efectiva deja un rango vac\u00edo en el nombramiento vigente." }),
             ResultadoResolucionAccion.TraslapeAlAplicar => Results.Conflict(new { error =
                 "No se pudo aplicar la acci\u00f3n: el nombramiento resultante se traslapa con otro." }),
+            ResultadoResolucionAccion.PlazaInvalidaAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la plaza destino no existe, no est\u00e1 activa o no calza con el nombramiento." }),
+            ResultadoResolucionAccion.PlazaOcupadaAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la plaza destino ya est\u00e1 ocupada por un nombramiento vigente." }),
             _ => Results.Conflict(new { error = "La acci\u00f3n de personal no permite esta operaci\u00f3n en su estado actual." }),
         };
 
     public static SolicitudDto Dto(SolicitudAccionPersonal s) => new(
         s.Id, s.PersonaId, s.TipoAccionPersonalId, s.Puesto, s.Clase, s.Especialidad, s.UnidadId, s.Jornada,
         s.Condicion.ToString(), s.FechaEfectiva, s.NumeroAccionPersonal, s.Justificacion, s.Estado.ToString(), s.NivelActual,
-        s.SolicitadoPor, s.FechaCreacion, s.FechaResolucion, s.MotivoRechazo, s.NombramientoResultanteId, s.VigenciaHastaDestino);
+        s.SolicitadoPor, s.FechaCreacion, s.FechaResolucion, s.MotivoRechazo, s.NombramientoResultanteId, s.VigenciaHastaDestino, s.PlazaIdDestino);
 
     private static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
@@ -246,6 +251,9 @@ public static class AccionesPersonalEndpoints
         if (a.Justificacion?.Length > 1000) return (null, Invalido("justificacion", "M\u00e1ximo 1000 caracteres."));
         if (a.VigenciaHastaDestino is { } vh && vh <= a.FechaEfectiva.Value)
             return (null, Invalido("vigenciaHastaDestino", "La vigencia hasta debe ser posterior a la fecha efectiva."));
+        // El nombramiento destino debe ocupar una plaza (decision Inc 11): obligatoria al proponer, se valida al aplicar.
+        if (a.PlazaIdDestino is null)
+            return (null, Invalido("plazaIdDestino", "La plaza destino es obligatoria."));
         return (new SolicitudAccionPersonal
         {
             PersonaId = a.PersonaId.Value,
@@ -258,6 +266,7 @@ public static class AccionesPersonalEndpoints
             Condicion = condicion,
             FechaEfectiva = a.FechaEfectiva.Value,
             VigenciaHastaDestino = a.VigenciaHastaDestino,
+            PlazaIdDestino = a.PlazaIdDestino,
             NumeroAccionPersonal = string.IsNullOrWhiteSpace(a.NumeroAccionPersonal) ? null : a.NumeroAccionPersonal.Trim(),
             Justificacion = string.IsNullOrWhiteSpace(a.Justificacion) ? null : a.Justificacion.Trim(),
         }, null);

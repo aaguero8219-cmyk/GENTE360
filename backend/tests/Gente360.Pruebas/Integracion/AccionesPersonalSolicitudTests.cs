@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Plazas;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Pruebas.Integracion;
@@ -9,7 +10,7 @@ namespace Gente360.Pruebas.Integracion;
 public class AccionesPersonalSolicitudTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
 {
     private record AccionAlta(long PersonaId, long TipoAccionPersonalId, string Puesto, string Clase, long? UnidadId, string Jornada,
-        string Condicion, DateOnly FechaEfectiva, string? Justificacion = null);
+        string Condicion, DateOnly FechaEfectiva, string? Justificacion = null, long? PlazaIdDestino = null);
     private record SolDto(long Id, long PersonaId, string Estado, int NivelActual, long SolicitadoPor, long? UnidadId);
     private record PasoDto(int Orden, long AprobadorPersonaId, string Estado);
     private record DetalleDto(SolDto Solicitud, List<PasoDto> Cadena);
@@ -19,7 +20,7 @@ public class AccionesPersonalSolicitudTests(PostgresFixture pg) : IClassFixture<
     private static readonly DateOnly Efectiva = new(2027, 1, 1);
 
     private sealed record Entorno(DatosTenant D, long Inst, long Raiz, long Hija, long Otra, long Jefe, long Sub, long Ajeno,
-        long TipoTraslado, long TipoAprobId, long Aprobador1, long Aprobador2, HttpClient ClienteJefe, long JefeUsuario);
+        long TipoTraslado, long TipoAprobId, long Aprobador1, long Aprobador2, HttpClient ClienteJefe, long JefeUsuario, long Plaza);
 
     private static async Task<long> Persona(DatosTenant d, long inst, string numero, long? unidad, bool nombramiento = true)
     {
@@ -70,11 +71,25 @@ public class AccionesPersonalSolicitudTests(PostgresFixture pg) : IClassFixture<
             new { nombre = "Traslado", codigo = "TRA", clase = "Traslado", tipoAprobacionId = aprob });
         Assert.Equal(HttpStatusCode.Created, tr.StatusCode);
         var tipo = (await tr.Content.ReadFromJsonAsync<AprobDto>())!.Id;
-        return new Entorno(d, inst, raiz, hija, otra, jefe, sub, ajeno, tipo, aprob, ap1, ap2, cJefe, uJefe);
+
+        // El proponer solo EXIGE la plaza destino (no la valida: eso ocurre al aplicar). Sembramos una para enviarla.
+        long plaza;
+        await using (var db = d.Admin())
+        {
+            var pl = new Plaza
+            {
+                InstitucionId = inst, Numero = "P-" + codigo, Clase = "P1", Jornada = "Tiempo completo", UnidadId = otra,
+                Condicion = Condicion.Propiedad, Estado = EstadoPlaza.Activa, FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            db.Plazas.Add(pl);
+            await db.SaveChangesAsync();
+            plaza = pl.Id;
+        }
+        return new Entorno(d, inst, raiz, hija, otra, jefe, sub, ajeno, tipo, aprob, ap1, ap2, cJefe, uJefe, plaza);
     }
 
     private static AccionAlta Traslado(Entorno e, long persona, long destino) =>
-        new(persona, e.TipoTraslado, "Profesional", "P1", destino, "Tiempo completo", "Propiedad", Efectiva, "Necesidad del servicio");
+        new(persona, e.TipoTraslado, "Profesional", "P1", destino, "Tiempo completo", "Propiedad", Efectiva, "Necesidad del servicio", e.Plaza);
 
     [Fact]
     public async Task Jefatura_propone_sobre_su_poblacion_y_se_snapshotea_la_cadena()

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Permisos;
+using Gente360.Dominio.Plazas;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Pruebas.Integracion;
@@ -19,7 +20,7 @@ public class EquipoPendientesTests(PostgresFixture pg) : IClassFixture<PostgresF
     private record IdDto(long Id);
     private record PasoAlta(int Orden, long AprobadorPersonaId);
     private record AccionAlta(long PersonaId, long TipoAccionPersonalId, string Puesto, string Clase, long? UnidadId, string Jornada,
-        string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal = null);
+        string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal = null, long? PlazaIdDestino = null);
 
     private static readonly DateOnly Lun = new(2027, 3, 1);
     private static readonly DateOnly Vie = new(2027, 3, 5);
@@ -121,8 +122,20 @@ public class EquipoPendientesTests(PostgresFixture pg) : IClassFixture<PostgresF
             new { nombre = "Traslado " + sufijo, codigo = "TRA-" + sufijo, clase = "Traslado", tipoAprobacionId = aprob });
         Assert.Equal(HttpStatusCode.Created, tr.StatusCode);
         var tipoAccion = (await tr.Content.ReadFromJsonAsync<IdDto>())!.Id;
+        long plazaDestino;
+        await using (var db = d.Admin())
+        {
+            var pl = new Plaza
+            {
+                InstitucionId = inst, Numero = "P-" + sufijo, Clase = "P2", Jornada = "Medio tiempo", UnidadId = o,
+                Condicion = Condicion.Propiedad, Estado = EstadoPlaza.Activa, FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            db.Plazas.Add(pl);
+            await db.SaveChangesAsync();
+            plazaDestino = pl.Id;
+        }
         var pr = await jefe.PostAsJsonAsync("/acciones-personal",
-            new AccionAlta(pSub, tipoAccion, "Analista", "P2", o, "Medio tiempo", "Interino", new DateOnly(2027, 1, 1), "AP-2027-001"));
+            new AccionAlta(pSub, tipoAccion, "Analista", "P2", o, "Medio tiempo", "Interino", new DateOnly(2027, 1, 1), "AP-2027-001", plazaDestino));
         Assert.Equal(HttpStatusCode.Created, pr.StatusCode);
         var accion = (await pr.Content.ReadFromJsonAsync<IdDto>())!.Id;
 
