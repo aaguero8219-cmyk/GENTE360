@@ -32,6 +32,7 @@ import { UsuariosComponent } from '@features/usuarios/usuarios';
 import { PortalComponent } from '@features/portal/portal';
 import { RolesComponent } from '@features/roles/roles';
 import { TableroComponent } from '@features/tablero/tablero';
+import { MiEquipoComponent } from '@features/equipo/mi-equipo';
 import { BandejaAtestadosComponent } from '@features/bandeja/bandeja-atestados';
 
 export const rutas: Routes = [
@@ -70,6 +71,7 @@ export const rutas: Routes = [
       { path: 'acciones-personal/seguimiento', component: SeguimientoAccionesComponent },
       { path: 'acciones-personal/configuracion/aprobacion', component: ConfiguracionTiposAprobacionComponent, canActivate: [permisoGuard('acciones-personal.configurar')] },
       { path: 'acciones-personal/configuracion/tipos', component: ConfiguracionTiposAccionComponent, canActivate: [permisoGuard('acciones-personal.configurar')] },
+      { path: 'mi-equipo', component: MiEquipoComponent, canActivate: [permisoGuard('personas.ver')] },
       { path: 'reportes', component: TableroComponent, canActivate: [permisoGuard('reportes.ver')] },
       { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
     ],

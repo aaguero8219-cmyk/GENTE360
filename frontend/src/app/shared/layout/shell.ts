@@ -33,6 +33,7 @@ export class ShellComponent {
   protected readonly nav: GrupoNav[] = [
     { g: 'Trabajo', items: [
       { t: 'Inicio', i: 'inicio', ruta: '/inicio' },
+      { t: 'Mi equipo', i: 'personas', ruta: '/mi-equipo', permiso: 'personas.ver' },
       { t: 'Mi bandeja', i: 'flujo', ruta: '/bandeja', pronto: true },
     ] },
     { g: 'Gesti\u00f3n Humana', items: [

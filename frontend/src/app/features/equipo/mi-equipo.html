@@ -1,0 +1,61 @@
+<div class="ph">
+  <div>
+    <h1>Mi equipo</h1>
+    <div class="sub">Dotación, vacaciones, pendientes y próximos vencimientos de su equipo</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (sinEquipo()) {
+  <div class="nota n-in" role="status" data-aviso="sin-equipo">No tiene un equipo a cargo: su usuario no tiene unidades asignadas para mostrar.</div>
+}
+@if (cargando()) {
+  <div class="nota n-in" role="status">Cargando su equipo…</div>
+}
+
+@if (resumen(); as r) {
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:16px">
+    <div class="kpi" data-kpi="activos"><div class="kv">{{ r.dotacion.totalActivos }}</div><div class="kl">Personas activas</div></div>
+    <div class="kpi" data-kpi="vacaciones"><div class="kv">{{ r.vacaciones.totalDisponible }}</div><div class="kl">Días de vacaciones disponibles (de {{ r.vacaciones.totalDevengado }} devengados)</div></div>
+    <div class="kpi" data-kpi="pendientes"><div class="kv">{{ pendientes() }}</div><div class="kl">Pendientes de aprobación</div></div>
+    <div class="kpi" data-kpi="vencimientos"><div class="kv">{{ totalVencimientos() }}</div><div class="kl">Vencimientos próximos</div></div>
+  </div>
+
+  <div class="ph"><div><h2>Personas del equipo</h2></div></div>
+  <div class="card" style="margin-bottom:16px">
+    <table class="tbl" data-tabla="roster">
+      <thead><tr><th>Nombre</th><th>Identificación</th><th>Estado</th><th>Ingreso</th><th></th></tr></thead>
+      <tbody>
+        @for (p of roster()?.items ?? []; track p.id) {
+          <tr>
+            <td>{{ p.nombre }} {{ p.primerApellido }} {{ p.segundoApellido }}</td>
+            <td>{{ p.numeroIdentificacion }}</td>
+            <td>{{ p.estado }}</td>
+            <td>{{ p.fechaIngreso }}</td>
+            <td class="right"><a class="btn-mini btn btn-sec" [routerLink]="['/personas', p.id]">Expediente</a></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5">Sin personas en su equipo.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="ph"><div><h2>Próximos vencimientos</h2></div></div>
+  <div class="card" data-seccion="vencimientos">
+    <table class="tbl">
+      <thead><tr><th>Persona</th><th>Concepto</th><th>Fecha</th></tr></thead>
+      <tbody>
+        @for (n of vencimientos()?.nombramientos ?? []; track n.personaId) {
+          <tr><td><a [routerLink]="['/personas', n.personaId]">{{ n.personaNombre }}</a></td><td>Nombramiento a plazo fijo ({{ n.puesto }})</td><td>{{ n.vigenciaHasta }}</td></tr>
+        }
+        @for (i of vencimientos()?.incapacidades ?? []; track $index) {
+          <tr><td><a [routerLink]="['/personas', i.personaId]">{{ i.personaNombre }}</a></td><td>Incapacidad ({{ i.tipoNombre }})</td><td>{{ i.fechaFin }}</td></tr>
+        }
+        @if (totalVencimientos() === 0) { <tr><td colspan="3">Sin vencimientos próximos.</td></tr> }
+      </tbody>
+    </table>
+  </div>
+}
