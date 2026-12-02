@@ -1,6 +1,7 @@
 using Gente360.Dominio.Equipo;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Antiguedad;
+using Gente360.Dominio.Expediente.Incapacidades;
 using Gente360.Dominio.Reportes;
 using Gente360.Dominio.Vacaciones;
 using Gente360.Infraestructura.Persistencia;
@@ -123,6 +124,40 @@ public sealed class EquipoConsulta(Gente360DbContext db) : IEquipoConsulta
         return new VacacionesEquipo(
             filas.Sum(f => f.Devengado), filas.Sum(f => f.Reservado), filas.Sum(f => f.Disponible), filas.Sum(f => f.Consumido),
             porUnidad);
+    }
+
+    /// <summary>
+    /// Nombramientos a plazo fijo (por la unidad del nombramiento) e incapacidades registradas (por la unidad de la persona)
+    /// que vencen en la ventana [hoy, hoy+dias]. Unidades nulo = total; un conjunto = solo esas unidades.
+    /// </summary>
+    public async Task<VencimientosEquipo> VencimientosAsync(long inst, IReadOnlySet<long>? unidades, DateOnly hoy, int dias, CancellationToken ct = default)
+    {
+        var ids = Arreglo(unidades);
+        var limite = hoy.AddDays(dias);
+
+        var nombramientos = db.Nombramientos.AsNoTracking()
+            .Where(n => n.InstitucionId == inst && n.Condicion == Condicion.PlazoFijo
+                && n.VigenciaHasta != null && n.VigenciaHasta >= hoy && n.VigenciaHasta <= limite);
+        if (ids is not null) nombramientos = nombramientos.Where(n => n.UnidadId != null && ids.Contains(n.UnidadId.Value));
+        var filasNomb = await (
+            from n in nombramientos
+            join p in db.Personas.AsNoTracking() on new { Id = n.PersonaId, Inst = n.InstitucionId } equals new { Id = p.Id, Inst = p.InstitucionId }
+            orderby n.VigenciaHasta, p.PrimerApellido, p.Nombre
+            select new { p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido, n.Puesto, n.UnidadId, Hasta = n.VigenciaHasta!.Value }).ToListAsync(ct);
+
+        var personas = PersonasEnAlcance(inst, ids);
+        var filasInc = await (
+            from i in db.Incapacidades.AsNoTracking()
+            join p in personas on i.PersonaId equals p.Id
+            join t in db.TiposIncapacidad.AsNoTracking() on new { Id = i.TipoIncapacidadId, Inst = i.InstitucionId } equals new { Id = t.Id, Inst = t.InstitucionId }
+            where i.InstitucionId == inst && i.Estado == EstadoIncapacidad.Registrada && i.FechaFin >= hoy && i.FechaFin <= limite
+            orderby i.FechaFin, p.PrimerApellido, p.Nombre
+            select new { p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido, p.UnidadId, i.FechaFin, TipoNombre = t.Nombre }).ToListAsync(ct);
+
+        static string Completo(string nombre, string a1, string? a2) => string.Join(" ", new[] { nombre, a1, a2 }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        return new VencimientosEquipo(
+            filasNomb.Select(f => new NombramientoPorVencer(f.Id, Completo(f.Nombre, f.PrimerApellido, f.SegundoApellido), f.Puesto, f.UnidadId, f.Hasta)).ToList(),
+            filasInc.Select(f => new IncapacidadPorTerminar(f.Id, Completo(f.Nombre, f.PrimerApellido, f.SegundoApellido), f.UnidadId, f.FechaFin, f.TipoNombre)).ToList());
     }
 
     private async Task<Dictionary<long, string>> NombresUnidad(long inst, CancellationToken ct) =>

@@ -19,6 +19,7 @@ public static class EquipoEndpoints
     private const int PaginaMaxima = 1_000_000;
     private const int MaxLongitudBusqueda = 100;
     private const int MaxPalabrasBusqueda = 5;
+    private const int MaxDiasVencimientos = 365;
 
     /// <summary>Fila lean del equipo (sin direccion, telefono ni beneficiarios).</summary>
     public sealed record EquipoPersonaDto(
@@ -70,6 +71,18 @@ public static class EquipoEndpoints
             var dotacion = await consulta.DotacionAsync(inst, unidades, corte, ct);
             var vacaciones = await consulta.VacacionesAsync(inst, unidades, corte, ct);
             return Results.Ok(new EquipoResumen(dotacion, vacaciones));
+        });
+
+        // Proximos vencimientos del equipo: nombramientos a plazo fijo e incapacidades por terminar en los proximos `dias` (1..365).
+        g.MapGet("/vencimientos", async (HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcancePob,
+            IEquipoConsulta consulta, IReloj reloj, int? dias, CancellationToken ct) =>
+        {
+            var d = dias ?? 30;
+            if (d < 1 || d > MaxDiasVencimientos)
+                return Invalido("dias", "Los d\u00edas deben estar entre 1 y 365.");
+            var (unidades, error) = await ResolverAsync(http, ctx, alcancePob, ct);
+            if (error is not null) return error;
+            return Results.Ok(await consulta.VencimientosAsync(ctx.InstitucionId!.Value, unidades, reloj.HoyCR(), d, ct));
         });
     }
 

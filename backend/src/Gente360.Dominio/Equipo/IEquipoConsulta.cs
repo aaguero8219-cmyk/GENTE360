@@ -17,6 +17,15 @@ public sealed record VacacionesEquipo(
     decimal TotalDevengado, int TotalReservado, decimal TotalDisponible, int TotalConsumido,
     IReadOnlyList<VacacionesUnidadEquipo> PorUnidad);
 
+/// <summary>Nombramiento a plazo fijo proximo a vencer (poblacion del actor).</summary>
+public sealed record NombramientoPorVencer(long PersonaId, string PersonaNombre, string Puesto, long? UnidadId, DateOnly VigenciaHasta);
+
+/// <summary>Incapacidad registrada proxima a terminar (poblacion del actor).</summary>
+public sealed record IncapacidadPorTerminar(long PersonaId, string PersonaNombre, long? UnidadId, DateOnly FechaFin, string TipoNombre);
+
+public sealed record VencimientosEquipo(
+    IReadOnlyList<NombramientoPorVencer> Nombramientos, IReadOnlyList<IncapacidadPorTerminar> Incapacidades);
+
 /// <summary>Resumen del equipo = dotacion + vacaciones, ambos acotados a la poblacion del actor.</summary>
 public sealed record EquipoResumen(DotacionEquipo Dotacion, VacacionesEquipo Vacaciones);
 
@@ -28,4 +37,6 @@ public interface IEquipoConsulta
 {
     Task<DotacionEquipo> DotacionAsync(long inst, IReadOnlySet<long>? unidades, DateOnly corte, CancellationToken ct = default);
     Task<VacacionesEquipo> VacacionesAsync(long inst, IReadOnlySet<long>? unidades, DateOnly corte, CancellationToken ct = default);
+    /// <summary>Nombramientos PlazoFijo e incapacidades Registradas que vencen en [hoy, hoy+dias], ordenados por fecha ascendente.</summary>
+    Task<VencimientosEquipo> VencimientosAsync(long inst, IReadOnlySet<long>? unidades, DateOnly hoy, int dias, CancellationToken ct = default);
 }
