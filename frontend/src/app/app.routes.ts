@@ -34,6 +34,10 @@ import { RolesComponent } from '@features/roles/roles';
 import { TableroComponent } from '@features/tablero/tablero';
 import { MiEquipoComponent } from '@features/equipo/mi-equipo';
 import { PendientesEquipoComponent } from '@features/equipo/pendientes';
+import { PlazasTableroComponent } from '@features/plazas/plazas-tablero';
+import { PlazasListaComponent } from '@features/plazas/plazas-lista';
+import { PlazaDetalleComponent } from '@features/plazas/plaza-detalle';
+import { PlazaFormComponent } from '@features/plazas/plaza-form';
 import { BandejaAtestadosComponent } from '@features/bandeja/bandeja-atestados';
 
 export const rutas: Routes = [
@@ -74,6 +78,10 @@ export const rutas: Routes = [
       { path: 'acciones-personal/configuracion/tipos', component: ConfiguracionTiposAccionComponent, canActivate: [permisoGuard('acciones-personal.configurar')] },
       { path: 'mi-equipo', component: MiEquipoComponent, canActivate: [permisoGuard('personas.ver')] },
       { path: 'mi-equipo/pendientes', component: PendientesEquipoComponent, canActivate: [permisoGuard('personas.ver')] },
+      { path: 'plazas', component: PlazasTableroComponent, canActivate: [permisoGuard('plazas.ver')] },
+      { path: 'plazas/lista', component: PlazasListaComponent, canActivate: [permisoGuard('plazas.ver')] },
+      { path: 'plazas/nueva', component: PlazaFormComponent, canActivate: [permisoGuard('plazas.gestionar')] },
+      { path: 'plazas/:id', component: PlazaDetalleComponent, canActivate: [permisoGuard('plazas.ver')] },
       { path: 'reportes', component: TableroComponent, canActivate: [permisoGuard('reportes.ver')] },
       { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
     ],

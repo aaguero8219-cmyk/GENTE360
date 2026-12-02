@@ -1,0 +1,84 @@
+<div class="ph">
+  <div>
+    <h1>Plazas</h1>
+    <div class="sub">Plazas presupuestadas con su estado y ocupante vigente</div>
+  </div>
+  <div class="row">
+    <a class="btn btn-sec" routerLink="/plazas"><span>Tablero</span></a>
+    @if (puedeGestionar) {
+      <a class="btn" routerLink="/plazas/nueva" data-enlace="nueva"><span>Nueva plaza</span></a>
+    }
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <form class="card-pad row" style="flex-wrap:wrap;align-items:flex-end" (submit)="$event.preventDefault(); buscar()" novalidate>
+    <div class="campo">
+      <label for="f-numero">Número</label>
+      <input id="f-numero" class="inp" type="text" name="numero" [ngModel]="numero()" (ngModelChange)="numero.set($event)">
+    </div>
+    <div class="campo">
+      <label for="f-clase">Clase</label>
+      <input id="f-clase" class="inp" type="text" name="clase" [ngModel]="clase()" (ngModelChange)="clase.set($event)">
+    </div>
+    <div class="campo">
+      <label for="f-estado">Estado</label>
+      <select id="f-estado" class="inp" name="estado" [ngModel]="estado()" (ngModelChange)="estado.set($event)">
+        <option value="">Todos</option>
+        <option value="Activa">Activa</option>
+        <option value="Congelada">Congelada</option>
+        <option value="Eliminada">Eliminada</option>
+      </select>
+    </div>
+    <div class="campo">
+      <label for="f-ocupacion">Ocupación</label>
+      <select id="f-ocupacion" class="inp" name="ocupacion" [ngModel]="ocupacion()" (ngModelChange)="ocupacion.set($event)">
+        <option value="">Todas</option>
+        <option value="ocupada">Ocupada</option>
+        <option value="vacante">Vacante</option>
+      </select>
+    </div>
+    <button type="submit" class="btn"><span>Buscar</span></button>
+  </form>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (cargando()) {
+  <div class="nota n-in" role="status">Cargando plazas…</div>
+}
+
+<div class="card">
+  <table class="tbl" data-tabla="plazas">
+    <thead><tr><th>Número</th><th>Clase</th><th>Jornada</th><th>Condición</th><th>Estado</th><th>Ocupación</th><th>Ocupante</th><th></th></tr></thead>
+    <tbody>
+      @for (p of items(); track p.id) {
+        <tr>
+          <td class="strong">{{ p.numero }}</td>
+          <td>{{ p.clase }}</td>
+          <td>{{ p.jornada }}</td>
+          <td>{{ p.condicion }}</td>
+          <td><span [class]="'badge ' + claseEstado(p.estado)" data-badge="estado">{{ p.estado }}</span></td>
+          <td>
+            @if (p.ocupante) { <span class="badge b-in" data-badge="ocupacion">Ocupada</span> }
+            @else { <span class="badge b-gris" data-badge="ocupacion">Vacante</span> }
+          </td>
+          <td>{{ p.ocupante?.personaNombre ?? '—' }}</td>
+          <td class="right"><a class="btn btn-sec btn-mini" [routerLink]="['/plazas', p.id]" data-enlace="detalle">Ver</a></td>
+        </tr>
+      } @empty {
+        @if (!cargando()) { <tr><td colspan="8">No hay plazas que coincidan con el filtro.</td></tr> }
+      }
+    </tbody>
+  </table>
+</div>
+
+<div class="row" style="margin-top:12px;justify-content:space-between">
+  <span class="muted">{{ total() }} plazas</span>
+  <div class="row">
+    <button type="button" class="btn btn-sec btn-mini" [disabled]="pagina() <= 1" (click)="cambiarPagina(-1)">Anterior</button>
+    <span>Página {{ pagina() }}</span>
+    <button type="button" class="btn btn-sec btn-mini" [disabled]="!hayMas()" (click)="cambiarPagina(1)">Siguiente</button>
+  </div>
+</div>

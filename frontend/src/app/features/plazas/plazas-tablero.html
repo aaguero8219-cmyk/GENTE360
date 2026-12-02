@@ -1,0 +1,49 @@
+<div class="ph">
+  <div>
+    <h1>Plazas presupuestadas</h1>
+    <div class="sub">Dotación autorizada, ocupada y vacante por unidad</div>
+  </div>
+  <div class="row">
+    <button type="button" class="btn btn-sec" data-accion="csv" (click)="descargarCsv()"><span>Descargar CSV</span></button>
+    <a class="btn" routerLink="/plazas/lista" data-enlace="lista"><span>Ver plazas</span></a>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (cargando()) {
+  <div class="nota n-in" role="status">Cargando la dotación…</div>
+}
+
+@if (!cargando() && !error()) {
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:16px">
+    <div class="kpi" data-kpi="plazas"><div class="kv">{{ totales().plazas }}</div><div class="kl">Plazas</div></div>
+    <div class="kpi" data-kpi="ocupadas"><div class="kv">{{ totales().ocupadas }}</div><div class="kl">Ocupadas</div></div>
+    <div class="kpi" data-kpi="vacantes"><div class="kv">{{ totales().vacantes }}</div><div class="kl">Vacantes</div></div>
+    <div class="kpi" data-kpi="congeladas"><div class="kv">{{ totales().congeladas }}</div><div class="kl">Congeladas</div></div>
+    <div class="kpi" data-kpi="monto-autorizado"><div class="kv">{{ totales().montoAutorizado.toLocaleString('es-CR') }}</div><div class="kl">Monto autorizado</div></div>
+    <div class="kpi" data-kpi="monto-ocupado"><div class="kv">{{ totales().montoOcupado.toLocaleString('es-CR') }}</div><div class="kl">Monto ocupado</div></div>
+  </div>
+
+  <div class="card">
+    <table class="tbl" data-tabla="dotacion">
+      <thead><tr><th>Unidad</th><th class="right">Plazas</th><th class="right">Ocupadas</th><th class="right">Vacantes</th><th class="right">Congeladas</th><th class="right">Monto autorizado</th><th class="right">Monto ocupado</th></tr></thead>
+      <tbody>
+        @for (f of filas(); track f.unidadId ?? f.unidad) {
+          <tr>
+            <td>{{ f.unidad }}</td>
+            <td class="right">{{ f.plazas }}</td>
+            <td class="right">{{ f.ocupadas }}</td>
+            <td class="right">{{ f.vacantes }}</td>
+            <td class="right">{{ f.congeladas }}</td>
+            <td class="right">{{ f.montoAutorizado.toLocaleString('es-CR') }}</td>
+            <td class="right">{{ f.montoOcupado.toLocaleString('es-CR') }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="7">Aún no hay plazas registradas.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

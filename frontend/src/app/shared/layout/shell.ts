@@ -38,6 +38,7 @@ export class ShellComponent {
     ] },
     { g: 'Gesti\u00f3n Humana', items: [
       { t: 'Personas', i: 'personas', ruta: '/personas' },
+      { t: 'Plazas', i: 'exp', ruta: '/plazas', permiso: 'plazas.ver' },
       { t: 'Verificaci\u00f3n', i: 'exp', ruta: '/bandeja-atestados', permiso: 'atestados.verificar' },
       { t: 'Expediente 360', i: 'exp', ruta: '/expediente', pronto: true },
       { t: 'Documentos', i: 'doc', ruta: '/documentos', pronto: true },

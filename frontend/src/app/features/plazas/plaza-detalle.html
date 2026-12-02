@@ -1,0 +1,152 @@
+<div class="ph">
+  <div>
+    <h1>Plaza {{ detalle()?.plaza?.numero }}</h1>
+    <div class="sub">Datos presupuestarios, ocupante vigente e historial de movimientos</div>
+  </div>
+  <a class="btn btn-sec" routerLink="/plazas/lista"><span>Volver al listado</span></a>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (aviso()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ aviso() }}</div>
+}
+@if (cargando() && !detalle()) {
+  <div class="nota n-in" role="status">Cargando la plaza…</div>
+}
+
+@if (detalle(); as d) {
+  <div class="card" style="margin-bottom:16px" data-seccion="datos">
+    <div class="card-h"><h3>Datos de la plaza</h3><span [class]="'badge ' + claseEstado(d.plaza.estado)">{{ d.plaza.estado }}</span></div>
+    <div class="card-pad" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+      <div><div class="muted">Clase</div><div class="strong">{{ d.plaza.clase }}</div></div>
+      <div><div class="muted">Jornada</div><div class="strong">{{ d.plaza.jornada }}</div></div>
+      <div><div class="muted">Condición</div><div class="strong">{{ d.plaza.condicion }}</div></div>
+      <div><div class="muted">Unidad</div><div class="strong">{{ d.plaza.unidadId ?? '—' }}</div></div>
+      <div><div class="muted">Categoría salarial</div><div class="strong">{{ d.plaza.categoriaSalarial ?? '—' }}</div></div>
+      <div><div class="muted">Monto base</div><div class="strong">{{ d.plaza.montoBase != null ? d.plaza.montoBase.toLocaleString('es-CR') : '—' }}</div></div>
+      <div><div class="muted">Partida</div><div class="strong">{{ d.plaza.partida ?? '—' }}</div></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px" data-seccion="ocupante">
+    <div class="card-h"><h3>Ocupante vigente</h3></div>
+    <div class="card-pad">
+      @if (d.ocupante; as o) {
+        <a [routerLink]="['/personas', o.personaId]">{{ o.personaNombre }}</a>
+        <span class="muted"> · desde {{ o.vigenciaDesde }}{{ o.vigenciaHasta ? ' hasta ' + o.vigenciaHasta : '' }}</span>
+      } @else {
+        <span class="muted">La plaza está vacante.</span>
+      }
+    </div>
+  </div>
+
+  @if (puedeGestionar && d.plaza.estado !== 'Eliminada') {
+    <div class="row" style="flex-wrap:wrap;margin-bottom:16px" data-seccion="movimientos">
+      <button type="button" class="btn btn-sec" data-movimiento="trasladar" (click)="abrir('trasladar')"><span>Trasladar</span></button>
+      <button type="button" class="btn btn-sec" data-movimiento="reclasificar" (click)="abrir('reclasificar')"><span>Reclasificar</span></button>
+      <button type="button" class="btn btn-sec" data-movimiento="presupuesto" (click)="abrir('presupuesto')"><span>Cambiar presupuesto</span></button>
+      @if (d.plaza.estado === 'Activa') {
+        <button type="button" class="btn btn-sec" data-movimiento="congelar" (click)="abrir('congelar')"><span>Congelar</span></button>
+      }
+      @if (d.plaza.estado === 'Congelada') {
+        <button type="button" class="btn btn-sec" data-movimiento="reactivar" (click)="abrir('reactivar')"><span>Reactivar</span></button>
+      }
+      <button type="button" class="btn btn-sec" data-movimiento="eliminar" (click)="abrir('eliminar')"><span>Eliminar</span></button>
+    </div>
+  }
+
+  @if (puedeGestionar && movimiento(); as m) {
+    @if (m === 'congelar' || m === 'reactivar' || m === 'eliminar') {
+      <g360-motivo-form
+        [titulo]="m === 'congelar' ? 'Congelar plaza' : m === 'reactivar' ? 'Reactivar plaza' : 'Eliminar plaza'"
+        [etiquetaAccion]="m === 'congelar' ? 'Congelar' : m === 'reactivar' ? 'Reactivar' : 'Eliminar'"
+        [enviando]="enviando()" [error]="errorMov()"
+        (confirmado)="confirmarSimple($event)" (cancelado)="cerrar()" />
+    } @else {
+      <div class="card" style="margin-bottom:16px" data-seccion="formulario-movimiento">
+        <div class="card-h"><h3>{{ m === 'trasladar' ? 'Trasladar plaza' : m === 'reclasificar' ? 'Reclasificar plaza' : 'Cambiar presupuesto' }}</h3></div>
+        <form class="card-pad" (submit)="$event.preventDefault(); confirmarConDatos()" novalidate>
+          @if (m === 'trasladar') {
+            <div class="campo">
+              <label for="mv-unidad">Unidad destino (identificador)</label>
+              <input id="mv-unidad" class="inp" type="text" name="unidad" [ngModel]="unidad()" (ngModelChange)="unidad.set($event)">
+            </div>
+          }
+          @if (m === 'reclasificar') {
+            <div class="campo">
+              <label for="mv-clase">Clase</label>
+              <input id="mv-clase" class="inp" type="text" name="clase" [ngModel]="clase()" (ngModelChange)="clase.set($event)">
+            </div>
+            <div class="campo">
+              <label for="mv-jornada">Jornada</label>
+              <input id="mv-jornada" class="inp" type="text" name="jornada" [ngModel]="jornada()" (ngModelChange)="jornada.set($event)">
+            </div>
+            <div class="campo">
+              <label for="mv-condicion">Condición</label>
+              <select id="mv-condicion" class="inp" name="condicion" [ngModel]="condicion()" (ngModelChange)="condicion.set($event)">
+                <option value="Propiedad">Propiedad</option>
+                <option value="Interino">Interino</option>
+                <option value="Confianza">Confianza</option>
+                <option value="PlazoFijo">Plazo fijo</option>
+              </select>
+            </div>
+          }
+          @if (m === 'presupuesto') {
+            <div class="campo">
+              <label for="mv-categoria">Categoría salarial</label>
+              <input id="mv-categoria" class="inp" type="text" name="categoria" [ngModel]="categoria()" (ngModelChange)="categoria.set($event)">
+            </div>
+            <div class="campo">
+              <label for="mv-monto">Monto base</label>
+              <input id="mv-monto" class="inp" type="text" inputmode="decimal" name="monto" [ngModel]="monto()" (ngModelChange)="monto.set($event)">
+            </div>
+            <div class="campo">
+              <label for="mv-partida">Partida</label>
+              <input id="mv-partida" class="inp" type="text" name="partida" [ngModel]="partida()" (ngModelChange)="partida.set($event)">
+            </div>
+          }
+          <div class="campo">
+            <label for="mv-justificacion">Justificación</label>
+            <textarea id="mv-justificacion" class="inp" rows="3" name="justificacion" [ngModel]="justificacion()" (ngModelChange)="justificacion.set($event)"></textarea>
+          </div>
+
+          @if (faltantes().length) {
+            <div class="nota n-er" role="alert" style="margin-bottom:14px">
+              @for (f of faltantes(); track f) { <div>{{ f }}</div> }
+            </div>
+          }
+          @if (errorMov()) {
+            <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorMov() }}</div>
+          }
+          <div class="row" style="gap:10px">
+            <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Confirmar' }}</span></button>
+            <button type="button" class="btn btn-sec" (click)="cerrar()"><span>Cancelar</span></button>
+          </div>
+        </form>
+      </div>
+    }
+  }
+
+  <div class="ph"><div><h2>Historial de movimientos</h2></div></div>
+  <div class="card" data-seccion="historial">
+    <table class="tbl">
+      <thead><tr><th>Fecha</th><th>Movimiento</th><th>Estado</th><th>Clase</th><th>Monto base</th><th>Justificación</th></tr></thead>
+      <tbody>
+        @for (mv of d.movimientos; track mv.id) {
+          <tr>
+            <td>{{ mv.fecha }}</td>
+            <td>{{ etiquetaTipo(mv.tipo) }}</td>
+            <td>{{ mv.estado }}</td>
+            <td>{{ mv.clase }}</td>
+            <td>{{ mv.montoBase != null ? mv.montoBase.toLocaleString('es-CR') : '—' }}</td>
+            <td>{{ mv.justificacion }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6">Sin movimientos registrados.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
