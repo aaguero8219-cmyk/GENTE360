@@ -231,6 +231,7 @@ app.MapMisAtestados();
 app.MapAntiguedad();
 app.MapIncapacidades();
 app.MapReportes();
+app.MapPlazas();
 app.MapEquipo();
 app.MapDocumentos();
 app.MapExpediente();
