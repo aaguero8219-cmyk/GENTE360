@@ -19,6 +19,7 @@ public class Nombramiento
     public string Jornada { get; set; } = "";
     public Condicion Condicion { get; set; }
     public string? NumeroAccionPersonal { get; set; }
+    public long? PlazaId { get; set; }
     public DateOnly VigenciaDesde { get; set; }
     public DateOnly? VigenciaHasta { get; set; }
     public DateTimeOffset FechaCreacion { get; set; }

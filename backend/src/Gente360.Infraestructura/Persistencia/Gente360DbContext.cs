@@ -7,6 +7,7 @@ using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Expediente.Incapacidades;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Permisos;
+using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
 using Gente360.Dominio.Vacaciones;
 using Microsoft.EntityFrameworkCore;
@@ -53,6 +54,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<TipoAccionPersonal> TiposAccionPersonal => Set<TipoAccionPersonal>();
     public DbSet<SolicitudAccionPersonal> SolicitudesAccionPersonal => Set<SolicitudAccionPersonal>();
     public DbSet<AprobacionAccion> AprobacionesAccion => Set<AprobacionAccion>();
+    public DbSet<Plaza> Plazas => Set<Plaza>();
+    public DbSet<MovimientoPlaza> MovimientosPlaza => Set<MovimientoPlaza>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -89,6 +92,67 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarPermisos(modelBuilder);
         ConfigurarIncapacidades(modelBuilder);
         ConfigurarAccionesPersonal(modelBuilder);
+        ConfigurarPlazas(modelBuilder);
+    }
+
+    private static void ConfigurarPlazas(ModelBuilder mb)
+    {
+        mb.Entity<Plaza>(e =>
+        {
+            e.ToTable("plaza");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Numero).HasColumnName("numero").HasMaxLength(100);
+            e.Property(x => x.Clase).HasColumnName("clase").HasMaxLength(200);
+            e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
+            e.Property(x => x.UnidadId).HasColumnName("unidad_id");
+            e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.CategoriaSalarial).HasColumnName("categoria_salarial").HasMaxLength(100);
+            e.Property(x => x.MontoBase).HasColumnName("monto_base").HasColumnType("numeric(14,2)");
+            e.Property(x => x.Partida).HasColumnName("partida").HasMaxLength(100);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: la unidad debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Unidad>().WithMany()
+                .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.Numero }).IsUnique().HasDatabaseName("ux_plaza_institucion_numero");
+        });
+
+        mb.Entity<MovimientoPlaza>(e =>
+        {
+            e.ToTable("movimiento_plaza");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PlazaId).HasColumnName("plaza_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Justificacion).HasColumnName("justificacion").HasMaxLength(1000);
+            e.Property(x => x.UnidadId).HasColumnName("unidad_id");
+            e.Property(x => x.Clase).HasColumnName("clase").HasMaxLength(200);
+            e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
+            e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.CategoriaSalarial).HasColumnName("categoria_salarial").HasMaxLength(100);
+            e.Property(x => x.MontoBase).HasColumnName("monto_base").HasColumnType("numeric(14,2)");
+            e.Property(x => x.Partida).HasColumnName("partida").HasMaxLength(100);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: la plaza debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Plaza>().WithMany()
+                .HasForeignKey(x => new { x.PlazaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.PlazaId, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Fecha });
+        });
     }
 
     private static void ConfigurarAccionesPersonal(ModelBuilder mb)
@@ -553,11 +617,12 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
             e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.NumeroAccionPersonal).HasColumnName("numero_accion_personal").HasMaxLength(100);
+            e.Property(x => x.PlazaId).HasColumnName("plaza_id");
             e.Property(x => x.VigenciaDesde).HasColumnName("vigencia_desde");
             e.Property(x => x.VigenciaHasta).HasColumnName("vigencia_hasta");
             e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
-            // FK compuestas: persona y unidad de la MISMA institucion (las FK no respetan RLS).
+            // FK compuestas: persona, unidad y plaza de la MISMA institucion (las FK no respetan RLS).
             e.HasOne<Persona>().WithMany()
                 .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
@@ -566,7 +631,12 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Gente360.Dominio.Plazas.Plaza>().WithMany()
+                .HasForeignKey(x => new { x.PlazaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.VigenciaDesde });
+            e.HasIndex(x => new { x.PlazaId, x.InstitucionId });
         });
 
         mb.Entity<PeriodoNoComputable>(e =>
