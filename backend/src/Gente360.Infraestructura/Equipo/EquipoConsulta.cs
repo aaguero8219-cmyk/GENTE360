@@ -2,6 +2,7 @@ using Gente360.Dominio.Equipo;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Expediente.Incapacidades;
+using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Reportes;
 using Gente360.Dominio.Vacaciones;
 using Gente360.Infraestructura.Persistencia;
@@ -15,8 +16,12 @@ namespace Gente360.Infraestructura.Equipo;
 /// conjunto de unidades. REGLA: toda consulta filtra por <c>InstitucionId == inst</c> ademas de la RLS y por las unidades
 /// permitidas (nulo = total). Las personas sin unidad solo cuentan con alcance total.
 /// </summary>
-public sealed class EquipoConsulta(Gente360DbContext db) : IEquipoConsulta
+public sealed class EquipoConsulta(Gente360DbContext db, IPlazaRepositorio plazas) : IEquipoConsulta
 {
+    // Delegado delgado: la agregacion vive en el repositorio de plazas (no se duplica aqui).
+    public Task<IReadOnlyList<PlazaDotacionUnidad>> PlazasAsync(long inst, IReadOnlySet<long>? unidades, DateOnly corte, CancellationToken ct = default)
+        => plazas.DotacionAsync(inst, unidades, corte, ct);
+
     private const string SinUnidad = "(sin unidad)";
 
     private IQueryable<Persona> PersonasEnAlcance(long inst, long[]? unidades)

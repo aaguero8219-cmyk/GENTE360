@@ -82,6 +82,15 @@ public static class EquipoEndpoints
             return Results.Ok(new EquipoResumen(dotacion, vacaciones));
         });
 
+        // Dotacion de plazas presupuestadas de la poblacion del actor. Solo lectura: los movimientos viven en /plazas (RH).
+        g.MapGet("/plazas", async (HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcancePob,
+            IEquipoConsulta consulta, IReloj reloj, CancellationToken ct) =>
+        {
+            var (unidades, error) = await ResolverAsync(http, ctx, alcancePob, ct);
+            if (error is not null) return error;
+            return Results.Ok(await consulta.PlazasAsync(ctx.InstitucionId!.Value, unidades, reloj.HoyCR(), ct));
+        });
+
         // Proximos vencimientos del equipo: nombramientos a plazo fijo e incapacidades por terminar en los proximos `dias` (1..365).
         g.MapGet("/vencimientos", async (HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcancePob,
             IEquipoConsulta consulta, IReloj reloj, int? dias, CancellationToken ct) =>

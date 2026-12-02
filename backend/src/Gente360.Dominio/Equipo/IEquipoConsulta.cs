@@ -1,3 +1,4 @@
+using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Reportes;
 
 namespace Gente360.Dominio.Equipo;
@@ -39,4 +40,6 @@ public interface IEquipoConsulta
     Task<VacacionesEquipo> VacacionesAsync(long inst, IReadOnlySet<long>? unidades, DateOnly corte, CancellationToken ct = default);
     /// <summary>Nombramientos PlazoFijo e incapacidades Registradas que vencen en [hoy, hoy+dias], ordenados por fecha ascendente.</summary>
     Task<VencimientosEquipo> VencimientosAsync(long inst, IReadOnlySet<long>? unidades, DateOnly hoy, int dias, CancellationToken ct = default);
+    /// <summary>Dotacion de plazas presupuestadas (solo lectura) de las unidades indicadas; nulo = toda la institucion.</summary>
+    Task<IReadOnlyList<PlazaDotacionUnidad>> PlazasAsync(long inst, IReadOnlySet<long>? unidades, DateOnly corte, CancellationToken ct = default);
 }
