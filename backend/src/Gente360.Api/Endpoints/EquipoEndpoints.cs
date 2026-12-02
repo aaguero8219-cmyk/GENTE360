@@ -2,7 +2,10 @@ using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Equipo;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Seguridad;
+using Gente360.Dominio.Vacaciones;
 using Gente360.Infraestructura.Persistencia;
 
 namespace Gente360.Api.Endpoints;
@@ -27,6 +30,12 @@ public static class EquipoEndpoints
         string? SegundoApellido, string? Correo, long? UnidadId, string Estado, DateOnly FechaIngreso);
 
     public sealed record EquipoPaginaDto(IReadOnlyList<EquipoPersonaDto> Items, int Total, int Pagina, int Tamano);
+
+    /// <summary>Pendiente de aprobacion de uno de los 3 tipos (Tipo = "vacaciones" | "permiso" | "accion"). Aprobar/rechazar va por el endpoint de cada tipo.</summary>
+    public sealed record PendienteConsolidado(
+        string Tipo, long Id, long PersonaId, string PersonaNombre, long? UnidadId, string Resumen, DateTimeOffset FechaCreacion);
+
+    public sealed record PendientesPaginaDto(IReadOnlyList<PendienteConsolidado> Items, int Total, int Pagina, int Tamano);
 
     public static void MapEquipo(this IEndpointRouteBuilder app)
     {
@@ -83,6 +92,58 @@ public static class EquipoEndpoints
             var (unidades, error) = await ResolverAsync(http, ctx, alcancePob, ct);
             if (error is not null) return error;
             return Results.Ok(await consulta.VencimientosAsync(ctx.InstitucionId!.Value, unidades, reloj.HoyCR(), d, ct));
+        });
+
+        // Bandeja consolidada: FUSION DE LECTURA de las 3 bandejas por tipo, cada una con SU contexto de aprobador, construido igual que
+        // /vacaciones/bandeja, /permisos/bandeja y /acciones-personal/bandeja. NO unifica ni amplia autoridad: muestra exactamente lo que cada
+        // bandeja le mostraria al actor (sin autoridad en ningun tipo = lista vacia, no 403). Aprobar/rechazar NO va aqui.
+        // La paginacion es sobre la lista FUSIONADA (cada bandeja se trae completa para poder ordenar por fecha entre tipos).
+        g.MapGet("/pendientes", async (HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance,
+            IServicioAprobacionJerarquica aprobacion, ISolicitudVacacionesRepositorio solVac, ISolicitudPermisoRepositorio solPer,
+            ISolicitudAccionPersonalRepositorio solAcc, int? pagina, int? tamano, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var pag = Math.Clamp(pagina ?? 1, 1, PaginaMaxima);
+            var tam = Math.Clamp(tamano ?? 20, 1, TamanoMaximo);
+            var autorizacion = http.RequestServices.GetRequiredService<IAutorizacion>();
+
+            // Vacaciones y permisos: unidades donde el actor es aprobador designado + (si tiene el permiso del tipo) su alcance central.
+            var designadas = await aprobacion.UnidadesAprobablesAsync(actor, inst, ct);
+            var centralVac = autorizacion.Puede(actor, "vacaciones", "aprobar") ? await alcance.ResolverAsync(actor, inst, ct) : null;
+            var centralPer = autorizacion.Puede(actor, "permisos", "aprobar") ? await alcance.ResolverAsync(actor, inst, ct) : null;
+
+            var todos = new List<PendienteConsolidado>();
+            var total = 0;
+            if (designadas.Count > 0 || centralVac is not null)
+            {
+                var (items, t) = await solVac.BandejaAsync(inst, designadas, centralVac, 1, int.MaxValue, ct);
+                total += t;
+                todos.AddRange(items.Select(i => new PendienteConsolidado("vacaciones", i.Id, i.PersonaId, i.PersonaNombre, i.UnidadId,
+                    $"Vacaciones {i.FechaDesde:dd/MM/yyyy} al {i.FechaHasta:dd/MM/yyyy} ({i.DiasHabiles} d\u00edas h\u00e1biles)", i.FechaCreacion)));
+            }
+            if (designadas.Count > 0 || centralPer is not null)
+            {
+                var (items, t) = await solPer.BandejaAsync(inst, designadas, centralPer, 1, int.MaxValue, ct);
+                total += t;
+                todos.AddRange(items.Select(i => new PendienteConsolidado("permiso", i.Id, i.PersonaId, i.PersonaNombre, i.UnidadId,
+                    $"{i.TipoNombre} {i.Cantidad:0.##} {(i.Unidad == UnidadMedidaPermiso.Dias ? "d\u00edas" : "horas")}", i.FechaCreacion)));
+            }
+
+            // Acciones de personal: el aprobador del nivel actual; el admin de institucion ve todas las EnAprobacion.
+            var esAdmin = ActorHelper.EsAdminInstitucion(actor);
+            if (esAdmin || actor.PersonaId is not null)
+            {
+                var (items, t) = await solAcc.BandejaAsync(inst, actor.PersonaId, esAdmin, 1, int.MaxValue, ct);
+                total += t;
+                todos.AddRange(items.Select(i => new PendienteConsolidado("accion", i.Id, i.PersonaId, i.PersonaNombre, i.UnidadId,
+                    $"{i.TipoAccionNombre} nivel {i.NivelActual}", i.FechaCreacion)));
+            }
+
+            var ordenados = todos.OrderByDescending(p => p.FechaCreacion).ThenBy(p => p.Tipo).ThenBy(p => p.Id)
+                .Skip((pag - 1) * tam).Take(tam).ToList();
+            return Results.Ok(new PendientesPaginaDto(ordenados, total, pag, tam));
         });
     }
 
