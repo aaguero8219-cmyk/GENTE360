@@ -4,6 +4,7 @@ using System.Text.Json;
 using Gente360.Dominio.Plazas;
 using Microsoft.EntityFrameworkCore;
 using static Gente360.Pruebas.Integracion.NombramientosTests;
+using UnidadEntidad = Gente360.Dominio.Catalogos.Unidad;
 
 namespace Gente360.Pruebas.Integracion;
 
@@ -14,6 +15,15 @@ namespace Gente360.Pruebas.Integracion;
 /// </summary>
 public class NombramientoPlazaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
 {
+    private static async Task<long> SembrarUnidad(DatosTenant d, long inst, string sufijo)
+    {
+        await using var db = d.Admin();
+        var u = new UnidadEntidad { InstitucionId = inst, Codigo = "U-" + sufijo, Nombre = "Unidad " + sufijo };
+        db.Unidades.Add(u);
+        await db.SaveChangesAsync();
+        return u.Id;
+    }
+
     private static async Task<long> OtraPersona(HttpClient c, string sufijo)
     {
         var r = await c.PostAsJsonAsync("/personas", new
@@ -85,6 +95,11 @@ public class NombramientoPlazaTests(PostgresFixture pg) : IClassFixture<Postgres
         var jornadaDistinta = await SembrarPlaza(datos, inst, "P-JO", jornada: "Media");
         Assert.Equal(HttpStatusCode.BadRequest,
             (await c.PostAsJsonAsync($"/personas/{p}/nombramientos", Nuevo("Analista", "2020-01-01", plazaId: jornadaDistinta))).StatusCode);
+        // unidad distinta (plaza en una unidad, nombramiento sin unidad) -> no calza
+        var unidad = await SembrarUnidad(datos, inst, "calce");
+        var unidadDistinta = await SembrarPlaza(datos, inst, "P-UN", unidadId: unidad);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await c.PostAsJsonAsync($"/personas/{p}/nombramientos", Nuevo("Analista", "2020-01-01", plazaId: unidadDistinta))).StatusCode);
     }
 
     [Fact]

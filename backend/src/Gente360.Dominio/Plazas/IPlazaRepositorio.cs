@@ -2,7 +2,7 @@ using Gente360.Dominio.Expediente;
 
 namespace Gente360.Dominio.Plazas;
 
-public enum ResultadoPlaza { Ok, NoEncontrada, NumeroDuplicado, ReglaInvalida, PlazaEliminada, RequiereVacante }
+public enum ResultadoPlaza { Ok, NoEncontrada, NumeroDuplicado, ReglaInvalida, PlazaEliminada, RequiereVacante, UnidadInvalida }
 
 public sealed record PlazaAltaDatos(string Numero, string Clase, string Jornada, long? UnidadId, Condicion Condicion, string? CategoriaSalarial, decimal? MontoBase, string? Partida, string Justificacion, DateOnly Fecha);
 

@@ -27,9 +27,9 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
         // Validacion previa del numero duplicado (el indice unico (institucion_id, numero) es la barrera dura).
         if (await db.Plazas.AnyAsync(p => p.InstitucionId == inst && p.Numero == datos.Numero, ct))
             return (ResultadoPlaza.NumeroDuplicado, null);
-        // La unidad debe ser de la misma institucion (la FK compuesta no respeta RLS); sin codigo propio, se mapea a ReglaInvalida.
+        // La unidad debe ser de la misma institucion (la FK compuesta no respeta RLS): unidad ajena / inexistente -> UnidadInvalida.
         if (datos.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == inst, ct))
-            return (ResultadoPlaza.ReglaInvalida, null);
+            return (ResultadoPlaza.UnidadInvalida, null);
 
         var plaza = new Plaza
         {
@@ -69,9 +69,9 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
         MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Traslado, justificacion, fecha, async plaza =>
         {
             if (unidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == inst, ct))
-                return false; // unidad de otra institucion / inexistente -> ReglaInvalida
+                return ResultadoPlaza.UnidadInvalida; // unidad de otra institucion / inexistente
             plaza.UnidadId = unidadId;
-            return true;
+            return null;
         }, ct);
 
     public Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
@@ -80,7 +80,7 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
             plaza.Clase = clase;
             plaza.Jornada = jornada;
             plaza.Condicion = condicion;
-            return Task.FromResult(true);
+            return Task.FromResult<ResultadoPlaza?>(null);
         }, ct);
 
     public Task<ResultadoPlaza> CambiarPresupuestoAsync(long inst, long? usuarioId, long plazaId, string? categoria, decimal? monto, string? partida, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
@@ -89,37 +89,38 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
             plaza.CategoriaSalarial = categoria;
             plaza.MontoBase = monto;
             plaza.Partida = partida;
-            return Task.FromResult(true);
+            return Task.FromResult<ResultadoPlaza?>(null);
         }, ct);
 
     public Task<ResultadoPlaza> CongelarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
         MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Congelamiento, justificacion, fecha, plaza =>
         {
             plaza.Estado = EstadoPlaza.Congelada;
-            return Task.FromResult(true);
+            return Task.FromResult<ResultadoPlaza?>(null);
         }, ct);
 
     public Task<ResultadoPlaza> ReactivarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
         MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Reactivacion, justificacion, fecha, plaza =>
         {
             plaza.Estado = EstadoPlaza.Activa;
-            return Task.FromResult(true);
+            return Task.FromResult<ResultadoPlaza?>(null);
         }, ct);
 
     public Task<ResultadoPlaza> EliminarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
         MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Eliminacion, justificacion, fecha, plaza =>
         {
             plaza.Estado = EstadoPlaza.Eliminada;
-            return Task.FromResult(true);
+            return Task.FromResult<ResultadoPlaza?>(null);
         }, ct);
 
     /// <summary>
     /// Nucleo comun de una escritura: cargar plaza (misma institucion) -> ocupacion al corte ->
     /// <see cref="ReglasPlaza.PuedeMover"/> -> mutar -> snapshot + bitacora, todo en una transaccion.
-    /// <paramref name="mutar"/> aplica los cambios y devuelve false si la entrada es invalida (-> ReglaInvalida).
+    /// <paramref name="mutar"/> aplica los cambios y devuelve un <see cref="ResultadoPlaza"/> de error si la
+    /// entrada es invalida (por ejemplo <see cref="ResultadoPlaza.UnidadInvalida"/>), o null si todo esta bien.
     /// </summary>
     private async Task<ResultadoPlaza> MoverAsync(long inst, long? usuarioId, long plazaId, TipoMovimientoPlaza tipo,
-        string justificacion, DateOnly fecha, Func<Plaza, Task<bool>> mutar, CancellationToken ct)
+        string justificacion, DateOnly fecha, Func<Plaza, Task<ResultadoPlaza?>> mutar, CancellationToken ct)
     {
         var plaza = await db.Plazas.FirstOrDefaultAsync(p => p.Id == plazaId && p.InstitucionId == inst, ct);
         if (plaza is null) return ResultadoPlaza.NoEncontrada;
@@ -129,7 +130,7 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
         if (regla != ResultadoReglaPlaza.Ok) return Mapear(regla);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (!await mutar(plaza)) { await tx.RollbackAsync(ct); return ResultadoPlaza.ReglaInvalida; }
+        if (await mutar(plaza) is { } fallo) { await tx.RollbackAsync(ct); return fallo; }
         db.MovimientosPlaza.Add(Snapshot(plaza, tipo, justificacion, fecha, usuarioId));
         db.Bitacora.Add(Auditoria(inst, usuarioId, plaza, tipo));
         await db.SaveChangesAsync(ct);

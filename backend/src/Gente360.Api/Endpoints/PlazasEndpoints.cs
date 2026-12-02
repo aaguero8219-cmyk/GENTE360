@@ -80,9 +80,7 @@ public static class PlazasEndpoints
             var (res, plaza) = await repo.CrearAsync(ctx.InstitucionId!.Value, usuario.UsuarioId, datos, ct);
             return res == ResultadoPlaza.Ok
                 ? Results.Created($"/plazas/{plaza!.Id}", plaza)
-                : res == ResultadoPlaza.ReglaInvalida
-                    ? Results.BadRequest(new { error = "La unidad indicada no existe." })
-                    : Mapear(res);
+                : Mapear(res);
         });
 
         escritura.MapPost("/{id:long}/trasladar", (long id, TrasladoSolicitud s, ContextoInstitucionPeticion ctx, IPlazaRepositorio repo,
@@ -133,6 +131,7 @@ public static class PlazasEndpoints
     {
         ResultadoPlaza.Ok => Results.Ok(),
         ResultadoPlaza.NoEncontrada => Results.NotFound(),
+        ResultadoPlaza.UnidadInvalida => Results.BadRequest(new { error = "La unidad indicada no existe." }),
         ResultadoPlaza.NumeroDuplicado => Results.Conflict(new { error = "Ya existe una plaza con ese n\u00famero." }),
         ResultadoPlaza.PlazaEliminada => Results.Conflict(new { error = "La plaza est\u00e1 eliminada y no admite movimientos." }),
         ResultadoPlaza.RequiereVacante => Results.Conflict(new { error = "La plaza est\u00e1 ocupada: el movimiento requiere que est\u00e9 vacante." }),

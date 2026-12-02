@@ -123,6 +123,31 @@ public class PlazasEndpointsTests(PostgresFixture pg) : IClassFixture<PostgresFi
     }
 
     [Fact]
+    public async Task Trasladar_a_una_unidad_inexistente_da_400_con_mensaje_de_unidad()
+    {
+        var m = await Armar("tras-uni");
+        var id = await Crear(m.Rh, "TU-1");
+
+        var r = await m.Rh.PostAsJsonAsync($"/plazas/{id}/trasladar", new { unidadId = 999999L, justificacion = "t" });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        var cuerpo = await r.Content.ReadAsStringAsync();
+        Assert.Contains("unidad", cuerpo, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("estado", cuerpo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Trasladar_una_plaza_ocupada_da_409_requiere_vacante()
+    {
+        var m = await Armar("tras-ocu");
+        var u = await SembrarUnidad(m.Datos, m.Inst, "destino");
+        var id = await Crear(m.Rh, "TO-1");
+        await Ocupar(m.Datos, m.Inst, id, "plz-tras-ocu");
+
+        var r = await m.Rh.PostAsJsonAsync($"/plazas/{id}/trasladar", new { unidadId = u, justificacion = "t" });
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+    }
+
+    [Fact]
     public async Task Eliminar_una_plaza_ocupada_da_409_y_el_detalle_trae_ocupante()
     {
         var m = await Armar("ocu");
