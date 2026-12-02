@@ -14,7 +14,7 @@ public class CeseTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     public async Task Cese_cierra_nombramiento_vigente_y_pasa_a_pasivo()
     {
         var (datos, inst, c, p) = await Entorno(pg, "ces-ok");
-        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", Nuevo("Analista", "2020-01-01"));
+        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", Nuevo("Analista", "2020-01-01", plazaId: await SembrarPlaza(datos, inst, "P-CES-OK")));
 
         var r = await c.PostAsJsonAsync($"/personas/{p}/cese", Cese("2025-03-31"));
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
@@ -35,7 +35,7 @@ public class CeseTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     public async Task Cese_registra_motivo_fecha_y_accion()
     {
         var (datos, inst, c, p) = await Entorno(pg, "ces-reg");
-        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", Nuevo("Analista", "2020-01-01"));
+        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", Nuevo("Analista", "2020-01-01", plazaId: await SembrarPlaza(datos, inst, "P-CES-REG")));
 
         var r = await c.PostAsJsonAsync($"/personas/{p}/cese", Cese("2025-03-31", "Pension", "AP-77"));
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
@@ -53,7 +53,7 @@ public class CeseTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var (datos, inst, c, p) = await Entorno(pg, "ces-inv");
         // sin nombramiento vigente
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync($"/personas/{p}/cese", Cese("2025-03-31"))).StatusCode);
-        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", Nuevo("Analista", "2020-01-01"));
+        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", Nuevo("Analista", "2020-01-01", plazaId: await SembrarPlaza(datos, inst, "P-CES-INV")));
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/personas/{p}/cese", Cese("2025-03-31", " "))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/personas/{p}/cese", Cese("2020-01-01"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync("/personas/999999/cese", Cese("2025-03-31"))).StatusCode);

@@ -9,8 +9,8 @@ public class ExpedienteTests(PostgresFixture pg) : IClassFixture<PostgresFixture
     [Fact]
     public async Task Expediente_agrega_persona_nombramiento_vigente_y_antiguedad()
     {
-        var (_, _, c, p) = await NombramientosTests.Entorno(pg, "exp-res");
-        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", NombramientosTests.Nuevo("Analista", "2020-01-01"));
+        var (datos, inst, c, p) = await NombramientosTests.Entorno(pg, "exp-res");
+        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", NombramientosTests.Nuevo("Analista", "2020-01-01", plazaId: await NombramientosTests.SembrarPlaza(datos, inst, "P-EXP-RES")));
         await c.PostAsJsonAsync($"/personas/{p}/atestados/certificaciones",
             new { nombre = "CISSP", entidadEmisora = "ISC2", fechaEmision = "2022-01-01" });
         await c.PostAsJsonAsync($"/personas/{p}/atestados/idiomas", new { nombre = "Ingl\u00e9s", nivel = "B2" });
@@ -32,10 +32,11 @@ public class ExpedienteTests(PostgresFixture pg) : IClassFixture<PostgresFixture
     [Fact]
     public async Task Linea_tiempo_ordena_cronologicamente_e_incluye_ingreso_nombramientos_atestados_y_cese()
     {
-        var (_, _, c, p) = await NombramientosTests.Entorno(pg, "exp-lt");
+        var (datos, inst, c, p) = await NombramientosTests.Entorno(pg, "exp-lt");
+        var plaza = await NombramientosTests.SembrarPlaza(datos, inst, "P-EXP-LT");
         // se crean fuera de orden cronologico a proposito
-        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", NombramientosTests.Nuevo("Senior", "2022-01-01"));
-        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", NombramientosTests.Nuevo("Analista", "2020-01-01", "2022-01-01", "Interino"));
+        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", NombramientosTests.Nuevo("Senior", "2022-01-01", plazaId: plaza));
+        await c.PostAsJsonAsync($"/personas/{p}/nombramientos", NombramientosTests.Nuevo("Analista", "2020-01-01", "2022-01-01", "Interino", plazaId: plaza));
         await c.PostAsJsonAsync($"/personas/{p}/atestados/certificaciones",
             new { nombre = "CISSP", entidadEmisora = "ISC2", fechaEmision = "2023-06-01" });
         Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync($"/personas/{p}/cese",

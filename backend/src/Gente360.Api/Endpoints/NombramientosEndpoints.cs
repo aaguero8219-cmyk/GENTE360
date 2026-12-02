@@ -13,7 +13,7 @@ public static class NombramientosEndpoints
 
     public sealed record NombramientoAlta(
         string? Puesto, string? Clase, string? Especialidad, long? UnidadId, string? Jornada, string? Condicion,
-        string? NumeroAccionPersonal, DateOnly? VigenciaDesde, DateOnly? VigenciaHasta);
+        string? NumeroAccionPersonal, DateOnly? VigenciaDesde, DateOnly? VigenciaHasta, long? PlazaId);
 
     public sealed record NombramientoDto(
         long Id, long PersonaId, string Puesto, string Clase, string? Especialidad, long? UnidadId, string Jornada,
@@ -56,6 +56,8 @@ public static class NombramientosEndpoints
                 ResultadoNombramiento.Creado => Results.Created($"/personas/{id}/nombramientos/{creado!.Id}", Dto(creado)),
                 ResultadoNombramiento.PersonaInexistente => Results.NotFound(),
                 ResultadoNombramiento.UnidadInvalida => Invalido("unidadId", "La unidad no existe en esta instituci\u00f3n."),
+                ResultadoNombramiento.PlazaInvalida => Invalido("plazaId", "La plaza no existe, no est\u00e1 activa o no corresponde (unidad, clase o jornada)."),
+                ResultadoNombramiento.PlazaOcupada => Results.Conflict(new { error = "La plaza ya est\u00e1 ocupada por otro nombramiento vigente." }),
                 _ => Results.Conflict(new { error = "El nombramiento se traslapa con otro nombramiento de la persona." }),
             };
         });
@@ -102,6 +104,8 @@ public static class NombramientosEndpoints
         if (!Enum.TryParse<Condicion>(a.Condicion, true, out var condicion) || !Enum.IsDefined(condicion))
             return (null, Invalido("condicion", "La condici\u00f3n no es v\u00e1lida (Propiedad, Interino, Confianza, PlazoFijo)."));
         if (a.NumeroAccionPersonal?.Length > 100) return (null, Invalido("numeroAccionPersonal", "M\u00e1ximo 100 caracteres."));
+        if (a.PlazaId is not { } plazaId || plazaId <= 0)
+            return (null, Invalido("plazaId", "La plaza es obligatoria: toda alta ocupa una plaza vacante."));
         var desde = a.VigenciaDesde ?? reloj.HoyCR();
         if (a.VigenciaHasta is { } hasta && hasta <= desde)
             return (null, Invalido("vigenciaHasta", "La vigencia final debe ser posterior a la inicial."));
@@ -117,6 +121,7 @@ public static class NombramientosEndpoints
             NumeroAccionPersonal = string.IsNullOrWhiteSpace(a.NumeroAccionPersonal) ? null : a.NumeroAccionPersonal.Trim(),
             VigenciaDesde = desde,
             VigenciaHasta = a.VigenciaHasta,
+            PlazaId = plazaId,
         }, null);
     }
 

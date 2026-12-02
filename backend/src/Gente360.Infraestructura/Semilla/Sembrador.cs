@@ -4,6 +4,7 @@ using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Atestados;
+using Gente360.Dominio.Plazas;
 using Gente360.Infraestructura.Documentos;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
@@ -315,7 +316,11 @@ public static class Sembrador
         return ids;
     }
 
-    /// <summary>Un nombramiento vigente abierto por persona activa (la restriccion EXCLUDE impide solapes).</summary>
+    /// <summary>
+    /// Un nombramiento vigente abierto por persona activa (la restriccion EXCLUDE impide solapes). Cada alta
+    /// ocupa una plaza presupuestada que calza en Unidad/Clase/Jornada (Inc 11): se provisiona una plaza Activa
+    /// por persona y se enlaza con el nombramiento.
+    /// </summary>
     private static async Task SembrarNombramientos(Gente360DbContext db, long institucionId, PersonaDemo[] datos,
         Dictionary<string, long> personas, Dictionary<string, long> unidades, CancellationToken ct)
     {
@@ -327,14 +332,31 @@ public static class Sembrador
         {
             var personaId = personas[d.Cedula];
             if (conVigente.Contains(personaId)) continue;
+            var plazaId = await AsegurarPlaza(db, institucionId, "PL-" + d.Cedula, unidades[d.UnidadCodigo], d.Clase, d.Jornada, d.Condicion, ct);
             db.Nombramientos.Add(new Nombramiento
             {
                 InstitucionId = institucionId, PersonaId = personaId, Puesto = d.Puesto, Clase = d.Clase,
-                UnidadId = unidades[d.UnidadCodigo], Jornada = d.Jornada, Condicion = d.Condicion,
+                UnidadId = unidades[d.UnidadCodigo], Jornada = d.Jornada, Condicion = d.Condicion, PlazaId = plazaId,
                 VigenciaDesde = hoy.AddYears(-d.AnosAtras), VigenciaHasta = null, FechaCreacion = DateTimeOffset.UtcNow,
             });
         }
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Crea (si falta) una plaza Activa que calza con el nombramiento y devuelve su id. Idempotente por (institucion, numero).</summary>
+    private static async Task<long> AsegurarPlaza(Gente360DbContext db, long institucionId, string numero,
+        long? unidadId, string clase, string jornada, Condicion condicion, CancellationToken ct)
+    {
+        var existente = await db.Plazas.FirstOrDefaultAsync(p => p.InstitucionId == institucionId && p.Numero == numero, ct);
+        if (existente is not null) return existente.Id;
+        var plaza = new Plaza
+        {
+            InstitucionId = institucionId, Numero = numero, Clase = clase, Jornada = jornada, UnidadId = unidadId,
+            Condicion = condicion, Estado = EstadoPlaza.Activa, FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.Plazas.Add(plaza);
+        await db.SaveChangesAsync(ct);
+        return plaza.Id;
     }
 
     private static async Task AsegurarPermisos(Gente360DbContext db, long rolId, long institucionId,

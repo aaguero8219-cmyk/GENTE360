@@ -1,5 +1,6 @@
 using System.Globalization;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
@@ -30,8 +31,16 @@ public sealed class NombramientoRepositorio(Gente360DbContext db) : INombramient
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         try
         {
+            // La plaza es obligatoria en toda alta (el endpoint ya lo exige; se defiende tambien aqui).
+            if (datos.PlazaId is not { } plazaId) return (ResultadoNombramiento.PlazaInvalida, null);
+            // Calce = Unidad + Clase + Jornada (NO la condicion). La plaza debe existir en la misma institucion y estar Activa.
+            var plaza = await db.Plazas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == plazaId && p.InstitucionId == institucionId, ct);
+            if (plaza is null || plaza.Estado != EstadoPlaza.Activa
+                || plaza.UnidadId != datos.UnidadId || plaza.Clase != datos.Clase || plaza.Jornada != datos.Jornada)
+                return (ResultadoNombramiento.PlazaInvalida, null);
+
             db.Nombramientos.Add(datos);
-            await db.SaveChangesAsync(ct); // la restriccion de exclusion rechaza el solapamiento aqui
+            await db.SaveChangesAsync(ct); // las restricciones de exclusion rechazan el solape (persona) y la doble ocupacion (plaza) aqui
             var hasta = datos.VigenciaHasta is { } h ? $"\"{h:yyyy-MM-dd}\"" : "null";
             db.Bitacora.Add(new Bitacora
             {
@@ -47,9 +56,12 @@ public sealed class NombramientoRepositorio(Gente360DbContext db) : INombramient
             await tx.CommitAsync(ct);
             return (ResultadoNombramiento.Creado, datos);
         }
-        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation })
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation } pgex)
         {
-            return (ResultadoNombramiento.Solapado, null);
+            // Desambiguar por el nombre de la restriccion: solape de la persona vs. doble ocupacion de la plaza.
+            return (pgex.ConstraintName == "ex_nombramiento_plaza_ocupacion"
+                ? ResultadoNombramiento.PlazaOcupada
+                : ResultadoNombramiento.Solapado, null);
         }
         catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ForeignKeyViolation })
         {

@@ -59,16 +59,18 @@ public sealed class DatosDosInstituciones
         var persona = await Crear("/personas", Persona("1-"));
         var cesada = await Crear("/personas", Persona("2-"));
 
-        // nombramientos
+        // nombramientos (cada alta ocupa una plaza vacante que calza en Unidad/Clase/Jornada)
+        var plazaPersona = await NombramientosTests.SembrarPlaza(datos, inst, "PL-1-" + marca, unidadId: unidad, clase: "Clase" + marca, jornada: "Completa");
+        var plazaCesada = await NombramientosTests.SembrarPlaza(datos, inst, "PL-2-" + marca, unidadId: null, clase: "Clase", jornada: "Completa");
         var nomb = await Crear($"/personas/{persona}/nombramientos", new
         {
             puesto = "Puesto" + marca, clase = "Clase" + marca, especialidad = "TI", unidadId = unidad, jornada = "Completa",
-            condicion = "Propiedad", numeroAccionPersonal = "AP-" + marca, vigenciaDesde = "2020-01-01",
+            condicion = "Propiedad", numeroAccionPersonal = "AP-" + marca, vigenciaDesde = "2020-01-01", plazaId = plazaPersona,
         });
         await Crear($"/personas/{cesada}/nombramientos", new
         {
             puesto = "PuestoCese" + marca, clase = "Clase", especialidad = "TI", jornada = "Completa", condicion = "Propiedad",
-            numeroAccionPersonal = "APC-" + marca, vigenciaDesde = "2020-01-01",
+            numeroAccionPersonal = "APC-" + marca, vigenciaDesde = "2020-01-01", plazaId = plazaCesada,
         });
         var rc = await c.PostAsJsonAsync($"/personas/{cesada}/cese", new { motivo = "Renuncia", fecha = "2025-03-31", numeroAccionPersonal = "CESE-" + marca });
         Assert.Equal(HttpStatusCode.Created, rc.StatusCode);
@@ -229,11 +231,11 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             SinMarca(await r.Content.ReadAsStringAsync(), ajena, url);
         }
 
-        // un id ajeno tampoco se puede escribir
+        // un id ajeno tampoco se puede escribir (plazaId presente solo para pasar la validacion; la persona ajena se rechaza antes de mirar la plaza)
         var w = await c.PostAsJsonAsync($"/personas/{otra.Persona}/nombramientos", new
         {
             puesto = "Intruso", clase = "x", especialidad = "x", jornada = "Completa", condicion = "Propiedad",
-            numeroAccionPersonal = "AP-X", vigenciaDesde = "2021-01-01",
+            numeroAccionPersonal = "AP-X", vigenciaDesde = "2021-01-01", plazaId = 1L,
         });
         Assert.Equal(HttpStatusCode.NotFound, w.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{otra.Persona}/cese",
@@ -259,7 +261,7 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     /// fijando app.institucion_id = A. La RLS por si sola debe impedir ver filas de B en TODA tabla con institucion_id.
     /// </summary>
     /// <summary>Tablas con institucion_id que la siembra de esta suite NO puebla (vacaciones tiene su propia prueba RLS en VacacionesEsquemaTests; permisos en PermisosRepositorioTests): el barrido RLS no las prueba (vacuas).</summary>
-    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion"];
+    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza"];
 
     [Fact]
     public async Task Rls_por_si_sola_impide_ver_filas_de_otra_institucion_sin_filtro_de_aplicacion()
