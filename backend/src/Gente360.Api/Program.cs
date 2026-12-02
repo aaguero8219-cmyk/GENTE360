@@ -86,6 +86,7 @@ builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ITipoApr
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ITipoAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.TipoAccionPersonalRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ISolicitudAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.SolicitudAccionPersonalRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IReportesConsulta, Gente360.Infraestructura.Reportes.ReportesConsulta>();
+builder.Services.AddScoped<Gente360.Dominio.Equipo.IEquipoConsulta, Gente360.Infraestructura.Equipo.EquipoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
@@ -229,6 +230,7 @@ app.MapMisAtestados();
 app.MapAntiguedad();
 app.MapIncapacidades();
 app.MapReportes();
+app.MapEquipo();
 app.MapDocumentos();
 app.MapExpediente();
 app.MapBitacora();
