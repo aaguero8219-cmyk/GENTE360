@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ExpedienteAcciones, NombramientoAlta } from '@core/api/expediente.api';
+import { PlazaFila, PlazasApi } from '@core/api/plazas.api';
 
 /** Alta de nombramiento; el API responde 409 si se traslapa con otro de la persona. */
 @Component({
@@ -10,13 +11,16 @@ import { ExpedienteAcciones, NombramientoAlta } from '@core/api/expediente.api';
   imports: [FormsModule],
   templateUrl: './nombramiento-form.html',
 })
-export class NombramientoFormComponent {
+export class NombramientoFormComponent implements OnInit {
   private readonly acciones = inject(ExpedienteAcciones);
+  private readonly plazasApi = inject(PlazasApi);
 
   readonly personaId = input.required<number>();
   readonly creado = output<void>();
   readonly cancelado = output<void>();
 
+  protected readonly vacantes = signal<PlazaFila[]>([]);
+  protected readonly plazaId = signal('');
   protected readonly puesto = signal('');
   protected readonly clase = signal('');
   protected readonly especialidad = signal('');
@@ -31,11 +35,29 @@ export class NombramientoFormComponent {
   protected readonly exito = signal('');
   protected readonly enviando = signal(false);
 
+  ngOnInit(): void { void this.cargarVacantes(); }
+
+  private async cargarVacantes(): Promise<void> {
+    try { this.vacantes.set(await this.plazasApi.vacantes()); }
+    catch (e) { this.error.set(mensajeAccion(e, 'consultar las plazas vacantes')); }
+  }
+
+  /** Al elegir una plaza se prellenan clase, jornada y unidad (la API exige que calcen). */
+  protected elegirPlaza(id: string): void {
+    this.plazaId.set(id);
+    const p = this.vacantes().find(v => String(v.id) === id);
+    if (!p) return;
+    this.clase.set(p.clase);
+    this.jornada.set(p.jornada);
+    this.unidad.set(p.unidadId == null ? '' : String(p.unidadId));
+  }
+
   protected async guardar(): Promise<void> {
     if (this.enviando()) return;
     this.error.set('');
     this.exito.set('');
     const falta: string[] = [];
+    if (!this.plazaId()) falta.push('Seleccione la plaza.');
     if (!this.puesto().trim()) falta.push('El puesto es obligatorio.');
     if (!this.clase().trim()) falta.push('La clase es obligatoria.');
     if (!this.jornada().trim()) falta.push('La jornada es obligatoria.');
@@ -49,6 +71,7 @@ export class NombramientoFormComponent {
     const dto: NombramientoAlta = {
       puesto: this.puesto().trim(), clase: this.clase().trim(), jornada: this.jornada().trim(), condicion: this.condicion(),
     };
+    if (this.plazaId()) dto.plazaId = Number(this.plazaId());
     if (this.especialidad().trim()) dto.especialidad = this.especialidad().trim();
     if (u) dto.unidadId = Number(u);
     if (this.accion().trim()) dto.numeroAccionPersonal = this.accion().trim();

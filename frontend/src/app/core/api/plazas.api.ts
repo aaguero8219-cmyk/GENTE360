@@ -63,6 +63,12 @@ export class PlazasApi {
     return this.api.get('/plazas' + (s ? `?${s}` : ''));
   }
 
+  /** Plazas activas sin ocupante (candidatas para nombrar), opcionalmente de una unidad y/o clase. */
+  async vacantes(unidadId?: number, clase?: string): Promise<PlazaFila[]> {
+    const p = await this.listar({ estado: 'Activa', ocupacion: 'vacante', unidadId, clase, tamano: 200 });
+    return p.items;
+  }
+
   detalle(id: number): Promise<PlazaDetalle> { return this.api.get(`/plazas/${id}`); }
   dotacion(): Promise<PlazaDotacionUnidad[]> { return this.api.get('/plazas/dotacion'); }
   descargarDotacionCsv(): Promise<void> { return this.api.descargar('/plazas/dotacion.csv', 'plazas-dotacion.csv'); }

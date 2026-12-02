@@ -2,6 +2,16 @@
   <div class="card-h"><h3>Registrar nombramiento</h3></div>
   <form class="card-pad" (submit)="$event.preventDefault(); guardar()" novalidate>
     <div class="campo">
+      <label for="plaza">Plaza vacante</label>
+      <select id="plaza" class="inp" name="plaza" [ngModel]="plazaId()" (ngModelChange)="elegirPlaza($event)">
+        <option value="">Seleccione…</option>
+        @for (p of vacantes(); track p.id) {
+          <option [value]="'' + p.id">{{ p.numero }} · {{ p.clase }} · {{ p.jornada }}{{ p.unidadId ? ' · unidad ' + p.unidadId : '' }}</option>
+        }
+      </select>
+      @if (!vacantes().length) { <span class="muted">No hay plazas vacantes activas.</span> }
+    </div>
+    <div class="campo">
       <label for="puesto">Puesto</label>
       <input id="puesto" class="inp" type="text" name="puesto" [ngModel]="puesto()" (ngModelChange)="puesto.set($event)">
     </div>

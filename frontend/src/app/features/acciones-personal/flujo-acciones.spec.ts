@@ -30,6 +30,7 @@ describe('ProponerAccion', () => {
     const f = TestBed.createComponent(ProponerAccionComponent);
     await f.whenStable();
     http.expectOne(`${api}/acciones-personal/tipos-accion`).flush(tipos);
+    http.expectOne(x => x.url.startsWith(`${api}/plazas`)).flush({ items: [], total: 0 });
     await tick(f);
     f.detectChanges();
     return f;

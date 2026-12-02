@@ -58,4 +58,23 @@
       </tbody>
     </table>
   </div>
+
+  <div data-seccion="plazas">
+  <div class="ph"><div><h2>Plazas de mi equipo</h2></div></div>
+  <div class="card" style="margin-bottom:16px">
+    <table class="tbl">
+      <thead><tr><th>Unidad</th><th>Plazas</th><th>Ocupadas</th><th>Vacantes</th><th>Congeladas</th><th>Monto autorizado</th><th>Monto ocupado</th></tr></thead>
+      <tbody>
+        @for (u of plazas(); track $index) {
+          <tr>
+            <td>{{ u.unidad }}</td><td>{{ u.plazas }}</td><td>{{ u.ocupadas }}</td><td>{{ u.vacantes }}</td><td>{{ u.congeladas }}</td>
+            <td>{{ u.montoAutorizado }}</td><td>{{ u.montoOcupado }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="7">Sin plazas en su equipo.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  </div>
 }

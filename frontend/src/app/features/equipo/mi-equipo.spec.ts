@@ -19,6 +19,7 @@ const ok = {
     incapacidades: [{ personaId: 8, personaNombre: 'Luis Rojas', unidadId: 1, fechaFin: '2026-12-10', tipoNombre: 'Enfermedad' }],
   }),
   pendientes: async () => ({ items: [], total: 3, pagina: 1, tamano: 1 }),
+  plazas: async () => [],
 };
 
 async function abrir(api: unknown) {
@@ -45,6 +46,24 @@ describe('MiEquipo', () => {
     const venc = el.querySelector('[data-seccion="vencimientos"]')?.textContent ?? '';
     expect(venc).toContain('Analista');
     expect(venc).toContain('Luis Rojas');
+  });
+
+  it('pinta la seccion Plazas de mi equipo en solo lectura desde EquipoApi.plazas()', async () => {
+    const el = await abrir({
+      ...ok,
+      plazas: async () => [{ unidadId: 1, unidad: 'Unidad Uno', plazas: 5, ocupadas: 3, vacantes: 1, congeladas: 1, montoAutorizado: 5000000, montoOcupado: 3000000 }],
+    });
+    const sec = el.querySelector('[data-seccion="plazas"]');
+    expect(sec?.textContent).toContain('Plazas de mi equipo');
+    expect(sec?.textContent).toContain('Unidad Uno');
+    expect(sec?.querySelector('tbody tr')?.querySelectorAll('td')[1].textContent?.trim()).toBe('5');
+    expect(sec?.querySelector('button, input, select, form')).toBeNull();
+  });
+
+  it('ante 403 de plazas tambien muestra sin equipo', async () => {
+    const el = await abrir({ ...ok, plazas: async () => { throw new HttpErrorResponse({ status: 403 }); } });
+    expect(el.querySelector('[data-aviso="sin-equipo"]')).not.toBeNull();
+    expect(el.querySelector('[data-seccion="plazas"]')).toBeNull();
   });
 
   it('ante 403 muestra el aviso de sin equipo y no rompe', async () => {

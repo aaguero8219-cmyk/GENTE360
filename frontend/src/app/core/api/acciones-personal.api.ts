@@ -26,7 +26,7 @@ export interface TipoAccionLista { id: number; nombre: string; codigo: string; c
 export interface AltaAccion {
   personaId: number; tipoAccionPersonalId: number; puesto: string; clase: string; especialidad?: string; unidadId?: number;
   jornada: string; condicion: string; fechaEfectiva: string; numeroAccionPersonal?: string; justificacion?: string;
-  vigenciaHastaDestino?: string;
+  vigenciaHastaDestino?: string; plazaIdDestino?: number;
 }
 export interface SolicitudAccion {
   id: number; personaId: number; tipoAccionPersonalId: number; puesto: string; clase: string; especialidad: string | null;

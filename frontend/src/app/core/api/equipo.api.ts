@@ -14,6 +14,11 @@ export interface VacacionesEquipo {
   totalDevengado: number; totalReservado: number; totalDisponible: number; totalConsumido: number;
   porUnidad: VacacionesUnidadEquipo[];
 }
+export interface PlazaDotacionEquipo {
+  unidadId: number | null; unidad: string; plazas: number; ocupadas: number; vacantes: number; congeladas: number;
+  montoAutorizado: number; montoOcupado: number;
+}
+
 export interface EquipoResumen { dotacion: DotacionEquipo; vacaciones: VacacionesEquipo }
 
 export interface EquipoPersona {
@@ -54,6 +59,9 @@ export class EquipoApi {
   vencimientos(dias?: number): Promise<VencimientosEquipo> {
     return this.api.get('/equipo/vencimientos' + (dias ? `?dias=${dias}` : ''));
   }
+
+  /** Dotacion de plazas de la poblacion de la jefatura (solo lectura; 403 si no hay poblacion). */
+  plazas(): Promise<PlazaDotacionEquipo[]> { return this.api.get('/equipo/plazas'); }
 
   pendientes(pagina = 1, tamano = 20): Promise<PendientesPagina> {
     return this.api.get(`/equipo/pendientes?pagina=${pagina}&tamano=${tamano}`);

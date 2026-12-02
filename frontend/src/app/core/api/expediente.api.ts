@@ -85,7 +85,7 @@ export function tipoPlural(tipo: string): string { return PLURAL[tipo] ?? tipo; 
 
 export interface NombramientoAlta {
   puesto: string; clase: string; jornada: string; condicion: string; especialidad?: string; unidadId?: number;
-  numeroAccionPersonal?: string; vigenciaDesde?: string; vigenciaHasta?: string;
+  numeroAccionPersonal?: string; vigenciaDesde?: string; vigenciaHasta?: string; plazaId?: number;
 }
 
 export interface CeseAlta { motivo: string; fecha?: string; numeroAccionPersonal?: string }

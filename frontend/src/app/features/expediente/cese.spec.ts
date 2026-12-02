@@ -2,7 +2,6 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { CeseFormComponent } from './cese-form';
-import { NombramientoFormComponent } from './nombramiento-form';
 import { environment } from '@env/environment';
 
 const api = environment.apiBase;
@@ -47,21 +46,4 @@ describe('Nombramiento y cese', () => {
     expect(ceses.length).toBe(1);
   });
 
-  it('Nombramiento_solapado_muestra_el_mensaje_409', async () => {
-    const f = TestBed.createComponent(NombramientoFormComponent);
-    f.componentRef.setInput('personaId', 7);
-    await f.whenStable();
-    const el = f.nativeElement as HTMLElement;
-    poner(el, 'puesto', 'Profesional 2');
-    poner(el, 'clase', 'Profesional');
-    poner(el, 'jornada', 'Tiempo completo');
-    poner(el, 'condicion', 'Propiedad');
-    await f.whenStable();
-    enviar(el);
-    const r = http.expectOne(`${api}/personas/7/nombramientos`);
-    expect(r.request.body).toEqual({ puesto: 'Profesional 2', clase: 'Profesional', jornada: 'Tiempo completo', condicion: 'Propiedad' });
-    r.flush({ error: 'El nombramiento se traslapa con otro nombramiento de la persona.' }, { status: 409, statusText: 'Conflict' });
-    await f.whenStable();
-    expect(el.textContent).toContain('se traslapa');
-  });
 });

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
-import { EquipoApi, EquipoPagina, EquipoResumen, VencimientosEquipo } from '@core/api/equipo.api';
+import { EquipoApi, EquipoPagina, EquipoResumen, PlazaDotacionEquipo, VencimientosEquipo } from '@core/api/equipo.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
 
@@ -19,6 +19,7 @@ export class MiEquipoComponent implements OnInit {
   protected readonly resumen = signal<EquipoResumen | null>(null);
   protected readonly roster = signal<EquipoPagina | null>(null);
   protected readonly vencimientos = signal<VencimientosEquipo | null>(null);
+  protected readonly plazas = signal<PlazaDotacionEquipo[]>([]);
   protected readonly pendientes = signal(0);
   protected readonly cargando = signal(true);
   protected readonly sinEquipo = signal(false);
@@ -31,13 +32,14 @@ export class MiEquipoComponent implements OnInit {
 
   private async cargar(): Promise<void> {
     try {
-      const [r, ro, v, p] = await Promise.all([
-        this.api.resumen(), this.api.roster({ pagina: 1, tamano: 20 }), this.api.vencimientos(), this.api.pendientes(1, 1),
+      const [r, ro, v, p, pl] = await Promise.all([
+        this.api.resumen(), this.api.roster({ pagina: 1, tamano: 20 }), this.api.vencimientos(), this.api.pendientes(1, 1), this.api.plazas(),
       ]);
       this.resumen.set(r);
       this.roster.set(ro);
       this.vencimientos.set(v);
       this.pendientes.set(p.total);
+      this.plazas.set(pl);
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 403) this.sinEquipo.set(true);
       else this.error.set(mensajeAccion(e, 'ver su equipo'));

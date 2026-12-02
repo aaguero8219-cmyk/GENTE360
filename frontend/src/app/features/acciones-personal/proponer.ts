@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { mensajeAccion } from '@core/api/errores-api';
 import { AccionesPersonalApi, AltaAccion, TipoAccionLista } from '@core/api/acciones-personal.api';
 import { Persona, PersonasApi } from '@core/api/personas.api';
+import { PlazaFila, PlazasApi } from '@core/api/plazas.api';
 import { ShellService } from '@shared/layout/shell.service';
 
 /** Proponer una acci\u00f3n de personal: persona objetivo, tipo y nombramiento destino. La API valida poblaci\u00f3n y cadena. */
@@ -15,12 +16,15 @@ import { ShellService } from '@shared/layout/shell.service';
 export class ProponerAccionComponent implements OnInit {
   private readonly api = inject(AccionesPersonalApi);
   private readonly personasApi = inject(PersonasApi);
+  private readonly plazasApi = inject(PlazasApi);
   private readonly shell = inject(ShellService);
 
   protected readonly tipos = signal<TipoAccionLista[]>([]);
   protected readonly busqueda = signal('');
   protected readonly resultados = signal<Persona[]>([]);
   protected readonly persona = signal<Persona | null>(null);
+  protected readonly vacantes = signal<PlazaFila[]>([]);
+  protected readonly plazaId = signal('');
   protected readonly tipoId = signal('');
   protected readonly puesto = signal('');
   protected readonly clase = signal('');
@@ -40,11 +44,27 @@ export class ProponerAccionComponent implements OnInit {
   ngOnInit(): void {
     this.shell.migas.set(['Gesti\u00f3n Humana', 'Acciones de personal', 'Proponer']);
     void this.cargarTipos();
+    void this.cargarVacantes();
   }
 
   private async cargarTipos(): Promise<void> {
     try { this.tipos.set(await this.api.tiposAccionActivos()); }
     catch (e) { this.error.set(mensajeAccion(e, 'consultar los tipos de acci\u00f3n')); }
+  }
+
+  private async cargarVacantes(): Promise<void> {
+    try { this.vacantes.set(await this.plazasApi.vacantes()); }
+    catch (e) { this.error.set(mensajeAccion(e, 'consultar las plazas vacantes')); }
+  }
+
+  /** Al elegir la plaza destino se prellenan clase, jornada y unidad (la API exige que calcen). */
+  protected elegirPlaza(id: string): void {
+    this.plazaId.set(id);
+    const p = this.vacantes().find(v => String(v.id) === id);
+    if (!p) return;
+    this.clase.set(p.clase);
+    this.jornada.set(p.jornada);
+    this.unidad.set(p.unidadId == null ? '' : String(p.unidadId));
   }
 
   protected async buscar(): Promise<void> {
@@ -83,6 +103,7 @@ export class ProponerAccionComponent implements OnInit {
       personaId: p.id, tipoAccionPersonalId: Number(this.tipoId()), puesto: this.puesto().trim(),
       clase: this.clase().trim(), jornada: this.jornada().trim(), condicion: this.condicion(), fechaEfectiva: this.fechaEfectiva(),
     };
+    if (this.plazaId()) dto.plazaIdDestino = Number(this.plazaId());
     if (this.especialidad().trim()) dto.especialidad = this.especialidad().trim();
     if (u) dto.unidadId = Number(u);
     if (this.vigenciaHasta()) dto.vigenciaHastaDestino = this.vigenciaHasta();

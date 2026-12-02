@@ -46,6 +46,15 @@
       </select>
     </div>
     <div class="campo">
+      <label for="ap-plaza">Plaza destino <span class="muted">(obligatoria si el tipo de acción la requiere)</span></label>
+      <select id="ap-plaza" class="inp" name="ap-plaza" [ngModel]="plazaId()" (ngModelChange)="elegirPlaza($event)">
+        <option value="">— Sin plaza —</option>
+        @for (p of vacantes(); track p.id) {
+          <option [value]="'' + p.id">{{ p.numero }} · {{ p.clase }} · {{ p.jornada }}{{ p.unidadId ? ' · unidad ' + p.unidadId : '' }}</option>
+        }
+      </select>
+    </div>
+    <div class="campo">
       <label for="ap-puesto">Puesto</label>
       <input id="ap-puesto" class="inp" type="text" name="ap-puesto" [ngModel]="puesto()" (ngModelChange)="puesto.set($event)">
     </div>
