@@ -70,6 +70,7 @@ builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
 builder.Services.AddScoped<INombramientoRepositorio, NombramientoRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Plazas.IPlazaRepositorio, Gente360.Infraestructura.Plazas.PlazaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Antiguedad.IPeriodoNoComputableRepositorio, PeriodoNoComputableRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Atestados.IAtestadoRepositorio, AtestadoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IProgramaVacacionesRepositorio, Gente360.Infraestructura.Vacaciones.ProgramaVacacionesRepositorio>();

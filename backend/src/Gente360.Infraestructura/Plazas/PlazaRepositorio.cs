@@ -1,0 +1,282 @@
+using System.Globalization;
+using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Plazas;
+using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Gente360.Infraestructura.Plazas;
+
+/// <summary>
+/// Repositorio transaccional de plazas presupuestadas. REGLA: toda consulta filtra explicitamente por
+/// <c>InstitucionId == inst</c> ademas de la RLS (doble barrera multi-institucion). Cada escritura carga la
+/// plaza, evalua <see cref="ReglasPlaza.PuedeMover"/> con la ocupacion al corte, muta la fila, inserta un
+/// <see cref="MovimientoPlaza"/> (snapshot posterior a la mutacion) y una <see cref="Bitacora"/> en UNA
+/// transaccion. La tabla movimiento_plaza es append-only (solo SELECT/INSERT para el rol de la app).
+/// </summary>
+public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
+{
+    private const string SinUnidad = "(sin unidad)";
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    // ------------------------------------------------------------------ Alta
+
+    public async Task<(ResultadoPlaza, Plaza?)> CrearAsync(long inst, long? usuarioId, PlazaAltaDatos datos, CancellationToken ct = default)
+    {
+        // Validacion previa del numero duplicado (el indice unico (institucion_id, numero) es la barrera dura).
+        if (await db.Plazas.AnyAsync(p => p.InstitucionId == inst && p.Numero == datos.Numero, ct))
+            return (ResultadoPlaza.NumeroDuplicado, null);
+        // La unidad debe ser de la misma institucion (la FK compuesta no respeta RLS); sin codigo propio, se mapea a ReglaInvalida.
+        if (datos.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == inst, ct))
+            return (ResultadoPlaza.ReglaInvalida, null);
+
+        var plaza = new Plaza
+        {
+            InstitucionId = inst,
+            Numero = datos.Numero,
+            Clase = datos.Clase,
+            Jornada = datos.Jornada,
+            UnidadId = datos.UnidadId,
+            Condicion = datos.Condicion,
+            CategoriaSalarial = datos.CategoriaSalarial,
+            MontoBase = datos.MontoBase,
+            Partida = datos.Partida,
+            Estado = EstadoPlaza.Activa,
+            FechaCreacion = DateTimeOffset.UtcNow,
+        };
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            db.Plazas.Add(plaza);
+            await db.SaveChangesAsync(ct); // el indice unico rechaza el numero duplicado aqui (carrera)
+            db.MovimientosPlaza.Add(Snapshot(plaza, TipoMovimientoPlaza.Creacion, datos.Justificacion, datos.Fecha, usuarioId));
+            db.Bitacora.Add(Auditoria(inst, usuarioId, plaza, TipoMovimientoPlaza.Creacion));
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return (ResultadoPlaza.Ok, plaza);
+        }
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return (ResultadoPlaza.NumeroDuplicado, null);
+        }
+    }
+
+    // ------------------------------------------------------------------ Movimientos tipados
+
+    public Task<ResultadoPlaza> TrasladarAsync(long inst, long? usuarioId, long plazaId, long? unidadId, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
+        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Traslado, justificacion, fecha, async plaza =>
+        {
+            if (unidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == inst, ct))
+                return false; // unidad de otra institucion / inexistente -> ReglaInvalida
+            plaza.UnidadId = unidadId;
+            return true;
+        }, ct);
+
+    public Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
+        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Reclasificacion, justificacion, fecha, plaza =>
+        {
+            plaza.Clase = clase;
+            plaza.Jornada = jornada;
+            plaza.Condicion = condicion;
+            return Task.FromResult(true);
+        }, ct);
+
+    public Task<ResultadoPlaza> CambiarPresupuestoAsync(long inst, long? usuarioId, long plazaId, string? categoria, decimal? monto, string? partida, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
+        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.CambioPresupuesto, justificacion, fecha, plaza =>
+        {
+            plaza.CategoriaSalarial = categoria;
+            plaza.MontoBase = monto;
+            plaza.Partida = partida;
+            return Task.FromResult(true);
+        }, ct);
+
+    public Task<ResultadoPlaza> CongelarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
+        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Congelamiento, justificacion, fecha, plaza =>
+        {
+            plaza.Estado = EstadoPlaza.Congelada;
+            return Task.FromResult(true);
+        }, ct);
+
+    public Task<ResultadoPlaza> ReactivarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
+        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Reactivacion, justificacion, fecha, plaza =>
+        {
+            plaza.Estado = EstadoPlaza.Activa;
+            return Task.FromResult(true);
+        }, ct);
+
+    public Task<ResultadoPlaza> EliminarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
+        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Eliminacion, justificacion, fecha, plaza =>
+        {
+            plaza.Estado = EstadoPlaza.Eliminada;
+            return Task.FromResult(true);
+        }, ct);
+
+    /// <summary>
+    /// Nucleo comun de una escritura: cargar plaza (misma institucion) -> ocupacion al corte ->
+    /// <see cref="ReglasPlaza.PuedeMover"/> -> mutar -> snapshot + bitacora, todo en una transaccion.
+    /// <paramref name="mutar"/> aplica los cambios y devuelve false si la entrada es invalida (-> ReglaInvalida).
+    /// </summary>
+    private async Task<ResultadoPlaza> MoverAsync(long inst, long? usuarioId, long plazaId, TipoMovimientoPlaza tipo,
+        string justificacion, DateOnly fecha, Func<Plaza, Task<bool>> mutar, CancellationToken ct)
+    {
+        var plaza = await db.Plazas.FirstOrDefaultAsync(p => p.Id == plazaId && p.InstitucionId == inst, ct);
+        if (plaza is null) return ResultadoPlaza.NoEncontrada;
+
+        var ocupada = await OcupadaEnAsync(inst, plazaId, fecha, ct);
+        var regla = ReglasPlaza.PuedeMover(tipo, plaza.Estado, ocupada);
+        if (regla != ResultadoReglaPlaza.Ok) return Mapear(regla);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await mutar(plaza)) { await tx.RollbackAsync(ct); return ResultadoPlaza.ReglaInvalida; }
+        db.MovimientosPlaza.Add(Snapshot(plaza, tipo, justificacion, fecha, usuarioId));
+        db.Bitacora.Add(Auditoria(inst, usuarioId, plaza, tipo));
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ResultadoPlaza.Ok;
+    }
+
+    private static ResultadoPlaza Mapear(ResultadoReglaPlaza r) => r switch
+    {
+        ResultadoReglaPlaza.PlazaEliminada => ResultadoPlaza.PlazaEliminada,
+        ResultadoReglaPlaza.RequiereVacante => ResultadoPlaza.RequiereVacante,
+        _ => ResultadoPlaza.ReglaInvalida, // YaCongelada / NoCongelada
+    };
+
+    /// <summary>Ocupada al corte: existe un nombramiento con ese plaza_id vigente en [desde, hasta).</summary>
+    private Task<bool> OcupadaEnAsync(long inst, long plazaId, DateOnly corte, CancellationToken ct) =>
+        db.Nombramientos.AsNoTracking().AnyAsync(n => n.InstitucionId == inst && n.PlazaId == plazaId
+            && n.VigenciaDesde <= corte && (n.VigenciaHasta == null || n.VigenciaHasta > corte), ct);
+
+    // ------------------------------------------------------------------ Listado / detalle
+
+    public async Task<PlazaPagina> ListarAsync(long inst, FiltroPlazas filtro, DateOnly corte, CancellationToken ct = default)
+    {
+        var ocupantes = await OcupantesEnAsync(inst, corte, ct);
+        var ocupadas = ocupantes.Keys.ToHashSet();
+
+        var q = db.Plazas.AsNoTracking().Where(p => p.InstitucionId == inst);
+        if (!string.IsNullOrWhiteSpace(filtro.Numero))
+            q = q.Where(p => EF.Functions.ILike(p.Numero, "%" + filtro.Numero + "%"));
+        if (!string.IsNullOrWhiteSpace(filtro.Clase))
+            q = q.Where(p => EF.Functions.ILike(p.Clase, "%" + filtro.Clase + "%"));
+        if (filtro.UnidadId is { } uid) q = q.Where(p => p.UnidadId == uid);
+        if (filtro.Estado is { } est) q = q.Where(p => p.Estado == est);
+        if (string.Equals(filtro.Ocupacion, "ocupada", StringComparison.OrdinalIgnoreCase))
+            q = q.Where(p => ocupadas.Contains(p.Id));
+        else if (string.Equals(filtro.Ocupacion, "vacante", StringComparison.OrdinalIgnoreCase))
+            q = q.Where(p => !ocupadas.Contains(p.Id));
+
+        var total = await q.CountAsync(ct);
+        var pagina = filtro.Pagina < 1 ? 1 : filtro.Pagina;
+        var tamano = filtro.Tamano is < 1 or > 200 ? 50 : filtro.Tamano;
+        var plazas = await q.OrderBy(p => p.Numero).ThenBy(p => p.Id)
+            .Skip((pagina - 1) * tamano).Take(tamano).ToListAsync(ct);
+
+        var items = plazas.Select(p => new PlazaFila(
+            p.Id, p.Numero, p.Clase, p.Jornada, p.UnidadId, p.Condicion, p.CategoriaSalarial, p.MontoBase, p.Partida,
+            p.Estado, ocupantes.GetValueOrDefault(p.Id))).ToList();
+        return new PlazaPagina(items, total);
+    }
+
+    public async Task<PlazaDetalle?> DetalleAsync(long inst, long plazaId, DateOnly corte, CancellationToken ct = default)
+    {
+        var plaza = await db.Plazas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == plazaId && p.InstitucionId == inst, ct);
+        if (plaza is null) return null;
+        var ocupante = (await OcupantesEnAsync(inst, corte, ct)).GetValueOrDefault(plazaId);
+        var movimientos = await db.MovimientosPlaza.AsNoTracking()
+            .Where(m => m.InstitucionId == inst && m.PlazaId == plazaId)
+            .OrderBy(m => m.Fecha).ThenBy(m => m.FechaCreacion).ThenBy(m => m.Id)
+            .ToListAsync(ct);
+        return new PlazaDetalle(plaza, ocupante, movimientos);
+    }
+
+    /// <summary>Ocupante vigente al corte por plaza (plaza_id -> persona del nombramiento + su vigencia).</summary>
+    private async Task<Dictionary<long, PlazaOcupante>> OcupantesEnAsync(long inst, DateOnly corte, CancellationToken ct)
+    {
+        var filas = await (
+            from n in db.Nombramientos.AsNoTracking()
+            join p in db.Personas.AsNoTracking() on n.PersonaId equals p.Id
+            where n.InstitucionId == inst && n.PlazaId != null
+                && n.VigenciaDesde <= corte && (n.VigenciaHasta == null || n.VigenciaHasta > corte)
+            select new { PlazaId = n.PlazaId!.Value, p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido, n.VigenciaDesde, n.VigenciaHasta })
+            .ToListAsync(ct);
+        // La exclusion ex_nombramiento_plaza_ocupacion garantiza a lo sumo un ocupante por plaza al corte.
+        return filas.ToDictionary(x => x.PlazaId,
+            x => new PlazaOcupante(x.Id, NombreCompleto(x.Nombre, x.PrimerApellido, x.SegundoApellido), x.VigenciaDesde, x.VigenciaHasta));
+    }
+
+    // ------------------------------------------------------------------ Dotacion
+
+    public async Task<IReadOnlyList<PlazaDotacionUnidad>> DotacionAsync(long inst, IReadOnlySet<long>? unidades, DateOnly corte, CancellationToken ct = default)
+    {
+        var q = db.Plazas.AsNoTracking().Where(p => p.InstitucionId == inst && p.Estado != EstadoPlaza.Eliminada);
+        if (unidades is not null)
+        {
+            var ids = unidades.ToArray(); // acotado a unidades concretas (reuso por Mi equipo, Tarea 7)
+            q = q.Where(p => p.UnidadId != null && ids.Contains(p.UnidadId.Value));
+        }
+        var plazas = await q.ToListAsync(ct);
+
+        var ocupadas = (await db.Nombramientos.AsNoTracking()
+            .Where(n => n.InstitucionId == inst && n.PlazaId != null
+                && n.VigenciaDesde <= corte && (n.VigenciaHasta == null || n.VigenciaHasta > corte))
+            .Select(n => n.PlazaId!.Value).ToListAsync(ct)).ToHashSet();
+
+        var nombres = await db.Unidades.AsNoTracking().Where(u => u.InstitucionId == inst)
+            .Select(u => new { u.Id, u.Nombre }).ToDictionaryAsync(u => u.Id, u => u.Nombre, ct);
+
+        return plazas
+            .GroupBy(p => p.UnidadId is { } id && nombres.ContainsKey(id) ? p.UnidadId : null)
+            .Select(g => new PlazaDotacionUnidad(
+                g.Key,
+                g.Key is { } id ? nombres[id] : SinUnidad,
+                Plazas: g.Count(),
+                Ocupadas: g.Count(p => ocupadas.Contains(p.Id)),
+                Vacantes: g.Count(p => p.Estado == EstadoPlaza.Activa && !ocupadas.Contains(p.Id)),
+                Congeladas: g.Count(p => p.Estado == EstadoPlaza.Congelada),
+                MontoAutorizado: g.Sum(p => p.MontoBase ?? 0m),
+                MontoOcupado: g.Where(p => ocupadas.Contains(p.Id)).Sum(p => p.MontoBase ?? 0m)))
+            .OrderBy(x => x.Unidad, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    // ------------------------------------------------------------------ Comunes
+
+    private static MovimientoPlaza Snapshot(Plaza plaza, TipoMovimientoPlaza tipo, string justificacion, DateOnly fecha, long? usuarioId) => new()
+    {
+        InstitucionId = plaza.InstitucionId,
+        PlazaId = plaza.Id,
+        Tipo = tipo,
+        Fecha = fecha,
+        Justificacion = justificacion,
+        UnidadId = plaza.UnidadId,
+        Clase = plaza.Clase,
+        Jornada = plaza.Jornada,
+        Condicion = plaza.Condicion,
+        CategoriaSalarial = plaza.CategoriaSalarial,
+        MontoBase = plaza.MontoBase,
+        Partida = plaza.Partida,
+        Estado = plaza.Estado,
+        RegistradoPor = usuarioId,
+        FechaCreacion = DateTimeOffset.UtcNow,
+    };
+
+    private static Bitacora Auditoria(long inst, long? usuarioId, Plaza plaza, TipoMovimientoPlaza tipo) => new()
+    {
+        InstitucionId = inst,
+        UsuarioId = usuarioId,
+        Accion = "plaza_" + tipo.ToString().ToLowerInvariant(),
+        Entidad = "Plaza",
+        EntidadId = plaza.Id.ToString(Inv),
+        ValorNuevo = $"{{\"numero\":\"{plaza.Numero}\",\"estado\":\"{plaza.Estado}\"}}",
+        Fecha = DateTimeOffset.UtcNow,
+    };
+
+    private static string NombreCompleto(string? nombre, string? primerApellido, string? segundoApellido) =>
+        string.Join(' ', new[] { nombre, primerApellido, segundoApellido }
+            .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
+
+    private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;
+}

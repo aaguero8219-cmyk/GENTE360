@@ -10,7 +10,33 @@ public sealed record PlazaDotacionUnidad(long? UnidadId, string Unidad, int Plaz
 
 public sealed record PlazaOcupante(long PersonaId, string PersonaNombre, DateOnly VigenciaDesde, DateOnly? VigenciaHasta);
 
+/// <summary>Filtro de listado de plazas. Ocupacion: "ocupada" / "vacante" (null = sin filtro).</summary>
+public sealed record FiltroPlazas(string? Numero, string? Clase, long? UnidadId, EstadoPlaza? Estado, string? Ocupacion, int Pagina, int Tamano);
+
+/// <summary>Fila de listado: la plaza mas su ocupante vigente al corte (null si esta vacante).</summary>
+public sealed record PlazaFila(
+    long Id, string Numero, string Clase, string Jornada, long? UnidadId, Condicion Condicion,
+    string? CategoriaSalarial, decimal? MontoBase, string? Partida, EstadoPlaza Estado, PlazaOcupante? Ocupante);
+
+public sealed record PlazaPagina(IReadOnlyList<PlazaFila> Items, int Total);
+
+public sealed record PlazaDetalle(Plaza Plaza, PlazaOcupante? Ocupante, IReadOnlyList<MovimientoPlaza> Movimientos);
+
+/// <summary>
+/// Repositorio transaccional de plazas presupuestadas. REGLA: toda consulta filtra explicitamente por
+/// <c>InstitucionId == inst</c> ademas de la RLS (doble barrera multi-institucion). Cada escritura muta la
+/// plaza, inserta un <see cref="MovimientoPlaza"/> (snapshot) y una bitacora en UNA transaccion.
+/// </summary>
 public interface IPlazaRepositorio
 {
-    // Las firmas completas se fijan en la Tarea 3.
+    Task<(ResultadoPlaza, Plaza?)> CrearAsync(long inst, long? usuarioId, PlazaAltaDatos datos, CancellationToken ct = default);
+    Task<ResultadoPlaza> TrasladarAsync(long inst, long? usuarioId, long plazaId, long? unidadId, string justificacion, DateOnly fecha, CancellationToken ct = default);
+    Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, CancellationToken ct = default);
+    Task<ResultadoPlaza> CambiarPresupuestoAsync(long inst, long? usuarioId, long plazaId, string? categoria, decimal? monto, string? partida, string justificacion, DateOnly fecha, CancellationToken ct = default);
+    Task<ResultadoPlaza> CongelarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default);
+    Task<ResultadoPlaza> ReactivarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default);
+    Task<ResultadoPlaza> EliminarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default);
+    Task<PlazaPagina> ListarAsync(long inst, FiltroPlazas filtro, DateOnly corte, CancellationToken ct = default);
+    Task<PlazaDetalle?> DetalleAsync(long inst, long plazaId, DateOnly corte, CancellationToken ct = default);
+    Task<IReadOnlyList<PlazaDotacionUnidad>> DotacionAsync(long inst, IReadOnlySet<long>? unidades, DateOnly corte, CancellationToken ct = default);
 }
