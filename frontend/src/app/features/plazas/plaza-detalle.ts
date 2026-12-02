@@ -11,8 +11,8 @@ import { ShellService } from '@shared/layout/shell.service';
 export type Movimiento = 'trasladar' | 'reclasificar' | 'presupuesto' | 'congelar' | 'reactivar' | 'eliminar';
 
 const ETIQUETA_TIPO: Record<string, string> = {
-  Creacion: 'Creación', Traslado: 'Traslado', Reclasificacion: 'Reclasificación', CambioPresupuesto: 'Cambio de presupuesto',
-  Congelamiento: 'Congelamiento', Reactivacion: 'Reactivación', Eliminacion: 'Eliminación',
+  Creacion: 'Creaci\u00f3n', Traslado: 'Traslado', Reclasificacion: 'Reclasificaci\u00f3n', CambioPresupuesto: 'Cambio de presupuesto',
+  Congelamiento: 'Congelamiento', Reactivacion: 'Reactivaci\u00f3n', Eliminacion: 'Eliminaci\u00f3n',
 };
 
 /** Detalle de una plaza: datos, ocupante vigente, historial y (con plazas.gestionar) los movimientos. */
@@ -51,7 +51,7 @@ export class PlazaDetalleComponent implements OnInit {
   private id = 0;
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Plazas', 'Detalle']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Plazas', 'Detalle']);
     this.ruta.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((p) => {
       this.id = Number(p.get('id'));
       void this.cargar();
@@ -113,13 +113,13 @@ export class PlazaDetalleComponent implements OnInit {
     const just = this.justificacion().trim();
     const u = this.unidad().trim();
     const monto = this.monto().trim();
-    if (m === 'trasladar' && u && (!Number.isInteger(Number(u)) || Number(u) <= 0)) falta.push('La unidad debe ser un número entero positivo.');
+    if (m === 'trasladar' && u && (!Number.isInteger(Number(u)) || Number(u) <= 0)) falta.push('La unidad debe ser un n\u00famero entero positivo.');
     if (m === 'reclasificar') {
       if (!this.clase().trim()) falta.push('La clase es obligatoria.');
       if (!this.jornada().trim()) falta.push('La jornada es obligatoria.');
     }
     if (m === 'presupuesto' && monto && (Number.isNaN(Number(monto)) || Number(monto) < 0)) falta.push('El monto base no puede ser negativo.');
-    if (!just) falta.push('La justificación es obligatoria.');
+    if (!just) falta.push('La justificaci\u00f3n es obligatoria.');
     this.faltantes.set(falta);
     if (falta.length) return;
 

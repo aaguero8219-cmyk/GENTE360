@@ -30,18 +30,18 @@ export class PlazaFormComponent implements OnInit {
   protected readonly faltantes = signal<string[]>([]);
   protected readonly enviando = signal(false);
 
-  ngOnInit(): void { this.shell.migas.set(['Gestión Humana', 'Plazas', 'Nueva plaza']); }
+  ngOnInit(): void { this.shell.migas.set(['Gesti\u00f3n Humana', 'Plazas', 'Nueva plaza']); }
 
   protected async guardar(): Promise<void> {
     if (this.enviando()) return;
     this.error.set('');
     const falta: string[] = [];
-    if (!this.numero().trim()) falta.push('El número es obligatorio.');
+    if (!this.numero().trim()) falta.push('El n\u00famero es obligatorio.');
     if (!this.clase().trim()) falta.push('La clase es obligatoria.');
     if (!this.jornada().trim()) falta.push('La jornada es obligatoria.');
-    if (!this.justificacion().trim()) falta.push('La justificación es obligatoria.');
+    if (!this.justificacion().trim()) falta.push('La justificaci\u00f3n es obligatoria.');
     const u = this.unidad().trim();
-    if (u && (!Number.isInteger(Number(u)) || Number(u) <= 0)) falta.push('La unidad debe ser un número entero positivo.');
+    if (u && (!Number.isInteger(Number(u)) || Number(u) <= 0)) falta.push('La unidad debe ser un n\u00famero entero positivo.');
     const m = this.monto().trim();
     if (m && (Number.isNaN(Number(m)) || Number(m) < 0)) falta.push('El monto base no puede ser negativo.');
     this.faltantes.set(falta);

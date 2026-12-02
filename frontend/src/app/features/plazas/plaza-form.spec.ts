@@ -25,9 +25,9 @@ describe('PlazaForm', () => {
     f.detectChanges();
     expect(crear).not.toHaveBeenCalled();
     const alerta = el.querySelector('[role="alert"]')?.textContent ?? '';
-    expect(alerta).toContain('número');
+    expect(alerta).toContain('n\u00famero');
     expect(alerta).toContain('clase');
-    expect(alerta).toContain('justificación');
+    expect(alerta).toContain('justificaci\u00f3n');
   });
 
   it('con los datos completos llama a crear', async () => {

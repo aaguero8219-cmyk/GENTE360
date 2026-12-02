@@ -30,7 +30,7 @@ export class PlazasTableroComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Plazas']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Plazas']);
     void this.cargar();
   }
 
@@ -49,7 +49,7 @@ export class PlazasTableroComponent implements OnInit {
     try {
       await this.api.descargarDotacionCsv();
     } catch (e) {
-      this.error.set(mensajeAccion(e, 'descargar la dotación'));
+      this.error.set(mensajeAccion(e, 'descargar la dotaci\u00f3n'));
     }
   }
 }

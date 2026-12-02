@@ -37,7 +37,7 @@ describe('PlazaDetalle', () => {
     expect(el.textContent).toContain('P-001');
     expect(el.querySelector('[data-seccion="ocupante"]')?.textContent).toContain('Ana Mora');
     const hist = el.querySelector('[data-seccion="historial"]')?.textContent ?? '';
-    expect(hist).toContain('Creación');
+    expect(hist).toContain('Creaci\u00f3n');
     expect(hist).toContain('Plaza nueva por ley');
   });
 

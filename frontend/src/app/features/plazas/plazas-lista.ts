@@ -31,7 +31,7 @@ export class PlazasListaComponent implements OnInit {
   protected readonly error = signal('');
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Plazas', 'Listado']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Plazas', 'Listado']);
     void this.cargar();
   }
 

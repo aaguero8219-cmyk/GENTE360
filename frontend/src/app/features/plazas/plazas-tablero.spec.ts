@@ -4,7 +4,7 @@ import { PlazasTableroComponent } from './plazas-tablero';
 import { PlazasApi } from '@core/api/plazas.api';
 
 const filas = [
-  { unidadId: 1, unidad: 'Dirección', plazas: 10, ocupadas: 7, vacantes: 2, congeladas: 1, montoAutorizado: 5000000, montoOcupado: 3500000 },
+  { unidadId: 1, unidad: 'Direcci\u00f3n', plazas: 10, ocupadas: 7, vacantes: 2, congeladas: 1, montoAutorizado: 5000000, montoOcupado: 3500000 },
   { unidadId: 2, unidad: 'Finanzas', plazas: 5, ocupadas: 4, vacantes: 1, congeladas: 0, montoAutorizado: 2000000, montoOcupado: 1600000 },
 ];
 
