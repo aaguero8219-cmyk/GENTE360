@@ -19,7 +19,7 @@
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:16px">
     <div class="kpi" data-kpi="activos"><div class="kv">{{ r.dotacion.totalActivos }}</div><div class="kl">Personas activas</div></div>
     <div class="kpi" data-kpi="vacaciones"><div class="kv">{{ r.vacaciones.totalDisponible }}</div><div class="kl">Días de vacaciones disponibles (de {{ r.vacaciones.totalDevengado }} devengados)</div></div>
-    <div class="kpi" data-kpi="pendientes"><div class="kv">{{ pendientes() }}</div><div class="kl">Pendientes de aprobación</div></div>
+    <div class="kpi" data-kpi="pendientes"><div class="kv">{{ pendientes() }}</div><div class="kl">Pendientes de aprobación</div><a routerLink="/mi-equipo/pendientes" data-enlace="pendientes">Ver bandeja</a></div>
     <div class="kpi" data-kpi="vencimientos"><div class="kv">{{ totalVencimientos() }}</div><div class="kl">Vencimientos próximos</div></div>
   </div>
 
