@@ -292,6 +292,8 @@ app.MapMisVacaciones();
 app.MapNotificaciones();
 app.MapMisPermisos();
 app.MapMisConstancias();
+app.MapMisActualizaciones();
+app.MapActualizaciones();
 app.MapConstancias();
 app.MapConstanciasPublicas();
 app.MapMisAtestados();
