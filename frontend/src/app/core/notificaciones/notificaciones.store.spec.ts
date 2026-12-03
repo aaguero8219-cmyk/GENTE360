@@ -68,4 +68,29 @@ describe('NotificacionesStore', () => {
     expect(s.noLeidas()).toBe(0);
     expect(s.recientes()).toEqual([]);
   });
+
+  it('respuesta_en_vuelo_que_resuelve_tras_cerrar_sesion_no_escribe_estado_viejo', async () => {
+    // conteo() queda colgado hasta que la prueba lo suelta: simula una peticion en vuelo.
+    let soltarConteo: (v: { noLeidas: number }) => void = () => {};
+    const conteoPendiente = new Promise<{ noLeidas: number }>((res) => { soltarConteo = res; });
+    const apiLento = {
+      conteo: () => conteoPendiente,
+      listar: async () => ({ items: [nota(1), nota(2)], total: 2, pagina: 1, tamano: 6 }),
+      marcarLeida: async () => { /* sin uso en esta prueba */ },
+      leerTodas: async () => ({ marcadas: 0 }),
+    };
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: NotificacionesApi, useValue: apiLento }] });
+    const sesion = TestBed.inject(SesionStore);
+    sesion.entrar(jwt({ sub: 'u1', institucion_id: 'i1', role: ['x'] }));
+    const s = TestBed.inject(NotificacionesStore);
+
+    const enVuelo = s.refrescar();   // dispara el conteo, que queda pendiente
+    sesion.salir();                  // la sesion cierra mientras la respuesta sigue en vuelo
+    soltarConteo({ noLeidas: 9 });   // ahora resuelve la respuesta VIEJA
+    await enVuelo;
+
+    expect(s.noLeidas()).toBe(0);    // no se escribio el 9 de la respuesta vieja
+    expect(s.recientes()).toEqual([]);
+  });
 });

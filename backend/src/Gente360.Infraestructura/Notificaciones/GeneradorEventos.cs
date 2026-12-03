@@ -23,6 +23,8 @@ public sealed class GeneradorEventos(
     /// <summary>
     /// Vocabulario REAL de acciones de los nucleos transaccionales -&gt; tipos del catalogo. Toda accion fuera de
     /// este conjunto se ignora. <c>accion_personal_aplicada</c> mapea a DOS tipos (resuelta + nombramiento_nuevo).
+    /// Los atestados notifican al RESOLVERSE (verificado/rechazado/subsanacion), nunca al darse de alta: el alta
+    /// seria ruido para el duenno y no es el evento que le interesa.
     /// </summary>
     private static readonly Dictionary<string, string[]> MapaAccionTipos = new(StringComparer.Ordinal)
     {
@@ -34,7 +36,9 @@ public sealed class GeneradorEventos(
         ["accion_personal_rechazada"] = ["accion_personal_resuelta"],
         ["nombramiento_alta"] = ["nombramiento_nuevo"],
         ["incapacidad_alta"] = ["incapacidad_registrada"],
-        ["atestado_alta"] = ["atestado_resuelto"],
+        ["atestado_verificado"] = ["atestado_resuelto"],
+        ["atestado_rechazado"] = ["atestado_resuelto"],
+        ["atestado_subsanacion"] = ["atestado_resuelto"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -58,6 +62,9 @@ public sealed class GeneradorEventos(
             if (!MapaAccionTipos.TryGetValue(fila.Accion, out var tipos)) continue;
 
             var rechazada = fila.Accion.EndsWith("_rechazada", StringComparison.Ordinal);
+            // Desenlace desfavorable que eleva la severidad a Aviso: un rechazo (*_rechazada) o, en atestados,
+            // el rechazo o la solicitud de subsanacion (el verificado se queda en Info).
+            var desfavorable = rechazada || fila.Accion is "atestado_rechazado" or "atestado_subsanacion";
 
             foreach (var tipo in tipos)
             {
@@ -71,9 +78,9 @@ public sealed class GeneradorEventos(
                         destinatarios.Add(uid);
                 if (destinatarios.Count == 0) continue;
 
-                // El catalogo fija Info para los *_resuelta; un rechazo eleva la severidad a Aviso.
-                var severidad = rechazada ? SeveridadNotificacion.Aviso : espec.Severidad;
-                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada);
+                // El catalogo fija Info para los *_resuelta; un desenlace desfavorable eleva la severidad a Aviso.
+                var severidad = desfavorable ? SeveridadNotificacion.Aviso : espec.Severidad;
+                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada, fila.Accion);
 
                 foreach (var uid in destinatarios)
                 {
@@ -113,7 +120,7 @@ public sealed class GeneradorEventos(
     /// <summary>
     /// Titulo/cuerpo/ruta (deep link) por tipo. Encoding: sin tildes literales en strings .cs (se usan \u00XX).
     /// </summary>
-    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada) => tipo switch
+    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada, string accion) => tipo switch
     {
         "solicitud_vacaciones_resuelta" => (
             rechazada ? "Solicitud de vacaciones rechazada" : "Solicitud de vacaciones aprobada",
@@ -131,10 +138,25 @@ public sealed class GeneradorEventos(
             "Nuevo nombramiento",
             "Se registr\u00f3 un nuevo nombramiento en tu expediente.",
             "/mi-expediente"),
-        "atestado_resuelto" => (
-            "Atestado actualizado",
-            "El estado de un atestado de tu expediente cambi\u00f3.",
-            "/mi-expediente"),
+        "atestado_resuelto" => accion switch
+        {
+            "atestado_verificado" => (
+                "Atestado verificado",
+                "Un atestado de tu expediente fue verificado.",
+                "/mi-expediente"),
+            "atestado_rechazado" => (
+                "Atestado rechazado",
+                "Un atestado de tu expediente fue rechazado.",
+                "/mi-expediente"),
+            "atestado_subsanacion" => (
+                "Atestado requiere subsanaci\u00f3n",
+                "Un atestado de tu expediente requiere subsanaci\u00f3n.",
+                "/mi-expediente"),
+            _ => (
+                "Atestado resuelto",
+                "Un atestado de tu expediente fue resuelto.",
+                "/mi-expediente"),
+        },
         "incapacidad_registrada" => (
             "Incapacidad registrada",
             "Se registr\u00f3 una incapacidad en tu unidad.",

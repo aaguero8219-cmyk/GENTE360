@@ -5,12 +5,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Gente360.Infraestructura.Notificaciones;
 
 /// <summary>Cola de entregas por canal. Doble barrera: todo filtra por <c>InstitucionId == inst</c> ademas de la RLS.</summary>
-public sealed class EntregaRepositorio(Gente360DbContext db) : IEntregaRepositorio
+public sealed class EntregaRepositorio(Gente360DbContext db, TimeProvider? reloj = null) : IEntregaRepositorio
 {
+    private readonly TimeProvider _reloj = reloj ?? TimeProvider.System;
+
     public async Task EncolarAsync(long inst, long notificacionId, IReadOnlyList<CanalEntrega> canales, CancellationToken ct = default)
     {
         if (canales.Count == 0) return;
-        var ahora = DateTimeOffset.UtcNow;
+        var ahora = _reloj.GetUtcNow();
         foreach (var canal in canales.Distinct())
             db.EntregasNotificacion.Add(new EntregaNotificacion
             {

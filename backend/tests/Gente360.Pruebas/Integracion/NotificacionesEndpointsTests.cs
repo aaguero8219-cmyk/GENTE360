@@ -171,6 +171,28 @@ public class NotificacionesEndpointsTests(PostgresFixture pg) : IClassFixture<Po
     }
 
     [Fact]
+    public async Task Suscripcion_con_endpoint_absurdamente_largo_es_400()
+    {
+        var (_, _, _, c) = await Entorno("ne-push-largo");
+        var endpoint = "https://push.test/" + new string('x', 2100); // > 2048
+        var r = await c.PostAsJsonAsync("/me/push/suscripcion", new { endpoint, claveP256dh = "k", claveAuth = "a" });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Suscripcion_recorta_el_agente_a_200_caracteres()
+    {
+        var (d, inst, u, c) = await Entorno("ne-push-agente");
+        var agente = new string('A', 500); // agente mapea a varchar(200): un valor largo romperia con 500 sin el recorte
+        var r = await c.PostAsJsonAsync("/me/push/suscripcion",
+            new { endpoint = "https://push.test/ag", claveP256dh = "k", claveAuth = "a", agente });
+        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+        await using var db = d.Admin();
+        var s = await db.SuscripcionesPush.SingleAsync(x => x.UsuarioId == u);
+        Assert.Equal(200, s.Agente!.Length);
+    }
+
+    [Fact]
     public async Task Sin_sesion_es_401()
     {
         var c = new FabricaApi(pg.CadenaApp).CreateClient();

@@ -77,10 +77,16 @@ public static class NotificacionesEndpoints
             if (p.Error is { } fallo) return fallo;
             if (string.IsNullOrWhiteSpace(a.Endpoint) || string.IsNullOrWhiteSpace(a.ClaveP256dh) || string.IsNullOrWhiteSpace(a.ClaveAuth))
                 return Results.BadRequest(new { error = "Endpoint, claveP256dh y claveAuth son obligatorios." });
+            var endpoint = a.Endpoint.Trim();
+            // Un endpoint absurdamente largo se rechaza (nunca llega a la base); el agente se recorta a lo que cabe (varchar(200)).
+            if (endpoint.Length > 2048)
+                return Results.BadRequest(new { error = "El endpoint excede la longitud m\u00e1xima permitida (2048 caracteres)." });
+            var agente = a.Agente?.Trim();
+            if (agente is { Length: > 200 }) agente = agente[..200];
             await repo.GuardarAsync(p.Inst, new SuscripcionPush
             {
-                InstitucionId = p.Inst, UsuarioId = p.UsuarioId, Endpoint = a.Endpoint.Trim(),
-                ClaveP256dh = a.ClaveP256dh.Trim(), ClaveAuth = a.ClaveAuth.Trim(), Agente = a.Agente,
+                InstitucionId = p.Inst, UsuarioId = p.UsuarioId, Endpoint = endpoint,
+                ClaveP256dh = a.ClaveP256dh.Trim(), ClaveAuth = a.ClaveAuth.Trim(), Agente = agente,
                 Activa = true, FechaCreacion = reloj.GetUtcNow(),
             }, ct);
             return Results.NoContent();

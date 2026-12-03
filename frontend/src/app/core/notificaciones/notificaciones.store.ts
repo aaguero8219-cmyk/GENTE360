@@ -35,6 +35,8 @@ export class NotificacionesStore {
     if (!this.sesion.haySesion()) return;
     try {
       const [c, p] = await Promise.all([this.api.conteo(), this.api.listar(false, 1, RECIENTES)]);
+      // La respuesta pudo llegar despues de cerrar sesion (o de que entrara otro usuario): no se escribe estado viejo.
+      if (!this.sesion.haySesion()) return;
       this.noLeidas.set(c.noLeidas);
       this.recientes.set(p.items);
     } catch { /* sin conexion: se conserva el ultimo estado */ }

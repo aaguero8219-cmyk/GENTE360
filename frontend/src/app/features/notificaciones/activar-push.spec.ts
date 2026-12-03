@@ -7,9 +7,11 @@ describe('Web Push', () => {
   const posts: unknown[] = [];
   const borrados: string[] = [];
   let claveApi: string | null = 'AQID-w';
+  let fallaSuscribir = false;
+  let desuscritoNavegador = 0;
   const apiMock = {
     clavePublica: async () => claveApi,
-    suscribir: async (s: unknown) => { posts.push(s); },
+    suscribir: async (s: unknown) => { if (fallaSuscribir) throw new Error('500 al registrar en el servidor'); posts.push(s); },
     desuscribir: async (e: string) => { borrados.push(e); },
   };
   const subscribeLlamadas: { userVisibleOnly: boolean; applicationServerKey: Uint8Array }[] = [];
@@ -19,7 +21,7 @@ describe('Web Push', () => {
   const guardado: Record<string, PropertyDescriptor | undefined> = {};
 
   function instalar(conPush: boolean) {
-    const sub = { endpoint: 'https://push/x', toJSON: () => ({ keys: { p256dh: 'P', auth: 'A' } }), unsubscribe: async () => true };
+    const sub = { endpoint: 'https://push/x', toJSON: () => ({ keys: { p256dh: 'P', auth: 'A' } }), unsubscribe: async () => { desuscritoNavegador++; subActual = null; return true; } };
     const pushManager = {
       subscribe: async (o: { userVisibleOnly: boolean; applicationServerKey: Uint8Array }) => { subscribeLlamadas.push(o); subActual = sub; return sub; },
       getSubscription: async () => subActual,
@@ -38,6 +40,7 @@ describe('Web Push', () => {
 
   beforeEach(() => {
     posts.length = 0; borrados.length = 0; subscribeLlamadas.length = 0; subActual = null; permiso = 'granted'; claveApi = 'AQID-w';
+    fallaSuscribir = false; desuscritoNavegador = 0;
     TestBed.configureTestingModule({ providers: [{ provide: PushApi, useValue: apiMock }] });
   });
   afterEach(() => {
@@ -61,6 +64,18 @@ describe('Web Push', () => {
     expect(Array.from(subscribeLlamadas[0].applicationServerKey)).toEqual([1, 2, 3, 251]);
     expect(posts).toEqual([{ endpoint: 'https://push/x', claveP256dh: 'P', claveAuth: 'A', agente: navigator.userAgent }]);
     expect(s.estado()).toBe('activo');
+  });
+
+  it('si el POST al servidor falla tras suscribir, deshace la suscripcion del navegador (no queda huerfana)', async () => {
+    instalar(true);
+    fallaSuscribir = true;
+    const s = TestBed.inject(PushService);
+    await s.activar();
+    expect(subscribeLlamadas.length).toBe(1); // llego a suscribir en el navegador
+    expect(posts.length).toBe(0);             // el servidor nunca la registro
+    expect(desuscritoNavegador).toBe(1);      // se deshizo la suscripcion huerfana
+    expect(s.estado()).toBe('inactivo');
+    expect(s.error()).not.toBe('');
   });
 
   it('desactivar borra la suscripcion en el servidor y en el navegador', async () => {

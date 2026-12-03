@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Gente360.Dominio.Notificaciones;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -125,6 +126,35 @@ public sealed class DatosDosInstituciones
         var rd = await c.PostAsync($"/personas/{persona}/documentos", f);
         Assert.True(rd.StatusCode == HttpStatusCode.Created, await rd.Content.ReadAsStringAsync());
         var doc = (await rd.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+
+        // notificaciones (inc 12): una fila valida por tabla para que el barrido RLS cubra estas cuatro tablas
+        // (no solo las excluya). Se siembran por contexto admin (sin RLS) respetando las FK: la entrega cuelga de la notificacion.
+        await using (var adm = datos.Admin())
+        {
+            var noti = new Notificacion
+            {
+                InstitucionId = inst, UsuarioId = usuario, Tipo = "evt", Severidad = SeveridadNotificacion.Info,
+                Titulo = "Noti" + marca, Cuerpo = "C", Ruta = "/inicio", ClaveDedup = "dedup-" + marca,
+                Leida = false, FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            adm.Notificaciones.Add(noti);
+            await adm.SaveChangesAsync();
+            adm.EntregasNotificacion.Add(new EntregaNotificacion
+            {
+                InstitucionId = inst, NotificacionId = noti.Id, Canal = CanalEntrega.Correo,
+                Estado = EstadoEntrega.Pendiente, Intentos = 0, FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            adm.SuscripcionesPush.Add(new SuscripcionPush
+            {
+                InstitucionId = inst, UsuarioId = usuario, Endpoint = "https://push.test/" + marca,
+                ClaveP256dh = "k", ClaveAuth = "a", Agente = "test", Activa = true, FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            adm.CursoresNotificacion.Add(new CursorNotificacion
+            {
+                InstitucionId = inst, UltimaBitacoraId = 0, FechaActualizacion = DateTimeOffset.UtcNow,
+            });
+            await adm.SaveChangesAsync();
+        }
 
         // parametrizacion (marca, terminologia, modulos)
         await CodigoPut(c, "/parametrizacion/marca", $"{{\"nombre\":\"{marca}\"}}");
@@ -261,7 +291,7 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     /// fijando app.institucion_id = A. La RLS por si sola debe impedir ver filas de B en TODA tabla con institucion_id.
     /// </summary>
     /// <summary>Tablas con institucion_id que la siembra de esta suite NO puebla (vacaciones tiene su propia prueba RLS en VacacionesEsquemaTests; permisos en PermisosRepositorioTests): el barrido RLS no las prueba (vacuas).</summary>
-    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza", "notificacion", "entrega_notificacion", "suscripcion_push", "cursor_notificacion"];
+    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza"];
 
     [Fact]
     public async Task Rls_por_si_sola_impide_ver_filas_de_otra_institucion_sin_filtro_de_aplicacion()

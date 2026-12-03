@@ -1,6 +1,7 @@
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Notificaciones;
 using Gente360.Dominio.Seguridad;
 using Gente360.Dominio.Vacaciones;
@@ -111,6 +112,19 @@ public class GeneradorEventosTests(PostgresFixture pg) : IClassFixture<PostgresF
         db.SolicitudesAccionPersonal.Add(s);
         await db.SaveChangesAsync();
         return s.Id;
+    }
+
+    private static async Task<long> Certificacion(DatosTenant d, long inst, long personaId)
+    {
+        await using var db = d.Admin();
+        var x = new Certificacion
+        {
+            InstitucionId = inst, PersonaId = personaId, Nombre = "Cert", EntidadEmisora = "ISC2",
+            EstadoVerificacion = EstadoVerificacion.EnRevision, FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.Certificaciones.Add(x);
+        await db.SaveChangesAsync();
+        return x.Id; // la bitacora del modulo registra la entidad como el nombre del subtipo en minusculas: "certificacion"
     }
 
     private static async Task<long> FilaBitacora(DatosTenant d, long inst, long? actorUsuarioId, string accion, string entidad, long entidadId)
@@ -247,6 +261,33 @@ public class GeneradorEventosTests(PostgresFixture pg) : IClassFixture<PostgresF
         var n = Assert.Single(await Notificaciones(d, inst));
         Assert.Equal(SeveridadNotificacion.Aviso, n.Severidad);
         Assert.Equal("solicitud_vacaciones_resuelta", n.Tipo);
+    }
+
+    [Fact]
+    public async Task Atestado_verificado_notifica_al_DUENNO_no_al_revisor_y_el_alta_no_genera_nada()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-atest");
+        var duenno = await Persona(d, inst);
+        var uDuenno = await d.UsuarioPoblacion(inst, "duenno@ge-atest.test", duenno);
+        var uRevisor = await d.UsuarioPoblacion(inst, "revisor@ge-atest.test", await Persona(d, inst));
+        var cert = await Certificacion(d, inst, duenno);
+
+        // El ALTA no debe notificar (seria ruido para el duenno; no es el evento que le interesa).
+        await FilaBitacora(d, inst, uDuenno, "atestado_alta", "certificacion", cert);
+        Assert.Equal(0, await Generar(inst));
+        Assert.Empty(await Notificaciones(d, inst));
+
+        // La RESOLUCION (verificado) si notifica, y va al DUENNO del atestado, nunca al revisor que actuo en la bitacora.
+        await FilaBitacora(d, inst, uRevisor, "atestado_verificado", "certificacion", cert);
+        Assert.Equal(1, await Generar(inst));
+        var n = Assert.Single(await Notificaciones(d, inst));
+        Assert.Equal(uDuenno, n.UsuarioId);
+        Assert.NotEqual(uRevisor, n.UsuarioId);
+        Assert.Equal("atestado_resuelto", n.Tipo);
+        Assert.Equal(SeveridadNotificacion.Info, n.Severidad); // verificado = Info (un rechazo/subsanacion elevaria a Aviso)
+        Assert.Equal("certificacion", n.EntidadTipo);
+        Assert.Equal(cert.ToString(), n.EntidadId);
     }
 
     [Fact]

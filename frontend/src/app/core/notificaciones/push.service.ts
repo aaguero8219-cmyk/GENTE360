@@ -43,6 +43,7 @@ export class PushService {
   async activar(): Promise<void> {
     this.error.set('');
     if (!this.soportado()) { this.estado.set('no-soportado'); return; }
+    let sub: PushSubscription | undefined;
     try {
       const permiso = await Notification.requestPermission();
       if (permiso !== 'granted') { this.estado.set(permiso === 'denied' ? 'denegado' : 'inactivo'); return; }
@@ -50,7 +51,7 @@ export class PushService {
       if (!clave) { this.estado.set('sin-configurar'); return; }
       const reg = await navigator.serviceWorker.register('/sw-push.js');
       await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(clave) });
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(clave) });
       const json = sub.toJSON();
       await this.api.suscribir({
         endpoint: sub.endpoint,
@@ -60,6 +61,9 @@ export class PushService {
       });
       this.estado.set('activo');
     } catch {
+      // Si el POST fallo DESPUES de suscribir, se deshace la suscripcion del navegador:
+      // el servidor nunca la registro y quedaria huerfana (recibiria push que nadie procesa).
+      if (sub) { try { await sub.unsubscribe(); } catch { /* ya invalida: nada que hacer */ } }
       this.error.set('No se pudo activar las notificaciones en este navegador.');
       this.estado.set('inactivo');
     }
