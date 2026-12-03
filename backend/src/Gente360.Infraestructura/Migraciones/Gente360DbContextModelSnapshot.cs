@@ -752,6 +752,74 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("tipo_aprobacion", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Expediente.Actualizaciones.SolicitudActualizacionDatos", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("CambiosJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("cambios_json");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTimeOffset>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_creacion");
+
+                    b.Property<DateTimeOffset?>("FechaResolucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_resolucion");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Justificacion")
+                        .HasColumnType("text")
+                        .HasColumnName("justificacion");
+
+                    b.Property<string>("MotivoResolucion")
+                        .HasColumnType("text")
+                        .HasColumnName("motivo_resolucion");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<long?>("ResueltoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelto_por");
+
+                    b.Property<long>("SolicitadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("solicitado_por");
+
+                    b.Property<string>("ValoresAnterioresJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("valores_anteriores_json");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PersonaId");
+
+                    b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.ToTable("solicitud_actualizacion_datos", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Expediente.Antiguedad.PeriodoNoComputable", b =>
                 {
                     b.Property<long>("Id")
@@ -2951,6 +3019,22 @@ namespace Gente360.Infraestructura.Migraciones
                         .WithMany()
                         .HasForeignKey("InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.Actualizaciones.SolicitudActualizacionDatos", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

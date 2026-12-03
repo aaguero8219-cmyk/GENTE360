@@ -3,6 +3,7 @@ using Gente360.Dominio.Constancias;
 using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Expediente.Actualizaciones;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Expediente.Incapacidades;
@@ -64,6 +65,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<CursorNotificacion> CursoresNotificacion => Set<CursorNotificacion>();
     public DbSet<ConstanciaEmitida> ConstanciasEmitidas => Set<ConstanciaEmitida>();
     public DbSet<VerificacionConstancia> VerificacionesConstancia => Set<VerificacionConstancia>();
+    public DbSet<SolicitudActualizacionDatos> SolicitudesActualizacionDatos => Set<SolicitudActualizacionDatos>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -103,6 +105,36 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarPlazas(modelBuilder);
         ConfigurarNotificaciones(modelBuilder);
         ConfigurarConstancias(modelBuilder);
+        ConfigurarActualizaciones(modelBuilder);
+    }
+
+    private static void ConfigurarActualizaciones(ModelBuilder mb)
+    {
+        mb.Entity<SolicitudActualizacionDatos>(e =>
+        {
+            e.ToTable("solicitud_actualizacion_datos");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.CambiosJson).HasColumnName("cambios_json").HasColumnType("jsonb");
+            e.Property(x => x.ValoresAnterioresJson).HasColumnName("valores_anteriores_json").HasColumnType("jsonb");
+            e.Property(x => x.Justificacion).HasColumnName("justificacion").HasColumnType("text");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.SolicitadoPor).HasColumnName("solicitado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.MotivoResolucion).HasColumnName("motivo_resolucion").HasColumnType("text");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: la persona debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+        });
     }
 
     private static void ConfigurarConstancias(ModelBuilder mb)
