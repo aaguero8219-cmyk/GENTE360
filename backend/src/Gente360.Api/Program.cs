@@ -22,6 +22,9 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// QuestPDF (generador de PDF de constancias): licencia Community, una sola vez y temprano (antes de generar cualquier PDF).
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+
 // Modo semilla: `dotnet run -- --sembrar` carga catalogos base, la institucion demo y los admins DEV, y termina.
 // Usa la cadena ADMIN (ConnectionStrings:Gente360Admin, via user-secrets o variable de entorno; nunca en el repo).
 if (args.Contains("--sembrar"))
@@ -134,6 +137,10 @@ builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gen
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IConstanciaRepositorio, Gente360.Infraestructura.Constancias.ConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
+builder.Services.AddOptions<Gente360.Infraestructura.Constancias.ConstanciasOpciones>()
+    .Bind(builder.Configuration.GetSection(Gente360.Infraestructura.Constancias.ConstanciasOpciones.Seccion));
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
 builder.Services.AddSingleton<Gente360.Dominio.Documentos.IAlmacenObjetos, Gente360.Infraestructura.Documentos.AlmacenObjetosLocal>();
 builder.Services.AddSingleton(TimeProvider.System);

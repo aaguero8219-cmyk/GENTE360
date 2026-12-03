@@ -1,0 +1,156 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Comun;
+using Gente360.Dominio.Constancias;
+using Gente360.Dominio.Documentos;
+using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Expediente.Antiguedad;
+using Gente360.Dominio.Instituciones;
+using Gente360.Dominio.Plazas;
+using Microsoft.Extensions.Options;
+
+namespace Gente360.Infraestructura.Constancias;
+
+/// <summary>
+/// Resuelve los datos de una constancia, genera el PDF, lo guarda y lo persiste (con su fila de verificacion publica),
+/// todo en una emision. Reglas (seccion 5.1.5 del diseno):
+/// persona debe estar Activa (si no, <see cref="MotivoFalloEmision.PersonaInactiva"/>); Laboral y Salarial exigen
+/// nombramiento vigente hoy (si no, <see cref="MotivoFalloEmision.SinNombramientoVigente"/>); Salarial exige ademas
+/// una plaza con monto base (si no, <see cref="MotivoFalloEmision.SinSalario"/>); TiempoLaborado solo requiere la
+/// persona Activa y su FechaBaseAntiguedad. El numero oficial lo asigna el repositorio dentro de la transaccion.
+/// </summary>
+public sealed class ServicioConstancias(
+    IPersonaRepositorio personas,
+    INombramientoRepositorio nombramientos,
+    IPlazaRepositorio plazas,
+    IPeriodoNoComputableRepositorio periodos,
+    IInstitucionRepositorio instituciones,
+    ICatalogoRepositorio catalogos,
+    IReloj reloj,
+    IGeneradorConstanciaPdf generador,
+    IAlmacenObjetos almacen,
+    IConstanciaRepositorio repo,
+    IOptions<ConstanciasOpciones> opciones) : IServicioConstancias
+{
+    public async Task<EmisionConstancia> EmitirAsync(
+        long institucionId, long personaId, TipoConstancia tipo, long actorId, CancellationToken ct = default)
+    {
+        var persona = await personas.ObtenerAsync(institucionId, personaId, ct);
+        // Sin persona o inactiva: no se emite. El endpoint (Task 5) ya resuelve la persona propia antes de llamar.
+        if (persona is null || persona.Estado != EstadoPersona.Activo)
+            return new EmisionConstancia(null, MotivoFalloEmision.PersonaInactiva);
+
+        var hoy = reloj.HoyCR();
+
+        Nombramiento? nombramiento = null;
+        if (tipo is TipoConstancia.Laboral or TipoConstancia.Salarial)
+        {
+            nombramiento = await nombramientos.VigenteEnAsync(institucionId, personaId, hoy, ct);
+            if (nombramiento is null)
+                return new EmisionConstancia(null, MotivoFalloEmision.SinNombramientoVigente);
+        }
+
+        decimal? salarioBase = null;
+        if (tipo == TipoConstancia.Salarial)
+        {
+            if (nombramiento!.PlazaId is not { } plazaId)
+                return new EmisionConstancia(null, MotivoFalloEmision.SinSalario);
+            var detalle = await plazas.DetalleAsync(institucionId, plazaId, hoy, ct);
+            salarioBase = detalle?.Plaza.MontoBase;
+            if (salarioBase is not > 0m)
+                return new EmisionConstancia(null, MotivoFalloEmision.SinSalario);
+        }
+
+        int? antiguedadAnios = null;
+        int? antiguedadMeses = null;
+        if (tipo == TipoConstancia.TiempoLaborado)
+        {
+            var noComputables = await periodos.ListarAsync(institucionId, personaId, ct);
+            var antiguedad = CalculadoraAntiguedad.Calcular(persona.FechaBaseAntiguedad, hoy, noComputables);
+            antiguedadAnios = antiguedad.Anios;
+            antiguedadMeses = antiguedad.Meses;
+        }
+
+        var institucionNombre = (await instituciones.ListarAsync(ct))
+            .FirstOrDefault(x => x.Id == institucionId)?.Nombre ?? "";
+
+        string? unidadNombre = null;
+        if (nombramiento?.UnidadId is { } unidadId)
+            unidadNombre = (await catalogos.ListarAsync(institucionId, ct))
+                .FirstOrDefault(u => u.Id == unidadId)?.Nombre;
+
+        var nombreCompleto = string.Join(" ", new[] { persona.Nombre, persona.PrimerApellido, persona.SegundoApellido }
+            .Where(s => !string.IsNullOrWhiteSpace(s)));
+
+        var codigo = CodigoAleatorio();
+        var url = opciones.Value.UrlVerificacionBase + codigo;
+
+        // El numero oficial lo asigna el repositorio dentro de la transaccion; aun no se conoce al generar el PDF.
+        // La autenticidad del documento descansa en el codigo + QR + verificacion en linea (no en el numero impreso).
+        var datos = new DatosConstancia(
+            tipo, institucionNombre, nombreCompleto,
+            persona.TipoIdentificacion.ToString(), persona.NumeroIdentificacion,
+            nombramiento?.Puesto, nombramiento?.Clase, nombramiento?.Jornada, nombramiento?.Condicion.ToString(),
+            unidadNombre, persona.FechaIngreso, salarioBase, antiguedadAnios, antiguedadMeses,
+            "", codigo, hoy, url);
+
+        var pdf = generador.Generar(datos);
+        var huella = CalculadoraHuella.Sha256(new MemoryStream(pdf));
+        var referencia = await almacen.GuardarAsync(new MemoryStream(pdf), "constancia-" + codigo + ".pdf", ct);
+
+        var snapshot = JsonSerializer.Serialize(new
+        {
+            tipo = tipo.ToString(),
+            institucion = institucionNombre,
+            persona = nombreCompleto,
+            tipoIdentificacion = persona.TipoIdentificacion.ToString(),
+            numeroIdentificacion = persona.NumeroIdentificacion,
+            puesto = nombramiento?.Puesto,
+            clase = nombramiento?.Clase,
+            jornada = nombramiento?.Jornada,
+            condicion = nombramiento?.Condicion.ToString(),
+            unidad = unidadNombre,
+            fechaIngreso = persona.FechaIngreso,
+            salarioBase,
+            antiguedadAnios,
+            antiguedadMeses,
+            codigo,
+            fechaEmision = hoy,
+        });
+
+        var instante = new DateTimeOffset(hoy.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var c = new ConstanciaEmitida
+        {
+            InstitucionId = institucionId,
+            PersonaId = personaId,
+            Tipo = tipo,
+            Codigo = codigo,
+            HuellaSha256 = huella,
+            ReferenciaObjeto = referencia,
+            ContenidoSnapshotJson = snapshot,
+            Estado = EstadoConstancia.Vigente,
+            EmitidoPor = actorId,
+            FechaEmision = instante,
+        };
+        var v = new VerificacionConstancia
+        {
+            Codigo = codigo,
+            InstitucionId = institucionId,
+            InstitucionNombre = institucionNombre,
+            PersonaNombre = nombreCompleto,
+            Tipo = tipo,
+            FechaEmision = hoy,
+            HuellaSha256 = huella,
+            Vigente = true,
+        };
+
+        await repo.CrearAsync(c, v, actorId, ct);
+        return new EmisionConstancia(c, null);
+    }
+
+    private static string CodigoAleatorio() => Base64Url(RandomNumberGenerator.GetBytes(16));
+
+    private static string Base64Url(byte[] bytes) =>
+        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
