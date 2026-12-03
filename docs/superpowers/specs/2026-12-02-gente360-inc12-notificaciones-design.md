@@ -97,10 +97,13 @@ notificar de más/menos a esa institución; sin fuga de datos (cada operación s
 
 Toda notificación lleva una **`clave_dedup`** única por institución; el generador hace *insert-if-absent*:
 
-- Eventos: `clave_dedup = "evt:" + bitacora_id + ":" + usuario_destino` (una por evento×destinatario). El
-  cursor por institución (`ultima_bitacora_id`) evita re-escanear.
-- Vencimientos: `clave_dedup = "venc:" + tipo + ":" + entidad_id + ":" + umbral` (umbral = p.ej. 30/15/7
-  días), para avisar una vez por umbral y no en cada corrida.
+- Eventos: `clave_dedup = "evt:" + bitacora_id + ":" + tipo + ":" + usuario_destino` (una por
+  evento×tipo×destinatario; el `tipo` distingue cuando una misma fila de bitácora genera dos tipos, p. ej.
+  `accion_personal_aplicada`). El cursor por institución (`ultima_bitacora_id`) evita re-escanear.
+- Vencimientos: `clave_dedup = "venc:" + tipo + ":" + entidad_id + ":" + umbral + ":" + usuario_destino`
+  (umbral = p.ej. 30/15/7 días), para avisar una vez por umbral y no en cada corrida. El sufijo
+  `usuario_destino` es necesario porque el índice único es `(institucion_id, clave_dedup)` y un mismo
+  vencimiento se notifica a varios destinatarios (jefatura + RH).
 - Digest: `clave_dedup = "digest:" + usuario + ":" + fecha`.
 
 *Ruling:* at-least-once con deduplicación por `clave_dedup` (índice único). Nunca exactly-once; aceptable
