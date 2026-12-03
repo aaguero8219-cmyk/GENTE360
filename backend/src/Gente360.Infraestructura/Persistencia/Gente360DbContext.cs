@@ -1,4 +1,5 @@
 using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Constancias;
 using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
@@ -61,6 +62,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<EntregaNotificacion> EntregasNotificacion => Set<EntregaNotificacion>();
     public DbSet<SuscripcionPush> SuscripcionesPush => Set<SuscripcionPush>();
     public DbSet<CursorNotificacion> CursoresNotificacion => Set<CursorNotificacion>();
+    public DbSet<ConstanciaEmitida> ConstanciasEmitidas => Set<ConstanciaEmitida>();
+    public DbSet<VerificacionConstancia> VerificacionesConstancia => Set<VerificacionConstancia>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -99,6 +102,57 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarAccionesPersonal(modelBuilder);
         ConfigurarPlazas(modelBuilder);
         ConfigurarNotificaciones(modelBuilder);
+        ConfigurarConstancias(modelBuilder);
+    }
+
+    private static void ConfigurarConstancias(ModelBuilder mb)
+    {
+        mb.Entity<ConstanciaEmitida>(e =>
+        {
+            e.ToTable("constancia_emitida");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Numero).HasColumnName("numero").HasMaxLength(100);
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(100);
+            e.Property(x => x.HuellaSha256).HasColumnName("huella_sha256").HasMaxLength(64);
+            e.Property(x => x.ReferenciaObjeto).HasColumnName("referencia_objeto").HasMaxLength(500);
+            e.Property(x => x.ContenidoSnapshotJson).HasColumnName("contenido_snapshot_json").HasColumnType("jsonb");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.EmitidoPor).HasColumnName("emitido_por");
+            e.Property(x => x.FechaEmision).HasColumnName("fecha_emision");
+            e.Property(x => x.AnuladoPor).HasColumnName("anulado_por");
+            e.Property(x => x.FechaAnulacion).HasColumnName("fecha_anulacion");
+            e.Property(x => x.MotivoAnulacion).HasColumnName("motivo_anulacion").HasMaxLength(1000);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: la persona debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.Numero }).IsUnique().HasDatabaseName("ux_constancia_institucion_numero");
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+        });
+
+        // Fila legible publicamente: SIN RLS (el endpoint publico la lee por codigo entre
+        // instituciones). PK = codigo; FK simple a institucion, sin AK compuesta.
+        mb.Entity<VerificacionConstancia>(e =>
+        {
+            e.ToTable("verificacion_constancia");
+            e.HasKey(x => x.Codigo);
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(100);
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.InstitucionNombre).HasColumnName("institucion_nombre").HasMaxLength(200);
+            e.Property(x => x.PersonaNombre).HasColumnName("persona_nombre").HasMaxLength(400);
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FechaEmision).HasColumnName("fecha_emision");
+            e.Property(x => x.HuellaSha256).HasColumnName("huella_sha256").HasMaxLength(64);
+            e.Property(x => x.Vigente).HasColumnName("vigente");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+        });
     }
 
     private static void ConfigurarNotificaciones(ModelBuilder mb)
