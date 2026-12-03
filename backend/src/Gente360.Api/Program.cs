@@ -78,6 +78,8 @@ builder.Services.AddScoped<Gente360.Dominio.Notificaciones.ICursorNotificacionRe
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IRepositorioInstituciones, Gente360.Infraestructura.Notificaciones.RepositorioInstituciones>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.ResolutorDestinatarios>();
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IGeneradorNotificaciones, Gente360.Infraestructura.Notificaciones.GeneradorEventos>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientos>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorDigest>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Antiguedad.IPeriodoNoComputableRepositorio, PeriodoNoComputableRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Atestados.IAtestadoRepositorio, AtestadoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IProgramaVacacionesRepositorio, Gente360.Infraestructura.Vacaciones.ProgramaVacacionesRepositorio>();
