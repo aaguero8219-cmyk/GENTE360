@@ -1,6 +1,7 @@
 namespace Gente360.Dominio.Notificaciones;
 
-// Las firmas se fijan en su tarea.
 public interface ICursorNotificacionRepositorio
 {
+    Task<CursorNotificacion> ObtenerOCrearAsync(long inst, CancellationToken ct = default);
+    Task GuardarCursorAsync(long inst, CursorNotificacion c, CancellationToken ct = default);
 }

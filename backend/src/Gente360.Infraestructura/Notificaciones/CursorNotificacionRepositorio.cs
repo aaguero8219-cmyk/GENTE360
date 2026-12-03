@@ -1,0 +1,37 @@
+using Gente360.Dominio.Notificaciones;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gente360.Infraestructura.Notificaciones;
+
+/// <summary>Cursor de la bitacora por institucion. Doble barrera: filtra por <c>InstitucionId == inst</c> ademas de la RLS.</summary>
+public sealed class CursorNotificacionRepositorio(Gente360DbContext db) : ICursorNotificacionRepositorio
+{
+    public async Task<CursorNotificacion> ObtenerOCrearAsync(long inst, CancellationToken ct = default)
+    {
+        var c = await db.CursoresNotificacion.FirstOrDefaultAsync(x => x.InstitucionId == inst, ct);
+        if (c is not null) return c;
+        c = new CursorNotificacion { InstitucionId = inst, UltimaBitacoraId = 0, FechaActualizacion = DateTimeOffset.UtcNow };
+        db.CursoresNotificacion.Add(c);
+        await db.SaveChangesAsync(ct);
+        return c;
+    }
+
+    public async Task GuardarCursorAsync(long inst, CursorNotificacion c, CancellationToken ct = default)
+    {
+        var fila = await db.CursoresNotificacion.FirstOrDefaultAsync(x => x.InstitucionId == inst, ct);
+        if (fila is null)
+        {
+            c.InstitucionId = inst;
+            c.FechaActualizacion = DateTimeOffset.UtcNow;
+            db.CursoresNotificacion.Add(c);
+        }
+        else
+        {
+            fila.UltimaBitacoraId = c.UltimaBitacoraId;
+            fila.FechaDigest = c.FechaDigest;
+            fila.FechaActualizacion = DateTimeOffset.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
+    }
+}
