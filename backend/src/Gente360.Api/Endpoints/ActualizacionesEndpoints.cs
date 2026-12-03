@@ -51,7 +51,16 @@ public static class ActualizacionesEndpoints
             // (misma brecha aceptada en PermisosEndpoints).
             var cambios = JsonSerializer.Deserialize<CambiosDatos>(s.CambiosJson);
             if (cambios is null) return Results.UnprocessableEntity(new { error = "La solicitud no contiene cambios v\u00e1lidos." });
-            await personas.ActualizarDatosAsync(inst, s.PersonaId, cambios, actor.Id, ct);
+            try
+            {
+                await personas.ActualizarDatosAsync(inst, s.PersonaId, cambios, actor.Id, ct);
+            }
+            catch (IdentificacionDuplicadaException)
+            {
+                // La identificacion resultante ya es de otra persona: la persona quedo intacta y la solicitud sigue
+                // Solicitada (no se llamo ResolverAsync), asi RH la rechaza o el funcionario la corrige.
+                return Results.Conflict(new { error = "La identificaci\u00f3n ya pertenece a otra persona." });
+            }
             s.Estado = EstadoSolicitudActualizacion.Aprobada;
             await repo.ResolverAsync(s, "actualizacion_aprobada", actor.Id, ct);
             return Results.Ok(MisActualizacionesEndpoints.Dto(s));

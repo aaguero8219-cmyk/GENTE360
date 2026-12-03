@@ -170,7 +170,8 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         if (cambios.SegundoApellido is not null) persona.SegundoApellido = cambios.SegundoApellido;
         if (cambios.FechaNacimiento is not null) persona.FechaNacimiento = cambios.FechaNacimiento;
         if (cambios.TipoIdentificacion is not null) persona.TipoIdentificacion = Enum.Parse<TipoIdentificacion>(cambios.TipoIdentificacion, ignoreCase: true);
-        if (cambios.NumeroIdentificacion is not null) persona.NumeroIdentificacion = cambios.NumeroIdentificacion;
+        // Misma forma canonica que el alta (Normalizar): asi una edicion de identidad no puede esquivar el indice UNIQUE por mayusculas/espacios.
+        if (cambios.NumeroIdentificacion is not null) persona.NumeroIdentificacion = Normalizar(cambios.NumeroIdentificacion);
         if (cambios.ContactosEmergencia is not null) persona.ContactosEmergenciaJson = System.Text.Json.JsonSerializer.Serialize(cambios.ContactosEmergencia);
         if (cambios.Beneficiarios is not null) persona.BeneficiariosJson = System.Text.Json.JsonSerializer.Serialize(cambios.Beneficiarios);
 
@@ -185,8 +186,17 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
             ValorNuevo = Instantanea(persona),
             Fecha = DateTimeOffset.UtcNow,
         });
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // El (tipo, numero) resultante choca con otra persona (indice UNIQUE). No se commitea: al salir del using
+            // la transaccion revierte, la persona queda intacta. El endpoint lo traduce a 409 sin resolver la solicitud.
+            throw new Gente360.Dominio.Expediente.Actualizaciones.IdentificacionDuplicadaException();
+        }
     }
 
     // JSON de los campos sensibles vigentes (identidad + jsonb de contactos/beneficiarios).

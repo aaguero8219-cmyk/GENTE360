@@ -97,6 +97,14 @@ describe('MisDatos', () => {
     await tick(f);
   });
 
+  it('Muestra_una_raya_cuando_no_hay_motivo', async () => {
+    const f = await abrir([sol(5, 'Aprobada')]);
+    const motivo = Array.from(el(f).querySelectorAll('tbody td')).map(td => td.textContent?.trim());
+    // El em-dash se renderiza como glifo real, no como la entidad literal "&mdash;".
+    expect(motivo).toContain(String.fromCharCode(0x2014));
+    expect(motivo).not.toContain('&mdash;');
+  });
+
   it('Muestra_mensaje_ante_409_al_solicitar', async () => {
     const f = await abrir();
     poner(f, '#nombre', 'Anita');

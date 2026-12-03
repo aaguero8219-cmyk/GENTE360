@@ -74,9 +74,15 @@ public static class MisActualizacionesEndpoints
         });
     }
 
-    internal static SolicitudActualizacionDto Dto(SolicitudActualizacionDatos s) => new(s.Id, s.PersonaId, s.Estado.ToString(),
-        JsonDocument.Parse(s.CambiosJson).RootElement.Clone(), JsonDocument.Parse(s.ValoresAnterioresJson).RootElement.Clone(),
-        s.Justificacion, s.SolicitadoPor, s.FechaCreacion, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion);
+    internal static SolicitudActualizacionDto Dto(SolicitudActualizacionDatos s)
+    {
+        // El Clone() conserva el valor fuera del JsonDocument, asi que disponer el documento origen es seguro.
+        using var cambios = JsonDocument.Parse(s.CambiosJson);
+        using var anteriores = JsonDocument.Parse(s.ValoresAnterioresJson);
+        return new(s.Id, s.PersonaId, s.Estado.ToString(),
+            cambios.RootElement.Clone(), anteriores.RootElement.Clone(),
+            s.Justificacion, s.SolicitadoPor, s.FechaCreacion, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion);
+    }
 
     /// <summary>Errores de validacion como 422 (ValidationProblem por defecto responde 400).</summary>
     internal static IResult Invalido(IDictionary<string, string[]> errores) => Results.ValidationProblem(errores, statusCode: StatusCodes.Status422UnprocessableEntity);

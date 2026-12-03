@@ -167,10 +167,10 @@ public sealed class GeneradorEventos(
         "actualizacion_datos_solicitada" => (
             "Solicitud de actualizaci\u00f3n de datos",
             "Hay una solicitud de actualizaci\u00f3n de datos pendiente de revisi\u00f3n.",
-            "/portal"),
+            "/actualizaciones/bandeja"),
         "actualizacion_datos_resuelta" => rechazada
-            ? ("Actualizaci\u00f3n de datos rechazada", "Tu solicitud de actualizaci\u00f3n de datos fue rechazada.", "/mi-expediente")
-            : ("Actualizaci\u00f3n de datos aprobada", "Tu solicitud de actualizaci\u00f3n de datos fue aprobada.", "/mi-expediente"),
+            ? ("Actualizaci\u00f3n de datos rechazada", "Tu solicitud de actualizaci\u00f3n de datos fue rechazada.", "/mis-datos")
+            : ("Actualizaci\u00f3n de datos aprobada", "Tu solicitud de actualizaci\u00f3n de datos fue aprobada.", "/mis-datos"),
         _ => (
             "Notificaci\u00f3n",
             "Tienes una nueva notificaci\u00f3n.",

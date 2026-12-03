@@ -44,7 +44,7 @@
     </div>
   </div>
 } @empty {
-  <div class="card"><p class="muted" style="padding:20px">{{ cargando() ? 'Cargando&hellip;' : 'No hay solicitudes pendientes.' }}</p></div>
+  <div class="card"><p class="muted" style="padding:20px">@if (cargando()) { Cargando&hellip; } @else { No hay solicitudes pendientes. }</p></div>
 }
 
 <div class="row" style="justify-content:space-between;margin-top:12px">

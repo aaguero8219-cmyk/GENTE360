@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Gente360.Dominio.Expediente;
 
 namespace Gente360.Pruebas.Integracion;
 
@@ -18,8 +19,8 @@ public class ActualizacionApiTests(PostgresFixture pg) : IClassFixture<PostgresF
         return (d, inst, persona, d.Cliente(u, inst));
     }
 
-    private static object Cambios(object? nombre = null, object? tipo = null, object? benef = null) =>
-        new { cambios = new { nombre, tipoIdentificacion = tipo, beneficiarios = benef }, justificacion = "Correcci\u00c3\u00b3n" };
+    private static object Cambios(object? nombre = null, object? tipo = null, object? benef = null, object? numero = null) =>
+        new { cambios = new { nombre, tipoIdentificacion = tipo, numeroIdentificacion = numero, beneficiarios = benef }, justificacion = "Correcci\u00f3n" };
 
     [Fact]
     public async Task Me_crea_solicitada_y_una_segunda_pendiente_da_409()
@@ -97,6 +98,38 @@ public class ActualizacionApiTests(PostgresFixture pg) : IClassFixture<PostgresF
         Assert.Equal("Aplicado", p.GetProperty("nombre").GetString());
         Assert.Equal("Dimex", p.GetProperty("tipoIdentificacion").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await rh.PostAsync($"/actualizaciones/{id}/aprobar", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rh_aprobar_con_identificacion_duplicada_da_409_sin_tocar_la_persona()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ac-dup");
+        var mia = await VacSiembra.Persona(d, inst, "ac-dup", null, conPrograma: false);
+        // Otra persona YA ocupa la identificacion canonica (mayusculas) en la misma institucion.
+        await using (var db = d.Admin())
+        {
+            db.Personas.Add(new Persona
+            {
+                InstitucionId = inst, TipoIdentificacion = TipoIdentificacion.Cedula, NumeroIdentificacion = "DUP-OTRA",
+                Nombre = "Otra", PrimerApellido = "P", Estado = EstadoPersona.Activo,
+                FechaIngreso = new DateOnly(2020, 1, 1), FechaBaseAntiguedad = new DateOnly(2020, 1, 1),
+                FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "yo@ac-dup.test", mia), inst);
+        var numOriginal = (await c.GetFromJsonAsync<JsonElement>("/me/persona")).GetProperty("numeroIdentificacion").GetString();
+        // Se pide el MISMO numero en minusculas: la normalizacion (Trim+ToUpper) lo vuelve "DUP-OTRA" y choca con el indice UNIQUE.
+        var id = (await (await c.PostAsJsonAsync("/me/actualizaciones", Cambios(tipo: "Cedula", numero: "dup-otra"))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@ac-dup.test", null, PermRh), inst);
+        var r = await rh.PostAsync($"/actualizaciones/{id}/aprobar", null);
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        // La persona quedo intacta (identidad sin cambios).
+        Assert.Equal(numOriginal, (await c.GetFromJsonAsync<JsonElement>("/me/persona")).GetProperty("numeroIdentificacion").GetString());
+        // La solicitud sigue Solicitada (aprobable): no se resolvio.
+        var lista = (await c.GetFromJsonAsync<List<JsonElement>>("/me/actualizaciones"))!;
+        Assert.Equal("Solicitada", lista.Single(x => x.GetProperty("id").GetInt64() == id).GetProperty("estado").GetString());
     }
 
     [Fact]

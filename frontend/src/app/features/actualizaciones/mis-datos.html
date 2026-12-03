@@ -115,7 +115,7 @@
             <td class="mono">{{ s.fechaCreacion.slice(0, 10) }}</td>
             <td>{{ resumen(s) }}</td>
             <td>{{ s.estado }}</td>
-            <td>{{ s.motivoResolucion ?? '&mdash;' }}</td>
+            <td>@if (s.motivoResolucion) { {{ s.motivoResolucion }} } @else { &mdash; }</td>
           </tr>
         } @empty {
           <tr><td colspan="4" class="muted">Todav&iacute;a no ha solicitado actualizaciones.</td></tr>
