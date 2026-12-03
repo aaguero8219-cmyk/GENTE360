@@ -154,9 +154,49 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         await tx.CommitAsync(ct);
     }
 
-    // STUB (Task 6): la implementacion real es Task 8.
-    public Task ActualizarDatosAsync(long institucionId, long personaId, Gente360.Dominio.Expediente.Actualizaciones.CambiosDatos cambios,
-        long actorId, CancellationToken ct = default) => throw new NotImplementedException();
+    public async Task ActualizarDatosAsync(long institucionId, long personaId, Gente360.Dominio.Expediente.Actualizaciones.CambiosDatos cambios,
+        long actorId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var persona = await db.Personas.FirstOrDefaultAsync(p => p.InstitucionId == institucionId && p.Id == personaId, ct);
+        if (persona is null) return;
+
+        // Foto "antes" de los campos sensibles (para la bitacora).
+        var antes = Instantanea(persona);
+
+        // Aplicar SOLO los miembros no nulos: null = "no cambia". No se toca ningun campo laboral ni de contacto.
+        if (cambios.Nombre is not null) persona.Nombre = cambios.Nombre;
+        if (cambios.PrimerApellido is not null) persona.PrimerApellido = cambios.PrimerApellido;
+        if (cambios.SegundoApellido is not null) persona.SegundoApellido = cambios.SegundoApellido;
+        if (cambios.FechaNacimiento is not null) persona.FechaNacimiento = cambios.FechaNacimiento;
+        if (cambios.TipoIdentificacion is not null) persona.TipoIdentificacion = Enum.Parse<TipoIdentificacion>(cambios.TipoIdentificacion, ignoreCase: true);
+        if (cambios.NumeroIdentificacion is not null) persona.NumeroIdentificacion = cambios.NumeroIdentificacion;
+        if (cambios.ContactosEmergencia is not null) persona.ContactosEmergenciaJson = System.Text.Json.JsonSerializer.Serialize(cambios.ContactosEmergencia);
+        if (cambios.Beneficiarios is not null) persona.BeneficiariosJson = System.Text.Json.JsonSerializer.Serialize(cambios.Beneficiarios);
+
+        db.Bitacora.Add(new Bitacora
+        {
+            InstitucionId = institucionId,
+            UsuarioId = actorId,
+            Accion = "persona_datos_actualizados",
+            Entidad = "persona",
+            EntidadId = personaId.ToString(CultureInfo.InvariantCulture),
+            ValorAnterior = antes,
+            ValorNuevo = Instantanea(persona),
+            Fecha = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    // JSON de los campos sensibles vigentes (identidad + jsonb de contactos/beneficiarios).
+    private static string Instantanea(Persona p) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        nombre = p.Nombre, primerApellido = p.PrimerApellido, segundoApellido = p.SegundoApellido,
+        fechaNacimiento = p.FechaNacimiento, tipoIdentificacion = p.TipoIdentificacion.ToString(),
+        numeroIdentificacion = p.NumeroIdentificacion,
+        contactosEmergencia = p.ContactosEmergenciaJson, beneficiarios = p.BeneficiariosJson,
+    });
 
     public static string Normalizar(string numero) => numero.Trim().ToUpperInvariant();
 
