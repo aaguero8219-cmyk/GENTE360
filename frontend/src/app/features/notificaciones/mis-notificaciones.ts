@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { Notificacion, NotificacionesApi, SeveridadNotificacion } from '@core/api/notificaciones.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { NotificacionesStore } from '@core/notificaciones/notificaciones.store';
+import { ActivarPushComponent } from './activar-push';
 import { ShellService } from '@shared/layout/shell.service';
 
 const CLASE: Record<SeveridadNotificacion, string> = { Info: 'b-ok', Aviso: 'b-av', Error: 'b-er' };
@@ -11,6 +12,7 @@ const CLASE: Record<SeveridadNotificacion, string> = { Info: 'b-ok', Aviso: 'b-a
 @Component({
   selector: 'g360-mis-notificaciones',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ActivarPushComponent],
   templateUrl: './mis-notificaciones.html',
 })
 export class MisNotificacionesComponent implements OnInit {

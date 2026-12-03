@@ -1,0 +1,12 @@
+<div class="row" style="gap:10px;align-items:center">
+  <button type="button" class="btn" id="activar-push" [disabled]="bloqueado()" (click)="alternar()">
+    <span>{{ activo() ? 'Desactivar notificaciones' : 'Activar notificaciones' }}</span>
+  </button>
+  @switch (push.estado()) {
+    @case ('no-soportado') { <span class="muted" id="push-msg">Este navegador no admite notificaciones push.</span> }
+    @case ('denegado') { <span class="muted" id="push-msg">El permiso fue denegado; habil&iacute;telo en la configuraci&oacute;n del navegador.</span> }
+    @case ('sin-configurar') { <span class="muted" id="push-msg">Las notificaciones push no est&aacute;n configuradas en el servidor.</span> }
+    @case ('activo') { <span class="muted" id="push-msg">Recibir&aacute; avisos en este dispositivo.</span> }
+  }
+  @if (push.error()) { <span class="muted" role="alert" id="push-error">{{ push.error() }}</span> }
+</div>

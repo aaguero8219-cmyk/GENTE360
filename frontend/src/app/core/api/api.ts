@@ -20,8 +20,8 @@ export class ApiService {
     return firstValueFrom(this.http.put<T>(environment.apiBase + ruta, cuerpo));
   }
 
-  delete<T = void>(ruta: string): Promise<T> {
-    return firstValueFrom(this.http.delete<T>(environment.apiBase + ruta));
+  delete<T = void>(ruta: string, cuerpo?: unknown): Promise<T> {
+    return firstValueFrom(this.http.delete<T>(environment.apiBase + ruta, cuerpo === undefined ? undefined : { body: cuerpo }));
   }
 
   /** Descarga un archivo (blob) autenticado: el token lo pone el authInterceptor. */

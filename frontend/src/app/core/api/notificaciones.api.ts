@@ -21,3 +21,19 @@ export class NotificacionesApi {
   marcarLeida(id: number): Promise<void> { return this.api.post(`/me/notificaciones/${id}/leida`, {}); }
   leerTodas(): Promise<{ marcadas: number }> { return this.api.post('/me/notificaciones/leer-todas', {}); }
 }
+
+export interface SuscripcionPush { endpoint: string; claveP256dh: string; claveAuth: string; agente?: string }
+
+/** Web Push del usuario autenticado: clave VAPID publica y alta/baja de la suscripcion del navegador. */
+@Injectable({ providedIn: 'root' })
+export class PushApi {
+  private readonly api = inject(ApiService);
+
+  /** Devuelve la clave publica VAPID, o null si el servidor no la tiene configurada (204). */
+  async clavePublica(): Promise<string | null> {
+    const r = await this.api.get<{ clavePublica?: string } | null>('/me/push/clave-publica');
+    return r?.clavePublica || null;
+  }
+  suscribir(s: SuscripcionPush): Promise<void> { return this.api.post('/me/push/suscripcion', s); }
+  desuscribir(endpoint: string): Promise<void> { return this.api.delete('/me/push/suscripcion', { endpoint }); }
+}
