@@ -58,6 +58,8 @@ describe('ConstanciasPersona', () => {
     await tick(f);
     f.detectChanges();
     expect(el.textContent).toContain('CON-0002');
+    expect(el.textContent).toContain('ZZZZ-9999');
+    expect(el.textContent).toContain('C\u00f3digo de verificaci\u00f3n: ZZZZ-9999');
   });
 
   it('anula con motivo', async () => {

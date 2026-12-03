@@ -42,7 +42,7 @@ export class ConstanciasPersonaComponent implements OnInit {
     this.enviando.set(true);
     try {
       const c = await this.api.emitir(this.personaId(), this.tipo());
-      this.exito.set(`Constancia ${c.numero} emitida. C00f3digo de verificaci00f3n: ${c.codigo}.`);
+      this.exito.set(`Constancia ${c.numero} emitida. C\u00f3digo de verificaci\u00f3n: ${c.codigo}.`);
       await this.cargar();
     } catch (e) {
       this.error.set(mensajeAccion(e, 'emitir la constancia'));
