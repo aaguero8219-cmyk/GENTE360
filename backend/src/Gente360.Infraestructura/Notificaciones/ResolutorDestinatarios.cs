@@ -1,0 +1,120 @@
+using Gente360.Dominio.Notificaciones;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gente360.Infraestructura.Notificaciones;
+
+/// <summary>
+/// Resuelve una <see cref="ReglaDestino"/> a los usuario ids que deben recibir la notificacion.
+/// REGLA persona-&gt;usuarios (0..n): <c>usuario.PersonaId == persona</c> en la institucion. Una persona sin
+/// cuenta no aporta destinatarios (se omite, sin excepcion); con varias cuentas activas, aporta todas.
+/// Doble barrera: cada consulta filtra por <c>InstitucionId == inst</c> ademas de la RLS.
+/// NUNCA usa el actor de la bitacora: el sujeto/solicitante sale de la entidad referida.
+/// </summary>
+public sealed class ResolutorDestinatarios(Gente360DbContext db)
+{
+    public async Task<IReadOnlyList<long>> ResolverAsync(
+        long inst, ReglaDestino regla, string entidadTipo, string entidadId, CancellationToken ct = default)
+    {
+        switch (regla)
+        {
+            // Solicitante y PersonaDeLaEntidad coinciden para estas entidades: ambas son la persona sujeto
+            // (la entidad.PersonaId), nunca el actor que resolvio. La union en el generador deduplica.
+            case ReglaDestino.Solicitante:
+            case ReglaDestino.PersonaDeLaEntidad:
+            {
+                var (personaId, _) = await SujetoAsync(inst, entidadTipo, entidadId, ct);
+                return personaId is long p ? await UsuariosDePersonaAsync(inst, p, ct) : [];
+            }
+
+            case ReglaDestino.JefaturaUnidad:
+            {
+                var (personaId, unidadEntidad) = await SujetoAsync(inst, entidadTipo, entidadId, ct);
+                var unidadId = unidadEntidad ?? (personaId is long p ? await UnidadDePersonaAsync(inst, p, ct) : null);
+                if (unidadId is not long u) return [];
+                var jefe = await db.Unidades
+                    .Where(x => x.Id == u && x.InstitucionId == inst)
+                    .Select(x => x.JefaturaPersonaId)
+                    .FirstOrDefaultAsync(ct);
+                return jefe is long jp ? await UsuariosDePersonaAsync(inst, jp, ct) : [];
+            }
+
+            case ReglaDestino.RolConPermiso r:
+                return await UsuariosConPermisoAsync(inst, r.Recurso, r.Accion, ct);
+
+            // v1: los tipos de EVENTO de esta tarea no usan AprobadorActual (es para pendientes/digest, Tarea 5).
+            // Sin una resolucion limpia de la cadena de aprobacion aqui, se resuelve a vacio: NO se inventa consulta.
+            case ReglaDestino.AprobadorActual:
+                return [];
+
+            default:
+                return [];
+        }
+    }
+
+    /// <summary>Persona sujeto (y, cuando aplica, la unidad destino de la propia entidad) de (tipo, id).</summary>
+    private async Task<(long? PersonaId, long? UnidadId)> SujetoAsync(long inst, string entidadTipo, string entidadId, CancellationToken ct)
+    {
+        if (!long.TryParse(entidadId, out var id)) return (null, null);
+        switch (entidadTipo)
+        {
+            case "solicitudvacaciones":
+                return (await db.SolicitudesVacaciones.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            case "solicitudpermiso":
+                return (await db.SolicitudesPermiso.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            case "solicitudaccionpersonal":
+            {
+                var row = await db.SolicitudesAccionPersonal.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => new { x.PersonaId, x.UnidadId }).FirstOrDefaultAsync(ct);
+                return row is null ? (null, null) : (row.PersonaId, row.UnidadId);
+            }
+            case "nombramiento":
+            {
+                var row = await db.Nombramientos.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => new { x.PersonaId, x.UnidadId }).FirstOrDefaultAsync(ct);
+                return row is null ? (null, null) : (row.PersonaId, row.UnidadId);
+            }
+            case "incapacidad":
+                return (await db.Incapacidades.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            // Atestados: la bitacora registra la entidad como el nombre del subtipo en minusculas.
+            case "certificacion":
+                return (await db.Certificaciones.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            case "capacitacion":
+                return (await db.Capacitaciones.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            case "gradoacademico":
+                return (await db.GradosAcademicos.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            case "experiencialaboral":
+                return (await db.ExperienciasLaborales.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            case "idioma":
+                return (await db.Idiomas.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            default:
+                return (null, null);
+        }
+    }
+
+    private async Task<IReadOnlyList<long>> UsuariosDePersonaAsync(long inst, long personaId, CancellationToken ct) =>
+        await db.Usuarios.Where(u => u.PersonaId == personaId && u.InstitucionId == inst)
+            .Select(u => u.Id).ToListAsync(ct);
+
+    private async Task<long?> UnidadDePersonaAsync(long inst, long personaId, CancellationToken ct) =>
+        await db.Personas.Where(p => p.Id == personaId && p.InstitucionId == inst)
+            .Select(p => p.UnidadId).FirstOrDefaultAsync(ct);
+
+    /// <summary>
+    /// Usuarios de la institucion cuyo rol ACTIVO tiene el permiso (recurso, accion). Espeja la resolucion de
+    /// permisos de la app (usuario_rol -&gt; rol activo -&gt; rol_permiso -&gt; permiso). Sin bypass de admin.
+    /// </summary>
+    private async Task<IReadOnlyList<long>> UsuariosConPermisoAsync(long inst, string recurso, string accion, CancellationToken ct) =>
+        await db.Usuarios.Where(u => u.InstitucionId == inst
+                && u.Roles.Any(ur => ur.Rol.Activo
+                    && ur.Rol.Permisos.Any(rp => rp.Permiso.Recurso == recurso && rp.Permiso.Accion == accion)))
+            .Select(u => u.Id).ToListAsync(ct);
+}

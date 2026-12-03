@@ -1,0 +1,268 @@
+using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Notificaciones;
+using Gente360.Dominio.Seguridad;
+using Gente360.Dominio.Vacaciones;
+using Gente360.Infraestructura.Notificaciones;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+using UnidadEntidad = Gente360.Dominio.Catalogos.Unidad;
+
+namespace Gente360.Pruebas.Integracion;
+
+/// <summary>
+/// Generador de eventos desde la bitacora: mapea un conjunto curado de acciones a notificaciones idempotentes,
+/// resolviendo el DESTINATARIO (solicitante, persona de la entidad, jefatura) y NUNCA el actor (aprobador).
+/// Ejercido con el rol de la app (RLS real) + reloj falso.
+/// </summary>
+public class GeneradorEventosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
+{
+    private static readonly DateTimeOffset Ahora = new(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
+
+    private Gente360DbContext App(long inst) => pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+
+    private static GeneradorEventos Generador(Gente360DbContext db) =>
+        new(db, new NotificacionRepositorio(db), new EntregaRepositorio(db),
+            new CursorNotificacionRepositorio(db), new ResolutorDestinatarios(db));
+
+    private async Task<int> Generar(long inst)
+    {
+        await using var db = App(inst);
+        return await Generador(db).GenerarEventosAsync(inst, Ahora);
+    }
+
+    private static async Task<IReadOnlyList<Notificacion>> Notificaciones(DatosTenant d, long inst)
+    {
+        await using var db = d.Admin();
+        return await db.Notificaciones.AsNoTracking().Where(x => x.InstitucionId == inst).ToListAsync();
+    }
+
+    // --- Siembra de apoyo (contexto admin, sin RLS) ---
+
+    private static async Task<long> Persona(DatosTenant d, long inst, long? unidadId = null)
+    {
+        await using var db = d.Admin();
+        var p = new Persona
+        {
+            InstitucionId = inst,
+            TipoIdentificacion = TipoIdentificacion.Cedula,
+            NumeroIdentificacion = "ID-" + Guid.NewGuid().ToString("N")[..10],
+            Nombre = "Nombre",
+            PrimerApellido = "Apellido",
+            Estado = EstadoPersona.Activo,
+            FechaIngreso = new DateOnly(2020, 1, 1),
+            FechaBaseAntiguedad = new DateOnly(2020, 1, 1),
+            FechaCreacion = DateTimeOffset.UtcNow,
+            UnidadId = unidadId,
+        };
+        db.Personas.Add(p);
+        await db.SaveChangesAsync();
+        return p.Id;
+    }
+
+    private static async Task<long> CrearUnidad(DatosTenant d, long inst, long jefaturaPersonaId)
+    {
+        await using var db = d.Admin();
+        var u = new UnidadEntidad
+        {
+            InstitucionId = inst, Codigo = "U-" + Guid.NewGuid().ToString("N")[..8], Nombre = "Unidad",
+            JefaturaPersonaId = jefaturaPersonaId, Activo = true,
+        };
+        db.Unidades.Add(u);
+        await db.SaveChangesAsync();
+        return u.Id;
+    }
+
+    private static async Task<long> SolicitudVacaciones(DatosTenant d, long inst, long personaId, long solicitadoPor)
+    {
+        await using var db = d.Admin();
+        var s = new SolicitudVacaciones
+        {
+            InstitucionId = inst, PersonaId = personaId, FechaDesde = new DateOnly(2026, 1, 5),
+            FechaHasta = new DateOnly(2026, 1, 9), DiasHabiles = 5, Estado = EstadoSolicitud.Aprobada,
+            SolicitadoPor = solicitadoPor, FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.SolicitudesVacaciones.Add(s);
+        await db.SaveChangesAsync();
+        return s.Id;
+    }
+
+    private static async Task<long> SolicitudAccion(DatosTenant d, long inst, long personaId, long? unidadId, long solicitadoPor)
+    {
+        await using var db = d.Admin();
+        var ta = new TipoAprobacion { InstitucionId = inst, Nombre = "TA", Activo = true };
+        db.TiposAprobacion.Add(ta);
+        await db.SaveChangesAsync();
+        var tap = new TipoAccionPersonal
+        {
+            InstitucionId = inst, Nombre = "Traslado", Codigo = "C-" + Guid.NewGuid().ToString("N")[..8],
+            Clase = ClaseMovimiento.Traslado, TipoAprobacionId = ta.Id, Activo = true,
+        };
+        db.TiposAccionPersonal.Add(tap);
+        await db.SaveChangesAsync();
+        var s = new SolicitudAccionPersonal
+        {
+            InstitucionId = inst, PersonaId = personaId, TipoAccionPersonalId = tap.Id, Puesto = "P",
+            Clase = "Clase", Jornada = "Tiempo completo", Condicion = Condicion.Propiedad,
+            FechaEfectiva = new DateOnly(2026, 2, 1), UnidadId = unidadId, Estado = EstadoSolicitudAccion.Aprobada,
+            NivelActual = 1, SolicitadoPor = solicitadoPor, FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.SolicitudesAccionPersonal.Add(s);
+        await db.SaveChangesAsync();
+        return s.Id;
+    }
+
+    private static async Task<long> FilaBitacora(DatosTenant d, long inst, long? actorUsuarioId, string accion, string entidad, long entidadId)
+    {
+        await using var db = d.Admin();
+        var b = new Bitacora
+        {
+            InstitucionId = inst, UsuarioId = actorUsuarioId, Accion = accion, Entidad = entidad,
+            EntidadId = entidadId.ToString(), Fecha = Ahora,
+        };
+        db.Bitacora.Add(b);
+        await db.SaveChangesAsync();
+        return b.Id;
+    }
+
+    [Fact]
+    public async Task Vacaciones_aprobada_notifica_al_SOLICITANTE_no_al_aprobador()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-sol");
+        var solicitante = await Persona(d, inst);
+        var aprobadorP = await Persona(d, inst);
+        var uSolicitante = await d.UsuarioPoblacion(inst, "sol@ge-sol.test", solicitante);
+        var uAprobador = await d.UsuarioPoblacion(inst, "jefe@ge-sol.test", aprobadorP);
+        var sol = await SolicitudVacaciones(d, inst, solicitante, uSolicitante);
+        await FilaBitacora(d, inst, uAprobador, "vacaciones_solicitud_aprobada", "solicitudvacaciones", sol);
+
+        var creadas = await Generar(inst);
+
+        Assert.Equal(1, creadas);
+        var notis = await Notificaciones(d, inst);
+        var n = Assert.Single(notis);
+        Assert.Equal(uSolicitante, n.UsuarioId);
+        Assert.NotEqual(uAprobador, n.UsuarioId);
+        Assert.Equal("solicitud_vacaciones_resuelta", n.Tipo);
+        Assert.Equal(SeveridadNotificacion.Info, n.Severidad);
+        Assert.Equal("solicitudvacaciones", n.EntidadTipo);
+        Assert.Equal(sol.ToString(), n.EntidadId);
+    }
+
+    [Fact]
+    public async Task Segunda_corrida_no_duplica_nada()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-idem");
+        var persona = await Persona(d, inst);
+        var u = await d.UsuarioPoblacion(inst, "u@ge-idem.test", persona);
+        var sol = await SolicitudVacaciones(d, inst, persona, u);
+        await FilaBitacora(d, inst, u, "vacaciones_solicitud_aprobada", "solicitudvacaciones", sol);
+
+        Assert.Equal(1, await Generar(inst));
+        Assert.Equal(0, await Generar(inst));
+        Assert.Single(await Notificaciones(d, inst));
+    }
+
+    [Fact]
+    public async Task Accion_fuera_del_catalogo_no_genera_nada()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-fuera");
+        await FilaBitacora(d, inst, null, "login", "sesion", 1);
+
+        Assert.Equal(0, await Generar(inst));
+        Assert.Empty(await Notificaciones(d, inst));
+    }
+
+    [Fact]
+    public async Task Accion_personal_aplicada_genera_resuelta_y_nombramiento_nuevo()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-ap");
+        var jefe = await Persona(d, inst);
+        var unidad = await CrearUnidad(d, inst, jefe);
+        var afectada = await Persona(d, inst, unidad);
+        var uAfectada = await d.UsuarioPoblacion(inst, "afectada@ge-ap.test", afectada);
+        var uJefe = await d.UsuarioPoblacion(inst, "jefe@ge-ap.test", jefe);
+        var uActor = await d.UsuarioPoblacion(inst, "actor@ge-ap.test", await Persona(d, inst));
+        var sol = await SolicitudAccion(d, inst, afectada, unidad, uActor);
+        await FilaBitacora(d, inst, uActor, "accion_personal_aplicada", "solicitudaccionpersonal", sol);
+
+        var creadas = await Generar(inst);
+
+        var notis = await Notificaciones(d, inst);
+        // afectada: accion_personal_resuelta (Sol+Persona dedup) + nombramiento_nuevo (Persona). jefe: nombramiento_nuevo.
+        Assert.Equal(3, creadas);
+        Assert.Contains(notis, n => n.UsuarioId == uAfectada && n.Tipo == "accion_personal_resuelta");
+        Assert.Contains(notis, n => n.UsuarioId == uAfectada && n.Tipo == "nombramiento_nuevo");
+        Assert.Contains(notis, n => n.UsuarioId == uJefe && n.Tipo == "nombramiento_nuevo");
+        Assert.DoesNotContain(notis, n => n.UsuarioId == uActor);
+    }
+
+    [Fact]
+    public async Task Persona_sin_usuario_ligado_no_aporta_destinatarios_ni_lanza()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-sinusr");
+        var persona = await Persona(d, inst); // sin usuario ligado
+        var sol = await SolicitudVacaciones(d, inst, persona, 0);
+        await FilaBitacora(d, inst, null, "vacaciones_solicitud_aprobada", "solicitudvacaciones", sol);
+
+        Assert.Equal(0, await Generar(inst));
+        Assert.Empty(await Notificaciones(d, inst));
+    }
+
+    [Fact]
+    public async Task Persona_con_dos_usuarios_genera_dos_notificaciones()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-dos");
+        var persona = await Persona(d, inst);
+        var u1 = await d.UsuarioPoblacion(inst, "u1@ge-dos.test", persona);
+        var u2 = await d.UsuarioPoblacion(inst, "u2@ge-dos.test", persona);
+        var sol = await SolicitudVacaciones(d, inst, persona, u1);
+        await FilaBitacora(d, inst, u1, "vacaciones_solicitud_aprobada", "solicitudvacaciones", sol);
+
+        Assert.Equal(2, await Generar(inst));
+        var notis = await Notificaciones(d, inst);
+        Assert.Equal(2, notis.Count);
+        Assert.Contains(notis, n => n.UsuarioId == u1);
+        Assert.Contains(notis, n => n.UsuarioId == u2);
+    }
+
+    [Fact]
+    public async Task Evento_de_rechazo_eleva_la_severidad_a_Aviso()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-rech");
+        var persona = await Persona(d, inst);
+        var u = await d.UsuarioPoblacion(inst, "u@ge-rech.test", persona);
+        var sol = await SolicitudVacaciones(d, inst, persona, u);
+        await FilaBitacora(d, inst, u, "vacaciones_solicitud_rechazada", "solicitudvacaciones", sol);
+
+        Assert.Equal(1, await Generar(inst));
+        var n = Assert.Single(await Notificaciones(d, inst));
+        Assert.Equal(SeveridadNotificacion.Aviso, n.Severidad);
+        Assert.Equal("solicitud_vacaciones_resuelta", n.Tipo);
+    }
+
+    [Fact]
+    public async Task No_cruza_instituciones()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("ge-aisla-a");
+        var b = await d.Institucion("ge-aisla-b");
+        var persona = await Persona(d, a);
+        var u = await d.UsuarioPoblacion(a, "u@ge-aisla-a.test", persona);
+        var sol = await SolicitudVacaciones(d, a, persona, u);
+        await FilaBitacora(d, a, u, "vacaciones_solicitud_aprobada", "solicitudvacaciones", sol);
+
+        Assert.Equal(0, await Generar(b)); // B no ve la bitacora de A
+        Assert.Empty(await Notificaciones(d, b));
+        Assert.Equal(1, await Generar(a)); // A si
+        Assert.Single(await Notificaciones(d, a));
+    }
+}

@@ -1,0 +1,147 @@
+using Gente360.Dominio.Notificaciones;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gente360.Infraestructura.Notificaciones;
+
+/// <summary>
+/// Genera notificaciones a partir de la bitacora (seccion 5.1 del diseno): escanea, por institucion, las filas
+/// nuevas desde un cursor y mapea un conjunto CURADO de acciones a tipos del catalogo. Idempotente por
+/// <c>clave_dedup</c> (evt:&lt;bitacoraId&gt;:&lt;tipo&gt;:&lt;usuario&gt;) + cursor. NUNCA notifica al actor de la
+/// bitacora: el destinatario sale de la entidad referida (ver <see cref="ResolutorDestinatarios"/>).
+/// </summary>
+public sealed class GeneradorEventos(
+    Gente360DbContext db,
+    INotificacionRepositorio notificaciones,
+    IEntregaRepositorio entregas,
+    ICursorNotificacionRepositorio cursores,
+    ResolutorDestinatarios resolutor) : IGeneradorNotificaciones
+{
+    /// <summary>Tope de filas por corrida: acota el lote para no barrer toda la bitacora de una vez.</summary>
+    private const int TamanoLote = 500;
+
+    /// <summary>
+    /// Vocabulario REAL de acciones de los nucleos transaccionales -&gt; tipos del catalogo. Toda accion fuera de
+    /// este conjunto se ignora. <c>accion_personal_aplicada</c> mapea a DOS tipos (resuelta + nombramiento_nuevo).
+    /// </summary>
+    private static readonly Dictionary<string, string[]> MapaAccionTipos = new(StringComparer.Ordinal)
+    {
+        ["vacaciones_solicitud_aprobada"] = ["solicitud_vacaciones_resuelta"],
+        ["vacaciones_solicitud_rechazada"] = ["solicitud_vacaciones_resuelta"],
+        ["permiso_solicitud_aprobada"] = ["solicitud_permiso_resuelta"],
+        ["permiso_solicitud_rechazada"] = ["solicitud_permiso_resuelta"],
+        ["accion_personal_aplicada"] = ["accion_personal_resuelta", "nombramiento_nuevo"],
+        ["accion_personal_rechazada"] = ["accion_personal_resuelta"],
+        ["nombramiento_alta"] = ["nombramiento_nuevo"],
+        ["incapacidad_alta"] = ["incapacidad_registrada"],
+        ["atestado_alta"] = ["atestado_resuelto"],
+    };
+
+    public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
+    {
+        var cursor = await cursores.ObtenerOCrearAsync(inst, ct);
+
+        var filas = await db.Bitacora.AsNoTracking()
+            .Where(b => b.InstitucionId == inst && b.Id > cursor.UltimaBitacoraId)
+            .OrderBy(b => b.Id)
+            .Take(TamanoLote)
+            .ToListAsync(ct);
+        if (filas.Count == 0) return 0;
+
+        var creadas = 0;
+        var maxId = cursor.UltimaBitacoraId;
+
+        foreach (var fila in filas)
+        {
+            maxId = Math.Max(maxId, fila.Id);
+            if (fila.EntidadId is null) continue;
+            if (!MapaAccionTipos.TryGetValue(fila.Accion, out var tipos)) continue;
+
+            var rechazada = fila.Accion.EndsWith("_rechazada", StringComparison.Ordinal);
+
+            foreach (var tipo in tipos)
+            {
+                var espec = CatalogoTiposNotificacion.Para(tipo);
+                if (espec is null) continue;
+
+                // Union de destinatarios sobre TODAS las reglas del tipo; dedup por usuario.
+                var destinatarios = new HashSet<long>();
+                foreach (var regla in espec.Destinos)
+                    foreach (var uid in await resolutor.ResolverAsync(inst, regla, fila.Entidad, fila.EntidadId, ct))
+                        destinatarios.Add(uid);
+                if (destinatarios.Count == 0) continue;
+
+                // El catalogo fija Info para los *_resuelta; un rechazo eleva la severidad a Aviso.
+                var severidad = rechazada ? SeveridadNotificacion.Aviso : espec.Severidad;
+                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada);
+
+                foreach (var uid in destinatarios)
+                {
+                    var n = new Notificacion
+                    {
+                        InstitucionId = inst,
+                        UsuarioId = uid,
+                        Tipo = tipo,
+                        Severidad = severidad,
+                        Titulo = titulo,
+                        Cuerpo = cuerpo,
+                        Ruta = ruta,
+                        EntidadTipo = fila.Entidad,
+                        EntidadId = fila.EntidadId,
+                        ClaveDedup = $"evt:{fila.Id}:{tipo}:{uid}",
+                        Leida = false,
+                        FechaCreacion = ahora,
+                    };
+
+                    // Idempotencia: solo se encola la entrega cuando la notificacion se CREO (CrearSiAusente==true).
+                    // EncolarAsync NO es idempotente; re-encolar en cada tick duplicaria correos/push.
+                    if (await notificaciones.CrearSiAusenteAsync(inst, n, ct))
+                    {
+                        creadas++;
+                        if (espec.Canales.Count > 0)
+                            await entregas.EncolarAsync(inst, n.Id, espec.Canales, ct);
+                    }
+                }
+            }
+        }
+
+        cursor.UltimaBitacoraId = maxId;
+        await cursores.GuardarCursorAsync(inst, cursor, ct);
+        return creadas;
+    }
+
+    /// <summary>
+    /// Titulo/cuerpo/ruta (deep link) por tipo. Encoding: sin tildes literales en strings .cs (se usan \u00XX).
+    /// </summary>
+    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada) => tipo switch
+    {
+        "solicitud_vacaciones_resuelta" => (
+            rechazada ? "Solicitud de vacaciones rechazada" : "Solicitud de vacaciones aprobada",
+            rechazada ? "Tu solicitud de vacaciones fue rechazada." : "Tu solicitud de vacaciones fue aprobada.",
+            "/mis-vacaciones"),
+        "solicitud_permiso_resuelta" => (
+            rechazada ? "Solicitud de permiso rechazada" : "Solicitud de permiso aprobada",
+            rechazada ? "Tu solicitud de permiso fue rechazada." : "Tu solicitud de permiso fue aprobada.",
+            "/mis-permisos"),
+        "accion_personal_resuelta" => (
+            rechazada ? "Acci\u00f3n de personal rechazada" : "Acci\u00f3n de personal aplicada",
+            rechazada ? "Tu acci\u00f3n de personal fue rechazada." : "Tu acci\u00f3n de personal fue aplicada.",
+            "/acciones-personal/seguimiento"),
+        "nombramiento_nuevo" => (
+            "Nuevo nombramiento",
+            "Se registr\u00f3 un nuevo nombramiento en tu expediente.",
+            "/mi-expediente"),
+        "atestado_resuelto" => (
+            "Atestado actualizado",
+            "El estado de un atestado de tu expediente cambi\u00f3.",
+            "/mi-expediente"),
+        "incapacidad_registrada" => (
+            "Incapacidad registrada",
+            "Se registr\u00f3 una incapacidad en tu unidad.",
+            "/mi-equipo"),
+        _ => (
+            "Notificaci\u00f3n",
+            "Tienes una nueva notificaci\u00f3n.",
+            "/portal"),
+    };
+}
