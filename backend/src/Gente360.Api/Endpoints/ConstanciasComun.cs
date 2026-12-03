@@ -25,7 +25,7 @@ internal static class ConstanciasComun
         {
             MotivoFalloEmision.SinNombramientoVigente => "La persona no tiene un nombramiento vigente.",
             MotivoFalloEmision.SinSalario => "No se puede emitir la constancia salarial: la plaza del nombramiento no tiene salario base.",
-            MotivoFalloEmision.PersonaInactiva => "La persona no est00e1 activa; no se puede emitir la constancia.",
+            MotivoFalloEmision.PersonaInactiva => "La persona no está activa; no se puede emitir la constancia.",
             _ => "No se pudo emitir la constancia.",
         };
         return Results.Conflict(new { error = mensaje, motivo = r.Fallo?.ToString() });
