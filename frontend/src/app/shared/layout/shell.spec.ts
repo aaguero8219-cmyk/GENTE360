@@ -1,7 +1,10 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { SesionStore } from '@core/auth/sesion.store';
+import { NotificacionesApi } from '@core/api/notificaciones.api';
 import { ShellComponent } from './shell';
+
+const notifVacia = { provide: NotificacionesApi, useValue: { conteo: async () => ({ noLeidas: 0 }), listar: async () => ({ items: [], total: 0, pagina: 1, tamano: 6 }), marcarLeida: async () => {}, leerTodas: async () => ({ marcadas: 0 }) } };
 
 function jwt(payload: object): string {
   const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '');
@@ -24,7 +27,7 @@ describe('ShellComponent', () => {
     document.body.className = '';
     await TestBed.configureTestingModule({
       imports: [ShellComponent],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), notifVacia],
     }).compileComponents();
     fixture = TestBed.createComponent(ShellComponent);
     el = fixture.nativeElement;
@@ -76,7 +79,7 @@ describe('ShellComponent', () => {
 describe('ShellComponent menu', () => {
   it('Menu_marca_modulos_fuera_de_alcance_como_proximamente', async () => {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([])] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
@@ -95,7 +98,7 @@ describe('ShellComponent menu', () => {
 describe('ShellComponent menu por rol', () => {
   async function render(token: string | null) {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([])] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
     if (token) TestBed.inject(SesionStore).entrar(token);
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
@@ -135,5 +138,58 @@ describe('ShellComponent menu por rol', () => {
     const t = await render(jwt({ sub: 'u', role: 'admin_plataforma' }));
     expect(tiene(t, 'Instituciones')).toBe(true);
     expect(tiene(t, 'Cat\u00e1logos')).toBe(false);
+  });
+});
+
+describe('ShellComponent campana', () => {
+  const marcadas: number[] = [];
+  const apiMock = {
+    conteo: async () => ({ noLeidas: 3 }),
+    listar: async () => ({ items: [
+      { id: 7, tipo: 't', severidad: 'Aviso', titulo: 'Vacaciones aprobadas', cuerpo: '', ruta: '/mis-vacaciones', leida: false, fechaCreacion: '2026-12-01T10:00:00Z' },
+    ], total: 1, pagina: 1, tamano: 6 }),
+    marcarLeida: async (id: number) => { marcadas.push(id); },
+    leerTodas: async () => ({ marcadas: 0 }),
+  };
+
+  async function abrir() {
+    localStorage.clear();
+    marcadas.length = 0;
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), { provide: NotificacionesApi, useValue: apiMock }] }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh' }));
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('pinta_el_conteo_y_el_dropdown_marca_leida_y_navega', async () => {
+    const fixture = await abrir();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('#campana-n')?.textContent?.trim()).toBe('3');
+    expect(el.querySelector('.top-ico .pt')).not.toBeNull();
+    const nav = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    (el.querySelector('#campana') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r));
+    fixture.detectChanges();
+    expect(el.querySelector('#ver-todas')).not.toBeNull();
+    const item = el.querySelector('.notif-it') as HTMLButtonElement;
+    expect(item.textContent).toContain('Vacaciones aprobadas');
+    item.click();
+    await fixture.whenStable();
+    await new Promise((r) => setTimeout(r));
+    expect(marcadas).toEqual([7]);
+    expect(nav).toHaveBeenCalledWith('/mis-vacaciones');
+  });
+
+  it('sin_no_leidas_no_pinta_el_punto', async () => {
+    localStorage.clear();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    expect((fixture.nativeElement as HTMLElement).querySelector('.top-ico .pt')).toBeNull();
   });
 });

@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TemaService, Marca, Modo, Radio, Densidad } from '@core/tema/tema.service';
 import { Autorizacion } from '@core/auth/autorizacion';
+import { Notificacion, SeveridadNotificacion } from '@core/api/notificaciones.api';
+import { NotificacionesStore } from '@core/notificaciones/notificaciones.store';
 import { IconoComponent } from './icono';
 import { ShellService } from './shell.service';
 
@@ -22,6 +24,10 @@ export class ShellComponent {
   protected readonly panelAbierto = signal(false);
   protected readonly menuAbierto = signal(false);
   private readonly auth = inject(Autorizacion);
+  private readonly router = inject(Router);
+  /** Inyectarlo arranca el poll de notificaciones (solo mientras hay sesion). */
+  protected readonly notif = inject(NotificacionesStore);
+  protected readonly notifAbierto = signal(false);
 
   protected readonly marcas: { v: Marca; fondo: string; titulo: string }[] = [
     { v: '', fondo: 'linear-gradient(135deg,#1e4fd8,#6d4bd8)', titulo: 'InnovaSoft' },
@@ -55,6 +61,7 @@ export class ShellComponent {
       { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
       { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
       { t: 'Mis incapacidades', i: 'vac', ruta: '/mis-incapacidades' },
+      { t: 'Mis notificaciones', i: 'campana', ruta: '/mis-notificaciones' },
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
     { g: 'Administraci\u00f3n', items: [
@@ -110,6 +117,23 @@ export class ShellComponent {
     document.body.classList.remove('menu-open');
     this.menuAbierto.set(false);
     this.panelAbierto.set(false);
+    this.notifAbierto.set(false);
+  }
+
+  protected alternarNotif(): void {
+    const abrir = !this.notifAbierto();
+    this.notifAbierto.set(abrir);
+    if (abrir) void this.notif.refrescar();
+  }
+
+  protected claseSev(s: SeveridadNotificacion): string {
+    return s === 'Error' ? 'b-er' : s === 'Aviso' ? 'b-av' : 'b-ok';
+  }
+
+  protected async abrirNotif(n: Notificacion): Promise<void> {
+    this.notifAbierto.set(false);
+    try { if (!n.leida) await this.notif.marcarLeida(n.id); } catch { /* igual se navega */ }
+    if (n.ruta) await this.router.navigateByUrl(n.ruta);
   }
 
   protected setMarca(v: Marca) { this.tema.setMarca(v); }

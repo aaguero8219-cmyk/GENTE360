@@ -46,7 +46,28 @@
       }
     </div>
     <div class="top-busca hide-sm"><g360-icono nombre="busca" /><input placeholder="Buscar persona, documento, folio…" aria-label="Buscar"></div>
-    <button type="button" class="top-ico" title="Notificaciones" aria-label="Notificaciones"><g360-icono nombre="campana" /><span class="pt"></span></button>
+    <div class="notif">
+      <button type="button" class="top-ico" id="campana" title="Notificaciones" aria-label="Notificaciones" aria-haspopup="true"
+              [attr.aria-expanded]="notifAbierto()" (click)="alternarNotif()">
+        <g360-icono nombre="campana" />
+        @if (notif.noLeidas() > 0) { <span class="pt"></span><span class="notif-n" id="campana-n">{{ notif.noLeidas() > 99 ? "99+" : notif.noLeidas() }}</span> }
+      </button>
+      @if (notifAbierto()) {
+        <div class="notif-ov" (click)="notifAbierto.set(false)"></div>
+        <div class="notif-dd" id="notif-dd" role="menu">
+          <div class="notif-h"><b>Notificaciones</b></div>
+          @for (n of notif.recientes(); track n.id) {
+            <button type="button" class="notif-it" role="menuitem" [class.nl]="!n.leida" (click)="abrirNotif(n)">
+              <span class="badge" [class]="'badge ' + claseSev(n.severidad)">{{ n.severidad }}</span>
+              <span class="notif-t">{{ n.titulo }}</span>
+            </button>
+          } @empty {
+            <div class="notif-vacio muted">No tiene notificaciones.</div>
+          }
+          <a class="notif-todas" id="ver-todas" routerLink="/mis-notificaciones" (click)="notifAbierto.set(false)">Ver todas</a>
+        </div>
+      }
+    </div>
     <div class="top-user">
       <span class="ava">{{ iniciales() }}</span>
       <span class="nm hide-sm"><b>{{ ctx.usuario() }}</b><span>{{ ctx.rol() }}</span></span>

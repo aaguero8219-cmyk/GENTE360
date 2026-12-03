@@ -138,6 +138,16 @@ body.menu-mini .org-info,body.menu-mini .org-sel .chev{display:none}
   display:grid;place-items:center;cursor:pointer;color:var(--color-texto-suave);flex:none;position:relative}
 .top-ico:hover{background:var(--color-superficie-2)}
 .top-ico .pt{position:absolute;top:8px;right:9px;width:7px;height:7px;background:var(--error);border-radius:99px;border:1.5px solid #fff}
+.notif{position:relative;flex:none}
+.top-ico .notif-n{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--error);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center}
+.notif-ov{position:fixed;inset:0;z-index:40}
+.notif-dd{position:absolute;right:0;top:46px;width:340px;max-width:92vw;z-index:41;background:var(--color-superficie);border:1px solid var(--color-borde-fuerte);border-radius:var(--r-md);box-shadow:0 12px 32px rgba(11,31,75,.18);overflow:hidden}
+.notif-h{padding:12px 14px;border-bottom:1px solid var(--color-borde);font-size:13px}
+.notif-it{display:flex;align-items:center;gap:8px;width:100%;padding:10px 14px;border:0;border-bottom:1px solid var(--color-borde);background:transparent;cursor:pointer;text-align:left;font:inherit;font-size:13px;color:var(--color-texto)}
+.notif-it:hover{background:var(--color-superficie-2)}
+.notif-it.nl .notif-t{font-weight:700}
+.notif-vacio{padding:16px 14px;font-size:13px}
+.notif-todas{display:block;padding:11px 14px;text-align:center;font-size:13px;font-weight:600;color:var(--color-accion)}
 .top-user{display:flex;align-items:center;gap:10px;cursor:pointer;padding-left:6px}
 .ava{width:38px;height:38px;border-radius:99px;background:var(--deg-acento);color:#fff;display:grid;place-items:center;
   font-weight:700;font-size:13px;flex:none}
