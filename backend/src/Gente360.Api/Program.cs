@@ -268,6 +268,7 @@ app.MapPermisos();
 app.MapVacaciones();
 app.MapMiExpediente();
 app.MapMisVacaciones();
+app.MapNotificaciones();
 app.MapMisPermisos();
 app.MapMisAtestados();
 app.MapAntiguedad();
