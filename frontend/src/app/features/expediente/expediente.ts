@@ -16,6 +16,7 @@ import {
 import { ShellService } from '@shared/layout/shell.service';
 import { AtestadoFormComponent, EdicionAtestado } from '@features/atestados/atestado-form';
 import { MotivoFormComponent } from '@features/atestados/motivo-form';
+import { ConstanciasPersonaComponent } from '@features/constancias/constancias-persona';
 import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { NombramientoFormComponent } from './nombramiento-form';
@@ -81,7 +82,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent, ConstanciasPersonaComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {

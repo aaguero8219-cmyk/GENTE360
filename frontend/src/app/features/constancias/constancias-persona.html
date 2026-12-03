@@ -1,0 +1,58 @@
+@if (auth.tienePermiso('constancias.emitir')) {
+  <div class="card" style="margin-top:16px">
+    <div class="card-h"><h3>Constancias</h3></div>
+    <div class="card-pad" style="padding-top:6px">
+      @if (error()) {
+        <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+      }
+      @if (exito()) {
+        <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+      }
+
+      @if (anulando(); as a) {
+        <g360-motivo-form
+          [titulo]="'Anular constancia ' + a.numero"
+          etiquetaAccion="Anular"
+          [enviando]="enviando()" [error]="error()"
+          (confirmado)="confirmarAnulacion($event)" (cancelado)="anulando.set(null)" />
+      }
+
+      <form (submit)="$event.preventDefault(); emitir()" novalidate style="display:flex;gap:10px;align-items:flex-end;margin-bottom:14px">
+        <div class="campo" style="margin:0">
+          <label for="tipo-constancia-rh">Tipo de constancia</label>
+          <select id="tipo-constancia-rh" class="inp" name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+            @for (t of tipos; track t.valor) { <option [value]="t.valor">{{ t.texto }}</option> }
+          </select>
+        </div>
+        <button type="submit" name="emitir" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Emitiendo…' : 'Emitir constancia' }}</span></button>
+      </form>
+
+      @if (cargando() && constancias().length === 0) {
+        <p>Cargando&hellip;</p>
+      } @else {
+        <table class="tbl">
+          <thead><tr><th>N&uacute;mero</th><th>Tipo</th><th>Fecha</th><th>C&oacute;digo</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <tbody>
+            @for (c of constancias(); track c.id) {
+              <tr>
+                <td class="mono">{{ c.numero }}</td>
+                <td>{{ textoTipo(c.tipo) }}</td>
+                <td>{{ c.fechaEmision.substring(0, 10) }}</td>
+                <td class="mono">{{ c.codigo }}</td>
+                <td>{{ c.estado }}</td>
+                <td>
+                  <button type="button" class="btn btn-sec btn-mini" name="descargar" (click)="descargar(c)"><span>Descargar PDF</span></button>
+                  @if (c.estado !== 'Anulada') {
+                    <button type="button" class="btn btn-sec btn-mini" name="anular" (click)="anulando.set(c)"><span>Anular</span></button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="muted">Esta persona a&uacute;n no tiene constancias.</td></tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  </div>
+}
