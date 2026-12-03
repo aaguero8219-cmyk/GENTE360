@@ -132,6 +132,8 @@ builder.Services.AddScoped<Gente360.Dominio.Reportes.IReportesConsulta, Gente360
 builder.Services.AddScoped<Gente360.Dominio.Equipo.IEquipoConsulta, Gente360.Infraestructura.Equipo.EquipoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IConstanciaRepositorio, Gente360.Infraestructura.Constancias.ConstanciaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
 builder.Services.AddSingleton<Gente360.Dominio.Documentos.IAlmacenObjetos, Gente360.Infraestructura.Documentos.AlmacenObjetosLocal>();
 builder.Services.AddSingleton(TimeProvider.System);
