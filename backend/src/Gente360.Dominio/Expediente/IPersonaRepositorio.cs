@@ -31,4 +31,8 @@ public interface IPersonaRepositorio
     /// </summary>
     Task ActualizarContactoAsync(long institucionId, long personaId, string? correo, string? telefono, string? direccion,
         long usuarioId, CancellationToken ct = default);
+
+    /// <summary>Aplica a la persona los cambios aprobados (campos no nulos) y escribe la bitacora, en una transaccion.</summary>
+    Task ActualizarDatosAsync(long institucionId, long personaId, Gente360.Dominio.Expediente.Actualizaciones.CambiosDatos cambios,
+        long actorId, CancellationToken ct = default);
 }

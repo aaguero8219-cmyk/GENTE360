@@ -154,6 +154,10 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         await tx.CommitAsync(ct);
     }
 
+    // STUB (Task 6): la implementacion real es Task 8.
+    public Task ActualizarDatosAsync(long institucionId, long personaId, Gente360.Dominio.Expediente.Actualizaciones.CambiosDatos cambios,
+        long actorId, CancellationToken ct = default) => throw new NotImplementedException();
+
     public static string Normalizar(string numero) => numero.Trim().ToUpperInvariant();
 
     private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;
