@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 namespace Gente360.Pruebas.Unidad;
@@ -12,12 +13,15 @@ namespace Gente360.Pruebas.Unidad;
 /// </summary>
 public sealed class GeneradorVocabularioTests
 {
-    private static string RaizBackendSrc()
+    private static string RaizBackendSrc([CallerFilePath] string? rutaFuente = null)
     {
-        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
-            if (Directory.Exists(Path.Combine(d.FullName, "backend", "src")))
-                return Path.Combine(d.FullName, "backend", "src");
-        throw new InvalidOperationException("No se hallo backend/src desde " + AppContext.BaseDirectory);
+        // Resolver desde la ruta del PROPIO archivo de prueba (fijada en compilacion, siempre dentro del repo),
+        // con respaldo al directorio de salida. Asi no depende de donde se compile/ejecute (p. ej. --artifacts-path).
+        foreach (var inicio in new[] { Path.GetDirectoryName(rutaFuente), AppContext.BaseDirectory })
+            for (var d = string.IsNullOrEmpty(inicio) ? null : new DirectoryInfo(inicio); d is not null; d = d.Parent)
+                if (Directory.Exists(Path.Combine(d.FullName, "backend", "src")))
+                    return Path.Combine(d.FullName, "backend", "src");
+        throw new InvalidOperationException("No se hallo backend/src desde " + (rutaFuente ?? AppContext.BaseDirectory));
     }
 
     [Fact]
