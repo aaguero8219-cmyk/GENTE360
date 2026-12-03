@@ -290,8 +290,8 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     /// Simula un endpoint que OLVIDO el filtro explicito de institucion: consulta directa con el rol gente360_app
     /// fijando app.institucion_id = A. La RLS por si sola debe impedir ver filas de B en TODA tabla con institucion_id.
     /// </summary>
-    /// <summary>Tablas con institucion_id que la siembra de esta suite NO puebla (vacaciones tiene su propia prueba RLS en VacacionesEsquemaTests; permisos en PermisosRepositorioTests): el barrido RLS no las prueba (vacuas).</summary>
-    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza"];
+    /// <summary>Tablas con institucion_id que la siembra de esta suite NO puebla (vacaciones tiene su propia prueba RLS en VacacionesEsquemaTests; permisos en PermisosRepositorioTests; constancias en ConstanciasEsquemaTests; actualizacion de datos en ActualizacionEsquemaTests): el barrido RLS no las prueba (vacuas).</summary>
+    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza", "constancia_emitida", "solicitud_actualizacion_datos"];
 
     [Fact]
     public async Task Rls_por_si_sola_impide_ver_filas_de_otra_institucion_sin_filtro_de_aplicacion()
@@ -309,7 +309,8 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
                   WHERE c.table_schema = 'public' AND c.column_name = 'institucion_id' AND t.table_type = 'BASE TABLE'
                   ORDER BY 1", admin);
             await using var rd = await cmd.ExecuteReaderAsync();
-            while (await rd.ReadAsync()) tablas.Add(rd.GetString(0));
+            // verificacion_constancia: SIN RLS a proposito (dise\u00f1o 5.1.3) -- registro publico de verificacion de constancias, leido entre instituciones por codigo; solo columnas publicas.
+            while (await rd.ReadAsync()) { var n = rd.GetString(0); if (n != "verificacion_constancia") tablas.Add(n); }
         }
         Assert.Contains("persona", tablas);
         Assert.Contains("nombramiento", tablas);
