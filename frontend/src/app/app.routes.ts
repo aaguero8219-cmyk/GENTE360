@@ -39,11 +39,15 @@ import { PlazasTableroComponent } from '@features/plazas/plazas-tablero';
 import { PlazasListaComponent } from '@features/plazas/plazas-lista';
 import { PlazaDetalleComponent } from '@features/plazas/plaza-detalle';
 import { PlazaFormComponent } from '@features/plazas/plaza-form';
+import { MisConstanciasComponent } from '@features/constancias/mis-constancias';
+import { VerificarComponent } from '@features/constancias/verificar';
 import { BandejaAtestadosComponent } from '@features/bandeja/bandeja-atestados';
 
 export const rutas: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'mfa', component: MfaComponent },
+  // Publica (la abre el QR de la constancia): sin sesion, fuera del cascaron.
+  { path: 'verificar/:codigo', component: VerificarComponent },
   { path: 'cambiar-clave', component: CambiarClaveComponent, canActivate: [authGuard] },
   // Rutas protegidas bajo el cascaron; los modulos siguientes cuelgan de aqui.
   {
@@ -67,6 +71,7 @@ export const rutas: Routes = [
       { path: 'vacaciones/configuracion', component: ConfiguracionVacacionesComponent, canActivate: [permisoGuard('vacaciones.configurar')] },
       { path: 'mis-permisos', component: MisPermisosComponent },
       { path: 'mis-incapacidades', component: MisIncapacidadesComponent },
+      { path: 'mis-constancias', component: MisConstanciasComponent },
       { path: 'mis-notificaciones', component: MisNotificacionesComponent },
       // Sin guard de permiso: los aprobadores designados por unidad no tienen permisos.aprobar; la API filtra y responde 403 (igual que vacaciones/bandeja).
       { path: 'permisos/bandeja', component: BandejaPermisosComponent },

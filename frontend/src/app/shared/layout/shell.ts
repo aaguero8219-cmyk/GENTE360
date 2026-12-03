@@ -61,6 +61,7 @@ export class ShellComponent {
       { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
       { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
       { t: 'Mis incapacidades', i: 'vac', ruta: '/mis-incapacidades' },
+      { t: 'Mis constancias', i: 'doc', ruta: '/mis-constancias' },
       { t: 'Mis notificaciones', i: 'campana', ruta: '/mis-notificaciones' },
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },

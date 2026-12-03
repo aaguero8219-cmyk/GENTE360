@@ -14,6 +14,9 @@ export interface MiPersona {
 
 export interface AntiguedadMe extends Antiguedad { personaId: number; fechaBase: string; fechaCorte: string }
 
+/** Constancia emitida (espejo de GET /me/constancias). */
+export interface ConstanciaMeta { id: number; numero: string; codigo: string; tipo: string; estado: string; fechaEmision: string }
+
 /** Campos de contacto que la persona puede actualizar por si misma. */
 export interface ContactoDto {
   correo?: string | null; telefono?: string | null; direccion?: string | null;
@@ -43,6 +46,12 @@ export class AutoservicioApi {
   reenviarAtestado(tipo: string, id: number): Promise<void> {
     return this.api.post(`/me/atestados/${tipoPlural(tipo)}/${id}/reenviar`, null);
   }
+
+  emitirConstancia(tipo: string): Promise<{ id: number; numero: string; codigo: string; tipo: string; fechaEmision: string }> {
+    return this.api.post('/me/constancias', { tipo });
+  }
+  misConstancias(): Promise<ConstanciaMeta[]> { return this.api.get('/me/constancias'); }
+  descargarConstancia(id: number, nombre: string): Promise<void> { return this.api.descargar('/me/constancias/' + id + '/pdf', nombre); }
 
   descargarDocumento(id: number, nombre: string): Promise<void> { return this.api.descargar(`/me/documentos/${id}`, nombre); }
 }

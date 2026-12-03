@@ -1,0 +1,54 @@
+<div class="ph">
+  <div>
+    <h1>Mis constancias</h1>
+    <div class="sub">Emita constancias laborales y desc&aacute;rguelas en PDF con c&oacute;digo de verificaci&oacute;n</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no est&aacute; ligado a un funcionario, por lo que no puede emitir constancias. Consulte con Gesti&oacute;n Humana.</div>
+} @else {
+  <div class="card" style="margin-bottom:16px">
+    <form class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); emitir()" novalidate>
+      <div class="form-sec" style="margin-top:0">Nueva constancia</div>
+      <div class="campo">
+        <label for="tipo-constancia">Tipo de constancia</label>
+        <select id="tipo-constancia" class="inp" name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+          @for (t of tipos; track t.valor) { <option [value]="t.valor">{{ t.texto }}</option> }
+        </select>
+      </div>
+      <button type="submit" name="emitir" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Emitiendo\u2026' : 'Emitir constancia' }}</span></button>
+    </form>
+  </div>
+
+  @if (cargando() && constancias().length === 0) {
+    <p>Cargando&hellip;</p>
+  } @else {
+    <div class="card">
+      <table class="tbl">
+        <thead><tr><th>N&uacute;mero</th><th>Tipo</th><th>Fecha</th><th>C&oacute;digo</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody>
+          @for (c of constancias(); track c.id) {
+            <tr>
+              <td class="mono">{{ c.numero }}</td>
+              <td>{{ textoTipo(c.tipo) }}</td>
+              <td>{{ c.fechaEmision.substring(0, 10) }}</td>
+              <td class="mono">{{ c.codigo }}</td>
+              <td>{{ c.estado }}</td>
+              <td><button type="button" class="btn btn-sec" name="descargar" (click)="descargar(c)"><span>Descargar PDF</span></button></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="6" class="muted">A&uacute;n no ha emitido constancias.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}

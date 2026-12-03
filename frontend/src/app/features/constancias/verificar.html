@@ -1,0 +1,25 @@
+<div class="caja">
+  <h1>Verificaci&oacute;n de constancia</h1>
+  @if (cargando()) {
+    <p>Verificando&hellip;</p>
+  } @else if (error()) {
+    <div class="sello aviso" role="alert">No se pudo realizar la verificaci&oacute;n en este momento. Intente de nuevo m&aacute;s tarde.</div>
+  } @else if (resultado(); as r) {
+    @if (anulada(r)) {
+      <div class="sello mal" role="alert" id="resultado-anulada">Constancia ANULADA: este documento ya no tiene validez.</div>
+    } @else {
+      <div class="sello ok" role="status" id="resultado-autentica">Constancia aut&eacute;ntica</div>
+    }
+    <dl>
+      <dt>Instituci&oacute;n</dt><dd>{{ r.institucion }}</dd>
+      <dt>Persona</dt><dd>{{ r.persona }}</dd>
+      <dt>Tipo</dt><dd>{{ r.tipo }}</dd>
+      <dt>Fecha de emisi&oacute;n</dt><dd>{{ r.fechaEmision.substring(0, 10) }}</dd>
+      <dt>Estado</dt><dd>{{ r.estado }}</dd>
+      <dt>C&oacute;digo</dt><dd class="mono">{{ codigo() }}</dd>
+      <dt>Huella</dt><dd class="mono">{{ r.huella }}</dd>
+    </dl>
+  } @else {
+    <div class="sello mal" role="alert" id="resultado-no-encontrada">No se encontr&oacute; ninguna constancia con el c&oacute;digo <span class="mono">{{ codigo() }}</span>.</div>
+  }
+</div>
