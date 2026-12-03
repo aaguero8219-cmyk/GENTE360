@@ -18,6 +18,8 @@ import { MisPermisosComponent } from '@features/permisos/mis-permisos';
 import { MisIncapacidadesComponent } from '@features/incapacidades/mis-incapacidades';
 import { MiExpedienteComponent } from '@features/mi-expediente/mi-expediente';
 import { BandejaPermisosComponent } from '@features/permisos/bandeja-permisos';
+import { MisDatosComponent } from '@features/actualizaciones/mis-datos';
+import { BandejaActualizacionesComponent } from '@features/actualizaciones/bandeja-actualizaciones';
 import { ConfiguracionPermisosComponent } from '@features/permisos/configuracion-permisos';
 import { ConfiguracionIncapacidadesComponent } from '@features/incapacidades/configuracion-incapacidades';
 import { ConfiguracionTiposAprobacionComponent } from '@features/acciones-personal/configuracion-tipos-aprobacion';
@@ -75,6 +77,9 @@ export const rutas: Routes = [
       { path: 'mis-notificaciones', component: MisNotificacionesComponent },
       // Sin guard de permiso: los aprobadores designados por unidad no tienen permisos.aprobar; la API filtra y responde 403 (igual que vacaciones/bandeja).
       { path: 'permisos/bandeja', component: BandejaPermisosComponent },
+      { path: 'mis-datos', component: MisDatosComponent },
+      // Sin guard de permiso: la API autoriza (actualizacion.aprobar) y responde 403.
+      { path: 'actualizaciones/bandeja', component: BandejaActualizacionesComponent },
       { path: 'permisos/configuracion', component: ConfiguracionPermisosComponent, canActivate: [permisoGuard('permisos.configurar')] },
       { path: 'incapacidades/configuracion', component: ConfiguracionIncapacidadesComponent, canActivate: [permisoGuard('incapacidades.configurar')] },
       // Flujo de acciones de personal: solo autenticado; la API filtra por persona/poblacion/aprobador.

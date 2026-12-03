@@ -1,0 +1,56 @@
+<div class="ph">
+  <div>
+    <h1>Aprobar datos</h1>
+    <div class="sub">Solicitudes de actualizaci&oacute;n de datos personales &middot; {{ total() }} {{ total() === 1 ? 'pendiente' : 'pendientes' }}</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (errorAccion() && !rechazando()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
+}
+
+@for (k of claveMotivo(); track k) {
+  @let r = rechazando()!;
+  <g360-motivo-form
+    [titulo]="'Rechazar solicitud de ' + r.persona.nombre"
+    etiquetaAccion="Rechazar"
+    [enviando]="enviando()" [error]="errorAccion()"
+    (confirmado)="confirmarRechazo($event)" (cancelado)="cerrarRechazo()" />
+}
+
+@for (i of items(); track i.solicitud.id) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad" style="padding:20px">
+      <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <strong>{{ i.persona.nombre }}</strong>
+        <span class="muted mono">{{ i.solicitud.fechaCreacion.slice(0, 10) }}</span>
+      </div>
+      <table class="tbl">
+        <thead><tr><th>Dato</th><th>Actual</th><th>Propuesto</th></tr></thead>
+        <tbody>
+          @for (f of diff(i); track f.campo) {
+            <tr><td>{{ f.campo }}</td><td>{{ f.anterior }}</td><td>{{ f.propuesto }}</td></tr>
+          }
+        </tbody>
+      </table>
+      @if (i.solicitud.justificacion) { <p class="muted">Justificaci&oacute;n: {{ i.solicitud.justificacion }}</p> }
+      <span class="row" style="gap:6px">
+        <button type="button" class="btn" name="aprobar" [disabled]="enviando()" (click)="aprobar(i)"><span>Aprobar</span></button>
+        <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirRechazo(i)"><span>Rechazar</span></button>
+      </span>
+    </div>
+  </div>
+} @empty {
+  <div class="card"><p class="muted" style="padding:20px">{{ cargando() ? 'Cargando…' : 'No hay solicitudes pendientes.' }}</p></div>
+}
+
+<div class="row" style="justify-content:space-between;margin-top:12px">
+  <span class="muted">{{ desde() }}&ndash;{{ hasta() }} de {{ total() }}</span>
+  <span class="row" style="gap:8px">
+    <button type="button" class="btn btn-sec" id="anterior" [disabled]="!hayAnterior() || cargando()" (click)="ir(-1)">Anterior</button>
+    <button type="button" class="btn btn-sec" id="siguiente" [disabled]="!haySiguiente() || cargando()" (click)="ir(1)">Siguiente</button>
+  </span>
+</div>

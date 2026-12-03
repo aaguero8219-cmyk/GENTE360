@@ -1,0 +1,126 @@
+<div class="ph">
+  <div>
+    <h1>Mis datos</h1>
+    <div class="sub">Solicite la actualizaci&oacute;n de sus datos personales; Gesti&oacute;n Humana debe aprobarla</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no est&aacute; ligado a un funcionario, por lo que no tiene datos que actualizar. Consulte con Gesti&oacute;n Humana.</div>
+} @else if (cargando() && historial().length === 0) {
+  <p>Cargando&hellip;</p>
+} @else {
+  @if (pendiente(); as p) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-pad" style="padding:20px">
+        <div class="form-sec" style="margin-top:0">Solicitud pendiente de aprobaci&oacute;n</div>
+        <table class="tbl">
+          <thead><tr><th>Dato</th><th>Actual</th><th>Propuesto</th></tr></thead>
+          <tbody>
+            @for (f of filasPendiente(); track f.campo) {
+              <tr><td>{{ f.campo }}</td><td>{{ f.anterior }}</td><td>{{ f.propuesto }}</td></tr>
+            }
+          </tbody>
+        </table>
+        @if (p.justificacion) { <p class="muted">Justificaci&oacute;n: {{ p.justificacion }}</p> }
+        <button type="button" class="btn btn-sec" name="cancelar" [disabled]="enviando()" (click)="cancelar(p)"><span>Cancelar solicitud</span></button>
+      </div>
+    </div>
+  } @else {
+    <div class="card" style="margin-bottom:16px">
+      <form class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); solicitar()" novalidate>
+        <div class="form-sec" style="margin-top:0">Datos personales</div>
+        <p class="muted">Llene solo los datos que desea modificar; lo que deje vac&iacute;o no cambia.</p>
+        <div class="campo">
+          <label for="nombre">Nombre</label>
+          <input id="nombre" class="inp" name="nombre" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)">
+        </div>
+        <div class="campo">
+          <label for="ap1">Primer apellido</label>
+          <input id="ap1" class="inp" name="ap1" [ngModel]="primerApellido()" (ngModelChange)="primerApellido.set($event)">
+        </div>
+        <div class="campo">
+          <label for="ap2">Segundo apellido</label>
+          <input id="ap2" class="inp" name="ap2" [ngModel]="segundoApellido()" (ngModelChange)="segundoApellido.set($event)">
+        </div>
+        <div class="campo">
+          <label for="nac">Fecha de nacimiento</label>
+          <input id="nac" class="inp" type="date" name="nac" [ngModel]="fechaNacimiento()" (ngModelChange)="fechaNacimiento.set($event)">
+        </div>
+        <div class="campo">
+          <label for="tipoid">Tipo de identificaci&oacute;n</label>
+          <select id="tipoid" class="inp" name="tipoid" [ngModel]="tipoIdentificacion()" (ngModelChange)="tipoIdentificacion.set($event)">
+            <option value="">Sin cambio</option>
+            <option value="Cedula">C&eacute;dula</option>
+            <option value="Dimex">DIMEX</option>
+            <option value="Pasaporte">Pasaporte</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="numid">N&uacute;mero de identificaci&oacute;n</label>
+          <input id="numid" class="inp" name="numid" [ngModel]="numeroIdentificacion()" (ngModelChange)="numeroIdentificacion.set($event)">
+        </div>
+
+        <div class="form-sec">Contactos de emergencia</div>
+        <p class="muted">Si agrega contactos, la lista reemplaza a la vigente.</p>
+        @for (c of contactos(); track $index; let i = $index) {
+          <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
+            <input class="inp" [attr.aria-label]="'Nombre del contacto ' + (i + 1)" placeholder="Nombre" [name]="'cn' + i" [ngModel]="c.nombre" (ngModelChange)="editarContacto(i, 'nombre', $event)">
+            <input class="inp" [attr.aria-label]="'Parentesco del contacto ' + (i + 1)" placeholder="Parentesco" [name]="'cp' + i" [ngModel]="c.parentesco" (ngModelChange)="editarContacto(i, 'parentesco', $event)">
+            <input class="inp" [attr.aria-label]="'Teléfono del contacto ' + (i + 1)" placeholder="Tel&eacute;fono" [name]="'ct' + i" [ngModel]="c.telefono" (ngModelChange)="editarContacto(i, 'telefono', $event)">
+            <button type="button" class="btn btn-sec" name="quitar-contacto" (click)="quitarContacto(i)"><span>Quitar</span></button>
+          </div>
+        }
+        <button type="button" class="btn btn-sec" name="agregar-contacto" (click)="agregarContacto()"><span>Agregar contacto</span></button>
+
+        <div class="form-sec">Beneficiarios</div>
+        <p class="muted">Si agrega beneficiarios, la lista reemplaza a la vigente. La suma de porcentajes no puede superar 100%.</p>
+        @for (b of beneficiarios(); track $index; let i = $index) {
+          <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
+            <input class="inp" [attr.aria-label]="'Nombre del beneficiario ' + (i + 1)" placeholder="Nombre" [name]="'bn' + i" [ngModel]="b.nombre" (ngModelChange)="editarBeneficiario(i, 'nombre', $event)">
+            <input class="inp" [attr.aria-label]="'Identificación del beneficiario ' + (i + 1)" placeholder="Identificaci&oacute;n" [name]="'bi' + i" [ngModel]="b.identificacion" (ngModelChange)="editarBeneficiario(i, 'identificacion', $event)">
+            <input class="inp" [attr.aria-label]="'Parentesco del beneficiario ' + (i + 1)" placeholder="Parentesco" [name]="'bp' + i" [ngModel]="b.parentesco" (ngModelChange)="editarBeneficiario(i, 'parentesco', $event)">
+            <input class="inp" type="number" min="0" max="100" [attr.aria-label]="'Porcentaje del beneficiario ' + (i + 1)" placeholder="%" [name]="'bx' + i" [ngModel]="b.porcentaje" (ngModelChange)="editarBeneficiario(i, 'porcentaje', $event)">
+            <button type="button" class="btn btn-sec" name="quitar-beneficiario" (click)="quitarBeneficiario(i)"><span>Quitar</span></button>
+          </div>
+        }
+        <button type="button" class="btn btn-sec" name="agregar-beneficiario" (click)="agregarBeneficiario()"><span>Agregar beneficiario</span></button>
+        @if (beneficiarios().length) {
+          <p [class]="excede() ? 'nota n-er' : 'muted'" id="suma" role="status">Suma de porcentajes: {{ sumaPorcentajes() }}%@if (excede()) { &mdash; no puede superar 100%. }</p>
+        }
+
+        <div class="form-sec">Justificaci&oacute;n</div>
+        <div class="campo">
+          <label for="just">Motivo del cambio (opcional)</label>
+          <textarea id="just" class="inp" name="just" rows="3" maxlength="1000" [ngModel]="justificacion()" (ngModelChange)="justificacion.set($event)"></textarea>
+        </div>
+        <button type="submit" class="btn" name="enviar" [disabled]="enviando() || excede()"><span>Enviar solicitud</span></button>
+      </form>
+    </div>
+  }
+
+  <div class="card">
+    <table class="tbl">
+      <thead><tr><th>Fecha</th><th>Datos</th><th>Estado</th><th>Motivo</th></tr></thead>
+      <tbody>
+        @for (s of historial(); track s.id) {
+          <tr>
+            <td class="mono">{{ s.fechaCreacion.slice(0, 10) }}</td>
+            <td>{{ resumen(s) }}</td>
+            <td>{{ s.estado }}</td>
+            <td>{{ s.motivoResolucion ?? '—' }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="4" class="muted">Todav&iacute;a no ha solicitado actualizaciones.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
