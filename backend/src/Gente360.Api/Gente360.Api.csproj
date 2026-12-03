@@ -3,6 +3,10 @@
     <UserSecretsId>a3025c8c-3074-435c-a6a4-1db156ca72f1</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Las pruebas de integracion invocan los metodos internal del NotificacionesWorker directamente (sin el timer). -->
+    <InternalsVisibleTo Include="Gente360.Pruebas" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
