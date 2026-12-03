@@ -31,6 +31,8 @@ public static class CatalogoTiposNotificacion
         new("venc_incapacidad", SeveridadNotificacion.Aviso, [Jefe, Rh], SoloCorreo),
         new("venc_certificacion", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
         new("pendiente_digest", SeveridadNotificacion.Info, [Aprob, Jefe], SoloCorreo),
+        new("actualizacion_datos_solicitada", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("actualizacion", "aprobar")], SoloCorreo),
+        new("actualizacion_datos_resuelta", SeveridadNotificacion.Info, [Persona], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

@@ -39,6 +39,9 @@ public sealed class GeneradorEventos(
         ["atestado_verificado"] = ["atestado_resuelto"],
         ["atestado_rechazado"] = ["atestado_resuelto"],
         ["atestado_subsanacion"] = ["atestado_resuelto"],
+        ["actualizacion_solicitada"] = ["actualizacion_datos_solicitada"],
+        ["actualizacion_aprobada"] = ["actualizacion_datos_resuelta"],
+        ["actualizacion_rechazada"] = ["actualizacion_datos_resuelta"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -161,6 +164,13 @@ public sealed class GeneradorEventos(
             "Incapacidad registrada",
             "Se registr\u00f3 una incapacidad en tu unidad.",
             "/mi-equipo"),
+        "actualizacion_datos_solicitada" => (
+            "Solicitud de actualizaci\u00f3n de datos",
+            "Hay una solicitud de actualizaci\u00f3n de datos pendiente de revisi\u00f3n.",
+            "/portal"),
+        "actualizacion_datos_resuelta" => rechazada
+            ? ("Actualizaci\u00f3n de datos rechazada", "Tu solicitud de actualizaci\u00f3n de datos fue rechazada.", "/mi-expediente")
+            : ("Actualizaci\u00f3n de datos aprobada", "Tu solicitud de actualizaci\u00f3n de datos fue aprobada.", "/mi-expediente"),
         _ => (
             "Notificaci\u00f3n",
             "Tienes una nueva notificaci\u00f3n.",

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using Gente360.Dominio.Notificaciones;
 
 namespace Gente360.Pruebas.Unidad;
 
@@ -53,5 +54,42 @@ public sealed class GeneradorVocabularioTests
                 $"La accion '{accion}' del mapa de GeneradorEventos no se emite como literal en ningun otro archivo del " +
                 "backend: posible renombrado de la accion de bitacora sin actualizar el mapa (notificacion que dejaria de dispararse).");
         }
+    }
+
+    [Fact]
+    public void Catalogo_tiene_los_tipos_de_actualizacion_de_datos()
+    {
+        var sol = CatalogoTiposNotificacion.Para("actualizacion_datos_solicitada");
+        Assert.NotNull(sol);
+        Assert.Equal(SeveridadNotificacion.Aviso, sol!.Severidad);
+        Assert.Equal(new ReglaDestino.RolConPermiso("actualizacion", "aprobar"), Assert.Single(sol.Destinos));
+
+        var res = CatalogoTiposNotificacion.Para("actualizacion_datos_resuelta");
+        Assert.NotNull(res);
+        Assert.Equal(SeveridadNotificacion.Info, res!.Severidad);
+        Assert.IsType<ReglaDestino.PersonaDeLaEntidad>(Assert.Single(res.Destinos));
+    }
+
+    [Fact]
+    public void Mapa_liga_las_acciones_de_actualizacion_a_sus_tipos_y_todo_tipo_mapeado_existe_en_el_catalogo()
+    {
+        var generador = Path.Combine(RaizBackendSrc(), "Gente360.Infraestructura", "Notificaciones", "GeneradorEventos.cs");
+        var texto = File.ReadAllText(generador);
+
+        var mapa = Regex.Matches(texto, @"\[""(?<a>[a-z_]+)""\]\s*=\s*\[(?<t>[^\]]*)\]")
+            .ToDictionary(m => m.Groups["a"].Value,
+                m => Regex.Matches(m.Groups["t"].Value, @"""([a-z_]+)""").Select(x => x.Groups[1].Value).ToArray());
+
+        Assert.Equal(["actualizacion_datos_solicitada"], mapa["actualizacion_solicitada"]);
+        Assert.Equal(["actualizacion_datos_resuelta"], mapa["actualizacion_aprobada"]);
+        Assert.Equal(["actualizacion_datos_resuelta"], mapa["actualizacion_rechazada"]);
+        // Estas acciones NO notifican a proposito.
+        foreach (var a in new[] { "actualizacion_cancelada", "persona_datos_actualizados", "constancia_emitida", "constancia_anulada" })
+            Assert.DoesNotContain(a, mapa.Keys);
+
+        foreach (var (accion, tipos) in mapa)
+            foreach (var tipo in tipos)
+                Assert.True(CatalogoTiposNotificacion.Para(tipo) is not null,
+                    $"La accion '{accion}' mapea al tipo '{tipo}', que no existe en el catalogo.");
     }
 }
