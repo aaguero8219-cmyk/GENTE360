@@ -80,6 +80,36 @@ builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.ResolutorDest
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IGeneradorNotificaciones, Gente360.Infraestructura.Notificaciones.GeneradorEventos>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientos>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorDigest>();
+// Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
+// el procesador despacha cada entrega al que coincide por Canal. Un canal sin configurar NO falla, solo omite.
+builder.Services.AddScoped<Gente360.Dominio.Notificaciones.ICanalEntrega, Gente360.Infraestructura.Notificaciones.Canales.CanalCorreo>();
+builder.Services.AddScoped<Gente360.Dominio.Notificaciones.ICanalEntrega, Gente360.Infraestructura.Notificaciones.Canales.CanalPush>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.Canales.ProcesadorEntregas>();
+// Config de notificaciones. Los secretos (Correo__Password, Vapid__ClavePrivada) van en user-secrets / variables de
+// entorno, NUNCA en el repo. Un canal sin configurar queda "Omitida" al entregar: la ausencia de config NO debe tumbar
+// el arranque. Por eso la validacion (fuera de Development/Testing) es de CONSISTENCIA cuando la seccion esta a medias,
+// nunca una exigencia de que exista.
+builder.Services.AddOptions<Gente360.Infraestructura.Notificaciones.NotificacionesOpciones>()
+    .Bind(builder.Configuration.GetSection(Gente360.Infraestructura.Notificaciones.NotificacionesOpciones.Seccion));
+var correoOpc = builder.Services.AddOptions<Gente360.Infraestructura.Notificaciones.CorreoOpciones>()
+    .Bind(builder.Configuration.GetSection(Gente360.Infraestructura.Notificaciones.CorreoOpciones.Seccion));
+var vapidOpc = builder.Services.AddOptions<Gente360.Infraestructura.Notificaciones.VapidOpciones>()
+    .Bind(builder.Configuration.GetSection(Gente360.Infraestructura.Notificaciones.VapidOpciones.Seccion));
+if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
+{
+    // Correo: si se configuro un Host, debe haber un remitente (From); si no hay Host, se omite (valido).
+    correoOpc.Validate(o => string.IsNullOrWhiteSpace(o.Host)
+            || !string.IsNullOrWhiteSpace(o.Remitente) || !string.IsNullOrWhiteSpace(o.Usuario),
+        "Correo: si se define Host, tambien debe definirse Remitente (o Usuario) para el From.").ValidateOnStart();
+    // Vapid: o esta completo (par de claves + sujeto) o totalmente ausente; una configuracion a medias es un error.
+    vapidOpc.Validate(o =>
+        {
+            var algo = !string.IsNullOrWhiteSpace(o.ClavePublica) || !string.IsNullOrWhiteSpace(o.ClavePrivada)
+                || !string.IsNullOrWhiteSpace(o.Sujeto);
+            return !algo || o.Configurado;
+        },
+        "Vapid: configure ClavePublica, ClavePrivada y Sujeto juntos, o deje la seccion vacia.").ValidateOnStart();
+}
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Antiguedad.IPeriodoNoComputableRepositorio, PeriodoNoComputableRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Atestados.IAtestadoRepositorio, AtestadoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IProgramaVacacionesRepositorio, Gente360.Infraestructura.Vacaciones.ProgramaVacacionesRepositorio>();
