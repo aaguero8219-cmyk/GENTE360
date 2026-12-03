@@ -49,7 +49,7 @@ public static class MisConstanciasEndpoints
         var actor = await ActorHelper.CargarAsync(http, ct);
         if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst) return Err(Results.StatusCode(StatusCodes.Status403Forbidden));
         if (actor.PersonaId is not { } personaId)
-            return Err(Results.Conflict(new { error = "Tu usuario no está ligado a un funcionario." }));
+            return Err(Results.Conflict(new { error = "Tu usuario no est\u00e1 ligado a un funcionario." }));
         return new Contexto(inst, personaId, actor.Id, null);
     }
 

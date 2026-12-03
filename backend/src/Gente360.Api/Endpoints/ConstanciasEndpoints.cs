@@ -58,9 +58,9 @@ public static class ConstanciasEndpoints
                 || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
             if (await repo.ObtenerAsync(inst, cid, ct) is not { } c || c.PersonaId != id) return Results.NotFound();
             if (string.IsNullOrWhiteSpace(a.Motivo))
-                return Results.UnprocessableEntity(new { error = "El motivo de la anulación es obligatorio." });
+                return Results.UnprocessableEntity(new { error = "El motivo de la anulaci\u00f3n es obligatorio." });
             if (c.Estado == EstadoConstancia.Anulada)
-                return Results.Conflict(new { error = "La constancia ya está anulada." });
+                return Results.Conflict(new { error = "La constancia ya est\u00e1 anulada." });
             await repo.AnularAsync(c, actor.Id, a.Motivo.Trim(), ct);
             return Results.Ok(ConstanciasComun.Dto(c));
         });
