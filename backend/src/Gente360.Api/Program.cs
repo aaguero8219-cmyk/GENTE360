@@ -205,6 +205,17 @@ builder.Services.AddRateLimiter(o =>
                 PermitLimit = Math.Max(1, limite), Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
             });
     });
+    // Verificacion publica de constancias (anonima): limite por IP; Constancias:RateLimit:PorMinuto (default 30).
+    o.AddPolicy(ConstanciasPublicasEndpoints.PoliticaLimite, http =>
+    {
+        var limite = http.RequestServices.GetRequiredService<IConfiguration>().GetValue("Constancias:RateLimit:PorMinuto", 30);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "desconocida",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Max(1, limite), Window = TimeSpan.FromMinutes(1), QueueLimit = 0,
+            });
+    });
     // MFA del usuario autenticado (/me/mfa): limite propio por IP; Auth:RateLimit:MfaPorMinuto (default 10).
     o.AddPolicy(MfaEnrolamientoEndpoints.PoliticaLimite, http =>
     {
@@ -279,6 +290,9 @@ app.MapMiExpediente();
 app.MapMisVacaciones();
 app.MapNotificaciones();
 app.MapMisPermisos();
+app.MapMisConstancias();
+app.MapConstancias();
+app.MapConstanciasPublicas();
 app.MapMisAtestados();
 app.MapAntiguedad();
 app.MapIncapacidades();
