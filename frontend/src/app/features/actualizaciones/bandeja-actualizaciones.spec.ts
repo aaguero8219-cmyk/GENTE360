@@ -8,7 +8,7 @@ const api = environment.apiBase;
 const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promise(r => setTimeout(r)); await f.whenStable(); };
 const item = (id: number) => ({
   solicitud: {
-    id, personaId: 7, estado: 'Solicitada', justificacion: 'Error de digitaci\u00c3\u00b3n', fechaCreacion: '2026-12-01T10:00:00Z',
+    id, personaId: 7, estado: 'Solicitada', justificacion: 'Error de digitaci\u00f3n', fechaCreacion: '2026-12-01T10:00:00Z',
     cambios: { Nombre: 'Anita', Beneficiarios: [{ Nombre: 'Luis', Identificacion: '1-1', Parentesco: 'Hijo', Porcentaje: 60 }] },
     valoresAnteriores: { Nombre: 'Ana', PrimerApellido: 'Mora' },
   },
@@ -41,6 +41,7 @@ describe('BandejaActualizaciones', () => {
     expect(t).toContain('Ana Mora');
     expect(t).toContain('Anita');
     expect(t).toContain('Luis');
+    expect(t).toContain('Error de digitaci\u00f3n');
     expect(t).toContain('60%');
   });
 
@@ -78,5 +79,6 @@ describe('BandejaActualizaciones', () => {
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('No tiene permiso');
+    expect(el(f).textContent).toContain('actualizaci\u00f3n');
   });
 });

@@ -21,7 +21,7 @@ describe('construirCambios', () => {
     expect(construirCambios(vacio).error).toContain('al menos un dato');
   });
   it('Rechaza_tipo_de_identificacion_invalido', () => {
-    expect(construirCambios({ ...vacio, tipoIdentificacion: 'Otro' }).error).toContain('tipo de identificaci');
+    expect(construirCambios({ ...vacio, tipoIdentificacion: 'Otro' }).error).toContain('tipo de identificaci\u00f3n');
   });
   it('Bloquea_porcentajes_que_superan_100', () => {
     const b = (p: number) => ({ nombre: 'X', identificacion: '1', parentesco: 'Hijo', porcentaje: p });
@@ -68,7 +68,7 @@ describe('MisDatos', () => {
     http.expectOne(URL).flush([sol(1, 'Solicitada')]);
     await tick(f);
     f.detectChanges();
-    expect(el(f).textContent).toContain('pendiente de aprobaci');
+    expect(el(f).textContent).toContain('pendiente de aprobaci\u00f3n');
     expect(el(f).textContent).toContain('Anita');
   });
 
@@ -102,7 +102,7 @@ describe('MisDatos', () => {
     poner(f, '#nombre', 'Anita');
     await f.whenStable();
     q(f, 'button[name="enviar"]').click();
-    http.expectOne(URL).flush({ error: 'Ya tiene una solicitud de actualizaci\u00c3\u00b3n pendiente.' }, { status: 409, statusText: 'Conflict' });
+    http.expectOne(URL).flush({ error: 'Ya tiene una solicitud de actualizaci\u00f3n pendiente.' }, { status: 409, statusText: 'Conflict' });
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('Ya tiene una solicitud');
@@ -114,6 +114,6 @@ describe('MisDatos', () => {
     http.expectOne(URL).flush({ error: 'x' }, { status: 409, statusText: 'Conflict' });
     await tick(f);
     f.detectChanges();
-    expect(el(f).textContent).toContain('no est');
+    expect(el(f).textContent).toContain('no est\u00e1 ligado');
   });
 });

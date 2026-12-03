@@ -23,16 +23,16 @@ export function construirCambios(b: BorradorDatos): { cambios?: CambiosDatos; er
   if (t(b.segundoApellido)) c.segundoApellido = t(b.segundoApellido);
   if (b.fechaNacimiento) c.fechaNacimiento = b.fechaNacimiento;
   if (b.tipoIdentificacion) {
-    if (!TIPOS_ID.includes(b.tipoIdentificacion)) return { error: 'El tipo de identificaci\u00c3\u00b3n debe ser C\u00c3\u00a9dula, DIMEX o Pasaporte.' };
+    if (!TIPOS_ID.includes(b.tipoIdentificacion)) return { error: 'El tipo de identificaci\u00f3n debe ser C\u00e9dula, DIMEX o Pasaporte.' };
     c.tipoIdentificacion = b.tipoIdentificacion;
   }
   if (t(b.numeroIdentificacion)) c.numeroIdentificacion = t(b.numeroIdentificacion);
   if (b.contactos.length) {
-    if (b.contactos.some(x => !t(x.nombre) || !t(x.parentesco) || !t(x.telefono))) return { error: 'Cada contacto de emergencia requiere nombre, parentesco y tel\u00c3\u00a9fono.' };
+    if (b.contactos.some(x => !t(x.nombre) || !t(x.parentesco) || !t(x.telefono))) return { error: 'Cada contacto de emergencia requiere nombre, parentesco y tel\u00e9fono.' };
     c.contactosEmergencia = b.contactos.map(x => ({ nombre: t(x.nombre), parentesco: t(x.parentesco), telefono: t(x.telefono) }));
   }
   if (b.beneficiarios.length) {
-    if (b.beneficiarios.some(x => !t(x.nombre) || !t(x.identificacion) || !t(x.parentesco))) return { error: 'Cada beneficiario requiere nombre, identificaci\u00c3\u00b3n y parentesco.' };
+    if (b.beneficiarios.some(x => !t(x.nombre) || !t(x.identificacion) || !t(x.parentesco))) return { error: 'Cada beneficiario requiere nombre, identificaci\u00f3n y parentesco.' };
     if (b.beneficiarios.some(x => !(Number(x.porcentaje) >= 0 && Number(x.porcentaje) <= 100))) return { error: 'El porcentaje de cada beneficiario debe estar entre 0 y 100.' };
     if (b.beneficiarios.reduce((s, x) => s + Number(x.porcentaje), 0) > 100) return { error: 'La suma de los porcentajes de los beneficiarios no puede superar 100%.' };
     c.beneficiarios = b.beneficiarios.map(x => ({ nombre: t(x.nombre), identificacion: t(x.identificacion), parentesco: t(x.parentesco), porcentaje: Number(x.porcentaje) }));
@@ -107,11 +107,11 @@ export class MisDatosComponent implements OnInit {
       for (const s of [this.nombre, this.primerApellido, this.segundoApellido, this.fechaNacimiento, this.tipoIdentificacion, this.numeroIdentificacion, this.justificacion]) s.set('');
       this.contactos.set([]);
       this.beneficiarios.set([]);
-      this.exito.set('Su solicitud fue registrada y qued\u00c3\u00b3 pendiente de aprobaci\u00c3\u00b3n de Gesti\u00c3\u00b3n Humana.');
+      this.exito.set('Su solicitud fue registrada y qued\u00f3 pendiente de aprobaci\u00f3n de Gesti\u00f3n Humana.');
       this.enviando.set(false);
       await this.cargar();
     } catch (e) {
-      this.error.set(this.mensaje(e, 'solicitar la actualizaci\u00c3\u00b3n'));
+      this.error.set(this.mensaje(e, 'solicitar la actualizaci\u00f3n'));
       this.enviando.set(false);
     }
   }
@@ -133,10 +133,10 @@ export class MisDatosComponent implements OnInit {
 
   private mensaje(e: unknown, accion: string): string {
     if (e instanceof HttpErrorResponse && e.status === 422) {
-      return textoDelApi(e) || 'Los datos no son v\u00c3\u00a1lidos. Revise el formulario.';
+      return textoDelApi(e) || 'Los datos no son v\u00e1lidos. Revise el formulario.';
     }
     if (e instanceof HttpErrorResponse && e.status === 409) {
-      return textoDelApi(e) || 'Ya tiene una solicitud de actualizaci\u00c3\u00b3n pendiente.';
+      return textoDelApi(e) || 'Ya tiene una solicitud de actualizaci\u00f3n pendiente.';
     }
     return mensajeAccion(e, accion);
   }

@@ -37,7 +37,7 @@ export class BandejaActualizacionesComponent implements OnInit {
   protected readonly diff = (i: ItemBandejaActualizacion) => filasDiff(i.solicitud.cambios, i.solicitud.valoresAnteriores);
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gesti\u00c3\u00b3n Humana', 'Aprobar datos']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Aprobar datos']);
     void this.cargar();
   }
 
@@ -64,7 +64,7 @@ export class BandejaActualizacionesComponent implements OnInit {
     try {
       await accion();
     } catch (e) {
-      this.errorAccion.set(mensajeAccion(e, 'resolver solicitudes de actualizaci\u00c3\u00b3n de datos'));
+      this.errorAccion.set(mensajeAccion(e, 'resolver solicitudes de actualizaci\u00f3n de datos'));
       this.enviando.set(false);
       return false;
     }
@@ -86,7 +86,7 @@ export class BandejaActualizacionesComponent implements OnInit {
       if (id !== this.peticion) return;
       if (deltaPagina) this.pagina.update(p => p - deltaPagina);
       this.error.set(e instanceof HttpErrorResponse && e.status === 403
-        ? 'No tiene permiso para consultar las solicitudes de actualizaci\u00c3\u00b3n de datos.'
+        ? 'No tiene permiso para consultar las solicitudes de actualizaci\u00f3n de datos.'
         : 'No se pudo cargar la bandeja. Intente de nuevo.');
     } finally {
       if (id === this.peticion) this.cargando.set(false);

@@ -74,7 +74,7 @@
           <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
             <input class="inp" [attr.aria-label]="'Nombre del contacto ' + (i + 1)" placeholder="Nombre" [name]="'cn' + i" [ngModel]="c.nombre" (ngModelChange)="editarContacto(i, 'nombre', $event)">
             <input class="inp" [attr.aria-label]="'Parentesco del contacto ' + (i + 1)" placeholder="Parentesco" [name]="'cp' + i" [ngModel]="c.parentesco" (ngModelChange)="editarContacto(i, 'parentesco', $event)">
-            <input class="inp" [attr.aria-label]="'Teléfono del contacto ' + (i + 1)" placeholder="Tel&eacute;fono" [name]="'ct' + i" [ngModel]="c.telefono" (ngModelChange)="editarContacto(i, 'telefono', $event)">
+            <input class="inp" [attr.aria-label]="'Tel&eacute;fono del contacto ' + (i + 1)" placeholder="Tel&eacute;fono" [name]="'ct' + i" [ngModel]="c.telefono" (ngModelChange)="editarContacto(i, 'telefono', $event)">
             <button type="button" class="btn btn-sec" name="quitar-contacto" (click)="quitarContacto(i)"><span>Quitar</span></button>
           </div>
         }
@@ -85,7 +85,7 @@
         @for (b of beneficiarios(); track $index; let i = $index) {
           <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
             <input class="inp" [attr.aria-label]="'Nombre del beneficiario ' + (i + 1)" placeholder="Nombre" [name]="'bn' + i" [ngModel]="b.nombre" (ngModelChange)="editarBeneficiario(i, 'nombre', $event)">
-            <input class="inp" [attr.aria-label]="'Identificación del beneficiario ' + (i + 1)" placeholder="Identificaci&oacute;n" [name]="'bi' + i" [ngModel]="b.identificacion" (ngModelChange)="editarBeneficiario(i, 'identificacion', $event)">
+            <input class="inp" [attr.aria-label]="'Identificaci&oacute;n del beneficiario ' + (i + 1)" placeholder="Identificaci&oacute;n" [name]="'bi' + i" [ngModel]="b.identificacion" (ngModelChange)="editarBeneficiario(i, 'identificacion', $event)">
             <input class="inp" [attr.aria-label]="'Parentesco del beneficiario ' + (i + 1)" placeholder="Parentesco" [name]="'bp' + i" [ngModel]="b.parentesco" (ngModelChange)="editarBeneficiario(i, 'parentesco', $event)">
             <input class="inp" type="number" min="0" max="100" [attr.aria-label]="'Porcentaje del beneficiario ' + (i + 1)" placeholder="%" [name]="'bx' + i" [ngModel]="b.porcentaje" (ngModelChange)="editarBeneficiario(i, 'porcentaje', $event)">
             <button type="button" class="btn btn-sec" name="quitar-beneficiario" (click)="quitarBeneficiario(i)"><span>Quitar</span></button>
@@ -115,7 +115,7 @@
             <td class="mono">{{ s.fechaCreacion.slice(0, 10) }}</td>
             <td>{{ resumen(s) }}</td>
             <td>{{ s.estado }}</td>
-            <td>{{ s.motivoResolucion ?? '—' }}</td>
+            <td>{{ s.motivoResolucion ?? '&mdash;' }}</td>
           </tr>
         } @empty {
           <tr><td colspan="4" class="muted">Todav&iacute;a no ha solicitado actualizaciones.</td></tr>
