@@ -6,6 +6,7 @@ using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Expediente.Incapacidades;
 using Gente360.Dominio.Instituciones;
+using Gente360.Dominio.Notificaciones;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
@@ -56,6 +57,10 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<AprobacionAccion> AprobacionesAccion => Set<AprobacionAccion>();
     public DbSet<Plaza> Plazas => Set<Plaza>();
     public DbSet<MovimientoPlaza> MovimientosPlaza => Set<MovimientoPlaza>();
+    public DbSet<Notificacion> Notificaciones => Set<Notificacion>();
+    public DbSet<EntregaNotificacion> EntregasNotificacion => Set<EntregaNotificacion>();
+    public DbSet<SuscripcionPush> SuscripcionesPush => Set<SuscripcionPush>();
+    public DbSet<CursorNotificacion> CursoresNotificacion => Set<CursorNotificacion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -93,6 +98,95 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarIncapacidades(modelBuilder);
         ConfigurarAccionesPersonal(modelBuilder);
         ConfigurarPlazas(modelBuilder);
+        ConfigurarNotificaciones(modelBuilder);
+    }
+
+    private static void ConfigurarNotificaciones(ModelBuilder mb)
+    {
+        mb.Entity<Notificacion>(e =>
+        {
+            e.ToTable("notificacion");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.UsuarioId).HasColumnName("usuario_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasMaxLength(60);
+            e.Property(x => x.Severidad).HasColumnName("severidad").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Titulo).HasColumnName("titulo").HasMaxLength(200);
+            e.Property(x => x.Cuerpo).HasColumnName("cuerpo").HasColumnType("text");
+            e.Property(x => x.Ruta).HasColumnName("ruta").HasMaxLength(300);
+            e.Property(x => x.EntidadTipo).HasColumnName("entidad_tipo").HasMaxLength(60);
+            e.Property(x => x.EntidadId).HasColumnName("entidad_id").HasMaxLength(60);
+            e.Property(x => x.ClaveDedup).HasColumnName("clave_dedup").HasMaxLength(160);
+            e.Property(x => x.Leida).HasColumnName("leida");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.FechaLeida).HasColumnName("fecha_leida");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // usuario NO tiene AK compuesta (id, institucion_id): FK simple a usuario(id). El
+            // aislamiento lo garantizan la doble barrera (institucion_id en cada consulta) + RLS.
+            e.HasOne<Usuario>().WithMany()
+                .HasForeignKey(x => x.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.ClaveDedup }).IsUnique().HasDatabaseName("ux_notificacion_institucion_clave");
+        });
+
+        mb.Entity<EntregaNotificacion>(e =>
+        {
+            e.ToTable("entrega_notificacion");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.NotificacionId).HasColumnName("notificacion_id");
+            e.Property(x => x.Canal).HasColumnName("canal").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Intentos).HasColumnName("intentos");
+            e.Property(x => x.UltimoError).HasColumnName("ultimo_error").HasColumnType("text");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.FechaEnvio).HasColumnName("fecha_envio");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: la notificacion debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Notificacion>().WithMany()
+                .HasForeignKey(x => new { x.NotificacionId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.NotificacionId, x.InstitucionId });
+        });
+
+        mb.Entity<SuscripcionPush>(e =>
+        {
+            e.ToTable("suscripcion_push");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.UsuarioId).HasColumnName("usuario_id");
+            e.Property(x => x.Endpoint).HasColumnName("endpoint").HasColumnType("text");
+            e.Property(x => x.ClaveP256dh).HasColumnName("clave_p256dh").HasColumnType("text");
+            e.Property(x => x.ClaveAuth).HasColumnName("clave_auth").HasColumnType("text");
+            e.Property(x => x.Agente).HasColumnName("agente").HasMaxLength(200);
+            e.Property(x => x.Activa).HasColumnName("activa");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // usuario NO tiene AK compuesta: FK simple a usuario(id) (doble barrera + RLS aislan).
+            e.HasOne<Usuario>().WithMany()
+                .HasForeignKey(x => x.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.Endpoint }).IsUnique().HasDatabaseName("ux_suscripcion_endpoint");
+        });
+
+        mb.Entity<CursorNotificacion>(e =>
+        {
+            e.ToTable("cursor_notificacion");
+            // Una fila por institucion: la PK ES institucion_id (equivale a la AK compuesta).
+            e.HasKey(x => x.InstitucionId);
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.UltimaBitacoraId).HasColumnName("ultima_bitacora_id");
+            e.Property(x => x.FechaDigest).HasColumnName("fecha_digest");
+            e.Property(x => x.FechaActualizacion).HasColumnName("fecha_actualizacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+        });
     }
 
     private static void ConfigurarPlazas(ModelBuilder mb)
