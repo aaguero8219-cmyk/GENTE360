@@ -1,0 +1,42 @@
+namespace Gente360.Dominio.Notificaciones;
+
+/// <param name="Canales">Canales EXTRA al in-app (que es implicito).</param>
+public sealed record EspecTipo(
+    string Tipo,
+    SeveridadNotificacion Severidad,
+    IReadOnlyList<ReglaDestino> Destinos,
+    IReadOnlyList<CanalEntrega> Canales);
+
+/// <summary>Catalogo v1 de tipos de notificacion y su ruteo (spec Inc 12, seccion 9).</summary>
+public static class CatalogoTiposNotificacion
+{
+    private static readonly ReglaDestino Sol = new ReglaDestino.Solicitante();
+    private static readonly ReglaDestino Persona = new ReglaDestino.PersonaDeLaEntidad();
+    private static readonly ReglaDestino Jefe = new ReglaDestino.JefaturaUnidad();
+    private static readonly ReglaDestino Rh = new ReglaDestino.RolConPermiso("personas", "ver.todas");
+    private static readonly ReglaDestino Aprob = new ReglaDestino.AprobadorActual();
+
+    private static readonly CanalEntrega[] Ninguno = [];
+    private static readonly CanalEntrega[] SoloCorreo = [CanalEntrega.Correo];
+
+    private static readonly IReadOnlyList<EspecTipo> _todos =
+    [
+        new("solicitud_vacaciones_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
+        new("solicitud_permiso_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
+        new("accion_personal_resuelta", SeveridadNotificacion.Info, [Sol, Persona], SoloCorreo),
+        new("nombramiento_nuevo", SeveridadNotificacion.Info, [Persona, Jefe], Ninguno),
+        new("atestado_resuelto", SeveridadNotificacion.Info, [Sol], Ninguno),
+        new("incapacidad_registrada", SeveridadNotificacion.Info, [Jefe], Ninguno),
+        new("venc_nombramiento_plazo_fijo", SeveridadNotificacion.Aviso, [Jefe, Rh], [CanalEntrega.Correo, CanalEntrega.Push]),
+        new("venc_incapacidad", SeveridadNotificacion.Aviso, [Jefe, Rh], SoloCorreo),
+        new("venc_certificacion", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
+        new("pendiente_digest", SeveridadNotificacion.Info, [Aprob, Jefe], SoloCorreo),
+    ];
+
+    private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);
+
+    /// <summary>Especificacion del tipo, o null si no esta en el catalogo.</summary>
+    public static EspecTipo? Para(string tipo) => _porTipo.GetValueOrDefault(tipo);
+
+    public static IReadOnlyCollection<EspecTipo> Todos => _todos.ToArray();
+}
