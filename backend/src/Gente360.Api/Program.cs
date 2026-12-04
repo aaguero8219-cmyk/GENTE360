@@ -138,6 +138,7 @@ builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gen
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IConstanciaRepositorio, Gente360.Infraestructura.Constancias.ConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ISolicitudFirmaRepositorio, Gente360.Infraestructura.Firma.SolicitudFirmaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gente360.Infraestructura.Firma.AlmacenDocumentoFirmado>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
@@ -146,10 +147,13 @@ builder.Services.AddOptions<Gente360.Infraestructura.Constancias.ConstanciasOpci
 // Firma digital via RUBRICA: solo se registra si Rubrica:Habilitado=true (la clave va en user-secrets/entorno).
 var rubricaOpc = builder.Configuration.GetSection(Gente360.Dominio.Firma.RubricaOpciones.Seccion)
     .Get<Gente360.Dominio.Firma.RubricaOpciones>() ?? new Gente360.Dominio.Firma.RubricaOpciones();
+// Las opciones se ENLAZAN siempre (lectura diferida): el callback de entrada (RubricaCallbackEndpoints) las lee en
+// cada peticion y responde 503 si no esta habilitado. El cliente SALIENTE (IClienteRubrica) solo se registra cuando
+// esta habilitado, porque su BaseUrl se evalua al arrancar.
+builder.Services.AddOptions<Gente360.Dominio.Firma.RubricaOpciones>()
+    .Bind(builder.Configuration.GetSection(Gente360.Dominio.Firma.RubricaOpciones.Seccion));
 if (rubricaOpc.Habilitado)
 {
-    builder.Services.AddOptions<Gente360.Dominio.Firma.RubricaOpciones>()
-        .Bind(builder.Configuration.GetSection(Gente360.Dominio.Firma.RubricaOpciones.Seccion));
     builder.Services.AddHttpClient<Gente360.Dominio.Firma.IClienteRubrica, Gente360.Infraestructura.Firma.ClienteRubrica>(c =>
         c.BaseAddress = new Uri(rubricaOpc.BaseUrl.TrimEnd('/') + "/"))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -308,6 +312,7 @@ app.MapMisActualizaciones();
 app.MapActualizaciones();
 app.MapConstancias();
 app.MapConstanciasPublicas();
+app.MapRubricaCallback();
 app.MapMisAtestados();
 app.MapAntiguedad();
 app.MapIncapacidades();

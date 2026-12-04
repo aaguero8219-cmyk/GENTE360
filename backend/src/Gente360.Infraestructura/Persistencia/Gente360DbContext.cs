@@ -119,6 +119,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
             e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.ReferenciaExterna).HasColumnName("referencia_externa").HasMaxLength(200);
             e.Property(x => x.CodigoRubrica).HasColumnName("codigo_rubrica").HasMaxLength(100);
@@ -132,8 +133,14 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.FechaCierre).HasColumnName("fecha_cierre");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta OPCIONAL: si hay persona, debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.ReferenciaExterna }).IsUnique();
             e.HasIndex(x => new { x.InstitucionId, x.EntidadTipo, x.EntidadId });
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
         });
     }
 

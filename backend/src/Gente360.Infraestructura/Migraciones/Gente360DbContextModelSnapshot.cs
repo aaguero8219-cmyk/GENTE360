@@ -1828,6 +1828,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
 
+                    b.Property<long?>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
                     b.Property<string>("ReferenciaExterna")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -1844,8 +1848,12 @@ namespace Gente360.Infraestructura.Migraciones
 
                     b.HasAlternateKey("Id", "InstitucionId");
 
+                    b.HasIndex("InstitucionId", "PersonaId");
+
                     b.HasIndex("InstitucionId", "ReferenciaExterna")
                         .IsUnique();
+
+                    b.HasIndex("PersonaId", "InstitucionId");
 
                     b.HasIndex("InstitucionId", "EntidadTipo", "EntidadId");
 
@@ -3339,6 +3347,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Notificaciones.CursorNotificacion", b =>

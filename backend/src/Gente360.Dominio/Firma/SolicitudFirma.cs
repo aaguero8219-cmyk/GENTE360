@@ -5,6 +5,9 @@ public class SolicitudFirma
 {
     public long Id { get; set; }
     public long InstitucionId { get; set; }
+    /// <summary>Persona cuyo expediente recibe el PDF firmado (la del tramite ligado). La fija quien crea la solicitud
+    /// (T5/T7). Nullable para no romper filas que no archivan en un expediente; el callback la exige al cerrar Completada.</summary>
+    public long? PersonaId { get; set; }
     public TipoFirma Tipo { get; set; }
     /// <summary>Referencia enviada a RUBRICA; unica por institucion (idempotencia de reintentos).</summary>
     public string ReferenciaExterna { get; set; } = "";

@@ -232,6 +232,8 @@ public static class Sembrador
             db.TiposDocumentales.Add(tipo);
             await db.SaveChangesAsync(ct);
         }
+        // Tipos documentales en que se archiva el PDF firmado por RUBRICA (Inc 14), idempotente por institucion.
+        await Firma.TiposDocumentalesFirma.SembrarAsync(db, institucionId, ct);
         foreach (var d in datos)
         {
             var pid = personas[d.Cedula];
