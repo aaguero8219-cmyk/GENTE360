@@ -24,7 +24,46 @@
           }
         </tbody>
       </table>
+      @if (d.solicitud.estado === 'EnFirma') {
+        <div class="nota" style="margin-top:12px">Esta acción se firma digitalmente en RÚBRICA, en el orden de la cadena. Al firmar el último nivel se aplica automáticamente.</div>
+        @if (d.firma?.avance; as av) {
+          <div class="muted" style="margin-top:8px">Paquete: {{ av.estadoPaquete }}</div>
+          <table class="tbl">
+            <thead><tr><th>Documento (nivel)</th><th>Estado de firma</th></tr></thead>
+            <tbody>
+              @for (doc of av.documentos; track doc.orden) {
+                <tr><td>{{ doc.orden }}</td><td>{{ doc.estado }}</td></tr>
+              }
+            </tbody>
+          </table>
+        }
+        @if (enlaceFirma()) {
+          <div class="nota n-wa" style="margin-top:10px">El navegador bloqueó la ventana. <a name="enlace-firma" [href]="enlaceFirma()" target="_blank" rel="noopener noreferrer">Abrir RÚBRICA para firmar</a></div>
+        }
+      }
+      @if (d.solicitud.estado === 'FirmadaPendienteAplicar') {
+        <div class="nota n-wa" style="margin-top:12px">
+          Firmada, pero no se pudo aplicar el nombramiento. Resuelva el conflicto y presione «Aplicar».
+          @if (d.solicitud.motivoRechazo) { <div>Motivo: {{ d.solicitud.motivoRechazo }}</div> }
+        </div>
+      }
+      @if (rechazando()) {
+        <div style="margin-top:12px">
+          <g360-motivo-form titulo="Rechazar acción" etiquetaAccion="Rechazar" [enviando]="enviando()" [error]="error()"
+            (confirmado)="confirmarRechazo($event)" (cancelado)="rechazando.set(false)" />
+        </div>
+      }
       <div class="row" style="gap:10px;margin-top:12px">
+        @if (d.solicitud.estado === 'EnFirma') {
+          <button type="button" class="btn" name="firmar" [disabled]="!d.firma?.urlFirma" (click)="firmar()"><span>Firmar en RÚBRICA</span></button>
+          <button type="button" class="btn btn-sec" name="actualizar" [disabled]="enviando()" (click)="actualizar()"><span>Actualizar avance</span></button>
+        }
+        @if (d.solicitud.estado === 'FirmadaPendienteAplicar') {
+          <button type="button" class="btn" name="aplicar" [disabled]="enviando()" (click)="aplicar()"><span>Aplicar</span></button>
+        }
+        @if ((d.solicitud.estado === 'EnFirma' || d.solicitud.estado === 'FirmadaPendienteAplicar') && !rechazando()) {
+          <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirRechazo()"><span>Rechazar</span></button>
+        }
         <button type="button" class="btn btn-sec" name="cerrar-detalle" (click)="cerrarDetalle()"><span>Cerrar</span></button>
       </div>
     </div>
@@ -42,7 +81,7 @@
           <td>{{ s.puesto }}</td>
           <td class="mono">{{ s.fechaEfectiva }}</td>
           <td>{{ s.estado }}</td>
-          <td>{{ s.estado === 'EnAprobacion' ? s.nivelActual : '—' }}</td>
+          <td>{{ s.estado === 'EnAprobacion' || s.estado === 'EnFirma' ? s.nivelActual : '—' }}</td>
           <td>
             <span class="row" style="gap:6px">
               <button type="button" class="btn btn-sec" name="ver" (click)="ver(s)"><span>Ver cadena</span></button>

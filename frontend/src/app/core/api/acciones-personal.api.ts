@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
 
 export type ClaseMovimiento = 'Traslado' | 'Ascenso' | 'Reasignacion' | 'CambioJornada' | 'CambioCondicion' | 'Prorroga';
-export type EstadoSolicitudAccion = 'Solicitada' | 'EnAprobacion' | 'Aprobada' | 'Rechazada' | 'Cancelada';
+export type EstadoSolicitudAccion = 'Solicitada' | 'EnAprobacion' | 'Aprobada' | 'Rechazada' | 'Cancelada' | 'EnFirma' | 'FirmadaPendienteAplicar';
 export type EstadoPasoAprobacion = 'Pendiente' | 'Aprobado' | 'Rechazado' | 'Omitido';
 
 export const CLASES_MOVIMIENTO: { valor: ClaseMovimiento; texto: string }[] = [
@@ -36,7 +36,11 @@ export interface SolicitudAccion {
   vigenciaHastaDestino?: string | null;
 }
 export interface PasoCadena { orden: number; aprobadorPersonaId: number; estado: EstadoPasoAprobacion; fecha: string | null; motivo: string | null }
-export interface DetalleAccion { solicitud: SolicitudAccion; cadena: PasoCadena[] }
+export interface DocumentoFirma { orden: number; estado: string }
+export interface AvancePaquete { estadoPaquete: string; documentos: DocumentoFirma[] }
+/** Bloque de firma (RUBRICA); null si la acci\u00f3n no tiene paquete (flujo viejo). */
+export interface FirmaAccion { codigo: string | null; estado: string; urlFirma: string | null; avance: AvancePaquete | null }
+export interface DetalleAccion { solicitud: SolicitudAccion; cadena: PasoCadena[]; firma?: FirmaAccion | null }
 export interface ItemBandejaAccion {
   id: number; personaId: number; personaNombre: string; unidadId: number | null; tipoAccionPersonalId: number;
   tipoAccionNombre: string; nivelActual: number; fechaEfectiva: string; fechaCreacion: string;
@@ -68,5 +72,6 @@ export class AccionesPersonalApi {
   rechazar(id: number, motivo: string): Promise<DetalleAccion> { return this.api.post(`${F}/${id}/rechazar`, { motivo }); }
   listar(estado?: EstadoSolicitudAccion): Promise<SolicitudAccion[]> { return this.api.get(F + (estado ? `?estado=${estado}` : '')); }
   detalle(id: number): Promise<DetalleAccion> { return this.api.get(`${F}/${id}`); }
+  aplicar(id: number): Promise<DetalleAccion> { return this.api.post(`${F}/${id}/aplicar`, {}); }
   cancelar(id: number): Promise<void> { return this.api.post(`${F}/${id}/cancelar`, {}); }
 }

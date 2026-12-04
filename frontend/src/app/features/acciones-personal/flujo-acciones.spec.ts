@@ -253,3 +253,114 @@ describe('SeguimientoAcciones', () => {
     await tick(f);
   });
 });
+
+describe('SeguimientoAcciones con firma (Inc 14)', () => {
+  let http: HttpTestingController;
+  beforeEach(() => { http = setup(); });
+  afterEach(() => { http.verify(); vi.restoreAllMocks(); });
+
+  const sol = (id: number, estado: string, motivoRechazo: string | null = null) => ({
+    id, personaId: 5, tipoAccionPersonalId: 7, puesto: 'Profesional 2', clase: 'P2', especialidad: null, unidadId: null, jornada: 'TC',
+    condicion: 'Propiedad', fechaEfectiva: '2027-01-15', numeroAccionPersonal: null, justificacion: null, estado, nivelActual: 1,
+    solicitadoPor: 9, fechaCreacion: '2026-11-30T10:00:00Z', fechaResolucion: null, motivoRechazo, nombramientoResultanteId: null,
+  });
+  const cadena = [{ orden: 1, aprobadorPersonaId: 11, estado: 'Pendiente', fecha: null, motivo: null }];
+
+  async function abrirDetalle(estado: string, firma: unknown, motivo: string | null = null) {
+    const f = TestBed.createComponent(SeguimientoAccionesComponent);
+    await f.whenStable();
+    http.expectOne(`${api}/acciones-personal`).flush([sol(1, estado, motivo)]);
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="ver"]')!.click();
+    http.expectOne(`${api}/acciones-personal/1`).flush({ solicitud: sol(1, estado, motivo), cadena, firma });
+    await tick(f);
+    f.detectChanges();
+    return f;
+  }
+  const firmaEnCurso = {
+    codigo: 'ABC', estado: 'EnCurso', urlFirma: 'https://rubrica.test/firmar/ABC',
+    avance: { estadoPaquete: 'EnCurso', documentos: [{ orden: 1, estado: 'Pendiente' }] },
+  };
+
+  it('EnFirma_muestra_firmar_en_RUBRICA_abre_la_url_y_no_ofrece_aprobar', async () => {
+    const abrirVentana = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    const f = await abrirDetalle('EnFirma', firmaEnCurso);
+    expect(el(f).querySelector('button[name="aprobar"]')).toBeNull();
+    expect(el(f).querySelector('button[name="rechazar"]')).not.toBeNull();
+    expect(el(f).textContent).toContain('Pendiente');
+    el(f).querySelector<HTMLButtonElement>('button[name="firmar"]')!.click();
+    expect(abrirVentana).toHaveBeenCalledWith('https://rubrica.test/firmar/ABC', '_blank', 'noopener');
+  });
+
+  it('EnFirma_con_popup_bloqueado_muestra_el_enlace', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    const f = await abrirDetalle('EnFirma', firmaEnCurso);
+    el(f).querySelector<HTMLButtonElement>('button[name="firmar"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    const a = el(f).querySelector<HTMLAnchorElement>('a[name="enlace-firma"]')!;
+    expect(a.getAttribute('href')).toBe('https://rubrica.test/firmar/ABC');
+  });
+
+  it('EnFirma_actualizar_avance_vuelve_a_consultar_el_detalle', async () => {
+    const f = await abrirDetalle('EnFirma', firmaEnCurso);
+    el(f).querySelector<HTMLButtonElement>('button[name="actualizar"]')!.click();
+    http.expectOne(`${api}/acciones-personal/1`).flush({
+      solicitud: sol(1, 'EnFirma'), cadena,
+      firma: { ...firmaEnCurso, avance: { estadoPaquete: 'EnCurso', documentos: [{ orden: 1, estado: 'Firmado' }] } },
+    });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).textContent).toContain('Firmado');
+  });
+
+  it('EnFirma_rechazar_envia_el_motivo', async () => {
+    const f = await abrirDetalle('EnFirma', firmaEnCurso);
+    el(f).querySelector<HTMLButtonElement>('button[name="rechazar"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    const ta = el(f).querySelector<HTMLTextAreaElement>('textarea')!;
+    ta.value = 'No procede';
+    ta.dispatchEvent(new Event('input'));
+    await f.whenStable();
+    el(f).querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    const post = http.expectOne(`${api}/acciones-personal/1/rechazar`);
+    expect(post.request.body).toEqual({ motivo: 'No procede' });
+    post.flush({});
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([sol(1, 'Rechazada')]);
+    await tick(f);
+  });
+
+  it('FirmadaPendienteAplicar_muestra_el_conflicto_y_aplicar_hace_POST', async () => {
+    const f = await abrirDetalle('FirmadaPendienteAplicar', { codigo: 'ABC', estado: 'Firmada', urlFirma: null, avance: null },
+      'No se pudo aplicar la acción: el nombramiento resultante se traslapa con otro.');
+    expect(el(f).textContent).toContain('se traslapa');
+    expect(el(f).querySelector('button[name="aprobar"]')).toBeNull();
+    el(f).querySelector<HTMLButtonElement>('button[name="aplicar"]')!.click();
+    const post = http.expectOne(`${api}/acciones-personal/1/aplicar`);
+    expect(post.request.method).toBe('POST');
+    post.flush({});
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([sol(1, 'Aprobada')]);
+    await tick(f);
+  });
+
+  it('FirmadaPendienteAplicar_aplicar_ante_409_muestra_el_nuevo_motivo', async () => {
+    const f = await abrirDetalle('FirmadaPendienteAplicar', null, 'motivo viejo');
+    el(f).querySelector<HTMLButtonElement>('button[name="aplicar"]')!.click();
+    http.expectOne(`${api}/acciones-personal/1/aplicar`)
+      .flush({ error: 'La plaza destino ya está ocupada.' }, { status: 409, statusText: 'Conflict' });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).textContent).toContain('ya está ocupada');
+  });
+
+  it('EnAprobacion_flujo_viejo_no_muestra_firma_y_cancelar_sigue', async () => {
+    const f = await abrirDetalle('EnAprobacion', null);
+    expect(el(f).querySelector('button[name="firmar"]')).toBeNull();
+    expect(el(f).querySelector('button[name="aplicar"]')).toBeNull();
+    expect(el(f).querySelectorAll('button[name="cancelar"]').length).toBe(1);
+  });
+});
