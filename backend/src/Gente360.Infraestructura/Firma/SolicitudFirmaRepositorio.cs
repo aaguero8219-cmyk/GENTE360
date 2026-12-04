@@ -42,6 +42,11 @@ public sealed class SolicitudFirmaRepositorio(Gente360DbContext db) : ISolicitud
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var s = await db.SolicitudesFirma.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
         if (s is null) return false;
+        // Guard de estado DENTRO de la transaccion: solo se cierra una vez. Dos entregas concurrentes del mismo evento
+        // (o un reintento que pisa a otro) ven la fila ya terminal aqui y no re-cierran: el segundo devuelve false y el
+        // callback no vuelve a aplicar el efecto de cierre (p. ej. el nombramiento en T9). La lectura AsNoTracking del
+        // paso 6 del callback es un filtro temprano; ESTE es el candado real.
+        if (s.Estado != EstadoFirma.Enviada) return false;
         s.Estado = estado;
         s.FechaCierre = DateTimeOffset.UtcNow;
         if (documentoId is not null) s.DocumentoFirmadoId = documentoId;

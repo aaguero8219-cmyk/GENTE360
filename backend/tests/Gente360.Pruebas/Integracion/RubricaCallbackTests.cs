@@ -98,19 +98,39 @@ public class RubricaCallbackTests(PostgresFixture pg) : IClassFixture<PostgresFi
         return s.Id;
     }
 
-    private static byte[] ResumenBytes(Guid evento, string referencia, string estado, params (int Orden, string Huella, string Nombre, string Estado)[] docs)
+    // Construye el 'resumen' EXACTAMENTE como el emisor real (RUBRICA EntregasWorker.ArmarAsync +
+    // DocumentosDeSistema.DocumentoDeSistemaDto), serializado con JsonSerializerDefaults.Web:
+    //   paquete: { eventoId, codigo, referenciaExterna, estado, fecha, documentos:[...] }
+    //   documento: { orden, titulo, nombreArchivo, estado, motivoRechazo, sha256 }
+    // 'estadoPaquete' usa los valores de EstadoPaquete (p. ej. "Completado"/"Vencido"); el estado POR documento
+    // usa los de EstadoSolicitud (p. ej. "Completada").
+    private static byte[] ResumenBytes(Guid evento, string referencia, string estadoPaquete,
+        params (int Orden, string Sha256, string Nombre, string EstadoDoc)[] docs)
     {
         var obj = new
         {
             eventoId = evento,
             codigo = "PKG-1",
             referenciaExterna = referencia,
-            estado,
+            estado = estadoPaquete,
             fecha = DateTime.UtcNow,
-            documentos = docs.Select(x => new { orden = x.Orden, huella = x.Huella, nombreArchivo = x.Nombre, estado = x.Estado }).ToArray(),
+            documentos = docs.Select(x => new
+            {
+                orden = x.Orden,
+                titulo = "Constancia",
+                nombreArchivo = x.Nombre,
+                estado = x.EstadoDoc,
+                motivoRechazo = (string?)null,
+                sha256 = x.Sha256,
+            }).ToArray(),
         };
         return JsonSerializer.SerializeToUtf8Bytes(obj, new JsonSerializerOptions(JsonSerializerDefaults.Web));
     }
+
+    // Valores reales de los catalogos del emisor (RUBRICA Domain/Paquetes.cs y EstadoSolicitud).
+    private const string PaqueteCompletado = "Completado"; // EstadoPaquete.Completado (MASCULINO)
+    private const string PaqueteVencido = "Vencido";       // EstadoPaquete.Vencido
+    private const string DocCompletada = "Completada";     // EstadoSolicitud.Completada (por documento)
 
     private static string Firma(byte[] resumen) =>
         "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(Secreto), resumen));
@@ -150,7 +170,7 @@ public class RubricaCallbackTests(PostgresFixture pg) : IClassFixture<PostgresFi
 
         var evento = Guid.NewGuid();
         var pdf = Encoding.UTF8.GetBytes("%PDF-firmado");
-        var resumen = ResumenBytes(evento, referencia, "Completada", (1, Huella(pdf), "c.pdf", "Completada"));
+        var resumen = ResumenBytes(evento, referencia, PaqueteCompletado, (1, Huella(pdf), "c.pdf", DocCompletada));
 
         var r = await c.SendAsync(Peticion(resumen, "sha256=deadbeef", evento.ToString(), (1, "c.pdf", pdf)));
 
@@ -174,7 +194,7 @@ public class RubricaCallbackTests(PostgresFixture pg) : IClassFixture<PostgresFi
 
         var evento = Guid.NewGuid();
         var pdf = Encoding.UTF8.GetBytes("%PDF-firmado");
-        var resumen = ResumenBytes(evento, referencia, "Completada", (1, Huella(pdf), "c.pdf", "Completada"));
+        var resumen = ResumenBytes(evento, referencia, PaqueteCompletado, (1, Huella(pdf), "c.pdf", DocCompletada));
         // Firma valida (sobre los bytes del resumen) pero la cabecera trae OTRO evento.
         var r = await c.SendAsync(Peticion(resumen, Firma(resumen), Guid.NewGuid().ToString(), (1, "c.pdf", pdf)));
 
@@ -197,7 +217,7 @@ public class RubricaCallbackTests(PostgresFixture pg) : IClassFixture<PostgresFi
 
         var evento = Guid.NewGuid();
         var pdf = Encoding.UTF8.GetBytes("%PDF-firmado-" + Guid.NewGuid());
-        var resumen = ResumenBytes(evento, referencia, "Completada", (1, Huella(pdf), "constancia.pdf", "Completada"));
+        var resumen = ResumenBytes(evento, referencia, PaqueteCompletado, (1, Huella(pdf), "constancia.pdf", DocCompletada));
 
         var r = await c.SendAsync(Peticion(resumen, Firma(resumen), evento.ToString(), (1, "constancia.pdf", pdf)));
 
@@ -231,7 +251,7 @@ public class RubricaCallbackTests(PostgresFixture pg) : IClassFixture<PostgresFi
 
         var evento = Guid.NewGuid();
         var pdf = Encoding.UTF8.GetBytes("%PDF-firmado-idem");
-        var resumen = ResumenBytes(evento, referencia, "Completada", (1, Huella(pdf), "c.pdf", "Completada"));
+        var resumen = ResumenBytes(evento, referencia, PaqueteCompletado, (1, Huella(pdf), "c.pdf", DocCompletada));
 
         Assert.Equal(HttpStatusCode.OK, (await c.SendAsync(Peticion(resumen, Firma(resumen), evento.ToString(), (1, "c.pdf", pdf)))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.SendAsync(Peticion(resumen, Firma(resumen), evento.ToString(), (1, "c.pdf", pdf)))).StatusCode);
@@ -254,7 +274,7 @@ public class RubricaCallbackTests(PostgresFixture pg) : IClassFixture<PostgresFi
         var c = fab.CreateClient();
 
         var evento = Guid.NewGuid();
-        var resumen = ResumenBytes(evento, referencia, "Vencida");
+        var resumen = ResumenBytes(evento, referencia, PaqueteVencido);
         var r = await c.SendAsync(Peticion(resumen, Firma(resumen), evento.ToString()));
 
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
@@ -283,7 +303,7 @@ public class RubricaCallbackTests(PostgresFixture pg) : IClassFixture<PostgresFi
 
         var evento = Guid.NewGuid();
         var pdf = Encoding.UTF8.GetBytes("%PDF-para-A");
-        var resumen = ResumenBytes(evento, refA, "Completada", (1, Huella(pdf), "a.pdf", "Completada"));
+        var resumen = ResumenBytes(evento, refA, PaqueteCompletado, (1, Huella(pdf), "a.pdf", DocCompletada));
         var r = await c.SendAsync(Peticion(resumen, Firma(resumen), evento.ToString(), (1, "a.pdf", pdf)));
 
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);

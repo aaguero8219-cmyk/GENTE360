@@ -32,7 +32,7 @@ public sealed class AlmacenDocumentoFirmado(
         var resultado = await documentos.AgregarAsync(inst, null, documento, ct);
         if (resultado != ResultadoDocumento.Creado)
             throw new InvalidOperationException(
-                $"No se pudo archivar el PDF firmado (persona {personaId}, instituci\\u00f3n {inst}): {resultado}.");
+                $"No se pudo archivar el PDF firmado (persona {personaId}, instituci\u00f3n {inst}): {resultado}.");
         return documento.Id;
     }
 }

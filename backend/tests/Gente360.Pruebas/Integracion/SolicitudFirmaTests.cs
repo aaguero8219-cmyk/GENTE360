@@ -146,4 +146,28 @@ public class SolicitudFirmaTests(PostgresFixture pg) : IClassFixture<PostgresFix
         await using var dbB = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = b });
         Assert.False(await new SolicitudFirmaRepositorio(dbB).MarcarFirmadaAsync(b, id, 1, Guid.NewGuid()));
     }
+
+    [Fact]
+    public async Task Cerrar_una_solicitud_ya_terminal_devuelve_false_y_no_la_reescribe()
+    {
+        // Guard de estado dentro de la transaccion (anti-doble-cierre): solo se cierra desde Enviada.
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("firma-guard");
+        await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var repo = new SolicitudFirmaRepositorio(db);
+        var s = Nueva(inst, "REF-GUARD");
+        await repo.CrearEnviadaAsync(s, 1);
+        var evento1 = Guid.NewGuid();
+
+        Assert.True(await repo.MarcarFirmadaAsync(inst, s.Id, 99, evento1));
+        // Segundo cierre (evento distinto, o No-Completada): rebota en el guard -> false, sin reescribir.
+        Assert.False(await repo.MarcarFirmadaAsync(inst, s.Id, 123, Guid.NewGuid()));
+        Assert.False(await repo.MarcarNoCompletadaAsync(inst, s.Id, Guid.NewGuid()));
+
+        await using var db2 = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var leida = await db2.SolicitudesFirma.AsNoTracking().SingleAsync(x => x.Id == s.Id);
+        Assert.Equal(EstadoFirma.Firmada, leida.Estado);
+        Assert.Equal(99, leida.DocumentoFirmadoId);
+        Assert.Equal(evento1, leida.EventoId);
+    }
 }

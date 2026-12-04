@@ -32,7 +32,11 @@ public static class RubricaCallbackEndpoints
     public const string CabeceraEvento = "X-Rubrica-Evento";
     public const string Ruta = "/integracion/rubrica/entrega";
 
-    private const string EstadoCompletada = "Completada";
+    // Estado de NIVEL PAQUETE segun el emisor real (EstadoPaquete.Completado, masculino). El estado por documento
+    // es "Completada" (femenino), pero el resumen.estado que decide el cierre es el del paquete.
+    private const string EstadoPaqueteCompletado = "Completado";
+    /// <summary>Tope por PARTE del multipart (resumen o cada PDF), para no bufferear sin limite antes del HMAC.</summary>
+    private const long LimiteParteBytes = 25L * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static void MapRubricaCallback(this IEndpointRouteBuilder app)
@@ -61,7 +65,13 @@ public static class RubricaCallbackEndpoints
         // Paso 1: bytes crudos del resumen + los PDF firmados, sin re-serializar nada.
         byte[]? resumenBytes = null;
         var partesDocumento = new List<(int Orden, string Nombre, byte[] Bytes)>();
-        var reader = new MultipartReader(boundary, request.Body);
+        var reader = new MultipartReader(boundary, request.Body)
+        {
+            // Endpoint anonimo: se topa cada PARTE para no bufferear sin limite antes de autenticar el HMAC (incluido un
+            // 'resumen' malicioso). El total de la peticion ya esta acotado por Kestrel (MaxRequestBodySize por defecto);
+            // los documentos firmados de GENTE360 (constancia/resolucion) son de pocos MB. Ver concern MINOR 2 del reporte.
+            BodyLengthLimit = LimiteParteBytes,
+        };
         for (var seccion = await reader.ReadNextSectionAsync(ct); seccion is not null;
              seccion = await reader.ReadNextSectionAsync(ct))
         {
@@ -134,7 +144,7 @@ public static class RubricaCallbackEndpoints
         }
 
         // Paso 7: segun el estado del paquete.
-        return string.Equals(resumen.Estado, EstadoCompletada, StringComparison.OrdinalIgnoreCase)
+        return string.Equals(resumen.Estado, EstadoPaqueteCompletado, StringComparison.OrdinalIgnoreCase)
             ? await CerrarCompletada(s, resumen, partesDocumento, inst.Value, solicitudes, almacenFirmado, cierres, eventoCabecera, log, ct)
             : await CerrarNoCompletada(s, inst.Value, solicitudes, cierres, eventoCabecera, log, ct);
     }
@@ -162,7 +172,7 @@ public static class RubricaCallbackEndpoints
         {
             var dto = docsResumen.FirstOrDefault(d => d.Orden == orden);
             var huellaReal = Convert.ToHexStringLower(SHA256.HashData(bytes));
-            if (dto?.Huella is null || !string.Equals(dto.Huella, huellaReal, StringComparison.OrdinalIgnoreCase))
+            if (dto?.Sha256 is null || !string.Equals(dto.Sha256, huellaReal, StringComparison.OrdinalIgnoreCase))
             {
                 log.LogError("Callback Completada para {Ref}: la huella del documento-{Orden} no coincide con el resumen.",
                     s.ReferenciaExterna, orden);
@@ -179,8 +189,10 @@ public static class RubricaCallbackEndpoints
             documentoPrincipal ??= docId;
         }
 
+        // MarcarFirmada lleva el guard de estado en su transaccion: si otra entrega concurrente/reintento ya la cerro,
+        // devuelve false y NO despachamos el cierre (asi el efecto del flujo corre una sola vez). 200 igual (Entregada).
         if (!await solicitudes.MarcarFirmadaAsync(inst, s.Id, documentoPrincipal!.Value, evento, ct))
-            return Results.Ok(); // carrera: otra vuelta ya la cerro.
+            return Results.Ok();
 
         await DespacharAsync(cierres, s.Tipo,
             c => c.CerrarCompletadaAsync(inst, s, documentoPrincipal.Value, ct), s, log, ct);
@@ -191,6 +203,7 @@ public static class RubricaCallbackEndpoints
         SolicitudFirma s, long inst, ISolicitudFirmaRepositorio solicitudes, IEnumerable<ICierreFirma> cierres,
         Guid evento, ILogger log, CancellationToken ct)
     {
+        // Guard de estado en la transaccion: una sola vez (ver MarcarFirmada). Si ya se cerro, no re-despachamos.
         if (!await solicitudes.MarcarNoCompletadaAsync(inst, s.Id, evento, ct))
             return Results.Ok();
         await DespacharAsync(cierres, s.Tipo, c => c.CerrarNoCompletadaAsync(inst, s, ct), s, log, ct);
@@ -243,8 +256,11 @@ public static class RubricaCallbackEndpoints
         return long.TryParse(partes[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
     }
 
+    // Espejo EXACTO del emisor (RUBRICA EntregasWorker.ResumenDeEntrega + DocumentosDeSistema.DocumentoDeSistemaDto),
+    // serializado con JsonSerializerDefaults.Web: el hash del documento viaja como 'sha256', NO 'huella'.
     private sealed record ResumenEntrega(Guid EventoId, string? Codigo, string? ReferenciaExterna, string? Estado,
         DateTime Fecha, List<DocumentoResumen>? Documentos);
 
-    private sealed record DocumentoResumen(int Orden, string? Huella, string? NombreArchivo, string? Estado);
+    private sealed record DocumentoResumen(int Orden, string? Titulo, string? NombreArchivo, string? Estado,
+        string? MotivoRechazo, string? Sha256);
 }

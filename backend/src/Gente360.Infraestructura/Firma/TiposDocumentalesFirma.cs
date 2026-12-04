@@ -25,7 +25,7 @@ public static class TiposDocumentalesFirma
     private static string Nombre(string codigo) => codigo switch
     {
         ConstanciaFirmada => "Constancia oficial firmada",
-        ResolucionAccionFirmada => "Resoluci\\u00f3n de acci\\u00f3n de personal firmada",
+        ResolucionAccionFirmada => "Resoluci\u00f3n de acci\u00f3n de personal firmada",
         _ => codigo,
     };
 
