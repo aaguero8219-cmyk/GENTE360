@@ -92,6 +92,10 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db)
             case "incapacidad":
                 return (await db.Incapacidades.Where(x => x.Id == id && x.InstitucionId == inst)
                     .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            // Constancia oficial (Inc 14): el sujeto/solicitante es el FUNCIONARIO dueno de la constancia.
+            case "solicitudconstanciaoficial":
+                return (await db.SolicitudesConstanciaOficial.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
             // Atestados: la bitacora registra la entidad como el nombre del subtipo en minusculas.
             case "certificacion":
                 return (await db.Certificaciones.Where(x => x.Id == id && x.InstitucionId == inst)

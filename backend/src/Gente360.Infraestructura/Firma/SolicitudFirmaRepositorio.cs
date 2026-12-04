@@ -24,6 +24,10 @@ public sealed class SolicitudFirmaRepositorio(Gente360DbContext db) : ISolicitud
         db.SolicitudesFirma.AsNoTracking()
             .FirstOrDefaultAsync(x => x.InstitucionId == inst && x.ReferenciaExterna == referencia, ct);
 
+    public Task<int> ContarPorEntidadAsync(long inst, string entidadTipo, long entidadId, CancellationToken ct = default) =>
+        db.SolicitudesFirma.AsNoTracking()
+            .CountAsync(x => x.InstitucionId == inst && x.EntidadTipo == entidadTipo && x.EntidadId == entidadId, ct);
+
     public Task<SolicitudFirma?> ObtenerAsync(long inst, long id, CancellationToken ct = default) =>
         db.SolicitudesFirma.AsNoTracking().FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
 

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gente360.Pruebas.Integracion;
 
@@ -60,6 +61,8 @@ public sealed class FabricaCallback(string cadenaApp, string secreto, params ICi
             }));
         builder.ConfigureTestServices(s =>
         {
+            // T6 registra el ICierreFirma real de la constancia oficial; aqui se aisla el doble para probar el despacho.
+            s.RemoveAll<ICierreFirma>();
             foreach (var c in cierres) s.AddSingleton(c);
         });
     }

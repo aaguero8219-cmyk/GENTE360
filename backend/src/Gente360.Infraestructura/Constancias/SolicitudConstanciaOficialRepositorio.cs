@@ -63,6 +63,32 @@ public sealed class SolicitudConstanciaOficialRepositorio(Gente360DbContext db) 
         Transicionar(inst, id, [EstadoConstanciaOficial.Solicitada, EstadoConstanciaOficial.EnFirma],
             EstadoConstanciaOficial.Rechazada, "constancia_oficial_rechazada", actorId, s => s.MotivoRechazo = motivo, ct);
 
+    public async Task<bool> RegistrarFirmaNoCompletadaAsync(long inst, long id, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var s = await db.SolicitudesConstanciaOficial.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (s is null) return false;
+        if (s.Estado == EstadoConstanciaOficial.EnFirma)
+        {
+            // "Queda pendiente": vuelve a Solicitada para que RH re-emita, salvo que ya exista otra pendiente del mismo
+            // (persona, tipo) -> el indice unico parcial lo prohibe; en ese caso se deja el rastro sin cambiar el estado.
+            var hayPendiente = await db.SolicitudesConstanciaOficial.AnyAsync(
+                x => x.InstitucionId == inst && x.PersonaId == s.PersonaId && x.Tipo == s.Tipo
+                    && x.Estado == EstadoConstanciaOficial.Solicitada && x.Id != s.Id, ct);
+            if (!hayPendiente)
+            {
+                s.Estado = EstadoConstanciaOficial.Solicitada;
+                s.SolicitudFirmaId = null;
+                s.EmitidaPor = null;
+            }
+        }
+        // Actor = sistema (UsuarioId nulo): lo invoca el callback de RUBRICA, que no trae JWT.
+        Registrar(s, "constancia_oficial_firma_no_completada", null);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
     /// <summary>Guard de estado dentro de la transaccion: solo se transiciona desde los estados permitidos.</summary>
     private async Task<bool> Transicionar(long inst, long id, EstadoConstanciaOficial[] desde, EstadoConstanciaOficial hacia,
         string accion, long? actorId, Action<SolicitudConstanciaOficial> aplicar, CancellationToken ct)

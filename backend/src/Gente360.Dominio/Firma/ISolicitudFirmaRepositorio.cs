@@ -7,6 +7,9 @@ public interface ISolicitudFirmaRepositorio
 
     Task<SolicitudFirma?> PorReferenciaAsync(long inst, string referencia, CancellationToken ct = default);
 
+    /// <summary>Numero de solicitudes de firma ya creadas para un tramite (para discriminar el intento de la referencia).</summary>
+    Task<int> ContarPorEntidadAsync(long inst, string entidadTipo, long entidadId, CancellationToken ct = default);
+
     Task<SolicitudFirma?> ObtenerAsync(long inst, long id, CancellationToken ct = default);
 
     /// <summary>Marca Firmada; devuelve false si la solicitud no existe.</summary>

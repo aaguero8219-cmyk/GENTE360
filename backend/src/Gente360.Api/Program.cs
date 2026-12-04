@@ -140,6 +140,8 @@ builder.Services.AddScoped<Gente360.Dominio.Constancias.IConstanciaRepositorio, 
 builder.Services.AddScoped<Gente360.Dominio.Firma.ISolicitudFirmaRepositorio, Gente360.Infraestructura.Firma.SolicitudFirmaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.ISolicitudConstanciaOficialRepositorio, Gente360.Infraestructura.Constancias.SolicitudConstanciaOficialRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gente360.Infraestructura.Firma.AlmacenDocumentoFirmado>();
+// Efecto de cierre de la constancia oficial (callback de RUBRICA despacha por TipoFirma; T9 agrega el de resolucion).
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Constancias.CierreConstanciaOficial>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
@@ -309,6 +311,8 @@ app.MapMisVacaciones();
 app.MapNotificaciones();
 app.MapMisPermisos();
 app.MapMisConstancias();
+app.MapMisConstanciasOficiales();
+app.MapConstanciasOficiales();
 app.MapMisActualizaciones();
 app.MapActualizaciones();
 app.MapConstancias();

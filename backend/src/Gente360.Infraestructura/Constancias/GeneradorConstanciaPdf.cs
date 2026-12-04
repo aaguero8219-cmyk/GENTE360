@@ -31,10 +31,11 @@ public sealed class GeneradorConstanciaPdf : IGeneradorConstanciaPdf
         QuestPDF.Settings.License = LicenseType.Community;
     }
 
-    public byte[] Generar(DatosConstancia datos)
+    public byte[] Generar(DatosConstancia datos, bool conQrVerificacion = true)
     {
         ArgumentNullException.ThrowIfNull(datos);
-        var qr = GenerarQr(datos.UrlVerificacion);
+        // La constancia oficial (sin QR de GENTE360) no lleva bloque de verificacion: RUBRICA pone su propio sello/QR.
+        var qr = conQrVerificacion ? GenerarQr(datos.UrlVerificacion) : null;
 
         return Document.Create(doc =>
         {
@@ -64,7 +65,7 @@ public sealed class GeneradorConstanciaPdf : IGeneradorConstanciaPdf
         });
     }
 
-    private static void Cuerpo(IContainer container, DatosConstancia datos, byte[] qr)
+    private static void Cuerpo(IContainer container, DatosConstancia datos, byte[]? qr)
     {
         container.PaddingTop(18).Column(col =>
         {
@@ -76,6 +77,9 @@ public sealed class GeneradorConstanciaPdf : IGeneradorConstanciaPdf
                 t.Span(FechaLarga(datos.FechaEmision)).Bold();
                 t.Span(".");
             });
+
+            // Sin QR de GENTE360 (constancia oficial): se omite el bloque de verificacion; RUBRICA aporta su sello.
+            if (qr is null) return;
 
             // Bloque de verificacion: numero, QR y enlace/codigo publico.
             col.Item().PaddingTop(26).Row(row =>

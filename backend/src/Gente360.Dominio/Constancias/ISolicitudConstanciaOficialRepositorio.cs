@@ -30,4 +30,11 @@ public interface ISolicitudConstanciaOficialRepositorio
 
     /// <summary>Solicitada o EnFirma -> Rechazada. Devuelve false si no existe o ya es terminal.</summary>
     Task<bool> RechazarAsync(long inst, long id, long actorId, string motivo, CancellationToken ct = default);
+
+    /// <summary>
+    /// La firma en RUBRICA no se completo (vencida/cancelada): deja rastro en bitacora
+    /// (<c>constancia_oficial_firma_no_completada</c>) y, si estaba EnFirma y no hay ya una pendiente del mismo
+    /// (persona, tipo), la devuelve a Solicitada para que RH pueda re-emitir. Devuelve false si no existe.
+    /// </summary>
+    Task<bool> RegistrarFirmaNoCompletadaAsync(long inst, long id, CancellationToken ct = default);
 }

@@ -42,6 +42,10 @@ public sealed class GeneradorEventos(
         ["actualizacion_solicitada"] = ["actualizacion_datos_solicitada"],
         ["actualizacion_aprobada"] = ["actualizacion_datos_resuelta"],
         ["actualizacion_rechazada"] = ["actualizacion_datos_resuelta"],
+        // Inc 14 (constancia oficial firmada con RUBRICA). El rechazo manual de RH no notifica (no esta en el catalogo).
+        ["constancia_oficial_solicitada"] = ["constancia_oficial_solicitada"],
+        ["constancia_oficial_firmada"] = ["constancia_oficial_firmada"],
+        ["constancia_oficial_firma_no_completada"] = ["firma_no_completada"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
