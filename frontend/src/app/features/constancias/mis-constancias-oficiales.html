@@ -1,0 +1,59 @@
+<div class="ph">
+  <div>
+    <h1>Constancias oficiales</h1>
+    <div class="sub">Solicite una constancia firmada digitalmente por Gesti&oacute;n Humana y desc&aacute;rguela cuando est&eacute; lista</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no est&aacute; ligado a un funcionario, por lo que no puede solicitar constancias. Consulte con Gesti&oacute;n Humana.</div>
+} @else {
+  <div class="card" style="margin-bottom:16px">
+    <form class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); solicitar()" novalidate>
+      <div class="form-sec" style="margin-top:0">Nueva solicitud</div>
+      <div class="campo">
+        <label for="tipo-oficial">Tipo de constancia</label>
+        <select id="tipo-oficial" class="inp" name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+          @for (t of tipos; track t.valor) { <option [value]="t.valor">{{ t.texto }}</option> }
+        </select>
+      </div>
+      <button type="submit" name="solicitar" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando…' : 'Solicitar constancia oficial' }}</span></button>
+    </form>
+  </div>
+
+  @if (cargando() && solicitudes().length === 0) {
+    <p>Cargando&hellip;</p>
+  } @else {
+    <div class="card">
+      <table class="tbl">
+        <thead><tr><th>Tipo</th><th>Solicitada</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody>
+          @for (s of solicitudes(); track s.id) {
+            <tr>
+              <td>{{ textoTipo(s.tipo) }}</td>
+              <td>{{ s.fechaSolicitud.substring(0, 10) }}</td>
+              <td>
+                <span class="estado">{{ textoEstado(s.estado) }}</span>
+                @if (s.estado === 'Rechazada' && s.motivoRechazo) { <div class="muted">{{ s.motivoRechazo }}</div> }
+              </td>
+              <td>
+                @if (s.tienePdfFirmado) {
+                  <button type="button" class="btn btn-sec" name="descargar" (click)="descargar(s)"><span>Descargar PDF firmado</span></button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="muted">A&uacute;n no ha solicitado constancias oficiales.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}

@@ -1,0 +1,53 @@
+<div class="ph">
+  <div>
+    <h1>Constancias oficiales</h1>
+    <div class="sub">Solicitudes pendientes de emisi&oacute;n y firma digital</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (cargando() && filas().length === 0) {
+  <p>Cargando&hellip;</p>
+} @else {
+  <div class="card">
+    <table class="tbl">
+      <thead><tr><th>Funcionario</th><th>Tipo</th><th>Solicitada</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (s of filas(); track s.id) {
+          <tr>
+            <td class="mono">#{{ s.personaId }}</td>
+            <td>{{ textoTipo(s.tipo) }}</td>
+            <td>{{ s.fechaSolicitud.substring(0, 10) }}</td>
+            <td class="estado-fila">{{ s.estado === 'EnFirma' ? 'En firma' : s.estado }}</td>
+            <td>
+              @if (s.estado === 'Solicitada') {
+                <button type="button" class="btn" name="emitir" [disabled]="enviando()" (click)="emitir(s)"><span>Emitir y firmar</span></button>
+                <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirRechazo(s)"><span>Rechazar</span></button>
+              }
+            </td>
+          </tr>
+          @if (rechazando() === s.id) {
+            <tr>
+              <td colspan="5">
+                <div class="campo">
+                  <label for="motivo-rechazo">Motivo del rechazo</label>
+                  <textarea id="motivo-rechazo" class="inp" name="motivo" rows="2" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"></textarea>
+                </div>
+                <button type="button" class="btn" name="confirmar-rechazo" [disabled]="enviando()" (click)="confirmarRechazo()"><span>Confirmar rechazo</span></button>
+                <button type="button" class="btn btn-sec" name="cancelar-rechazo" (click)="cancelarRechazo()"><span>Cancelar</span></button>
+              </td>
+            </tr>
+          }
+        } @empty {
+          <tr><td colspan="5" class="muted">No hay solicitudes pendientes.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

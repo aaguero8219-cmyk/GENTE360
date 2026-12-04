@@ -42,6 +42,9 @@ import { PlazasListaComponent } from '@features/plazas/plazas-lista';
 import { PlazaDetalleComponent } from '@features/plazas/plaza-detalle';
 import { PlazaFormComponent } from '@features/plazas/plaza-form';
 import { MisConstanciasComponent } from '@features/constancias/mis-constancias';
+import { MisConstanciasOficialesComponent } from '@features/constancias/mis-constancias-oficiales';
+import { BandejaConstanciasOficialesComponent } from '@features/constancias/bandeja-constancias-oficiales';
+import { RetornoFirmaComponent } from '@features/firma/retorno-firma';
 import { VerificarComponent } from '@features/constancias/verificar';
 import { BandejaAtestadosComponent } from '@features/bandeja/bandeja-atestados';
 
@@ -50,6 +53,9 @@ export const rutas: Routes = [
   { path: 'mfa', component: MfaComponent },
   // Publica (la abre el QR de la constancia): sin sesion, fuera del cascaron.
   { path: 'verificar/:codigo', component: VerificarComponent },
+  // Retorno de RUBRICA tras firmar: sin token, fuera del cascaron (el id es el de la solicitud, informativo).
+  { path: 'firma/retorno/:id', component: RetornoFirmaComponent },
+  { path: 'firma/retorno', component: RetornoFirmaComponent },
   { path: 'cambiar-clave', component: CambiarClaveComponent, canActivate: [authGuard] },
   // Rutas protegidas bajo el cascaron; los modulos siguientes cuelgan de aqui.
   {
@@ -74,6 +80,8 @@ export const rutas: Routes = [
       { path: 'mis-permisos', component: MisPermisosComponent },
       { path: 'mis-incapacidades', component: MisIncapacidadesComponent },
       { path: 'mis-constancias', component: MisConstanciasComponent },
+      { path: 'mis-constancias-oficiales', component: MisConstanciasOficialesComponent },
+      { path: 'constancias/oficiales', component: BandejaConstanciasOficialesComponent, canActivate: [permisoGuard('constancias.emitir')] },
       { path: 'mis-notificaciones', component: MisNotificacionesComponent },
       // Sin guard de permiso: los aprobadores designados por unidad no tienen permisos.aprobar; la API filtra y responde 403 (igual que vacaciones/bandeja).
       { path: 'permisos/bandeja', component: BandejaPermisosComponent },

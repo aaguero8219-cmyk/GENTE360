@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { AutoservicioApi, ConstanciaMeta } from '@core/api/autoservicio.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
@@ -15,7 +16,7 @@ export const TIPOS_CONSTANCIA: { valor: string; texto: string }[] = [
 @Component({
   selector: 'g360-mis-constancias',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   templateUrl: './mis-constancias.html',
 })
 export class MisConstanciasComponent implements OnInit {

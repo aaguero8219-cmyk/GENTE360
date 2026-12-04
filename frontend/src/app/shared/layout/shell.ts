@@ -54,6 +54,7 @@ export class ShellComponent {
       { t: 'Proponer acci\u00f3n', i: 'exp', ruta: '/acciones-personal/proponer' },
       { t: 'Seguimiento de acciones', i: 'exp', ruta: '/acciones-personal/seguimiento' },
       { t: 'Aprobar acciones', i: 'exp', ruta: '/acciones-personal/bandeja' },
+      { t: 'Constancias oficiales', i: 'doc', ruta: '/constancias/oficiales', permiso: 'constancias.emitir' },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
     ] },
     { g: 'Autoservicio', items: [
@@ -64,6 +65,7 @@ export class ShellComponent {
       { t: 'Mis datos', i: 'exp', ruta: '/mis-datos' },
       { t: 'Mis incapacidades', i: 'vac', ruta: '/mis-incapacidades' },
       { t: 'Mis constancias', i: 'doc', ruta: '/mis-constancias' },
+      { t: 'Constancias oficiales', i: 'doc', ruta: '/mis-constancias-oficiales' },
       { t: 'Mis notificaciones', i: 'campana', ruta: '/mis-notificaciones' },
       { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
