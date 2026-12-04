@@ -1,10 +1,15 @@
+using System.Globalization;
+using System.Text.Json;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Firma;
 using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Firma;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Gente360.Api.Endpoints;
@@ -30,7 +35,16 @@ public static class AccionesPersonalEndpoints
 
     public sealed record DetalleDto(SolicitudDto Solicitud, IReadOnlyList<PasoCadenaDto> Cadena);
 
+    public sealed record DocFirmaDto(int Orden, string Estado);
+    public sealed record AvancePaqueteDto(string EstadoPaquete, IReadOnlyList<DocFirmaDto> Documentos);
+    public sealed record FirmaDto(string? Codigo, string Estado, string? UrlFirma, AvancePaqueteDto? Avance);
+    /// <summary>Detalle con el bloque de firma (Inc 14); <c>Firma</c> es null cuando no hay paquete (flujo viejo o sin firma).</summary>
+    public sealed record DetalleFirmaDto(SolicitudDto Solicitud, IReadOnlyList<PasoCadenaDto> Cadena, FirmaDto? Firma);
+
     public sealed record MotivoRechazo(string? Motivo);
+
+    /// <summary>EntidadTipo con que la SolicitudFirma liga a una accion de personal (ver RubricaCallbackEndpoints).</summary>
+    private const string EntidadFirma = "accion_personal";
 
     public sealed record TipoAccionLista(long Id, string Nombre, string Codigo, string Clase);
 
@@ -44,7 +58,9 @@ public static class AccionesPersonalEndpoints
 
         g.MapPost("/", async (AccionAlta a, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas,
             IAlcancePoblacion alcance, ITipoAccionPersonalRepositorio tipos, ITipoAprobacionRepositorio aprobaciones,
-            INombramientoRepositorio nombramientos, ISolicitudAccionPersonalRepositorio solicitudes, IReloj reloj, CancellationToken ct) =>
+            INombramientoRepositorio nombramientos, ISolicitudAccionPersonalRepositorio solicitudes, IReloj reloj,
+            IOptions<RubricaOpciones> rubricaOpc, ISolicitudFirmaRepositorio firmas, IGeneradorResolucionAccionPdf generador,
+            TimeProvider tiempo, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -71,6 +87,11 @@ public static class AccionesPersonalEndpoints
             var vigente = await nombramientos.VigenteEnAsync(inst, destino.PersonaId, reloj.HoyCR(), ct);
             var (ok, mensaje) = ReglasMovimiento.Validar(tipo.Clase, destino, vigente);
             if (!ok) return Results.Conflict(new { error = mensaje });
+
+            // Firma por la cadena (Inc 14, 7.2): con Rubrica:Habilitado=true, proponer genera la resolucion, crea el paquete
+            // RUBRICA con la cadena como firmantes en secuencia y deja la accion EnFirma. Apagado -> flujo viejo intacto.
+            if (rubricaOpc.Value.Habilitado)
+                return await ProponerEnFirma(http, inst, actor, destino, tipo, solicitudes, firmas, generador, rubricaOpc.Value, tiempo, ct);
 
             destino.InstitucionId = inst;
             destino.Estado = EstadoSolicitudAccion.EnAprobacion;
@@ -117,7 +138,7 @@ public static class AccionesPersonalEndpoints
         });
 
         g.MapGet("/{id:long}", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, IOptions<RubricaOpciones> rubricaOpc, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -126,9 +147,27 @@ public static class AccionesPersonalEndpoints
             var esAprobador = actor.PersonaId is { } pid && det.Cadena.Any(c => c.AprobadorPersonaId == pid);
             if (!ActorHelper.EsAdminInstitucion(actor) && det.Solicitud.SolicitadoPor != actor.Id && !esAprobador)
                 return Results.NotFound();
-            return Results.Ok(new DetalleDto(Dto(det.Solicitud),
-                det.Cadena.OrderBy(c => c.Orden).ThenBy(c => c.AprobadorPersonaId)
-                    .Select(c => new PasoCadenaDto(c.Orden, c.AprobadorPersonaId, c.Estado.ToString(), c.Fecha, c.Motivo)).ToList()));
+            var cadena = det.Cadena.OrderBy(c => c.Orden).ThenBy(c => c.AprobadorPersonaId)
+                .Select(c => new PasoCadenaDto(c.Orden, c.AprobadorPersonaId, c.Estado.ToString(), c.Fecha, c.Motivo)).ToList();
+
+            // Con firma activa se expone la urlFirma y, bajo demanda, el avance del paquete (RUBRICA solo avisa al CERRAR).
+            FirmaDto? firma = null;
+            if (await solicitudes.UltimaFirmaAccionAsync(inst, id, ct) is { } sf)
+            {
+                AvancePaqueteDto? avance = null;
+                if (sf.CodigoRubrica is { } codigo && http.RequestServices.GetService<IClienteRubrica>() is { } cliente)
+                {
+                    try
+                    {
+                        var estado = await cliente.ObtenerEstadoAsync(codigo, ct);
+                        avance = new AvancePaqueteDto(estado.Estado,
+                            estado.Documentos.Select(d => new DocFirmaDto(d.Orden, d.Estado)).ToList());
+                    }
+                    catch (ErrorRubricaException) { /* avance best-effort: el estado autoritativo llega por callback */ }
+                }
+                firma = new FirmaDto(sf.CodigoRubrica, sf.Estado.ToString(), UrlFirma(rubricaOpc.Value, sf), avance);
+            }
+            return Results.Ok(new DetalleFirmaDto(Dto(det.Solicitud), cadena, firma));
         });
 
         g.MapPost("/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -160,28 +199,187 @@ public static class AccionesPersonalEndpoints
         });
 
         g.MapPost("/{id:long}/aprobar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, IOptions<RubricaOpciones> rubricaOpc, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
+            // Con la firma activa, la resolucion se firma en RUBRICA: el aprobar por clic ya no resuelve (se redirige).
+            if (det.Solicitud.Estado == EstadoSolicitudAccion.EnFirma)
+            {
+                if (!VisibleParaResolver(actor, det)) return Results.NotFound();
+                var firma = await solicitudes.UltimaFirmaAccionAsync(inst, id, ct);
+                return Results.Conflict(new { error = "Esta acci\u00f3n se firma digitalmente en R\u00daBRICA; el aprobar por clic no aplica.",
+                    urlFirma = UrlFirma(rubricaOpc.Value, firma) });
+            }
             if (Elegibilidad(actor, det) is { } err) return err;
             return await Finalizar(await solicitudes.AprobarAsync(inst, id, actor.PersonaId, actor.Id, ct), inst, id, solicitudes, ct);
         });
 
         g.MapPost("/{id:long}/rechazar", async (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, ISolicitudFirmaRepositorio firmas, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
-            if (Elegibilidad(actor, det) is { } err) return err;
             var motivo = cuerpo?.Motivo?.Trim();
             if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
                 return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
+
+            // Firma activa: rechazar cancela el paquete RUBRICA y deja la accion Rechazada. Puede rechazar cualquier
+            // aprobador de la cadena o el admin (bypass), mientras el paquete siga en proceso; el proponente no (SoD).
+            if (det.Solicitud.Estado == EstadoSolicitudAccion.EnFirma)
+            {
+                if (!VisibleParaResolver(actor, det)) return Results.NotFound();
+                if (det.Solicitud.SolicitadoPor == actor.Id)
+                    return Results.Conflict(new { error = "Separaci\u00f3n de deberes: el proponente no rechaza su acci\u00f3n; use cancelar." });
+                var firma = await solicitudes.UltimaFirmaAccionAsync(inst, id, ct);
+                if (firma?.CodigoRubrica is { } codigo
+                    && http.RequestServices.GetService<IClienteRubrica>() is { } cliente)
+                {
+                    // El paquete puede estar ya terminal (409) o RUBRICA caida: el rechazo local procede igual.
+                    try { await cliente.CancelarAsync(codigo, ct); } catch (ErrorRubricaException) { }
+                }
+                if (firma is not null) await firmas.MarcarCanceladaAsync(inst, firma.Id, actor.Id, ct);
+                return await Finalizar(await solicitudes.RechazarEnFirmaAsync(inst, id, actor.PersonaId, actor.Id, motivo, ct), inst, id, solicitudes, ct);
+            }
+
+            if (Elegibilidad(actor, det) is { } err) return err;
             return await Finalizar(await solicitudes.RechazarAsync(inst, id, actor.PersonaId, actor.Id, motivo, ct), inst, id, solicitudes, ct);
         });
     }
+
+    /// <summary>
+    /// Proponer con firma por la cadena (Inc 14, 7.2). Secuencia (espeja a T6): valida separacion de deberes y la
+    /// precondicion de cedula SIN persistir; crea la accion en Solicitada (para tener su id en la referencia); genera la
+    /// resolucion; crea el paquete RUBRICA ANTES de pasar a EnFirma (un fallo de RUBRICA deja la accion Solicitada, sin
+    /// SolicitudFirma); liga la SolicitudFirma y, recien ahi, transiciona a EnFirma (lo que notifica a la cadena).
+    /// </summary>
+    private static async Task<IResult> ProponerEnFirma(
+        HttpContext http, long inst, Usuario actor, SolicitudAccionPersonal destino, TipoAccionPersonal tipo,
+        ISolicitudAccionPersonalRepositorio solicitudes, ISolicitudFirmaRepositorio firmas, IGeneradorResolucionAccionPdf generador,
+        RubricaOpciones opc, TimeProvider tiempo, CancellationToken ct)
+    {
+        // El cliente SALIENTE solo esta registrado si Rubrica:Habilitado=true; se resuelve despues del gate.
+        if (http.RequestServices.GetService<IClienteRubrica>() is not { } cliente)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+
+        var datos = await solicitudes.PrepararFirmaAsync(inst, destino.TipoAccionPersonalId, destino.PersonaId, destino.UnidadId, ct);
+        if (datos is null) return Results.NotFound();
+        if (datos.Firmantes.Count == 0)
+            return Results.Conflict(new { error = "El tipo de aprobaci\u00f3n del tipo de acci\u00f3n no tiene pasos." });
+
+        // SoD: el proponente no puede ser firmante de su propia accion (se valida AL PROPONER).
+        if (actor.PersonaId is { } apid && datos.Firmantes.Any(f => f.PersonaId == apid))
+            return Results.Conflict(new { error = "Separaci\u00f3n de deberes: el proponente no puede firmar su propia acci\u00f3n de personal." });
+
+        // Precondicion de cedula: cada aprobador de la cadena debe tener identificacion (RUBRICA es el gate autoritativo).
+        var sinCedula = datos.Firmantes.Where(f => string.IsNullOrWhiteSpace(f.Cedula)).ToList();
+        if (sinCedula.Count > 0)
+            return Results.UnprocessableEntity(new
+            {
+                error = "No se puede enviar a firma: hay aprobadores de la cadena sin c\u00e9dula registrada.",
+                aprobadoresSinCedula = sinCedula.Select(f => new { f.Orden, f.PersonaId }).ToList(),
+            });
+
+        // Crear la accion en Solicitada (snapshot de la cadena) para obtener su id; RUBRICA se llama antes de EnFirma.
+        destino.InstitucionId = inst;
+        destino.Estado = EstadoSolicitudAccion.Solicitada;
+        destino.NivelActual = 1;
+        destino.SolicitadoPor = actor.Id;
+        destino.FechaCreacion = tiempo.GetUtcNow();
+        try
+        {
+            await solicitudes.CrearAsync(destino, actor.Id, ct);
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Conflict(new { error = "El tipo de aprobaci\u00f3n del tipo de acci\u00f3n no tiene pasos." });
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            return Invalido("unidadId", "La unidad no existe en esta instituci\u00f3n.");
+        }
+
+        var numeroAccion = string.IsNullOrWhiteSpace(destino.NumeroAccionPersonal)
+            ? "AP-" + destino.Id.ToString(CultureInfo.InvariantCulture) : destino.NumeroAccionPersonal!;
+        var pdf = generador.Generar(new DatosResolucion(
+            datos.InstitucionNombre, numeroAccion, datos.PersonaDestinoNombre, destino.Puesto, destino.Clase,
+            datos.UnidadDestinoNombre, tipo.Nombre, destino.FechaEfectiva, destino.VigenciaHastaDestino, destino.Justificacion,
+            datos.Firmantes.Select(f => new FirmanteResolucion("Firmante " + f.Orden.ToString(CultureInfo.InvariantCulture), f.Nombre)).ToList()));
+
+        // referenciaExterna = g360-{inst}-accion-{id}-{intento}; idempotencia por (sistema, referencia) en RUBRICA.
+        var intento = await firmas.ContarPorEntidadAsync(inst, EntidadFirma, destino.Id, ct) + 1;
+        var referencia = string.Create(CultureInfo.InvariantCulture, $"g360-{inst}-accion-{destino.Id}-{intento}");
+        var urlRetorno = opc.UrlRetornoBase.TrimEnd('/') + "/" + destino.Id.ToString(CultureInfo.InvariantCulture);
+        var cedulas = datos.Firmantes.Select(f => f.Cedula!).ToList();
+        var datosPaquete = new DatosPaquete("Resoluci\u00f3n de acci\u00f3n de personal " + numeroAccion, referencia,
+            cedulas, urlRetorno, FechaLimite: null, Posicion: null);
+        var nombreArchivo = "resolucion-accion-" + destino.Id.ToString(CultureInfo.InvariantCulture) + ".pdf";
+
+        PaqueteCreado paquete;
+        try
+        {
+            paquete = await cliente.CrearPaqueteAsync(pdf, nombreArchivo, datosPaquete, ct);
+        }
+        catch (ErrorRubricaException ex)
+        {
+            // Falla EN FIRME: la accion queda Solicitada (NO EnFirma) y sin SolicitudFirma. RUBRICA es el gate del padron.
+            var estado = ex.Estado is >= 400 and < 500 ? StatusCodes.Status422UnprocessableEntity : StatusCodes.Status502BadGateway;
+            return Results.Json(new { error = "R\u00daBRICA rechaz\u00f3 la creaci\u00f3n del paquete de firma.", detalle = ex.Message }, statusCode: estado);
+        }
+
+        var firma = new SolicitudFirma
+        {
+            InstitucionId = inst,
+            PersonaId = destino.PersonaId, // el expediente que recibe la resolucion es el del FUNCIONARIO de la accion
+            Tipo = TipoFirma.ResolucionAccion,
+            ReferenciaExterna = referencia,
+            CodigoRubrica = paquete.Codigo,
+            Estado = EstadoFirma.Enviada,
+            FirmantesJson = JsonSerializer.Serialize(cedulas.Select(c => new { cedula = c }).ToList()),
+            EntidadTipo = EntidadFirma,
+            EntidadId = destino.Id,
+            FechaCreacion = tiempo.GetUtcNow(),
+        };
+        try
+        {
+            await firmas.CrearEnviadaAsync(firma, actor.Id, ct);
+        }
+        catch (DbUpdateException)
+        {
+            return Results.Conflict(new { error = "La acci\u00f3n ya est\u00e1 en proceso de firma." });
+        }
+
+        if (!await solicitudes.MarcarEnFirmaAsync(inst, destino.Id, firma.Id, actor.Id, ct))
+        {
+            await firmas.MarcarCanceladaAsync(inst, firma.Id, actor.Id, ct);
+            return Results.Conflict(new { error = "La acci\u00f3n ya est\u00e1 en proceso de firma." });
+        }
+
+        destino.Estado = EstadoSolicitudAccion.EnFirma;
+        return Results.Created($"/acciones-personal/{destino.Id}", new
+        {
+            solicitud = Dto(destino),
+            urlFirma = paquete.UrlFirma,
+            codigo = paquete.Codigo,
+            referencia,
+            solicitudFirmaId = firma.Id,
+        });
+    }
+
+    /// <summary>Puede ver/resolver quien no revela la existencia a terceros: admin de institucion (bypass) o aprobador de la cadena.</summary>
+    private static bool VisibleParaResolver(Usuario actor, SolicitudAccionDetalle det) =>
+        ActorHelper.EsAdminInstitucion(actor)
+        || (actor.PersonaId is { } pid && det.Cadena.Any(c => c.AprobadorPersonaId == pid));
+
+    /// <summary>
+    /// Reconstruye la urlFirma a partir del codigo del paquete (<c>{BaseUrl}/firmar/{codigo}</c>). RUBRICA es la duena de
+    /// la URL definitiva; esto asume que el portal se sirve bajo la misma BaseUrl (ver concern del reporte).
+    /// </summary>
+    private static string? UrlFirma(RubricaOpciones opc, SolicitudFirma? firma) =>
+        firma?.CodigoRubrica is { } codigo && !string.IsNullOrWhiteSpace(opc.BaseUrl)
+            ? opc.BaseUrl.TrimEnd('/') + "/firmar/" + codigo : null;
 
     /// <summary>
     /// Elegibilidad para resolver (aprobar/rechazar): admin de institucion (bypass) o aprobador del NIVEL ACTUAL.

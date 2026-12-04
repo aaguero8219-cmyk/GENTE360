@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Firma;
 using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
@@ -13,6 +14,9 @@ namespace Gente360.Infraestructura.AccionesPersonal;
 /// <summary>Crear (con snapshot de la cadena), consultas y cancelar (T3); Bandeja, Aprobar y Rechazar (transaccionales) llegan en T4.</summary>
 public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : ISolicitudAccionPersonalRepositorio
 {
+    /// <summary>EntidadTipo con que la SolicitudFirma (Inc 14) liga a una accion de personal (ver RubricaCallbackEndpoints).</summary>
+    public const string EntidadFirma = "accion_personal";
+
     public async Task<long> CrearAsync(SolicitudAccionPersonal solicitud, long usuarioId, CancellationToken ct = default)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -265,6 +269,102 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
         await tx.CommitAsync(ct);
         return ResultadoResolucionAccion.Resuelta;
     }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Firma digital por la cadena (Inc 14, 7.2). Solo se ejercen con Rubrica:Habilitado=true (el endpoint hace el gate).
+    // ---------------------------------------------------------------------------------------------------------------
+
+    public async Task<DatosFirmaAccion?> PrepararFirmaAsync(long inst, long tipoAccionId, long personaDestinoId, long? unidadDestinoId, CancellationToken ct = default)
+    {
+        var instNombre = await db.Instituciones.AsNoTracking()
+            .Where(i => i.Id == inst).Select(i => i.Nombre).FirstOrDefaultAsync(ct);
+        if (instNombre is null) return null;
+
+        var destino = await db.Personas.AsNoTracking()
+            .Where(p => p.InstitucionId == inst && p.Id == personaDestinoId)
+            .Select(p => new { p.Nombre, p.PrimerApellido, p.SegundoApellido }).FirstOrDefaultAsync(ct);
+        if (destino is null) return null;
+
+        string? unidadNombre = null;
+        if (unidadDestinoId is { } uid)
+            unidadNombre = await db.Unidades.AsNoTracking()
+                .Where(u => u.InstitucionId == inst && u.Id == uid).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
+
+        // La cadena del TIPO (misma fuente y orden que el snapshot de CrearAsync).
+        var pasos = await (
+            from t in db.TiposAccionPersonal.AsNoTracking()
+            join p in db.PasosAprobacionTipo.AsNoTracking() on new { Id = t.TipoAprobacionId, t.InstitucionId } equals new { Id = p.TipoAprobacionId, p.InstitucionId }
+            where t.InstitucionId == inst && t.Id == tipoAccionId
+            orderby p.Orden, p.AprobadorPersonaId
+            select new { p.Orden, p.AprobadorPersonaId }).ToListAsync(ct);
+
+        var ids = pasos.Select(p => p.AprobadorPersonaId).Distinct().ToList();
+        var personas = await db.Personas.AsNoTracking()
+            .Where(p => p.InstitucionId == inst && ids.Contains(p.Id))
+            .Select(p => new { p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido, p.NumeroIdentificacion })
+            .ToDictionaryAsync(p => p.Id, ct);
+
+        // LEFT JOIN manual: un paso cuyo aprobador no existe o no tiene identificacion queda con Cedula null (el endpoint
+        // lo rechaza con 422, sin crear el paquete). No se pre-excluye por tipo de identificacion: RUBRICA es el gate real.
+        var firmantes = pasos.Select(x =>
+        {
+            personas.TryGetValue(x.AprobadorPersonaId, out var per);
+            var nombre = per is null ? "" : string.Join(' ',
+                new[] { per.Nombre, per.PrimerApellido, per.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            var cedula = string.IsNullOrWhiteSpace(per?.NumeroIdentificacion) ? null : per!.NumeroIdentificacion.Trim();
+            return new FirmanteCadena(x.Orden, x.AprobadorPersonaId, nombre, cedula);
+        }).ToList();
+
+        var nombreDestino = string.Join(' ',
+            new[] { destino.Nombre, destino.PrimerApellido, destino.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        return new DatosFirmaAccion(instNombre, nombreDestino, unidadNombre, firmantes);
+    }
+
+    public async Task<bool> MarcarEnFirmaAsync(long inst, long id, long solicitudFirmaId, long usuarioId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var sol = await db.SolicitudesAccionPersonal.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (sol is null || sol.Estado != EstadoSolicitudAccion.Solicitada) return false;
+        sol.Estado = EstadoSolicitudAccion.EnFirma;
+        // Bitacora que dispara la notificacion accion_personal_para_firma a los aprobadores de la cadena (T2).
+        Registrar(inst, id, "accion_personal_en_firma", usuarioId, new { solicitudFirmaId, estado = EstadoSolicitudAccion.EnFirma.ToString() });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    public async Task<ResultadoResolucionAccion> RechazarEnFirmaAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var sol = await db.SolicitudesAccionPersonal.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (sol is null) return ResultadoResolucionAccion.NoEncontrada;
+        if (sol.Estado != EstadoSolicitudAccion.EnFirma) return ResultadoResolucionAccion.EstadoInvalido;
+
+        var ahora = DateTimeOffset.UtcNow;
+        // Si quien rechaza es un firmante de la cadena, se marca su paso (trazabilidad); el admin (bypass) no esta en la cadena.
+        var cadena = await db.AprobacionesAccion.Where(x => x.InstitucionId == inst && x.SolicitudId == id).ToListAsync(ct);
+        var paso = cadena.FirstOrDefault(c => personaAprobadoraId is { } pid && c.AprobadorPersonaId == pid && c.Estado == EstadoPasoAprobacion.Pendiente);
+        if (paso is not null)
+        {
+            paso.Estado = EstadoPasoAprobacion.Rechazado;
+            paso.ResueltoPor = usuarioId;
+            paso.Fecha = ahora;
+            paso.Motivo = motivo;
+        }
+        sol.Estado = EstadoSolicitudAccion.Rechazada;
+        sol.MotivoRechazo = motivo;
+        sol.ResueltoPor = usuarioId;
+        sol.FechaResolucion = ahora;
+        Registrar(inst, id, "accion_personal_rechazada", usuarioId, new { estado = "Rechazada", motivo, origen = "firma" });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ResultadoResolucionAccion.Resuelta;
+    }
+
+    public Task<SolicitudFirma?> UltimaFirmaAccionAsync(long inst, long id, CancellationToken ct = default) =>
+        db.SolicitudesFirma.AsNoTracking()
+            .Where(x => x.InstitucionId == inst && x.EntidadTipo == EntidadFirma && x.EntidadId == id)
+            .OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
 
     private void Registrar(long inst, long id, string accion, long usuarioId, object valor, object? valorAnterior = null) => db.Bitacora.Add(new Bitacora
     {

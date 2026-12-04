@@ -1,3 +1,5 @@
+using Gente360.Dominio.Firma;
+
 namespace Gente360.Dominio.Expediente.AccionesPersonal;
 
 public enum ResultadoResolucionAccion { Resuelta, NoEncontrada, EstadoInvalido, NoEsAprobador,
@@ -5,6 +7,17 @@ public enum ResultadoResolucionAccion { Resuelta, NoEncontrada, EstadoInvalido, 
 
 /// <summary>Solicitud con su cadena de aprobacion.</summary>
 public record SolicitudAccionDetalle(SolicitudAccionPersonal Solicitud, IReadOnlyList<AprobacionAccion> Cadena);
+
+/// <summary>Un firmante de la cadena resuelto a persona (nombre + cedula); Cedula null si falta (persona inexistente o sin identificacion).</summary>
+public record FirmanteCadena(int Orden, long PersonaId, string Nombre, string? Cedula);
+
+/// <summary>
+/// Datos para generar la resolucion y crear el paquete de firma (Inc 14, 7.2): el nombre de la institucion y de la
+/// persona destino, la unidad destino y la cadena de firmantes (en orden). Se resuelve ANTES de proponer en firma para
+/// validar la precondicion de cedula y la separacion de deberes sin persistir nada.
+/// </summary>
+public record DatosFirmaAccion(string InstitucionNombre, string PersonaDestinoNombre, string? UnidadDestinoNombre,
+    IReadOnlyList<FirmanteCadena> Firmantes);
 
 /// <summary>Fila de la bandeja de aprobacion de acciones de personal (proyeccion ligera con nombre de persona y de tipo).</summary>
 public record ItemBandejaAccion(long Id, long PersonaId, string PersonaNombre, long? UnidadId, long TipoAccionPersonalId,
@@ -28,4 +41,22 @@ public interface ISolicitudAccionPersonalRepositorio
     Task<ResultadoResolucionAccion> AprobarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, CancellationToken ct = default);
     Task<ResultadoResolucionAccion> RechazarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default);
     Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default);
+
+    // --- Firma digital por la cadena (Inc 14, 7.2). Solo se usan cuando Rubrica:Habilitado=true. ---
+
+    /// <summary>
+    /// Resuelve, desde la cadena del TIPO (PasoAprobacionTipo, en orden), los firmantes (persona + cedula) y los datos de
+    /// la resolucion (institucion, persona destino, unidad destino). Se llama ANTES de proponer para validar separacion de
+    /// deberes y la precondicion de cedula sin persistir nada. Devuelve null si la institucion o la persona destino no existen.
+    /// </summary>
+    Task<DatosFirmaAccion?> PrepararFirmaAsync(long inst, long tipoAccionId, long personaDestinoId, long? unidadDestinoId, CancellationToken ct = default);
+
+    /// <summary>Transiciona la accion de Solicitada a EnFirma al crearse el paquete de firma; false si ya no esta Solicitada (carrera).</summary>
+    Task<bool> MarcarEnFirmaAsync(long inst, long id, long solicitudFirmaId, long usuarioId, CancellationToken ct = default);
+
+    /// <summary>Rechaza una accion EnFirma (la cadena firma): la deja Rechazada con motivo. El llamador cancela el paquete RUBRICA aparte.</summary>
+    Task<ResultadoResolucionAccion> RechazarEnFirmaAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default);
+
+    /// <summary>Ultima SolicitudFirma ligada a la accion (para exponer la urlFirma y el avance en el detalle); null si no hay.</summary>
+    Task<SolicitudFirma?> UltimaFirmaAccionAsync(long inst, long id, CancellationToken ct = default);
 }
