@@ -648,8 +648,8 @@ namespace Gente360.Infraestructura.Migraciones
 
                     b.Property<string>("Estado")
                         .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
                         .HasColumnName("estado");
 
                     b.Property<DateTimeOffset>("FechaCreacion")

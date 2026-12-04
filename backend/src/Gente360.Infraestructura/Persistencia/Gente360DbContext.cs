@@ -482,7 +482,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.PlazaIdDestino).HasColumnName("plaza_id_destino");
             e.Property(x => x.NumeroAccionPersonal).HasColumnName("numero_accion_personal").HasMaxLength(100);
             e.Property(x => x.Justificacion).HasColumnName("justificacion").HasMaxLength(1000);
-            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(40);
             e.Property(x => x.NivelActual).HasColumnName("nivel_actual");
             e.Property(x => x.SolicitadoPor).HasColumnName("solicitado_por");
             e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
