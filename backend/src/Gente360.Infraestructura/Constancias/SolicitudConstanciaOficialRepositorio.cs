@@ -30,10 +30,18 @@ public sealed class SolicitudConstanciaOficialRepositorio(Gente360DbContext db) 
         }
     }
 
-    public async Task<IReadOnlyList<SolicitudConstanciaOficial>> BandejaAsync(long inst, CancellationToken ct = default) =>
-        await db.SolicitudesConstanciaOficial.AsNoTracking()
-            .Where(x => x.InstitucionId == inst && x.Estado == EstadoConstanciaOficial.Solicitada)
-            .OrderBy(x => x.FechaSolicitud).ThenBy(x => x.Id).ToListAsync(ct);
+    public async Task<IReadOnlyList<ItemBandejaConstanciaOficial>> BandejaAsync(long inst, CancellationToken ct = default)
+    {
+        var consulta =
+            from s in db.SolicitudesConstanciaOficial.AsNoTracking()
+            join p in db.Personas.AsNoTracking() on s.PersonaId equals p.Id
+            where s.InstitucionId == inst && p.InstitucionId == inst && s.Estado == EstadoConstanciaOficial.Solicitada
+            orderby s.FechaSolicitud, s.Id
+            select new { Solicitud = s, p.Nombre, p.PrimerApellido, p.SegundoApellido };
+        var filas = await consulta.ToListAsync(ct);
+        return filas.Select(f => new ItemBandejaConstanciaOficial(f.Solicitud,
+            string.Join(' ', new[] { f.Nombre, f.PrimerApellido, f.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x))))).ToList();
+    }
 
     public async Task<IReadOnlyList<SolicitudConstanciaOficial>> MisAsync(long inst, long personaId, CancellationToken ct = default) =>
         await db.SolicitudesConstanciaOficial.AsNoTracking()

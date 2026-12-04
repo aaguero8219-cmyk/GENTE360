@@ -8,14 +8,17 @@ public sealed class ConstanciaOficialDuplicadaException(long personaId, TipoCons
     public TipoConstancia Tipo { get; } = tipo;
 }
 
+/// <summary>Fila de la bandeja de RH: la solicitud mas el nombre del funcionario (join con Persona).</summary>
+public sealed record ItemBandejaConstanciaOficial(SolicitudConstanciaOficial Solicitud, string Nombre);
+
 public interface ISolicitudConstanciaOficialRepositorio
 {
     /// <summary>Crea la solicitud en estado Solicitada (con bitacora). Si ya hay una pendiente del mismo
     /// (persona, tipo) lanza <see cref="ConstanciaOficialDuplicadaException"/>.</summary>
     Task CrearSolicitadaAsync(SolicitudConstanciaOficial s, long actorId, CancellationToken ct = default);
 
-    /// <summary>Bandeja de RH: solicitudes en estado Solicitada, las mas antiguas primero.</summary>
-    Task<IReadOnlyList<SolicitudConstanciaOficial>> BandejaAsync(long inst, CancellationToken ct = default);
+    /// <summary>Bandeja de RH: solicitudes en estado Solicitada (con el nombre del funcionario), las mas antiguas primero.</summary>
+    Task<IReadOnlyList<ItemBandejaConstanciaOficial>> BandejaAsync(long inst, CancellationToken ct = default);
 
     /// <summary>Solicitudes de una persona, las mas recientes primero.</summary>
     Task<IReadOnlyList<SolicitudConstanciaOficial>> MisAsync(long inst, long personaId, CancellationToken ct = default);

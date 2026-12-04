@@ -350,6 +350,25 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         Assert.Equal("EnAprobacion", (await Detalle(m.Admin, s.Id)).Solicitud.Estado);
     }
 
+    // (f''): seguridad anti-oraculo: un actor de la MISMA institucion que no es admin ni esta en la cadena recibe 404
+    // AUN con motivo vacio. La visibilidad/elegibilidad (404) va ANTES de la validacion del motivo (400); de lo contrario
+    // 400 para un id existente vs 404 para uno inexistente revelaria la existencia de la accion.
+    [Fact]
+    public async Task Rechazar_actor_no_elegible_con_motivo_vacio_da_404_no_400()
+    {
+        var m = await Preparar("apa-rechora");
+        var tipo = await TipoConCadena(m, (1, m.Ap1));
+        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
+
+        // ajeno (misma institucion, fuera de la cadena, no admin) con motivo vacio: 404 (no 400).
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await m.ClienteAjeno.PostAsJsonAsync($"/acciones-personal/{s.Id}/rechazar", new { motivo = "  " })).StatusCode);
+        // id inexistente con el mismo actor: tambien 404, indistinguible del caso anterior.
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await m.ClienteAjeno.PostAsJsonAsync("/acciones-personal/999999/rechazar", new { motivo = "  " })).StatusCode);
+        Assert.Equal("EnAprobacion", (await Detalle(m.Admin, s.Id)).Solicitud.Estado);
+    }
+
     // (g): aislamiento entre instituciones: un aprobador de A no ve ni resuelve solicitudes de B.
     [Fact]
     public async Task Aislamiento_entre_instituciones()

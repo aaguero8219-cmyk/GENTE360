@@ -28,7 +28,7 @@ public static class ConstanciasOficialesEndpoints
         {
             if (await ActorConPermiso(http, ctx, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
-            return Results.Ok((await repo.BandejaAsync(inst, ct)).Select(ConstanciasOficialesComun.Dto).ToList());
+            return Results.Ok((await repo.BandejaAsync(inst, ct)).Select(ConstanciasOficialesComun.DtoBandeja).ToList());
         });
 
         g.MapPost("/{id:long}/emitir", Emitir);

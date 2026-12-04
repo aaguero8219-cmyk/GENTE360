@@ -23,6 +23,8 @@ export class BandejaConstanciasOficialesComponent implements OnInit {
   protected readonly enviando = signal(false);
   protected readonly rechazando = signal<number | null>(null);
   protected readonly motivo = signal('');
+  /** Se llena si el navegador bloque\u00f3 la ventana de R\u00daBRICA: se ofrece la urlFirma como enlace. */
+  protected readonly enlaceFirma = signal('');
 
   ngOnInit(): void {
     this.shell.migas.set(['Gesti\u00f3n Humana', 'Constancias oficiales']);
@@ -35,12 +37,19 @@ export class BandejaConstanciasOficialesComponent implements OnInit {
     if (this.enviando()) return;
     this.error.set('');
     this.exito.set('');
+    this.enlaceFirma.set('');
     this.enviando.set(true);
     try {
       const r = await this.api.emitir(s.id);
-      window.open(r.urlFirma, '_blank', 'noopener');
       this.filas.update(fs => fs.map(f => (f.id === s.id ? { ...f, estado: 'EnFirma' } : f)));
-      this.exito.set('Se abri\u00f3 R\u00daBRICA para firmar la constancia. Al terminar, el PDF quedar\u00e1 disponible para el funcionario.');
+      // window.open con 'noopener' devuelve null aunque abra bien: se abre sin el feature y se corta el opener a mano.
+      const w = window.open(r.urlFirma, '_blank');
+      if (w) {
+        w.opener = null;
+        this.exito.set('Se abri\u00f3 R\u00daBRICA para firmar la constancia. Al terminar, el PDF quedar\u00e1 disponible para el funcionario.');
+      } else {
+        this.enlaceFirma.set(r.urlFirma);
+      }
     } catch (e) {
       this.error.set(mensajeAccion(e, 'emitir la constancia'));
     } finally {

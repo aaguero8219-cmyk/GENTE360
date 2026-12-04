@@ -106,7 +106,9 @@ public class ConstanciaOficialRepoTests(PostgresFixture pg) : IClassFixture<Post
         await repo.CrearSolicitadaAsync(s, 7);
 
         Assert.Equal(EstadoConstanciaOficial.Solicitada, (await repo.ObtenerAsync(inst, s.Id))!.Estado);
-        Assert.Contains(await repo.BandejaAsync(inst), x => x.Id == s.Id);
+        var bandeja = await repo.BandejaAsync(inst);
+        var fila = Assert.Single(bandeja.Where(x => x.Solicitud.Id == s.Id));
+        Assert.Equal("Ncrear A", fila.Nombre); // join con Persona: Nombre + apellidos
         Assert.Contains(await repo.MisAsync(inst, p), x => x.Id == s.Id);
         Assert.Empty(await repo.MisAsync(inst, p + 99999));
 
@@ -133,7 +135,7 @@ public class ConstanciaOficialRepoTests(PostgresFixture pg) : IClassFixture<Post
         Assert.Equal(EstadoConstanciaOficial.EnFirma, enFirma.Estado);
         Assert.Equal(55, enFirma.SolicitudFirmaId);
         Assert.Equal(3, enFirma.EmitidaPor);
-        Assert.DoesNotContain(await repo.BandejaAsync(inst), x => x.Id == s.Id);
+        Assert.DoesNotContain(await repo.BandejaAsync(inst), x => x.Solicitud.Id == s.Id);
         // No se puede volver a enviar a firma ni firmar sin pasar por EnFirma.
         Assert.False(await repo.MarcarEnFirmaAsync(inst, s.Id, 56, 3));
 

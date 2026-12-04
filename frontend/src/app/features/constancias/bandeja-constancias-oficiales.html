@@ -11,6 +11,9 @@
 @if (exito()) {
   <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
 }
+@if (enlaceFirma()) {
+  <div class="nota n-wa" role="alert" style="margin-bottom:14px">El navegador bloque&oacute; la ventana. <a name="enlace-firma" [href]="enlaceFirma()" target="_blank" rel="noopener noreferrer">Abrir R&Uacute;BRICA para firmar</a></div>
+}
 
 @if (cargando() && filas().length === 0) {
   <p>Cargando&hellip;</p>
@@ -21,7 +24,7 @@
       <tbody>
         @for (s of filas(); track s.id) {
           <tr>
-            <td class="mono">#{{ s.personaId }}</td>
+            <td>{{ s.nombre || ('#' + s.personaId) }}</td>
             <td>{{ textoTipo(s.tipo) }}</td>
             <td>{{ s.fechaSolicitud.substring(0, 10) }}</td>
             <td class="estado-fila">{{ s.estado === 'EnFirma' ? 'En firma' : s.estado }}</td>

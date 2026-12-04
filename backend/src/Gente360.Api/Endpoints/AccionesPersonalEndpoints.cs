@@ -223,16 +223,17 @@ public static class AccionesPersonalEndpoints
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
             var motivo = cuerpo?.Motivo?.Trim();
-            if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
-                return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
 
             // Firma activa: rechazar cancela el paquete RUBRICA y deja la accion Rechazada. Puede rechazar cualquier
             // aprobador de la cadena o el admin (bypass), mientras el paquete siga en proceso; el proponente no (SoD).
             if (det.Solicitud.Estado == EstadoSolicitudAccion.EnFirma)
             {
+                // La visibilidad/SoD va ANTES del motivo: un actor no elegible SIEMPRE recibe 404, sin oraculo por el motivo.
                 if (!VisibleParaResolver(actor, det)) return Results.NotFound();
                 if (det.Solicitud.SolicitadoPor == actor.Id)
                     return Results.Conflict(new { error = "Separaci\u00f3n de deberes: el proponente no rechaza su acci\u00f3n; use cancelar." });
+                if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
+                    return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
                 var firma = await solicitudes.UltimaFirmaAccionAsync(inst, id, ct);
                 if (firma?.CodigoRubrica is { } codigo
                     && http.RequestServices.GetService<IClienteRubrica>() is { } cliente)
@@ -244,7 +245,10 @@ public static class AccionesPersonalEndpoints
                 return await Finalizar(await solicitudes.RechazarEnFirmaAsync(inst, id, actor.PersonaId, actor.Id, motivo, ct), inst, id, solicitudes, ct);
             }
 
+            // La elegibilidad (404/403/409, incluida SoD) va ANTES del motivo, igual que el flujo viejo (pre-T8).
             if (Elegibilidad(actor, det) is { } err) return err;
+            if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
+                return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
             return await Finalizar(await solicitudes.RechazarAsync(inst, id, actor.PersonaId, actor.Id, motivo, ct), inst, id, solicitudes, ct);
         });
 

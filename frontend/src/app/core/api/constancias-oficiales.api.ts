@@ -7,6 +7,8 @@ export type EstadoConstanciaOficial = 'Solicitada' | 'EnFirma' | 'Firmada' | 'Re
 export interface SolicitudConstanciaOficial {
   id: number;
   personaId: number;
+  /** Nombre del funcionario; solo lo trae la bandeja de RH (join con Persona). */
+  nombre?: string;
   tipo: string;
   estado: EstadoConstanciaOficial | string;
   fechaSolicitud: string;

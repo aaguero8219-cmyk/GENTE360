@@ -25,6 +25,20 @@ internal static class ConstanciasOficialesComun
         s.MotivoRechazo,
     };
 
+    /// <summary>Fila de la bandeja de RH: el DTO de la solicitud mas el nombre del funcionario (join con Persona).</summary>
+    public static object DtoBandeja(ItemBandejaConstanciaOficial item) => new
+    {
+        item.Solicitud.Id,
+        item.Solicitud.PersonaId,
+        tipo = item.Solicitud.Tipo.ToString(),
+        estado = item.Solicitud.Estado.ToString(),
+        item.Solicitud.FechaSolicitud,
+        item.Solicitud.FechaFirma,
+        tienePdfFirmado = item.Solicitud.DocumentoFirmadoId is not null,
+        item.Solicitud.MotivoRechazo,
+        item.Nombre,
+    };
+
     /// <summary>Mensaje legible del motivo por el que no se pudo generar la constancia para firma.</summary>
     public static string MensajeFallo(MotivoFalloEmision? fallo) => fallo switch
     {
