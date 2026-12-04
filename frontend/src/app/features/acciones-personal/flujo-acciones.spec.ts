@@ -284,13 +284,18 @@ describe('SeguimientoAcciones con firma (Inc 14)', () => {
   };
 
   it('EnFirma_muestra_firmar_en_RUBRICA_abre_la_url_y_no_ofrece_aprobar', async () => {
-    const abrirVentana = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    const ventana = { opener: 'x' } as unknown as Window;
+    const abrirVentana = vi.spyOn(window, 'open').mockReturnValue(ventana);
     const f = await abrirDetalle('EnFirma', firmaEnCurso);
     expect(el(f).querySelector('button[name="aprobar"]')).toBeNull();
     expect(el(f).querySelector('button[name="rechazar"]')).not.toBeNull();
     expect(el(f).textContent).toContain('Pendiente');
     el(f).querySelector<HTMLButtonElement>('button[name="firmar"]')!.click();
-    expect(abrirVentana).toHaveBeenCalledWith('https://rubrica.test/firmar/ABC', '_blank', 'noopener');
+    expect(abrirVentana).toHaveBeenCalledWith('https://rubrica.test/firmar/ABC', '_blank');
+    expect(ventana.opener).toBeNull();
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('a[name="enlace-firma"]')).toBeNull();
   });
 
   it('EnFirma_con_popup_bloqueado_muestra_el_enlace', async () => {
@@ -335,7 +340,7 @@ describe('SeguimientoAcciones con firma (Inc 14)', () => {
 
   it('FirmadaPendienteAplicar_muestra_el_conflicto_y_aplicar_hace_POST', async () => {
     const f = await abrirDetalle('FirmadaPendienteAplicar', { codigo: 'ABC', estado: 'Firmada', urlFirma: null, avance: null },
-      'No se pudo aplicar la acci00f3n: el nombramiento resultante se traslapa con otro.');
+      'No se pudo aplicar la acción: el nombramiento resultante se traslapa con otro.');
     expect(el(f).textContent).toContain('se traslapa');
     expect(el(f).querySelector('button[name="aprobar"]')).toBeNull();
     el(f).querySelector<HTMLButtonElement>('button[name="aplicar"]')!.click();
@@ -351,10 +356,10 @@ describe('SeguimientoAcciones con firma (Inc 14)', () => {
     const f = await abrirDetalle('FirmadaPendienteAplicar', null, 'motivo viejo');
     el(f).querySelector<HTMLButtonElement>('button[name="aplicar"]')!.click();
     http.expectOne(`${api}/acciones-personal/1/aplicar`)
-      .flush({ error: 'La plaza destino ya est00e1 ocupada.' }, { status: 409, statusText: 'Conflict' });
+      .flush({ error: 'La plaza destino ya está ocupada.' }, { status: 409, statusText: 'Conflict' });
     await tick(f);
     f.detectChanges();
-    expect(el(f).textContent).toContain('ya est00e1 ocupada');
+    expect(el(f).textContent).toContain('ya está ocupada');
   });
 
   it('EnAprobacion_flujo_viejo_no_muestra_firma_y_cancelar_sigue', async () => {

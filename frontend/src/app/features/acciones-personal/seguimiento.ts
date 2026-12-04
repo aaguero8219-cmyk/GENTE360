@@ -51,7 +51,9 @@ export class SeguimientoAccionesComponent implements OnInit {
   protected firmar(): void {
     const url = this.detalle()?.firma?.urlFirma;
     if (!url) return;
-    this.enlaceFirma.set(window.open(url, '_blank', 'noopener') ? '' : url);
+    // window.open con 'noopener' devuelve null aunque abra bien: se abre sin el feature y se corta el opener a mano.
+    const w = window.open(url, '_blank');
+    if (w) { w.opener = null; this.enlaceFirma.set(''); } else { this.enlaceFirma.set(url); }
   }
 
   protected abrirRechazo(): void { this.error.set(''); this.rechazando.set(true); }
