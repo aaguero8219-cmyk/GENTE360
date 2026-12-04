@@ -137,6 +137,7 @@ builder.Services.AddScoped<Gente360.Dominio.Equipo.IEquipoConsulta, Gente360.Inf
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IConstanciaRepositorio, Gente360.Infraestructura.Constancias.ConstanciaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ISolicitudFirmaRepositorio, Gente360.Infraestructura.Firma.SolicitudFirmaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();

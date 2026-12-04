@@ -1773,6 +1773,85 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("persona", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Firma.SolicitudFirma", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("CodigoRubrica")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("codigo_rubrica");
+
+                    b.Property<long?>("DocumentoFirmadoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("documento_firmado_id");
+
+                    b.Property<long>("EntidadId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("entidad_id");
+
+                    b.Property<string>("EntidadTipo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("entidad_tipo");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<Guid?>("EventoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("evento_id");
+
+                    b.Property<DateTimeOffset?>("FechaCierre")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_cierre");
+
+                    b.Property<DateTimeOffset>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_creacion");
+
+                    b.Property<string>("FirmantesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("firmantes_json");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("ReferenciaExterna")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("referencia_externa");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "ReferenciaExterna")
+                        .IsUnique();
+
+                    b.HasIndex("InstitucionId", "EntidadTipo", "EntidadId");
+
+                    b.ToTable("solicitud_firma", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Instituciones.Institucion", b =>
                 {
                     b.Property<long>("Id")
@@ -3251,6 +3330,15 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("UnidadId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Firma.SolicitudFirma", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Notificaciones.CursorNotificacion", b =>

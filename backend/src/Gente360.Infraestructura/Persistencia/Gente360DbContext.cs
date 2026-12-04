@@ -7,6 +7,7 @@ using Gente360.Dominio.Expediente.Actualizaciones;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Expediente.Incapacidades;
+using Gente360.Dominio.Firma;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Notificaciones;
 using Gente360.Dominio.Permisos;
@@ -66,6 +67,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ConstanciaEmitida> ConstanciasEmitidas => Set<ConstanciaEmitida>();
     public DbSet<VerificacionConstancia> VerificacionesConstancia => Set<VerificacionConstancia>();
     public DbSet<SolicitudActualizacionDatos> SolicitudesActualizacionDatos => Set<SolicitudActualizacionDatos>();
+    public DbSet<SolicitudFirma> SolicitudesFirma => Set<SolicitudFirma>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -106,6 +108,33 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarNotificaciones(modelBuilder);
         ConfigurarConstancias(modelBuilder);
         ConfigurarActualizaciones(modelBuilder);
+        ConfigurarFirma(modelBuilder);
+    }
+
+    private static void ConfigurarFirma(ModelBuilder mb)
+    {
+        mb.Entity<SolicitudFirma>(e =>
+        {
+            e.ToTable("solicitud_firma");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.ReferenciaExterna).HasColumnName("referencia_externa").HasMaxLength(200);
+            e.Property(x => x.CodigoRubrica).HasColumnName("codigo_rubrica").HasMaxLength(100);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FirmantesJson).HasColumnName("firmantes_json").HasColumnType("jsonb");
+            e.Property(x => x.EntidadTipo).HasColumnName("entidad_tipo").HasMaxLength(50);
+            e.Property(x => x.EntidadId).HasColumnName("entidad_id");
+            e.Property(x => x.DocumentoFirmadoId).HasColumnName("documento_firmado_id");
+            e.Property(x => x.EventoId).HasColumnName("evento_id");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.FechaCierre).HasColumnName("fecha_cierre");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.ReferenciaExterna }).IsUnique();
+            e.HasIndex(x => new { x.InstitucionId, x.EntidadTipo, x.EntidadId });
+        });
     }
 
     private static void ConfigurarActualizaciones(ModelBuilder mb)
