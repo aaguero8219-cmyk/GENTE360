@@ -45,7 +45,7 @@ export class MisConstanciasOficialesComponent implements OnInit {
     this.enviando.set(true);
     try {
       await this.api.solicitar(this.tipo());
-      this.exito.set('Solicitud enviada. Gestión Humana la emitirá y firmará digitalmente.');
+      this.exito.set('Solicitud enviada. Gesti\u00f3n Humana la emitir\u00e1 y firmar\u00e1 digitalmente.');
       this.enviando.set(false);
       await this.cargar();
     } catch (e) {

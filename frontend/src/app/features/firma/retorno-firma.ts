@@ -12,7 +12,7 @@ import { RouterLink } from '@angular/router';
   template: `
     <main class="card card-pad" style="max-width:520px;margin:64px auto;padding:28px;text-align:center">
       <h1>Firma enviada</h1>
-      <p id="mensaje-firma">Su firma fue enviada y se procesará en unos instantes. Puede cerrar esta ventana.</p>
+      <p id="mensaje-firma">Su firma fue enviada y se procesar\u00e1 en unos instantes. Puede cerrar esta ventana.</p>
       <a class="btn btn-sec" routerLink="/"><span>Ir a GENTE360</span></a>
     </main>
   `,

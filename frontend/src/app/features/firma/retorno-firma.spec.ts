@@ -9,6 +9,6 @@ describe('RetornoFirma', () => {
     await f.whenStable();
     const t = (f.nativeElement as HTMLElement).textContent!;
     expect(t).toContain('Firma enviada');
-    expect(t).toContain('se procesará');
+    expect(t).toContain('se procesar\u00e1');
   });
 });

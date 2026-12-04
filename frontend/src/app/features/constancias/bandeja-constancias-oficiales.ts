@@ -25,7 +25,7 @@ export class BandejaConstanciasOficialesComponent implements OnInit {
   protected readonly motivo = signal('');
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Constancias oficiales']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Constancias oficiales']);
     void this.cargar();
   }
 
@@ -40,7 +40,7 @@ export class BandejaConstanciasOficialesComponent implements OnInit {
       const r = await this.api.emitir(s.id);
       window.open(r.urlFirma, '_blank', 'noopener');
       this.filas.update(fs => fs.map(f => (f.id === s.id ? { ...f, estado: 'EnFirma' } : f)));
-      this.exito.set('Se abrió RÚBRICA para firmar la constancia. Al terminar, el PDF quedará disponible para el funcionario.');
+      this.exito.set('Se abri\u00f3 R\u00daBRICA para firmar la constancia. Al terminar, el PDF quedar\u00e1 disponible para el funcionario.');
     } catch (e) {
       this.error.set(mensajeAccion(e, 'emitir la constancia'));
     } finally {

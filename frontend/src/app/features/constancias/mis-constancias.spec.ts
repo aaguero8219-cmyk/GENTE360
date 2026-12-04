@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { MisConstanciasComponent } from './mis-constancias';
 import { AutoservicioApi } from '@core/api/autoservicio.api';
 import { environment } from '@env/environment';
@@ -12,7 +13,7 @@ const fila = { id: 5, numero: 'CON-0001', codigo: 'ABCD-1234', tipo: 'Laboral', 
 describe('MisConstancias', () => {
   let http: HttpTestingController;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());

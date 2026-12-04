@@ -24,7 +24,7 @@
           @for (t of tipos; track t.valor) { <option [value]="t.valor">{{ t.texto }}</option> }
         </select>
       </div>
-      <button type="submit" name="solicitar" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando…' : 'Solicitar constancia oficial' }}</span></button>
+      <button type="submit" name="solicitar" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando\u2026' : 'Solicitar constancia oficial' }}</span></button>
     </form>
   </div>
 
