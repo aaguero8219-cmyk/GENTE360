@@ -335,7 +335,7 @@ describe('SeguimientoAcciones con firma (Inc 14)', () => {
 
   it('FirmadaPendienteAplicar_muestra_el_conflicto_y_aplicar_hace_POST', async () => {
     const f = await abrirDetalle('FirmadaPendienteAplicar', { codigo: 'ABC', estado: 'Firmada', urlFirma: null, avance: null },
-      'No se pudo aplicar la acción: el nombramiento resultante se traslapa con otro.');
+      'No se pudo aplicar la acci00f3n: el nombramiento resultante se traslapa con otro.');
     expect(el(f).textContent).toContain('se traslapa');
     expect(el(f).querySelector('button[name="aprobar"]')).toBeNull();
     el(f).querySelector<HTMLButtonElement>('button[name="aplicar"]')!.click();
@@ -351,10 +351,10 @@ describe('SeguimientoAcciones con firma (Inc 14)', () => {
     const f = await abrirDetalle('FirmadaPendienteAplicar', null, 'motivo viejo');
     el(f).querySelector<HTMLButtonElement>('button[name="aplicar"]')!.click();
     http.expectOne(`${api}/acciones-personal/1/aplicar`)
-      .flush({ error: 'La plaza destino ya está ocupada.' }, { status: 409, statusText: 'Conflict' });
+      .flush({ error: 'La plaza destino ya est00e1 ocupada.' }, { status: 409, statusText: 'Conflict' });
     await tick(f);
     f.detectChanges();
-    expect(el(f).textContent).toContain('ya está ocupada');
+    expect(el(f).textContent).toContain('ya est00e1 ocupada');
   });
 
   it('EnAprobacion_flujo_viejo_no_muestra_firma_y_cancelar_sigue', async () => {
