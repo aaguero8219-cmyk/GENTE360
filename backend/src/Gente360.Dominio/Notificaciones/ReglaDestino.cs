@@ -5,6 +5,11 @@ public abstract record ReglaDestino
 {
     public sealed record Solicitante() : ReglaDestino;
     public sealed record AprobadorActual() : ReglaDestino;
+    /// <summary>
+    /// TODOS los aprobadores de la cadena de la accion de personal (no solo el del nivel actual): cada paso
+    /// materializado en <c>AprobacionAccion</c> de la solicitud referida. Usada al pedir la firma digital.
+    /// </summary>
+    public sealed record AprobadoresDeLaCadena() : ReglaDestino;
     public sealed record JefaturaUnidad() : ReglaDestino;
     public sealed record RolConPermiso(string Recurso, string Accion) : ReglaDestino;
     /// <summary>La persona sujeto, resuelta desde el PersonaId de la entidad.</summary>

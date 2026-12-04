@@ -47,6 +47,19 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db)
             case ReglaDestino.AprobadorActual:
                 return [];
 
+            // TODOS los pasos de la cadena de la accion (snapshot por solicitud en AprobacionAccion, que copia
+            // PasoAprobacionTipo al crearse). Solo aplica a solicitudaccionpersonal; otra entidad -> vacio.
+            case ReglaDestino.AprobadoresDeLaCadena:
+            {
+                if (entidadTipo != "solicitudaccionpersonal" || !long.TryParse(entidadId, out var solicitudId)) return [];
+                var personas = await db.AprobacionesAccion
+                    .Where(a => a.SolicitudId == solicitudId && a.InstitucionId == inst)
+                    .Select(a => a.AprobadorPersonaId).Distinct().ToListAsync(ct);
+                var usuarios = new List<long>();
+                foreach (var p in personas) usuarios.AddRange(await UsuariosDePersonaAsync(inst, p, ct));
+                return usuarios.Distinct().ToList();
+            }
+
             default:
                 return [];
         }

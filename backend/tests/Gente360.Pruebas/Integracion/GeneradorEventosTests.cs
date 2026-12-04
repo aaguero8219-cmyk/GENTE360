@@ -217,6 +217,36 @@ public class GeneradorEventosTests(PostgresFixture pg) : IClassFixture<PostgresF
     }
 
     [Fact]
+    public async Task AprobadoresDeLaCadena_resuelve_a_TODOS_los_pasos_y_no_a_otros()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-cadena");
+        var afectada = await Persona(d, inst);
+        var ap1 = await Persona(d, inst);
+        var ap2 = await Persona(d, inst);
+        var uAp1 = await d.UsuarioPoblacion(inst, "ap1@ge-cadena.test", ap1);
+        var uAp2 = await d.UsuarioPoblacion(inst, "ap2@ge-cadena.test", ap2);
+        var uOtro = await d.UsuarioPoblacion(inst, "otro@ge-cadena.test", await Persona(d, inst));
+        var sol = await SolicitudAccion(d, inst, afectada, null, uOtro);
+        await using (var adm = d.Admin())
+        {
+            adm.AprobacionesAccion.AddRange(
+                new AprobacionAccion { InstitucionId = inst, SolicitudId = sol, Orden = 1, AprobadorPersonaId = ap1, Estado = EstadoPasoAprobacion.Pendiente },
+                new AprobacionAccion { InstitucionId = inst, SolicitudId = sol, Orden = 2, AprobadorPersonaId = ap2, Estado = EstadoPasoAprobacion.Pendiente });
+            await adm.SaveChangesAsync();
+        }
+
+        await using var db = App(inst);
+        var r = await new ResolutorDestinatarios(db).ResolverAsync(
+            inst, new ReglaDestino.AprobadoresDeLaCadena(), "solicitudaccionpersonal", sol.ToString());
+
+        Assert.Equal(new[] { uAp1, uAp2 }.OrderBy(x => x), r.OrderBy(x => x));
+        Assert.DoesNotContain(uOtro, r);
+        Assert.Empty(await new ResolutorDestinatarios(db).ResolverAsync(
+            inst, new ReglaDestino.AprobadoresDeLaCadena(), "solicitudvacaciones", sol.ToString()));
+    }
+
+    [Fact]
     public async Task Persona_sin_usuario_ligado_no_aporta_destinatarios_ni_lanza()
     {
         var d = new DatosTenant(pg);

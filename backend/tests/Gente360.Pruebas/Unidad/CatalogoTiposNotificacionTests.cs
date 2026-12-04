@@ -39,15 +39,52 @@ public sealed class CatalogoTiposNotificacionTests
         Assert.Null(CatalogoTiposNotificacion.Para("desconocido"));
 
     [Fact]
-    public void Todos_cubre_los_doce_tipos_sin_duplicados_y_con_destino()
+    public void Todos_cubre_los_dieciseis_tipos_sin_duplicados_y_con_destino()
     {
-        Assert.Equal(12, CatalogoTiposNotificacion.Todos.Count);
+        Assert.Equal(16, CatalogoTiposNotificacion.Todos.Count);
         Assert.Equal(CatalogoTiposNotificacion.Todos.Count, CatalogoTiposNotificacion.Todos.Select(t => t.Tipo).Distinct().Count());
         Assert.All(CatalogoTiposNotificacion.Todos, t =>
         {
             Assert.True(t.Tipo.Length <= 60);
             Assert.NotEmpty(t.Destinos);
         });
+    }
+
+    [Fact]
+    public void Constancia_oficial_solicitada_va_a_quien_emite_constancias_por_correo()
+    {
+        var e = CatalogoTiposNotificacion.Para("constancia_oficial_solicitada");
+        Assert.NotNull(e);
+        Assert.Contains(e!.Destinos, d => d is ReglaDestino.RolConPermiso { Recurso: "constancias", Accion: "emitir" });
+        Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
+    }
+
+    [Fact]
+    public void Constancia_oficial_firmada_va_a_la_persona_por_correo()
+    {
+        var e = CatalogoTiposNotificacion.Para("constancia_oficial_firmada");
+        Assert.NotNull(e);
+        Assert.Contains(e!.Destinos, d => d is ReglaDestino.PersonaDeLaEntidad);
+        Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
+    }
+
+    [Fact]
+    public void Accion_personal_para_firma_va_a_todos_los_aprobadores_de_la_cadena()
+    {
+        var e = CatalogoTiposNotificacion.Para("accion_personal_para_firma");
+        Assert.NotNull(e);
+        Assert.Contains(e!.Destinos, d => d is ReglaDestino.AprobadoresDeLaCadena);
+        Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
+    }
+
+    [Fact]
+    public void Firma_no_completada_va_al_solicitante_y_a_rh_por_correo()
+    {
+        var e = CatalogoTiposNotificacion.Para("firma_no_completada");
+        Assert.NotNull(e);
+        Assert.Contains(e!.Destinos, d => d is ReglaDestino.Solicitante);
+        Assert.Contains(e.Destinos, d => d is ReglaDestino.RolConPermiso { Recurso: "constancias", Accion: "emitir" });
+        Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
     }
 
     [Fact]

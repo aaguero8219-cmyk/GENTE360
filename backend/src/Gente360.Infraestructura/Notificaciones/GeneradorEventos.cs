@@ -83,7 +83,7 @@ public sealed class GeneradorEventos(
 
                 // El catalogo fija Info para los *_resuelta; un desenlace desfavorable eleva la severidad a Aviso.
                 var severidad = desfavorable ? SeveridadNotificacion.Aviso : espec.Severidad;
-                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada, fila.Accion);
+                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada, fila.Accion, fila.Entidad, fila.EntidadId);
 
                 foreach (var uid in destinatarios)
                 {
@@ -123,7 +123,7 @@ public sealed class GeneradorEventos(
     /// <summary>
     /// Titulo/cuerpo/ruta (deep link) por tipo. Encoding: sin tildes literales en strings .cs (se usan \u00XX).
     /// </summary>
-    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada, string accion) => tipo switch
+    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada, string accion, string entidad, string entidadId) => tipo switch
     {
         "solicitud_vacaciones_resuelta" => (
             rechazada ? "Solicitud de vacaciones rechazada" : "Solicitud de vacaciones aprobada",
@@ -171,6 +171,21 @@ public sealed class GeneradorEventos(
         "actualizacion_datos_resuelta" => rechazada
             ? ("Actualizaci\u00f3n de datos rechazada", "Tu solicitud de actualizaci\u00f3n de datos fue rechazada.", "/mis-datos")
             : ("Actualizaci\u00f3n de datos aprobada", "Tu solicitud de actualizaci\u00f3n de datos fue aprobada.", "/mis-datos"),
+        "constancia_oficial_solicitada" => (
+            "Constancia oficial solicitada",
+            "Hay una constancia oficial pendiente de emisi\u00f3n y firma.",
+            "/constancias/oficiales/bandeja"),
+        "constancia_oficial_firmada" => (
+            "Constancia oficial firmada",
+            "Tu constancia oficial fue firmada digitalmente y ya est\u00e1 disponible.",
+            "/mis-constancias"),
+        "accion_personal_para_firma" => (
+            "Acci\u00f3n de personal para firma",
+            "Hay una acci\u00f3n de personal lista para tu firma digital.",
+            $"/acciones-personal/{entidadId}"),
+        "firma_no_completada" => entidad == "solicitudaccionpersonal"
+            ? ("Firma no completada", "La firma digital de la acci\u00f3n de personal no se complet\u00f3.", $"/acciones-personal/{entidadId}")
+            : ("Firma no completada", "La firma digital de la constancia no se complet\u00f3.", "/constancias/oficiales/bandeja"),
         _ => (
             "Notificaci\u00f3n",
             "Tienes una nueva notificaci\u00f3n.",

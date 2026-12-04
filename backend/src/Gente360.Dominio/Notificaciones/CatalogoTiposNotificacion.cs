@@ -33,6 +33,11 @@ public static class CatalogoTiposNotificacion
         new("pendiente_digest", SeveridadNotificacion.Info, [Aprob, Jefe], SoloCorreo),
         new("actualizacion_datos_solicitada", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("actualizacion", "aprobar")], SoloCorreo),
         new("actualizacion_datos_resuelta", SeveridadNotificacion.Info, [Persona], SoloCorreo),
+        // Inc 14 (firma digital via RUBRICA)
+        new("constancia_oficial_solicitada", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("constancias", "emitir")], SoloCorreo),
+        new("constancia_oficial_firmada", SeveridadNotificacion.Info, [Persona], SoloCorreo),
+        new("accion_personal_para_firma", SeveridadNotificacion.Aviso, [new ReglaDestino.AprobadoresDeLaCadena()], SoloCorreo),
+        new("firma_no_completada", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("constancias", "emitir")], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);
