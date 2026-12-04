@@ -142,6 +142,17 @@ builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf,
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
 builder.Services.AddOptions<Gente360.Infraestructura.Constancias.ConstanciasOpciones>()
     .Bind(builder.Configuration.GetSection(Gente360.Infraestructura.Constancias.ConstanciasOpciones.Seccion));
+// Firma digital via RUBRICA: solo se registra si Rubrica:Habilitado=true (la clave va en user-secrets/entorno).
+var rubricaOpc = builder.Configuration.GetSection(Gente360.Dominio.Firma.RubricaOpciones.Seccion)
+    .Get<Gente360.Dominio.Firma.RubricaOpciones>() ?? new Gente360.Dominio.Firma.RubricaOpciones();
+if (rubricaOpc.Habilitado)
+{
+    builder.Services.AddOptions<Gente360.Dominio.Firma.RubricaOpciones>()
+        .Bind(builder.Configuration.GetSection(Gente360.Dominio.Firma.RubricaOpciones.Seccion));
+    builder.Services.AddHttpClient<Gente360.Dominio.Firma.IClienteRubrica, Gente360.Infraestructura.Firma.ClienteRubrica>(c =>
+        c.BaseAddress = new Uri(rubricaOpc.BaseUrl.TrimEnd('/') + "/"))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+}
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
 builder.Services.AddSingleton<Gente360.Dominio.Documentos.IAlmacenObjetos, Gente360.Infraestructura.Documentos.AlmacenObjetosLocal>();
 builder.Services.AddSingleton(TimeProvider.System);
