@@ -711,6 +711,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("puesto");
 
+                    b.Property<long?>("ResolucionDocumentoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resolucion_documento_id");
+
                     b.Property<long?>("ResueltoPor")
                         .HasColumnType("bigint")
                         .HasColumnName("resuelto_por");

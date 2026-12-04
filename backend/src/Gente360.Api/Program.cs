@@ -142,8 +142,9 @@ builder.Services.AddScoped<Gente360.Dominio.Constancias.IConstanciaRepositorio, 
 builder.Services.AddScoped<Gente360.Dominio.Firma.ISolicitudFirmaRepositorio, Gente360.Infraestructura.Firma.SolicitudFirmaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.ISolicitudConstanciaOficialRepositorio, Gente360.Infraestructura.Constancias.SolicitudConstanciaOficialRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gente360.Infraestructura.Firma.AlmacenDocumentoFirmado>();
-// Efecto de cierre de la constancia oficial (callback de RUBRICA despacha por TipoFirma; T9 agrega el de resolucion).
+// Efectos de cierre (el callback de RUBRICA despacha por TipoFirma): constancia oficial (T6) y resolucion de accion (T9).
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Constancias.CierreConstanciaOficial>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccion>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();

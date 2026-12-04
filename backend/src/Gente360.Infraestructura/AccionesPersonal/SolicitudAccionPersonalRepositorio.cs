@@ -184,7 +184,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
     /// el rango quedaria vacio, se perdio la carrera o el nuevo solapa (restriccion de exclusion); el llamador revierte.
     /// NUNCA cambia Persona.Estado (esto no es un cese).
     /// </summary>
-    private async Task<ResultadoResolucionAccion> AplicarAsync(long inst, SolicitudAccionPersonal sol, long usuarioId, CancellationToken ct)
+    private async Task<ResultadoResolucionAccion> AplicarAsync(long inst, SolicitudAccionPersonal sol, long? usuarioId, CancellationToken ct)
     {
         var vigente = await db.Nombramientos.AsNoTracking().FirstOrDefaultAsync(n => n.InstitucionId == inst
             && n.PersonaId == sol.PersonaId && n.VigenciaDesde <= sol.FechaEfectiva
@@ -366,7 +366,122 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db) : I
             .Where(x => x.InstitucionId == inst && x.EntidadTipo == EntidadFirma && x.EntidadId == id)
             .OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
 
-    private void Registrar(long inst, long id, string accion, long usuarioId, object valor, object? valorAnterior = null) => db.Bitacora.Add(new Bitacora
+    // ---------------------------------------------------------------------------------------------------------------
+    // Cierre de la firma de la resolucion (Inc 14, 7.2 + 12.1). El callback archivo el PDF firmado como Documento; aqui
+    // se liga a la accion y se aplica el nombramiento. SIEMPRE conserva la resolucion firmada (no se puede "des-firmar").
+    // ---------------------------------------------------------------------------------------------------------------
+
+    public async Task<ResultadoResolucionAccion> CerrarFirmaCompletadaAsync(long inst, long id, long documentoFirmadoId, CancellationToken ct = default)
+    {
+        // Intento de aplicar (en su propia tx): exito -> Aprobada + documento ligado; si no, estado invalido o un conflicto.
+        var r = await IntentarAplicarAsync(inst, id, usuarioId: null, documentoFirmadoId, EstadoSolicitudAccion.EnFirma, ct);
+        if (r is ResultadoResolucionAccion.Resuelta or ResultadoResolucionAccion.NoEncontrada or ResultadoResolucionAccion.EstadoInvalido)
+            return r;
+        // Conflicto al aplicar: la firma ya esta archivada. Se liga el documento y se deja FirmadaPendienteAplicar (avisa a RH),
+        // sin perder la resolucion firmada; RH resuelve el conflicto afuera y re-aplica. NUNCA lanza (el llamador no devuelve 500).
+        await MarcarPendienteAplicarAsync(inst, id, documentoFirmadoId, r, usuarioId: null, EstadoSolicitudAccion.EnFirma, ct);
+        return r;
+    }
+
+    public async Task<ResultadoResolucionAccion> ReaplicarNombramientoAsync(long inst, long id, long usuarioId, CancellationToken ct = default)
+    {
+        // RH re-aplica tras resolver el conflicto afuera. El documento ya quedo ligado en el cierre; no se vuelve a ligar.
+        var r = await IntentarAplicarAsync(inst, id, usuarioId, documentoFirmadoId: null, EstadoSolicitudAccion.FirmadaPendienteAplicar, ct);
+        if (r is ResultadoResolucionAccion.Resuelta or ResultadoResolucionAccion.NoEncontrada or ResultadoResolucionAccion.EstadoInvalido)
+            return r;
+        // Vuelve a chocar: se mantiene FirmadaPendienteAplicar con el nuevo motivo.
+        await MarcarPendienteAplicarAsync(inst, id, documentoFirmadoId: null, r, usuarioId, EstadoSolicitudAccion.FirmadaPendienteAplicar, ct);
+        return r;
+    }
+
+    public async Task<ResultadoResolucionAccion> CerrarFirmaNoCompletadaAsync(long inst, long id, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var sol = await db.SolicitudesAccionPersonal.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (sol is null) return ResultadoResolucionAccion.NoEncontrada;
+        if (sol.Estado != EstadoSolicitudAccion.EnFirma) return ResultadoResolucionAccion.EstadoInvalido; // idempotencia / carrera
+        const string motivo = "La firma digital de la resoluci\u00f3n no se complet\u00f3.";
+        var ahora = DateTimeOffset.UtcNow;
+        sol.Estado = EstadoSolicitudAccion.Rechazada;
+        sol.MotivoRechazo = motivo;
+        sol.FechaResolucion = ahora; // actor = sistema (ResueltoPor nulo): el callback no trae JWT
+        // Bitacora propia (NO accion_personal_rechazada, que notificaria accion_personal_resuelta): dispara firma_no_completada.
+        Registrar(inst, id, "accion_personal_firma_no_completada", null,
+            new { estado = EstadoSolicitudAccion.Rechazada.ToString(), motivo });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ResultadoResolucionAccion.Resuelta;
+    }
+
+    /// <summary>
+    /// Intenta aplicar el nombramiento en su PROPIA transaccion. Exito -> accion Aprobada (liga el documento si viene,
+    /// ResueltoPor=actor, FechaResolucion) y commit. Conflicto -> revierte TODO (incluido el cierre condicional del vigente
+    /// que <see cref="AplicarAsync"/> pudo ejecutar) y limpia el tracker; devuelve el conflicto para que el llamador registre
+    /// el estado pendiente en una tx limpia. Solo actua si la accion esta en <paramref name="estadoEsperado"/> (idempotencia).
+    /// </summary>
+    private async Task<ResultadoResolucionAccion> IntentarAplicarAsync(long inst, long id, long? usuarioId, long? documentoFirmadoId,
+        EstadoSolicitudAccion estadoEsperado, CancellationToken ct)
+    {
+        ResultadoResolucionAccion resultado;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            var sol = await db.SolicitudesAccionPersonal.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+            if (sol is null) return ResultadoResolucionAccion.NoEncontrada;
+            if (sol.Estado != estadoEsperado) return ResultadoResolucionAccion.EstadoInvalido;
+
+            resultado = await AplicarAsync(inst, sol, usuarioId, ct);
+            if (resultado == ResultadoResolucionAccion.Resuelta)
+            {
+                if (documentoFirmadoId is { } doc) sol.ResolucionDocumentoId = doc;
+                sol.Estado = EstadoSolicitudAccion.Aprobada;
+                sol.ResueltoPor = usuarioId;
+                sol.FechaResolucion = DateTimeOffset.UtcNow;
+                sol.MotivoRechazo = null; // se resolvio: limpia un conflicto previo
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                return ResultadoResolucionAccion.Resuelta;
+            }
+            await tx.RollbackAsync(ct); // el intento fallido no deja rastro (el vigente sigue abierto)
+        }
+        db.ChangeTracker.Clear(); // descarta el nombramiento nuevo que AplicarAsync llego a trackear
+        return resultado;
+    }
+
+    /// <summary>
+    /// Registra un conflicto de aplicacion en una tx LIMPIA: liga la resolucion firmada (si viene), deja la accion
+    /// <c>FirmadaPendienteAplicar</c> con el motivo del conflicto y una bitacora que avisa a RH (<c>accion_personal_pendiente_aplicar</c>).
+    /// No actua si la accion ya cambio de estado (carrera).
+    /// </summary>
+    private async Task MarcarPendienteAplicarAsync(long inst, long id, long? documentoFirmadoId, ResultadoResolucionAccion conflicto,
+        long? usuarioId, EstadoSolicitudAccion estadoEsperado, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var sol = await db.SolicitudesAccionPersonal.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (sol is null || sol.Estado != estadoEsperado) return;
+        if (documentoFirmadoId is { } doc) sol.ResolucionDocumentoId = doc;
+        var motivo = MotivoConflicto(conflicto);
+        sol.Estado = EstadoSolicitudAccion.FirmadaPendienteAplicar;
+        sol.MotivoRechazo = motivo;
+        Registrar(inst, id, "accion_personal_pendiente_aplicar", usuarioId, new
+        {
+            estado = EstadoSolicitudAccion.FirmadaPendienteAplicar.ToString(),
+            conflicto = conflicto.ToString(), motivo, documentoFirmadoId,
+        });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static string MotivoConflicto(ResultadoResolucionAccion r) => r switch
+    {
+        ResultadoResolucionAccion.SinVigenteAlAplicar => "No hay nombramiento vigente a la fecha efectiva.",
+        ResultadoResolucionAccion.RangoVacioAlAplicar => "La fecha efectiva deja un rango vac\u00edo en el nombramiento vigente.",
+        ResultadoResolucionAccion.TraslapeAlAplicar => "El nombramiento resultante se traslapa con otro.",
+        ResultadoResolucionAccion.PlazaInvalidaAlAplicar => "La plaza destino no existe, no est\u00e1 activa o no calza con el nombramiento.",
+        ResultadoResolucionAccion.PlazaOcupadaAlAplicar => "La plaza destino ya est\u00e1 ocupada por un nombramiento vigente.",
+        _ => "No se pudo aplicar el nombramiento.",
+    };
+
+    private void Registrar(long inst, long id, string accion, long? usuarioId, object valor, object? valorAnterior = null) => db.Bitacora.Add(new Bitacora
     {
         InstitucionId = inst,
         UsuarioId = usuarioId,

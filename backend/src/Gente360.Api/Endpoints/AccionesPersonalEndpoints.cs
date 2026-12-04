@@ -247,6 +247,23 @@ public static class AccionesPersonalEndpoints
             if (Elegibilidad(actor, det) is { } err) return err;
             return await Finalizar(await solicitudes.RechazarAsync(inst, id, actor.PersonaId, actor.Id, motivo, ct), inst, id, solicitudes, ct);
         });
+
+        // Aplicar (Inc 14, 12.1): RH re-aplica el nombramiento de una accion FirmadaPendienteAplicar tras resolver el
+        // conflicto afuera. Gateo de poblacion como el resto (admin de institucion o la persona destino en su alcance).
+        // Exito -> Aprobada; si vuelve a chocar, se mantiene FirmadaPendienteAplicar con el nuevo motivo (409).
+        g.MapPost("/{id:long}/aplicar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAccionPersonalRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
+            if (!ActorHelper.EsAdminInstitucion(actor)
+                && !await AlcanceHelper.EnAlcanceAsync(actor, inst, det.Solicitud.PersonaId, personas, alcance, ct))
+                return Results.NotFound();
+            if (det.Solicitud.Estado != EstadoSolicitudAccion.FirmadaPendienteAplicar)
+                return Results.Conflict(new { error = "Solo se puede aplicar una acci\u00f3n firmada pendiente de aplicar." });
+            return await Finalizar(await solicitudes.ReaplicarNombramientoAsync(inst, id, actor.Id, ct), inst, id, solicitudes, ct);
+        });
     }
 
     /// <summary>

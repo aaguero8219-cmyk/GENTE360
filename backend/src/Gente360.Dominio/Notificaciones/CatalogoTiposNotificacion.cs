@@ -38,6 +38,8 @@ public static class CatalogoTiposNotificacion
         new("constancia_oficial_firmada", SeveridadNotificacion.Info, [Persona], SoloCorreo),
         new("accion_personal_para_firma", SeveridadNotificacion.Aviso, [new ReglaDestino.AprobadoresDeLaCadena()], SoloCorreo),
         new("firma_no_completada", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("constancias", "emitir")], SoloCorreo),
+        // Resolucion firmada pero el nombramiento no se pudo aplicar (plaza ocupada, vigente cambiado...): RH debe resolver (12.1).
+        new("accion_personal_pendiente_aplicar", SeveridadNotificacion.Aviso, [Rh], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

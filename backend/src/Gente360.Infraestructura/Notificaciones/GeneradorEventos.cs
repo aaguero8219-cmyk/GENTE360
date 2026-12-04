@@ -44,6 +44,9 @@ public sealed class GeneradorEventos(
         ["actualizacion_rechazada"] = ["actualizacion_datos_resuelta"],
         // Inc 14 (firma digital con RUBRICA). Al proponer en firma se avisa a la cadena que debe firmar en RUBRICA.
         ["accion_personal_en_firma"] = ["accion_personal_para_firma"],
+        // Inc 14: cierre de la resolucion firmada. Pendiente de aplicar (conflicto) avisa a RH; firma no completada notifica al funcionario.
+        ["accion_personal_pendiente_aplicar"] = ["accion_personal_pendiente_aplicar"],
+        ["accion_personal_firma_no_completada"] = ["firma_no_completada"],
         // Inc 14 (constancia oficial firmada con RUBRICA). El rechazo manual de RH no notifica (no esta en el catalogo).
         ["constancia_oficial_solicitada"] = ["constancia_oficial_solicitada"],
         ["constancia_oficial_firmada"] = ["constancia_oficial_firmada"],
@@ -192,6 +195,10 @@ public sealed class GeneradorEventos(
         "firma_no_completada" => entidad == "solicitudaccionpersonal"
             ? ("Firma no completada", "La firma digital de la acci\u00f3n de personal no se complet\u00f3.", $"/acciones-personal/{entidadId}")
             : ("Firma no completada", "La firma digital de la constancia no se complet\u00f3.", "/constancias/oficiales/bandeja"),
+        "accion_personal_pendiente_aplicar" => (
+            "Acci\u00f3n firmada pendiente de aplicar",
+            "Una acci\u00f3n de personal se firm\u00f3 pero el nombramiento no se pudo aplicar; requiere revisi\u00f3n.",
+            $"/acciones-personal/{entidadId}"),
         _ => (
             "Notificaci\u00f3n",
             "Tienes una nueva notificaci\u00f3n.",

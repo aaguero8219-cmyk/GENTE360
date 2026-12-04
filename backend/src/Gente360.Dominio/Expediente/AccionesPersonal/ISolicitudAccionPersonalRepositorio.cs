@@ -59,4 +59,26 @@ public interface ISolicitudAccionPersonalRepositorio
 
     /// <summary>Ultima SolicitudFirma ligada a la accion (para exponer la urlFirma y el avance en el detalle); null si no hay.</summary>
     Task<SolicitudFirma?> UltimaFirmaAccionAsync(long inst, long id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Cierre del callback al COMPLETARSE la firma (7.2 + 12.1): liga la resolucion firmada (<paramref name="documentoFirmadoId"/>)
+    /// a la accion EnFirma e intenta aplicar el nombramiento. Exito -> <c>Aprobada</c> (con <c>NombramientoResultanteId</c>,
+    /// <c>ResueltoPor</c> nulo = sistema y <c>FechaResolucion</c>); conflicto al aplicar -> <c>FirmadaPendienteAplicar</c> con el
+    /// conflicto en <c>MotivoRechazo</c>, CONSERVANDO el documento firmado (la firma no se revierte), y bitacora que avisa a RH.
+    /// Nunca lanza por un conflicto de aplicacion (nunca 500). Idempotente: si la accion ya no esta EnFirma, devuelve EstadoInvalido.
+    /// </summary>
+    Task<ResultadoResolucionAccion> CerrarFirmaCompletadaAsync(long inst, long id, long documentoFirmadoId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Cierre del callback cuando la firma NO se completo (vencida/cancelada en RUBRICA): la accion EnFirma -> <c>Rechazada</c>
+    /// con motivo automatico y bitacora que notifica <c>firma_no_completada</c>; permite volver a proponer. Idempotente.
+    /// </summary>
+    Task<ResultadoResolucionAccion> CerrarFirmaNoCompletadaAsync(long inst, long id, CancellationToken ct = default);
+
+    /// <summary>
+    /// RH re-aplica el nombramiento de una accion <c>FirmadaPendienteAplicar</c> tras resolver el conflicto afuera (endpoint
+    /// <c>POST /acciones-personal/{id}/aplicar</c>). Exito -> <c>Aprobada</c> (con <c>NombramientoResultanteId</c> y <c>ResueltoPor</c>=actor);
+    /// si vuelve a chocar, se mantiene <c>FirmadaPendienteAplicar</c> con el nuevo motivo. No vuelve a ligar el documento (ya esta ligado).
+    /// </summary>
+    Task<ResultadoResolucionAccion> ReaplicarNombramientoAsync(long inst, long id, long usuarioId, CancellationToken ct = default);
 }

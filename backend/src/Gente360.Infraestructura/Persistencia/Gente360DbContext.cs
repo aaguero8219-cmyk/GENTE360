@@ -490,6 +490,9 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
             e.Property(x => x.MotivoRechazo).HasColumnName("motivo_rechazo").HasMaxLength(1000);
             e.Property(x => x.NombramientoResultanteId).HasColumnName("nombramiento_resultante_id");
+            // Documento de la resolucion firmada (Inc 14). long? simple, sin FK (espeja documento_firmado_id de solicitud_firma):
+            // evita el calce de clave compuesta con documento y su RLS; la integridad la garantiza el cierre del callback.
+            e.Property(x => x.ResolucionDocumentoId).HasColumnName("resolucion_documento_id");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasOne<Persona>().WithMany()
