@@ -68,6 +68,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<VerificacionConstancia> VerificacionesConstancia => Set<VerificacionConstancia>();
     public DbSet<SolicitudActualizacionDatos> SolicitudesActualizacionDatos => Set<SolicitudActualizacionDatos>();
     public DbSet<SolicitudFirma> SolicitudesFirma => Set<SolicitudFirma>();
+    public DbSet<SolicitudConstanciaOficial> SolicitudesConstanciaOficial => Set<SolicitudConstanciaOficial>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -109,6 +110,39 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarConstancias(modelBuilder);
         ConfigurarActualizaciones(modelBuilder);
         ConfigurarFirma(modelBuilder);
+        ConfigurarConstanciaOficial(modelBuilder);
+    }
+
+    private static void ConfigurarConstanciaOficial(ModelBuilder mb)
+    {
+        mb.Entity<SolicitudConstanciaOficial>(e =>
+        {
+            e.ToTable("solicitud_constancia_oficial");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.SolicitadaPor).HasColumnName("solicitada_por");
+            e.Property(x => x.EmitidaPor).HasColumnName("emitida_por");
+            e.Property(x => x.SolicitudFirmaId).HasColumnName("solicitud_firma_id");
+            e.Property(x => x.DocumentoFirmadoId).HasColumnName("documento_firmado_id");
+            e.Property(x => x.FechaSolicitud).HasColumnName("fecha_solicitud");
+            e.Property(x => x.FechaFirma).HasColumnName("fecha_firma");
+            e.Property(x => x.MotivoRechazo).HasColumnName("motivo_rechazo").HasColumnType("text");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: la persona debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            // Una sola solicitud pendiente por (persona, tipo): el enum persiste como el texto 'Solicitada'.
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Tipo }).IsUnique()
+                .HasDatabaseName("ux_constancia_oficial_pendiente").HasFilter("estado = 'Solicitada'");
+        });
     }
 
     private static void ConfigurarFirma(ModelBuilder mb)

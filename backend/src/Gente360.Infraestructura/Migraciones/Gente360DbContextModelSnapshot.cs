@@ -323,6 +323,79 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("constancia_emitida", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Constancias.SolicitudConstanciaOficial", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("DocumentoFirmadoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("documento_firmado_id");
+
+                    b.Property<long?>("EmitidaPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("emitida_por");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTimeOffset?>("FechaFirma")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_firma");
+
+                    b.Property<DateTimeOffset>("FechaSolicitud")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_solicitud");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasColumnType("text")
+                        .HasColumnName("motivo_rechazo");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<long>("SolicitadaPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("solicitada_por");
+
+                    b.Property<long?>("SolicitudFirmaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("solicitud_firma_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PersonaId");
+
+                    b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PersonaId", "Tipo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_constancia_oficial_pendiente")
+                        .HasFilter("estado = 'Solicitada'");
+
+                    b.ToTable("solicitud_constancia_oficial", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Constancias.VerificacionConstancia", b =>
                 {
                     b.Property<string>("Codigo")
@@ -2962,6 +3035,22 @@ namespace Gente360.Infraestructura.Migraciones
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Constancias.ConstanciaEmitida", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Constancias.SolicitudConstanciaOficial", b =>
                 {
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
                         .WithMany()
