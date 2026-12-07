@@ -9,3 +9,10 @@ public enum OrigenMarca { Web, Movil }
 public enum TipoSolicitudAsistencia { CorreccionMarca, JustificacionAusencia }
 
 public enum EstadoSolicitudAsistencia { Solicitada, Aprobada, Rechazada, Cancelada }
+
+/// <summary>Estado del dia de asistencia que produce la <see cref="CalculadoraAsistencia"/>.</summary>
+public enum EstadoDia
+{
+    NoLaborable, Feriado, Completo, Tardia, SalidaTemprana, TardiaYSalidaTemprana,
+    MarcaIncompleta, AusenteJustificado, AusenteInjustificado,
+}

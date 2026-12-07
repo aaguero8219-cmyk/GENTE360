@@ -79,6 +79,8 @@ builder.Services.AddScoped<Gente360.Dominio.Asistencia.IJornadaRepositorio, Gent
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.IAsignacionJornadaRepositorio, Gente360.Infraestructura.Asistencia.AsignacionJornadaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.IMarcaRepositorio, Gente360.Infraestructura.Asistencia.MarcaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.ISolicitudAsistenciaRepositorio, Gente360.Infraestructura.Asistencia.SolicitudAsistenciaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Asistencia.ICoberturasAsistencia, Gente360.Infraestructura.Asistencia.CoberturasAsistencia>();
+builder.Services.AddScoped<Gente360.Dominio.Asistencia.CalculadoraAsistencia>();
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.INotificacionRepositorio, Gente360.Infraestructura.Notificaciones.NotificacionRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.ISuscripcionPushRepositorio, Gente360.Infraestructura.Notificaciones.SuscripcionPushRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IEntregaRepositorio, Gente360.Infraestructura.Notificaciones.EntregaRepositorio>();

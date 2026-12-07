@@ -43,7 +43,7 @@ public class MarcaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.True(m.Momento >= antes.AddSeconds(-1));
 
         await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
-        var guardada = await new MarcaRepositorio(db).DelDiaAsync(persona, m.Fecha);
+        var guardada = await new MarcaRepositorio(db).DelDiaAsync(inst, persona, m.Fecha);
         var g = Assert.Single(guardada);
         Assert.Equal(m.Id, g.Id);
         Assert.Equal(OrigenMarca.Movil, g.Origen);

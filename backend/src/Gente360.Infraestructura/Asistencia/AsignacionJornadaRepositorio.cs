@@ -7,8 +7,9 @@ namespace Gente360.Infraestructura.Asistencia;
 
 public sealed class AsignacionJornadaRepositorio(Gente360DbContext db) : IAsignacionJornadaRepositorio
 {
-    public Task<AsignacionJornada?> VigenteAsync(long personaId, DateOnly fecha, CancellationToken ct = default) =>
-        db.AsignacionesJornada.AsNoTracking().FirstOrDefaultAsync(a => a.PersonaId == personaId
+    // Doble barrera: filtra por InstitucionId ademas de la RLS.
+    public Task<AsignacionJornada?> VigenteAsync(long inst, long personaId, DateOnly fecha, CancellationToken ct = default) =>
+        db.AsignacionesJornada.AsNoTracking().FirstOrDefaultAsync(a => a.InstitucionId == inst && a.PersonaId == personaId
             && a.VigenciaDesde <= fecha && (a.VigenciaHasta == null || a.VigenciaHasta > fecha), ct);
 
     public async Task<(ResultadoAsignacion, AsignacionJornada?)> AsignarAsync(long inst, AsignacionJornada datos, CancellationToken ct = default)

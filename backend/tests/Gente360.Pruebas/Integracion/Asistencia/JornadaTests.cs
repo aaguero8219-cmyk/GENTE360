@@ -86,10 +86,10 @@ public class JornadaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         await using (var db = pg.CrearContextoApp(ctx))
         {
             var repo = new AsignacionJornadaRepositorio(db);
-            var v = await repo.VigenteAsync(persona, new DateOnly(2026, 3, 10));
+            var v = await repo.VigenteAsync(inst, persona, new DateOnly(2026, 3, 10));
             Assert.NotNull(v);
             Assert.Equal(jornadaId, v.JornadaId);
-            Assert.Null(await repo.VigenteAsync(persona, new DateOnly(2025, 12, 31)));
+            Assert.Null(await repo.VigenteAsync(inst, persona, new DateOnly(2025, 12, 31)));
         }
     }
 

@@ -14,8 +14,8 @@ public sealed class MarcaRepositorio(Gente360DbContext db) : IMarcaRepositorio
         return marca;
     }
 
-    // La RLS acota a la institucion de la peticion; la persona ya pertenece a ella por la FK compuesta.
-    public async Task<IReadOnlyList<Marca>> DelDiaAsync(long personaId, DateOnly fecha, CancellationToken ct = default) =>
-        await db.Marcas.AsNoTracking().Where(m => m.PersonaId == personaId && m.Fecha == fecha)
+    // Doble barrera: filtra por InstitucionId ademas de la RLS.
+    public async Task<IReadOnlyList<Marca>> DelDiaAsync(long inst, long personaId, DateOnly fecha, CancellationToken ct = default) =>
+        await db.Marcas.AsNoTracking().Where(m => m.InstitucionId == inst && m.PersonaId == personaId && m.Fecha == fecha)
             .OrderBy(m => m.Momento).ThenBy(m => m.Id).ToListAsync(ct);
 }

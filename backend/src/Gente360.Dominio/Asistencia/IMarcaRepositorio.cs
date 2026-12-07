@@ -4,5 +4,5 @@ namespace Gente360.Dominio.Asistencia;
 public interface IMarcaRepositorio
 {
     Task<Marca> RegistrarAsync(long inst, Marca marca, CancellationToken ct = default);
-    Task<IReadOnlyList<Marca>> DelDiaAsync(long personaId, DateOnly fecha, CancellationToken ct = default);
+    Task<IReadOnlyList<Marca>> DelDiaAsync(long inst, long personaId, DateOnly fecha, CancellationToken ct = default);
 }
