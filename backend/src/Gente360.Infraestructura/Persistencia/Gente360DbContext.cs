@@ -74,6 +74,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<JornadaDia> JornadaDias => Set<JornadaDia>();
     public DbSet<AsignacionJornada> AsignacionesJornada => Set<AsignacionJornada>();
     public DbSet<Marca> Marcas => Set<Marca>();
+    public DbSet<SolicitudAsistencia> SolicitudesAsistencia => Set<SolicitudAsistencia>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -201,6 +202,33 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Fecha });
+        });
+
+        // SolicitudAsistencia: hoja (sin AK), con ciclo de vida (la migracion concede el CRUD completo).
+        mb.Entity<SolicitudAsistencia>(e =>
+        {
+            e.ToTable("solicitud_asistencia");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.HoraEntradaPropuesta).HasColumnName("hora_entrada_propuesta");
+            e.Property(x => x.HoraSalidaPropuesta).HasColumnName("hora_salida_propuesta");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(1000);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.SolicitadoPor).HasColumnName("solicitado_por").HasMaxLength(64);
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por").HasMaxLength(64);
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.MotivoResolucion).HasColumnName("motivo_resolucion").HasMaxLength(1000);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Fecha });
+            e.HasIndex(x => new { x.InstitucionId, x.Estado });
         });
     }
 
