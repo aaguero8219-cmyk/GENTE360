@@ -27,6 +27,13 @@ public static class AsistenciaEndpoints
 
     public sealed record EquipoPersonaAsistenciaDto(long PersonaId, string Nombre, long? UnidadId, IReadOnlyList<ResultadoDia> Dias);
 
+    /// <summary>Conteo de dias por estado en el rango. Un dia con tardia Y salida temprana suma en ambas columnas.</summary>
+    public sealed record ResumenPersonaDto(long PersonaId, string Nombre, long? UnidadId, int Tardias, int SalidasTempranas,
+        int AusenciasJustificadas, int AusenciasInjustificadas, int MarcasIncompletas);
+
+    public sealed record ResumenUnidadDto(long? UnidadId, int Personas, int Tardias, int SalidasTempranas,
+        int AusenciasJustificadas, int AusenciasInjustificadas, int MarcasIncompletas);
+
     private static SolicitudBandejaDto Dto(SolicitudAsistencia s, long? unidadId) => new(s.Id, s.PersonaId, unidadId, s.Fecha, s.Tipo,
         s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion);
 
@@ -75,6 +82,49 @@ public static class AsistenciaEndpoints
                 items.Add(new EquipoPersonaAsistenciaDto(p.Id, nombre, p.UnidadId, await calculadora.CalcularAsync(inst, p.Id, desde, hasta, ct)));
             }
             return Results.Ok(new { items, total = r.Total, pagina = r.Pagina, tamano = r.Tamano });
+        });
+
+        // Reporte de resumen: lo que la calculadora reporta por dia, contado por persona y agregado por unidad. No recalcula
+        // estados; EnCurso (hoy sin marcas) no cuenta como ausencia. Misma autorizacion y alcance que /equipo.
+        g.MapGet("/reportes/resumen", async (DateOnly desde, DateOnly hasta, long? unidadId,
+            HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas, IAlcancePoblacion alcance,
+            CalculadoraAsistencia calculadora, CancellationToken ct) =>
+        {
+            var (inst, actor) = await ActorAsync(http, ctx, ct);
+            if (actor is null || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "asistencia", "ver"))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (hasta < desde || hasta.DayNumber - desde.DayNumber >= MaxDiasEquipo)
+                return Results.BadRequest(new { error = "Rango de fechas inv\u00e1lido (m\u00e1ximo 31 d\u00edas)." });
+
+            var vacio = new { desde, hasta, personas = Array.Empty<ResumenPersonaDto>(), unidades = Array.Empty<ResumenUnidadDto>() };
+            var visible = await alcance.ResolverAsync(actor, inst, ct);
+            // El filtro de unidad del cliente solo acota DENTRO del alcance, nunca lo amplia.
+            if (unidadId is { } u && !visible.Permite(u)) return Results.Ok(vacio);
+            if (!visible.EsTotal && visible.UnidadIds!.Count == 0) return Results.Ok(vacio);
+
+            var filas = new List<ResumenPersonaDto>();
+            for (var pag = 1; ; pag++)
+            {
+                var r = await personas.BuscarAsync(inst,
+                    new FiltroPersonas(null, EstadoPersona.Activo, unidadId, pag, TamanoMaximo, visible.UnidadIds), ct);
+                foreach (var p in r.Items)
+                {
+                    var nombre = string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                    var dias = await calculadora.CalcularAsync(inst, p.Id, desde, hasta, ct);
+                    int Cuenta(params EstadoDia[] estados) => dias.Count(d => estados.Contains(d.Estado));
+                    filas.Add(new ResumenPersonaDto(p.Id, nombre, p.UnidadId,
+                        Cuenta(EstadoDia.Tardia, EstadoDia.TardiaYSalidaTemprana),
+                        Cuenta(EstadoDia.SalidaTemprana, EstadoDia.TardiaYSalidaTemprana),
+                        Cuenta(EstadoDia.AusenteJustificado), Cuenta(EstadoDia.AusenteInjustificado), Cuenta(EstadoDia.MarcaIncompleta)));
+                }
+                if (r.Items.Count == 0 || pag * TamanoMaximo >= r.Total) break;
+            }
+
+            var unidades = filas.GroupBy(f => f.UnidadId).OrderBy(x => x.Key)
+                .Select(x => new ResumenUnidadDto(x.Key, x.Count(), x.Sum(f => f.Tardias), x.Sum(f => f.SalidasTempranas),
+                    x.Sum(f => f.AusenciasJustificadas), x.Sum(f => f.AusenciasInjustificadas), x.Sum(f => f.MarcasIncompletas)))
+                .ToList();
+            return Results.Ok(new { desde, hasta, personas = filas, unidades });
         });
 
         g.MapGet("/solicitudes", async (EstadoSolicitudAsistencia? estado, HttpContext http, ContextoInstitucionPeticion ctx,
