@@ -192,7 +192,7 @@ public sealed class GeneradorEventos(
             "/mis-constancias"),
         "solicitud_asistencia_creada" => (
             "Solicitud de asistencia pendiente",
-            "Un funcionario de tu unidad registró una solicitud de corrección o justificación de asistencia.",
+            "Un funcionario de tu unidad registr\u00f3 una solicitud de correcci\u00f3n o justificaci\u00f3n de asistencia.",
             "/asistencia/bandeja"),
         "accion_personal_para_firma" => (
             "Acci\u00f3n de personal para firma",

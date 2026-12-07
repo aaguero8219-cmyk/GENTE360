@@ -38,7 +38,7 @@ public static class MisAsistenciaEndpoints
             || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "asistencia", "marcar"))
             return (0, 0, 0, Results.StatusCode(StatusCodes.Status403Forbidden));
         if (actor.PersonaId is not { } personaId)
-            return (0, 0, 0, Results.Conflict(new { error = "Tu usuario no está ligado a un funcionario." }));
+            return (0, 0, 0, Results.Conflict(new { error = "Tu usuario no est\u00e1 ligado a un funcionario." }));
         return (inst, actor.Id, personaId, null);
     }
 
@@ -77,7 +77,7 @@ public static class MisAsistenciaEndpoints
             var (inst, _, personaId, error) = await ActorAsync(http, ctx, ct);
             if (error is not null) return error;
             if (hasta < desde || hasta.DayNumber - desde.DayNumber > 92)
-                return Results.BadRequest(new { error = "Rango de fechas inválido (máximo 93 días)." });
+                return Results.BadRequest(new { error = "Rango de fechas inv\u00e1lido (m\u00e1ximo 93 d\u00edas)." });
 
             var dias = await calculadora.CalcularAsync(inst, personaId, desde, hasta, ct);
             var lista = new List<MarcaDto>();
@@ -92,11 +92,11 @@ public static class MisAsistenciaEndpoints
         {
             var (inst, actorId, personaId, error) = await ActorAsync(http, ctx, ct);
             if (error is not null) return error;
-            if (!Enum.IsDefined(a.Tipo)) return Results.BadRequest(new { error = "Tipo de solicitud inválido." });
+            if (!Enum.IsDefined(a.Tipo)) return Results.BadRequest(new { error = "Tipo de solicitud inv\u00e1lido." });
             if (string.IsNullOrWhiteSpace(a.Motivo)) return Results.BadRequest(new { error = "El motivo es obligatorio." });
             if (a.Tipo == TipoSolicitudAsistencia.CorreccionMarca
                 && a.HoraEntradaPropuesta is null && a.HoraSalidaPropuesta is null)
-                return Results.BadRequest(new { error = "Una corrección requiere al menos una hora propuesta (entrada o salida)." });
+                return Results.BadRequest(new { error = "Una correcci\u00f3n requiere al menos una hora propuesta (entrada o salida)." });
             if (a.HoraEntradaPropuesta is { } he && a.HoraSalidaPropuesta is { } hs && hs <= he)
                 return Results.BadRequest(new { error = "La hora de salida debe ser posterior a la de entrada." });
 

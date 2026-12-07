@@ -55,9 +55,9 @@ public class MisAsistenciaEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
         await db.SaveChangesAsync();
     }
 
-    private static readonly DateOnly Fecha = new(2027, 3, 1);
+    private static readonly DateOnly Fecha = new(2025, 3, 3);
 
-    private static object Correccion(string motivo = "Olvidé marcar") =>
+    private static object Correccion(string motivo = "Olvid\u00e9 marcar") =>
         new { Tipo = "CorreccionMarca", Fecha, HoraEntradaPropuesta = "07:30:00", HoraSalidaPropuesta = (string?)null, Motivo = motivo };
 
     [Fact]
@@ -72,7 +72,7 @@ public class MisAsistenciaEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
             db.Marcas.Add(new Marca
             {
                 InstitucionId = inst, PersonaId = persona, Fecha = Fecha, Tipo = TipoMarca.Entrada, Origen = OrigenMarca.Web,
-                Momento = new DateTimeOffset(2027, 3, 1, 13, 30, 0, TimeSpan.Zero), CreadoPor = "1",
+                Momento = new DateTimeOffset(2025, 3, 3, 13, 30, 0, TimeSpan.Zero), CreadoPor = "1",
             });
             await db.SaveChangesAsync();
         }
@@ -125,7 +125,7 @@ public class MisAsistenciaEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
             new { Tipo = "CorreccionMarca", Fecha, Motivo = "x" })).StatusCode);
         var just = await c.PostAsJsonAsync("/me/asistencia/solicitudes",
-            new { Tipo = "JustificacionAusencia", Fecha, Motivo = "Cita médica" });
+            new { Tipo = "JustificacionAusencia", Fecha, Motivo = "Cita m\u00e9dica" });
         Assert.Equal(HttpStatusCode.OK, just.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
             new { Tipo = "JustificacionAusencia", Fecha })).StatusCode);
