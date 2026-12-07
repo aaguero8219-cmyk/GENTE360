@@ -1,0 +1,135 @@
+using Gente360.Api.Seguridad;
+using Gente360.Dominio.Asistencia;
+using Gente360.Dominio.Comun;
+using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Persistencia;
+
+namespace Gente360.Api.Endpoints;
+
+/// <summary>
+/// Supervision de asistencia (jefatura / RH): estado del equipo y bandeja de solicitudes con resolucion.
+/// Reglas: (1) todo se acota al alcance de poblacion del actor (<see cref="IAlcancePoblacion"/>: su unidad y descendientes;
+/// RH = alcance total); (2) nadie resuelve su propia solicitud: se excluye de su bandeja y aprobar/rechazar responde 409,
+/// por lo que la solicitud de una jefatura escala a RH; (3) fuera de alcance o de otra institucion responde 404 (no revela
+/// existencia). Una unidad sin jefatura no deja la solicitud huerfana: la resuelve RH (alcance total) con asistencia.resolver.
+/// </summary>
+public static class AsistenciaEndpoints
+{
+    private const int MaxDiasEquipo = 31;
+    private const int TamanoMaximo = 100;
+
+    public sealed record ResolverAlta(string? MotivoResolucion);
+
+    public sealed record SolicitudBandejaDto(long Id, long PersonaId, long? UnidadId, DateOnly Fecha, TipoSolicitudAsistencia Tipo,
+        TimeOnly? HoraEntradaPropuesta, TimeOnly? HoraSalidaPropuesta, string Motivo, EstadoSolicitudAsistencia Estado,
+        string? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion);
+
+    public sealed record EquipoPersonaAsistenciaDto(long PersonaId, string Nombre, long? UnidadId, IReadOnlyList<ResultadoDia> Dias);
+
+    private static SolicitudBandejaDto Dto(SolicitudAsistencia s, long? unidadId) => new(s.Id, s.PersonaId, unidadId, s.Fecha, s.Tipo,
+        s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion);
+
+    /// <summary>Actor autenticado de la institucion actual (doble verificacion contra el contexto); null si no.</summary>
+    private static async Task<(long Inst, Usuario? Actor)> ActorAsync(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is not { } inst) return (0, null);
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        return actor is { InstitucionId: not null } && actor.InstitucionId == inst ? (inst, actor) : (0, null);
+    }
+
+    /// <summary>Es la solicitud del propio actor (por persona o por quien la registro)? Nadie la resuelve.</summary>
+    private static bool EsPropia(Usuario actor, SolicitudAsistencia s) =>
+        (actor.PersonaId is { } pid && pid == s.PersonaId)
+        || s.SolicitadoPor == actor.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    public static void MapAsistencia(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/asistencia").RequireAuthorization();
+
+        g.MapGet("/equipo", async (DateOnly desde, DateOnly hasta, long? unidadId, int? pagina, int? tamano,
+            HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas, IAlcancePoblacion alcance,
+            CalculadoraAsistencia calculadora, CancellationToken ct) =>
+        {
+            var (inst, actor) = await ActorAsync(http, ctx, ct);
+            if (actor is null || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "asistencia", "ver"))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (hasta < desde || hasta.DayNumber - desde.DayNumber >= MaxDiasEquipo)
+                return Results.BadRequest(new { error = "Rango de fechas inv\u00e1lido (m\u00e1ximo 31 d\u00edas)." });
+
+            var visible = await alcance.ResolverAsync(actor, inst, ct);
+            var pag = Math.Clamp(pagina ?? 1, 1, 1_000_000);
+            var tam = Math.Clamp(tamano ?? 20, 1, TamanoMaximo);
+            // El filtro de unidad del cliente solo acota DENTRO del alcance, nunca lo amplia.
+            if (unidadId is { } u && !visible.Permite(u))
+                return Results.Ok(new { items = Array.Empty<EquipoPersonaAsistenciaDto>(), total = 0, pagina = pag, tamano = tam });
+            if (!visible.EsTotal && visible.UnidadIds!.Count == 0)
+                return Results.Ok(new { items = Array.Empty<EquipoPersonaAsistenciaDto>(), total = 0, pagina = pag, tamano = tam });
+
+            var r = await personas.BuscarAsync(inst,
+                new FiltroPersonas(null, EstadoPersona.Activo, unidadId, pag, tam, visible.UnidadIds), ct);
+            var items = new List<EquipoPersonaAsistenciaDto>();
+            foreach (var p in r.Items)
+            {
+                var nombre = string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                items.Add(new EquipoPersonaAsistenciaDto(p.Id, nombre, p.UnidadId, await calculadora.CalcularAsync(inst, p.Id, desde, hasta, ct)));
+            }
+            return Results.Ok(new { items, total = r.Total, pagina = r.Pagina, tamano = r.Tamano });
+        });
+
+        g.MapGet("/solicitudes", async (EstadoSolicitudAsistencia? estado, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAsistenciaRepositorio solicitudes, IAlcancePoblacion alcance, CancellationToken ct) =>
+        {
+            var (inst, actor) = await ActorAsync(http, ctx, ct);
+            var aut = http.RequestServices.GetRequiredService<IAutorizacion>();
+            if (actor is null || !(aut.Puede(actor, "asistencia", "ver") || aut.Puede(actor, "asistencia", "resolver")))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (estado is { } e && !Enum.IsDefined(e)) return Results.BadRequest(new { error = "Estado inv\u00e1lido." });
+
+            var visible = await alcance.ResolverAsync(actor, inst, ct);
+            var filas = await solicitudes.BandejaAsync(inst, estado, ct);
+            return Results.Ok(filas
+                .Where(f => visible.Permite(f.UnidadId) && !EsPropia(actor, f.Solicitud))
+                .Select(f => Dto(f.Solicitud, f.UnidadId)).ToList());
+        });
+
+        g.MapPost("/solicitudes/{id:long}/aprobar", (long id, ResolverAlta? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct) =>
+            Resolver(id, aprobar: true, cuerpo?.MotivoResolucion, http, ctx, solicitudes, personas, alcance, ct));
+
+        g.MapPost("/solicitudes/{id:long}/rechazar", (long id, ResolverAlta? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct) =>
+            Resolver(id, aprobar: false, cuerpo?.MotivoResolucion, http, ctx, solicitudes, personas, alcance, ct));
+    }
+
+    private static async Task<IResult> Resolver(long id, bool aprobar, string? motivo, HttpContext http, ContextoInstitucionPeticion ctx,
+        ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct)
+    {
+        var (inst, actor) = await ActorAsync(http, ctx, ct);
+        if (actor is null || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "asistencia", "resolver"))
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        string? m = motivo?.Trim();
+        if (!aprobar && (string.IsNullOrEmpty(m) || m.Length > 1000))
+            return Results.BadRequest(new { error = "El motivo es obligatorio (m\u00e1ximo 1000 caracteres)." });
+        if (m is { Length: > 1000 })
+            return Results.BadRequest(new { error = "El motivo admite como m\u00e1ximo 1000 caracteres." });
+
+        // Inexistente o de otra institucion: 404.
+        if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } s) return Results.NotFound();
+        // La propia solicitud se rechaza ANTES del alcance: la jefatura puede no estar en el alcance de su propia persona
+        // (p. ej. sin unidad) y aun asi no debe poder resolverla. Solo revela la existencia de lo que el actor mismo registro.
+        if (EsPropia(actor, s))
+            return Results.Conflict(new { error = "Separaci\u00f3n de deberes: no se puede resolver la propia solicitud de asistencia." });
+        // Fuera de alcance se indistingue de inexistente (404).
+        if (!await AlcanceHelper.EnAlcanceAsync(actor, inst, s.PersonaId, personas, alcance, ct)
+            || await personas.ObtenerAsync(inst, s.PersonaId, ct) is null)
+            return Results.NotFound();
+        if (s.Estado != EstadoSolicitudAsistencia.Solicitada)
+            return Results.Conflict(new { error = $"Transici\u00f3n no permitida desde el estado {s.Estado}." });
+
+        await solicitudes.ResolverAsync(inst, s, aprobar, actor.Id, string.IsNullOrEmpty(m) ? null : m, ct);
+        var unidad = (await personas.ObtenerAsync(inst, s.PersonaId, ct))?.UnidadId;
+        return Results.Ok(Dto(s, unidad));
+    }
+}

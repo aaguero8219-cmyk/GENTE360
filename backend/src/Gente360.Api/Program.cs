@@ -329,6 +329,7 @@ app.MapConstanciasPublicas();
 app.MapRubricaCallback();
 app.MapMisAtestados();
 app.MapMisAsistencia();
+app.MapAsistencia();
 app.MapAntiguedad();
 app.MapIncapacidades();
 app.MapReportes();

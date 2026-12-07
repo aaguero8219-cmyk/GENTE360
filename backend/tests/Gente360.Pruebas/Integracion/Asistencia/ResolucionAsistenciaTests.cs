@@ -1,0 +1,344 @@
+using System.Net;
+using System.Net.Http.Json;
+using Gente360.Dominio.Asistencia;
+using Gente360.Dominio.Expediente;
+using Gente360.Infraestructura.Asistencia;
+using Gente360.Infraestructura.Notificaciones;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+using UnidadEntidad = Gente360.Dominio.Catalogos.Unidad;
+
+namespace Gente360.Pruebas.Integracion.Asistencia;
+
+/// <summary>Bandeja y resolucion de solicitudes de asistencia por jefatura / RH (alcance, separacion de deberes, aviso).</summary>
+public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
+{
+    private record SolicitudDto(long Id, long PersonaId, long? UnidadId, string Estado, string? ResueltoPor,
+        DateTimeOffset? FechaResolucion, string? MotivoResolucion);
+    private record DiaDto(DateOnly Fecha, string Estado);
+    private record EquipoItem(long PersonaId, string Nombre, long? UnidadId, List<DiaDto> Dias);
+    private record EquipoPagina(List<EquipoItem> Items, int Total);
+
+    private static readonly DateOnly Fecha = new(2025, 3, 3);
+
+    private static async Task<long> Unidad(DatosTenant d, long inst, string codigo, long? jefe = null, long? padre = null)
+    {
+        await using var db = d.Admin();
+        var u = new UnidadEntidad { InstitucionId = inst, Codigo = codigo, Nombre = "U " + codigo, JefaturaPersonaId = jefe, PadreId = padre, Activo = true };
+        db.Unidades.Add(u);
+        await db.SaveChangesAsync();
+        return u.Id;
+    }
+
+    private static async Task SetJefe(DatosTenant d, long unidad, long jefe)
+    {
+        await using var db = d.Admin();
+        (await db.Unidades.SingleAsync(x => x.Id == unidad)).JefaturaPersonaId = jefe;
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Persona activa; con unidad tambien un nombramiento vigente en ella (base del alcance de poblacion).</summary>
+    private static async Task<long> Persona(DatosTenant d, long inst, string clave, long? unidad = null)
+    {
+        await using var db = d.Admin();
+        var p = new Persona
+        {
+            InstitucionId = inst, TipoIdentificacion = TipoIdentificacion.Cedula, NumeroIdentificacion = "ra-" + clave,
+            Nombre = "N" + clave, PrimerApellido = "A", UnidadId = unidad, Estado = EstadoPersona.Activo,
+            FechaIngreso = new DateOnly(2020, 1, 1), FechaBaseAntiguedad = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.Personas.Add(p);
+        await db.SaveChangesAsync();
+        if (unidad is { } u)
+        {
+            db.Nombramientos.Add(new Nombramiento
+            {
+                InstitucionId = inst, PersonaId = p.Id, Puesto = "P", Clase = "C", Jornada = "J", Condicion = Condicion.Propiedad,
+                UnidadId = u, VigenciaDesde = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        return p.Id;
+    }
+
+    private static async Task<long> Solicitud(DatosTenant d, long inst, long persona, string solicitadoPor = "0")
+    {
+        await using var db = d.Admin();
+        var s = new SolicitudAsistencia
+        {
+            InstitucionId = inst, PersonaId = persona, Fecha = Fecha, Tipo = TipoSolicitudAsistencia.JustificacionAusencia,
+            Motivo = "Cita", Estado = EstadoSolicitudAsistencia.Solicitada, SolicitadoPor = solicitadoPor,
+        };
+        db.SolicitudesAsistencia.Add(s);
+        await db.SaveChangesAsync();
+        return s.Id;
+    }
+
+    private static async Task<EstadoSolicitudAsistencia> EstadoDe(PostgresFixture pg, long inst, long id)
+    {
+        await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        return (await new SolicitudAsistenciaRepositorio(db).ObtenerAsync(inst, id))!.Estado;
+    }
+
+    private static readonly (string, string)[] VerResolver = [("asistencia", "ver"), ("asistencia", "resolver")];
+    private static readonly (string, string)[] Rh = [("asistencia", "ver"), ("asistencia", "resolver"), ("personas", "ver.todas")];
+
+    [Fact]
+    public async Task Jefatura_ve_solo_solicitudes_de_su_alcance()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-alcance");
+        var jefe = await Persona(d, inst, "al-jefe");
+        var uA = await Unidad(d, inst, "RA", jefe);
+        var uB = await Unidad(d, inst, "RB");
+        await using (var db = d.Admin())
+        {
+            // El jefe ocupa un nombramiento en A: su alcance es A (y descendientes), nunca B.
+            db.Nombramientos.Add(new Nombramiento
+            {
+                InstitucionId = inst, PersonaId = jefe, Puesto = "J", Clase = "C", Jornada = "J", Condicion = Condicion.Propiedad,
+                UnidadId = uA, VigenciaDesde = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        var enA = await Persona(d, inst, "al-a", uA);
+        var enB = await Persona(d, inst, "al-b", uB);
+        var sA = await Solicitud(d, inst, enA);
+        var sB = await Solicitud(d, inst, enB);
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "jefe@res-alcance.test", jefe, VerResolver), inst);
+
+        var lista = (await (await c.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!;
+        Assert.Equal(sA, Assert.Single(lista).Id);
+
+        // Fuera de alcance: no se resuelve (404) y la solicitud queda intacta.
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{sB}/aprobar", new { })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, sB));
+
+        // Equipo: solo la gente de su unidad, con el estado diario calculado.
+        var eq = await c.GetAsync($"/asistencia/equipo?desde={Fecha:yyyy-MM-dd}&hasta={Fecha:yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.OK, eq.StatusCode);
+        var equipo = (await eq.Content.ReadFromJsonAsync<EquipoPagina>())!;
+        Assert.Contains(equipo.Items, x => x.PersonaId == enA && x.Dias.Count == 1);
+        Assert.DoesNotContain(equipo.Items, x => x.PersonaId == enB);
+        // Filtrar por una unidad ajena no amplia el alcance.
+        var ajena = (await (await c.GetAsync($"/asistencia/equipo?desde={Fecha:yyyy-MM-dd}&hasta={Fecha:yyyy-MM-dd}&unidadId={uB}"))
+            .Content.ReadFromJsonAsync<EquipoPagina>())!;
+        Assert.Empty(ajena.Items);
+    }
+
+    [Fact]
+    public async Task Sin_permiso_da_403()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-403");
+        var p = await Persona(d, inst, "403");
+        var s = await Solicitud(d, inst, p);
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "x@res-403.test", null, ("asistencia", "marcar")), inst);
+        var soloVer = d.Cliente(await d.UsuarioPoblacion(inst, "v@res-403.test", null, ("asistencia", "ver"), ("personas", "ver.todas")), inst);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/asistencia/solicitudes")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        // ver NO basta para resolver.
+        Assert.Equal(HttpStatusCode.Forbidden, (await soloVer.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, s));
+    }
+
+    [Fact]
+    public async Task Actor_de_otra_institucion_no_ve_ni_resuelve()
+    {
+        var d = new DatosTenant(pg);
+        var instA = await d.Institucion("res-inst-a");
+        var instB = await d.Institucion("res-inst-b");
+        var p = await Persona(d, instA, "inst-a");
+        var s = await Solicitud(d, instA, p);
+        var rhB = await d.UsuarioPoblacion(instB, "rh@res-inst-b.test", null, Rh);
+
+        // En su propia institucion no existe esa solicitud: bandeja vacia y 404.
+        var cB = d.Cliente(rhB, instB);
+        Assert.Empty((await (await cB.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!);
+        Assert.Equal(HttpStatusCode.NotFound, (await cB.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+
+        // Apuntando a la institucion ajena con su token tampoco: el actor no pertenece a ese contexto.
+        var cruzado = d.Cliente(rhB, instA);
+        Assert.False((await cruzado.GetAsync("/asistencia/solicitudes")).IsSuccessStatusCode);
+        Assert.False((await cruzado.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).IsSuccessStatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, instA, s));
+    }
+
+    [Fact]
+    public async Task Aprobar_cambia_estado_y_sella_ResueltoPor_y_fecha()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-aprueba");
+        var p = await Persona(d, inst, "ap");
+        var s = await Solicitud(d, inst, p);
+        var rh = await d.UsuarioPoblacion(inst, "rh@res-aprueba.test", null, Rh);
+        var c = d.Cliente(rh, inst);
+
+        var r = await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { MotivoResolucion = "Conforme" });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var dto = (await r.Content.ReadFromJsonAsync<SolicitudDto>())!;
+        Assert.Equal("Aprobada", dto.Estado);
+        Assert.Equal(rh.ToString(), dto.ResueltoPor);
+        Assert.NotNull(dto.FechaResolucion);
+        Assert.Equal("Conforme", dto.MotivoResolucion);
+
+        await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var g = (await new SolicitudAsistenciaRepositorio(db).ObtenerAsync(inst, s))!;
+        Assert.Equal(EstadoSolicitudAsistencia.Aprobada, g.Estado);
+        Assert.Equal(rh.ToString(), g.ResueltoPor);
+        Assert.NotNull(g.FechaResolucion);
+
+        // Ya resuelta: no se resuelve de nuevo (ni en el otro sentido).
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/rechazar", new { MotivoResolucion = "x" })).StatusCode);
+
+        // Y sale de la bandeja de pendientes pero se ve con el filtro por estado.
+        Assert.Empty((await (await c.GetAsync("/asistencia/solicitudes?estado=Solicitada")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!);
+        Assert.Single((await (await c.GetAsync("/asistencia/solicitudes?estado=Aprobada")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!);
+    }
+
+    [Fact]
+    public async Task Rechazar_exige_motivo()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-rechaza");
+        var p = await Persona(d, inst, "rz");
+        var s = await Solicitud(d, inst, p);
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-rechaza.test", null, Rh), inst);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/rechazar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/rechazar", new { MotivoResolucion = "  " })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, s));
+
+        var r = await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/rechazar", new { MotivoResolucion = "Sin sustento" });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var dto = (await r.Content.ReadFromJsonAsync<SolicitudDto>())!;
+        Assert.Equal("Rechazada", dto.Estado);
+        Assert.Equal("Sin sustento", dto.MotivoResolucion);
+    }
+
+    [Fact]
+    public async Task Resolver_notifica_al_solicitante()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-notif");
+        var p = await Persona(d, inst, "nt");
+        var yo = await d.UsuarioPoblacion(inst, "yo@res-notif.test", p, ("asistencia", "marcar"));
+        var rh = await d.UsuarioPoblacion(inst, "rh@res-notif.test", null, Rh);
+        var s1 = await Solicitud(d, inst, p, yo.ToString());
+        var s2 = await Solicitud(d, inst, p, yo.ToString());
+        var c = d.Cliente(rh, inst);
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s1}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s2}/rechazar", new { MotivoResolucion = "No procede" })).StatusCode);
+
+        await using (var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst }))
+        {
+            var gen = new GeneradorEventos(db, new NotificacionRepositorio(db), new EntregaRepositorio(db),
+                new CursorNotificacionRepositorio(db), new ResolutorDestinatarios(db));
+            await gen.GenerarEventosAsync(inst, DateTimeOffset.UtcNow);
+        }
+        await using var lectura = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var n = await lectura.Notificaciones.AsNoTracking().Where(x => x.Tipo == "solicitud_asistencia_resuelta").ToListAsync();
+        Assert.Equal(2, n.Count);
+        Assert.All(n, x => Assert.Equal(yo, x.UsuarioId));
+        Assert.DoesNotContain(n, x => x.UsuarioId == rh);
+        Assert.Contains(n, x => x.EntidadId == s1.ToString() && x.Titulo.Contains("aprobada"));
+        Assert.Contains(n, x => x.EntidadId == s2.ToString() && x.Titulo.Contains("rechazada"));
+    }
+
+    [Fact]
+    public async Task Nadie_puede_resolver_su_propia_solicitud()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-propia");
+        var jefe = await Persona(d, inst, "pr-jefe");
+        var uA = await Unidad(d, inst, "PA", jefe);
+        await using (var db = d.Admin())
+        {
+            db.Nombramientos.Add(new Nombramiento
+            {
+                InstitucionId = inst, PersonaId = jefe, Puesto = "J", Clase = "C", Jornada = "J", Condicion = Condicion.Propiedad,
+                UnidadId = uA, VigenciaDesde = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        var persona = await Persona(d, inst, "pr-sub", uA);
+        var usuarioJefe = await d.UsuarioPoblacion(inst, "jefe@res-propia.test", jefe, [("asistencia", "marcar"), .. VerResolver]);
+        var cJefe = d.Cliente(usuarioJefe, inst);
+        var ajena = await Solicitud(d, inst, persona);
+
+        // La jefatura registra su PROPIA solicitud por el autoservicio.
+        var alta = await cJefe.PostAsJsonAsync("/me/asistencia/solicitudes",
+            new { Tipo = "JustificacionAusencia", Fecha, Motivo = "Cita m\u00e9dica" });
+        Assert.Equal(HttpStatusCode.OK, alta.StatusCode);
+        var propia = (await alta.Content.ReadFromJsonAsync<SolicitudDto>())!.Id;
+
+        // No aparece en su bandeja (si la de su subordinado) ...
+        var bandeja = (await (await cJefe.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!;
+        Assert.DoesNotContain(bandeja, x => x.Id == propia);
+        Assert.Contains(bandeja, x => x.Id == ajena);
+
+        // ... y ni aprobar ni rechazar proceden (409); sigue pendiente.
+        Assert.Equal(HttpStatusCode.Conflict, (await cJefe.PostAsJsonAsync($"/asistencia/solicitudes/{propia}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await cJefe.PostAsJsonAsync($"/asistencia/solicitudes/{propia}/rechazar", new { MotivoResolucion = "x" })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, propia));
+
+        // Escala a RH: la ve y la resuelve.
+        var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-propia.test", null, Rh), inst);
+        Assert.Contains((await (await rh.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!, x => x.Id == propia);
+        Assert.Equal(HttpStatusCode.OK, (await rh.PostAsJsonAsync($"/asistencia/solicitudes/{propia}/aprobar", new { })).StatusCode);
+
+        // RH con persona ligada tampoco resuelve la suya.
+        var personaRh = await Persona(d, inst, "pr-rh");
+        var usuarioRh = await d.UsuarioPoblacion(inst, "rh2@res-propia.test", personaRh, [("asistencia", "marcar"), .. Rh]);
+        var cRh = d.Cliente(usuarioRh, inst);
+        var propiaRh = (await (await cRh.PostAsJsonAsync("/me/asistencia/solicitudes",
+            new { Tipo = "JustificacionAusencia", Fecha, Motivo = "Tr\u00e1mite" })).Content.ReadFromJsonAsync<SolicitudDto>())!.Id;
+        Assert.Equal(HttpStatusCode.Conflict, (await cRh.PostAsJsonAsync($"/asistencia/solicitudes/{propiaRh}/aprobar", new { })).StatusCode);
+        Assert.DoesNotContain((await (await cRh.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!, x => x.Id == propiaRh);
+    }
+
+    [Fact]
+    public async Task Unidad_sin_jefatura_la_resuelve_RH_y_no_otra_jefatura()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-sinjefe");
+        var otroJefe = await Persona(d, inst, "sj-otro");
+        var uOtra = await Unidad(d, inst, "SO", otroJefe);
+        await using (var db = d.Admin())
+        {
+            db.Nombramientos.Add(new Nombramiento
+            {
+                InstitucionId = inst, PersonaId = otroJefe, Puesto = "J", Clase = "C", Jornada = "J", Condicion = Condicion.Propiedad,
+                UnidadId = uOtra, VigenciaDesde = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        var uHuerfana = await Unidad(d, inst, "SH"); // sin jefatura
+        var persona = await Persona(d, inst, "sj-p", uHuerfana);
+        var s = await Solicitud(d, inst, persona);
+
+        // La jefatura de otra unidad no la ve ni la resuelve.
+        var cOtro = d.Cliente(await d.UsuarioPoblacion(inst, "otro@res-sinjefe.test", otroJefe, VerResolver), inst);
+        Assert.Empty((await (await cOtro.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!);
+        Assert.Equal(HttpStatusCode.NotFound, (await cOtro.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+
+        // RH (asistencia.resolver con alcance institucional) la ve y la resuelve.
+        var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-sinjefe.test", null, Rh), inst);
+        Assert.Equal(s, Assert.Single((await (await rh.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!).Id);
+        Assert.Equal(HttpStatusCode.OK, (await rh.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Aprobada, await EstadoDe(pg, inst, s));
+    }
+
+    [Fact]
+    public async Task Sin_token_da_401()
+    {
+        var c = new FabricaApi(pg.CadenaApp).CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/asistencia/solicitudes")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/asistencia/equipo?desde=2027-03-01&hasta=2027-03-02")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync("/asistencia/solicitudes/1/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync("/asistencia/solicitudes/1/rechazar", new { MotivoResolucion = "x" })).StatusCode);
+    }
+}

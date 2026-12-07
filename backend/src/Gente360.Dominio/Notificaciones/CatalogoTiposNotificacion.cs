@@ -40,6 +40,8 @@ public static class CatalogoTiposNotificacion
         new("firma_no_completada", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("constancias", "emitir")], SoloCorreo),
         // Asistencia: al crearse una solicitud de correccion/justificacion se avisa a la jefatura de la unidad del funcionario.
         new("solicitud_asistencia_creada", SeveridadNotificacion.Aviso, [Jefe], SoloCorreo),
+        // Asistencia: al resolverse (aprobar/rechazar) se avisa al funcionario solicitante.
+        new("solicitud_asistencia_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
         // Resolucion firmada pero el nombramiento no se pudo aplicar (plaza ocupada, vigente cambiado...): RH debe resolver (12.1).
         new("accion_personal_pendiente_aplicar", SeveridadNotificacion.Aviso, [Rh], SoloCorreo),
     ];

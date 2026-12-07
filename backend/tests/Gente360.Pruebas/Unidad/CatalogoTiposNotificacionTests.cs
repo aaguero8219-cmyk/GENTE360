@@ -39,9 +39,9 @@ public sealed class CatalogoTiposNotificacionTests
         Assert.Null(CatalogoTiposNotificacion.Para("desconocido"));
 
     [Fact]
-    public void Todos_cubre_los_dieciocho_tipos_sin_duplicados_y_con_destino()
+    public void Todos_cubre_los_diecinueve_tipos_sin_duplicados_y_con_destino()
     {
-        Assert.Equal(18, CatalogoTiposNotificacion.Todos.Count);
+        Assert.Equal(19, CatalogoTiposNotificacion.Todos.Count);
         Assert.Equal(CatalogoTiposNotificacion.Todos.Count, CatalogoTiposNotificacion.Todos.Select(t => t.Tipo).Distinct().Count());
         Assert.All(CatalogoTiposNotificacion.Todos, t =>
         {

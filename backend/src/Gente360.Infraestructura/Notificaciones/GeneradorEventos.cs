@@ -53,6 +53,8 @@ public sealed class GeneradorEventos(
         ["constancia_oficial_firma_no_completada"] = ["firma_no_completada"],
         // Asistencia: alta de una solicitud de correccion/justificacion -> aviso a la jefatura.
         ["asistencia_solicitud_creada"] = ["solicitud_asistencia_creada"],
+        ["asistencia_solicitud_aprobada"] = ["solicitud_asistencia_resuelta"],
+        ["asistencia_solicitud_rechazada"] = ["solicitud_asistencia_resuelta"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -190,6 +192,10 @@ public sealed class GeneradorEventos(
             "Constancia oficial firmada",
             "Tu constancia oficial fue firmada digitalmente y ya est\u00e1 disponible.",
             "/mis-constancias"),
+        "solicitud_asistencia_resuelta" => (
+            rechazada ? "Solicitud de asistencia rechazada" : "Solicitud de asistencia aprobada",
+            rechazada ? "Tu solicitud de correcci\u00f3n o justificaci\u00f3n de asistencia fue rechazada." : "Tu solicitud de correcci\u00f3n o justificaci\u00f3n de asistencia fue aprobada.",
+            "/mi-asistencia"),
         "solicitud_asistencia_creada" => (
             "Solicitud de asistencia pendiente",
             "Un funcionario de tu unidad registr\u00f3 una solicitud de correcci\u00f3n o justificaci\u00f3n de asistencia.",
