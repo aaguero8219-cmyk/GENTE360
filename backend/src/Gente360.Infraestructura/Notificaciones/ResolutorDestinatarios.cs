@@ -89,6 +89,9 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db)
                     .Select(x => new { x.PersonaId, x.UnidadId }).FirstOrDefaultAsync(ct);
                 return row is null ? (null, null) : (row.PersonaId, row.UnidadId);
             }
+            case "solicitudasistencia":
+                return (await db.SolicitudesAsistencia.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
             case "incapacidad":
                 return (await db.Incapacidades.Where(x => x.Id == id && x.InstitucionId == inst)
                     .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);

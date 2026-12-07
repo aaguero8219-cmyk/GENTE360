@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Text.Json;
 using Gente360.Dominio.Asistencia;
+using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,11 +9,30 @@ namespace Gente360.Infraestructura.Asistencia;
 
 public sealed class SolicitudAsistenciaRepositorio(Gente360DbContext db) : ISolicitudAsistenciaRepositorio
 {
-    public async Task<SolicitudAsistencia> CrearAsync(long inst, SolicitudAsistencia solicitud, CancellationToken ct = default)
+    public async Task<SolicitudAsistencia> CrearAsync(long inst, SolicitudAsistencia solicitud, long? actorId = null, CancellationToken ct = default)
     {
         solicitud.InstitucionId = inst;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         db.SolicitudesAsistencia.Add(solicitud);
         await db.SaveChangesAsync(ct);
+        if (actorId is not null)
+        {
+            db.Bitacora.Add(new Bitacora
+            {
+                InstitucionId = inst,
+                UsuarioId = actorId,
+                Accion = "asistencia_solicitud_creada",
+                Entidad = nameof(SolicitudAsistencia).ToLowerInvariant(),
+                EntidadId = solicitud.Id.ToString(CultureInfo.InvariantCulture),
+                ValorNuevo = JsonSerializer.Serialize(new
+                {
+                    personaId = solicitud.PersonaId, tipo = solicitud.Tipo.ToString(), fecha = solicitud.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                }),
+                Fecha = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
         return solicitud;
     }
 

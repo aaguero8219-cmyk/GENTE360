@@ -38,6 +38,8 @@ public static class CatalogoTiposNotificacion
         new("constancia_oficial_firmada", SeveridadNotificacion.Info, [Persona], SoloCorreo),
         new("accion_personal_para_firma", SeveridadNotificacion.Aviso, [new ReglaDestino.AprobadoresDeLaCadena()], SoloCorreo),
         new("firma_no_completada", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("constancias", "emitir")], SoloCorreo),
+        // Asistencia: al crearse una solicitud de correccion/justificacion se avisa a la jefatura de la unidad del funcionario.
+        new("solicitud_asistencia_creada", SeveridadNotificacion.Aviso, [Jefe], SoloCorreo),
         // Resolucion firmada pero el nombramiento no se pudo aplicar (plaza ocupada, vigente cambiado...): RH debe resolver (12.1).
         new("accion_personal_pendiente_aplicar", SeveridadNotificacion.Aviso, [Rh], SoloCorreo),
     ];

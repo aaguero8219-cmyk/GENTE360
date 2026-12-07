@@ -15,4 +15,6 @@ public enum EstadoDia
 {
     NoLaborable, Feriado, Completo, Tardia, SalidaTemprana, TardiaYSalidaTemprana,
     MarcaIncompleta, AusenteJustificado, AusenteInjustificado,
+    /// <summary>Hoy, dia laborable sin marcas aun: no se penaliza, todavia puede marcar.</summary>
+    EnCurso,
 }

@@ -3,7 +3,9 @@ namespace Gente360.Dominio.Asistencia;
 /// <summary>Repositorio de solicitudes de asistencia. Toda consulta filtra por InstitucionId ademas de la RLS.</summary>
 public interface ISolicitudAsistenciaRepositorio
 {
-    Task<SolicitudAsistencia> CrearAsync(long inst, SolicitudAsistencia solicitud, CancellationToken ct = default);
+    /// <summary>Crea la solicitud. Con <paramref name="actorId"/> registra en la misma transaccion la bitacora
+    /// <c>asistencia_solicitud_creada</c>, de la que el generador de eventos deriva el aviso a la jefatura.</summary>
+    Task<SolicitudAsistencia> CrearAsync(long inst, SolicitudAsistencia solicitud, long? actorId = null, CancellationToken ct = default);
     Task<SolicitudAsistencia?> ObtenerAsync(long inst, long id, CancellationToken ct = default);
     Task GuardarAsync(CancellationToken ct = default);
     Task<IReadOnlyList<SolicitudAsistencia>> DePersonaAsync(long inst, long personaId, CancellationToken ct = default);
