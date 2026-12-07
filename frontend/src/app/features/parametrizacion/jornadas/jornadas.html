@@ -1,0 +1,133 @@
+<div class="ph">
+  <div>
+    <h1>Jornadas de asistencia</h1>
+    <div class="sub">Catálogo de jornadas con su horario por día, y asignación a las personas</div>
+  </div>
+</div>
+
+@if (sinPermiso()) {
+  <div class="nota n-er" role="alert">No tiene permiso para configurar la asistencia (se requiere el permiso «asistencia.configurar»).</div>
+} @else {
+  @if (error()) {
+    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+  }
+  @if (exito()) {
+    <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+  }
+
+  <div class="card" style="margin-bottom:16px" id="catalogo">
+    <div class="card-h"><h3>Catálogo</h3></div>
+    <table class="tbl">
+      <thead><tr><th>Código</th><th>Nombre</th><th>Tolerancias (entrada / salida)</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (j of jornadas(); track j.id) {
+          <tr>
+            <td class="mono">{{ j.codigo }}</td>
+            <td>{{ j.nombre }}</td>
+            <td class="mono">{{ j.toleranciaEntradaMinutos }} / {{ j.toleranciaSalidaMinutos }} min</td>
+            <td>{{ j.activo ? 'Activa' : 'Inactiva' }}</td>
+            <td><button type="button" class="btn btn-sec" name="editar" (click)="editar(j)"><span>Editar</span></button></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'Aún no hay jornadas registradas.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <form name="jornada" class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); guardar()" novalidate>
+      <div class="form-sec" style="margin-top:0">{{ editandoId() === null ? 'Nueva jornada' : 'Editar jornada' }}</div>
+      <div class="campo">
+        <label for="nombre">Nombre</label>
+        <input id="nombre" class="inp" type="text" name="nombre" maxlength="200" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)">
+      </div>
+      <div class="campo">
+        <label for="codigo">Código</label>
+        <input id="codigo" class="inp" type="text" name="codigo" maxlength="50" [disabled]="editandoId() !== null" [ngModel]="codigo()" (ngModelChange)="codigo.set($event)">
+      </div>
+      <div class="campo">
+        <label for="tol-entrada">Tolerancia de entrada (min)</label>
+        <input id="tol-entrada" class="inp" type="number" min="0" name="tolEntrada" [ngModel]="tolEntrada()" (ngModelChange)="tolEntrada.set($event)">
+      </div>
+      <div class="campo">
+        <label for="tol-salida">Tolerancia de salida (min)</label>
+        <input id="tol-salida" class="inp" type="number" min="0" name="tolSalida" [ngModel]="tolSalida()" (ngModelChange)="tolSalida.set($event)">
+      </div>
+      @if (editandoId() !== null) {
+        <div class="campo">
+          <label for="activo"><input id="activo" type="checkbox" name="activo" [ngModel]="activo()" (ngModelChange)="activo.set($event)"> Jornada activa</label>
+        </div>
+      }
+
+      <table class="tbl" style="margin-bottom:14px">
+        <thead><tr><th>Día</th><th>Laborable</th><th>Entrada</th><th>Salida</th><th>Inicio almuerzo</th><th>Fin almuerzo</th></tr></thead>
+        <tbody>
+          @for (f of filas(); track f.dia) {
+            <tr>
+              <td>{{ f.nombre }}</td>
+              <td><input [id]="'lab-' + f.dia" type="checkbox" [name]="'lab' + f.dia" [attr.aria-label]="'Laborable ' + f.nombre"
+                [ngModel]="f.laborable" (ngModelChange)="actualizarFila(f.dia, { laborable: $event })"></td>
+              <td><input [id]="'ent-' + f.dia" class="inp" type="time" [name]="'ent' + f.dia" [attr.aria-label]="'Entrada ' + f.nombre"
+                [ngModel]="f.entrada" (ngModelChange)="actualizarFila(f.dia, { entrada: $event })"></td>
+              <td><input [id]="'sal-' + f.dia" class="inp" type="time" [name]="'sal' + f.dia" [attr.aria-label]="'Salida ' + f.nombre"
+                [ngModel]="f.salida" (ngModelChange)="actualizarFila(f.dia, { salida: $event })"></td>
+              <td><input [id]="'alm-ini-' + f.dia" class="inp" type="time" [name]="'almIni' + f.dia" [attr.aria-label]="'Inicio de almuerzo ' + f.nombre"
+                [ngModel]="f.almIni" (ngModelChange)="actualizarFila(f.dia, { almIni: $event })"></td>
+              <td><input [id]="'alm-fin-' + f.dia" class="inp" type="time" [name]="'almFin' + f.dia" [attr.aria-label]="'Fin de almuerzo ' + f.nombre"
+                [ngModel]="f.almFin" (ngModelChange)="actualizarFila(f.dia, { almFin: $event })"></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+
+      <div class="row" style="gap:10px">
+        <button type="submit" name="guardar" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar jornada' }}</span></button>
+        @if (editandoId() !== null) {
+          <button type="button" class="btn btn-sec" name="nueva" (click)="nueva()"><span>Nueva jornada</span></button>
+        }
+      </div>
+    </form>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <form name="asignar" class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); asignar()" novalidate>
+      <div class="form-sec" style="margin-top:0">Asignar jornada a una persona</div>
+      <div class="campo">
+        <label for="asig-persona">Id de la persona</label>
+        <input id="asig-persona" class="inp" type="number" min="1" name="asigPersona" [ngModel]="asigPersona()" (ngModelChange)="asigPersona.set($event)">
+      </div>
+      <div class="campo">
+        <label for="asig-jornada">Jornada</label>
+        <select id="asig-jornada" class="inp" name="asigJornada" [ngModel]="asigJornada()" (ngModelChange)="asigJornada.set($event)">
+          <option value="">Seleccione…</option>
+          @for (j of jornadas(); track j.id) { <option [value]="j.id">{{ j.codigo }} · {{ j.nombre }}</option> }
+        </select>
+      </div>
+      <div class="campo">
+        <label for="asig-desde">Vigente desde</label>
+        <input id="asig-desde" class="inp" type="date" name="asigDesde" [ngModel]="asigDesde()" (ngModelChange)="asigDesde.set($event)">
+      </div>
+      <div class="campo">
+        <label for="asig-hasta">Vigente hasta (opcional)</label>
+        <input id="asig-hasta" class="inp" type="date" name="asigHasta" [ngModel]="asigHasta()" (ngModelChange)="asigHasta.set($event)">
+      </div>
+      <button type="submit" name="asignar" class="btn" [disabled]="enviando()"><span>Asignar</span></button>
+    </form>
+  </div>
+
+  <div class="card">
+    <form name="terminar" class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); terminar()" novalidate>
+      <div class="form-sec" style="margin-top:0">Terminar la jornada vigente de una persona</div>
+      <div class="campo">
+        <label for="term-persona">Id de la persona</label>
+        <input id="term-persona" class="inp" type="number" min="1" name="termPersona" [ngModel]="termPersona()" (ngModelChange)="termPersona.set($event)">
+      </div>
+      <div class="campo">
+        <label for="term-hasta">Fecha de fin</label>
+        <input id="term-hasta" class="inp" type="date" name="termHasta" [ngModel]="termHasta()" (ngModelChange)="termHasta.set($event)">
+      </div>
+      <button type="submit" name="terminar" class="btn btn-sec" [disabled]="enviando()"><span>Terminar</span></button>
+    </form>
+  </div>
+}

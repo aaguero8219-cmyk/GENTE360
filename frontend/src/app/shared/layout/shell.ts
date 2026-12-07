@@ -55,6 +55,8 @@ export class ShellComponent {
       { t: 'Seguimiento de acciones', i: 'exp', ruta: '/acciones-personal/seguimiento' },
       { t: 'Aprobar acciones', i: 'exp', ruta: '/acciones-personal/bandeja' },
       { t: 'Constancias oficiales', i: 'doc', ruta: '/constancias/oficiales', permiso: 'constancias.emitir' },
+      { t: 'Asistencia del equipo', i: 'vac', ruta: '/asistencia/equipo', permiso: 'asistencia.ver' },
+      { t: 'Solicitudes de asistencia', i: 'vac', ruta: '/asistencia/solicitudes', permiso: 'asistencia.ver' },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
     ] },
     { g: 'Autoservicio', items: [
@@ -82,6 +84,7 @@ export class ShellComponent {
       { t: 'Config. incapacidades', i: 'vac', ruta: '/incapacidades/configuracion', permiso: 'incapacidades.configurar' },
       { t: 'Cadenas de aprobaci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/aprobacion', permiso: 'acciones-personal.configurar' },
       { t: 'Tipos de acci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/tipos', permiso: 'acciones-personal.configurar' },
+      { t: 'Jornadas de asistencia', i: 'vac', ruta: '/parametrizacion/jornadas', permiso: 'asistencia.configurar' },
       { t: 'Roles', i: 'seg', ruta: '/roles', permiso: 'roles.ver' },
       { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', permiso: 'bitacora.ver' },
     ] },

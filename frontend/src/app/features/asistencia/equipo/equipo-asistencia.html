@@ -1,0 +1,88 @@
+<div class="ph">
+  <div>
+    <h1>Asistencia del equipo</h1>
+    <div class="sub">Estado diario de las personas de su alcance en el rango elegido (máximo 31 días)</div>
+  </div>
+</div>
+
+@if (sinPermiso()) {
+  <div class="nota n-er" role="alert">No tiene permiso para consultar la asistencia del equipo.</div>
+} @else {
+  <div class="card" style="margin-bottom:16px">
+    <form class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); consultar()" novalidate>
+      <div class="row" style="gap:12px;align-items:flex-end;flex-wrap:wrap">
+        <div class="campo">
+          <label for="desde">Desde</label>
+          <input id="desde" class="inp" type="date" name="desde" [ngModel]="desde()" (ngModelChange)="desde.set($event)">
+        </div>
+        <div class="campo">
+          <label for="hasta">Hasta</label>
+          <input id="hasta" class="inp" type="date" name="hasta" [ngModel]="hasta()" (ngModelChange)="hasta.set($event)">
+        </div>
+        <div class="campo">
+          <label for="unidad">Unidad (opcional)</label>
+          <input id="unidad" class="inp" type="number" min="1" name="unidad" [ngModel]="unidad()" (ngModelChange)="unidad.set($event)">
+        </div>
+        <button type="submit" name="consultar" class="btn" [disabled]="cargando()"><span>Consultar</span></button>
+      </div>
+    </form>
+  </div>
+
+  @if (error()) {
+    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+  }
+
+  <div class="card" style="margin-bottom:16px;overflow-x:auto">
+    <table class="tbl" id="grilla">
+      <thead>
+        <tr>
+          <th>Persona</th>
+          @for (f of fechas(); track f) { <th class="dia mono">{{ dd(f) }}</th> }
+        </tr>
+      </thead>
+      <tbody>
+        @for (p of equipo()?.items ?? []; track p.personaId) {
+          <tr class="fila-persona">
+            <td>{{ p.nombre }}</td>
+            @for (d of p.dias; track d.fecha) {
+              <td class="celda"><span class="nota {{ clase(d.estado) }}" [title]="d.fecha">{{ etiqueta(d.estado) }}</span></td>
+            }
+          </tr>
+        } @empty {
+          <tr><td [attr.colspan]="fechas().length + 1" class="muted">{{ cargando() ? 'Cargando…' : 'No hay personas para mostrar en su alcance.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="row" style="justify-content:space-between;margin-bottom:16px">
+    <span class="muted">Página {{ pagina() }} · {{ equipo()?.total ?? 0 }} personas</span>
+    <span class="row" style="gap:8px">
+      <button type="button" class="btn btn-sec" id="anterior" [disabled]="!hayAnterior() || cargando()" (click)="ir(-1)">Anterior</button>
+      <button type="button" class="btn btn-sec" id="siguiente" [disabled]="!haySiguiente() || cargando()" (click)="ir(1)">Siguiente</button>
+    </span>
+  </div>
+
+  <div class="card" id="resumen">
+    <div class="card-h"><h3>Resumen del rango</h3></div>
+    <table class="tbl">
+      <thead><tr><th>Persona / unidad</th><th>Tardías</th><th>Salidas tempranas</th><th>Aus. justificadas</th><th>Aus. injustificadas</th><th>Marcas incompletas</th></tr></thead>
+      <tbody>
+        @for (u of resumen()?.unidades ?? []; track u.unidadId) {
+          <tr>
+            <td><strong>Unidad {{ u.unidadId ?? '—' }}</strong> <span class="muted">({{ u.personas }} personas)</span></td>
+            <td>{{ u.tardias }}</td><td>{{ u.salidasTempranas }}</td><td>{{ u.ausenciasJustificadas }}</td><td>{{ u.ausenciasInjustificadas }}</td><td>{{ u.marcasIncompletas }}</td>
+          </tr>
+        }
+        @for (p of resumen()?.personas ?? []; track p.personaId) {
+          <tr>
+            <td>{{ p.nombre }}</td>
+            <td>{{ p.tardias }}</td><td>{{ p.salidasTempranas }}</td><td>{{ p.ausenciasJustificadas }}</td><td>{{ p.ausenciasInjustificadas }}</td><td>{{ p.marcasIncompletas }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando…' : 'Sin datos para resumir.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

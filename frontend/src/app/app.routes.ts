@@ -14,6 +14,9 @@ import { CatalogosComponent } from '@features/parametrizacion/catalogos';
 import { ConfiguracionVacacionesComponent } from '@features/vacaciones/configuracion-vacaciones';
 import { MisVacacionesComponent } from '@features/vacaciones/mis-vacaciones';
 import { BandejaVacacionesComponent } from '@features/vacaciones/bandeja-vacaciones';
+import { EquipoAsistenciaComponent } from '@features/asistencia/equipo/equipo-asistencia';
+import { BandejaAsistenciaComponent } from '@features/asistencia/bandeja/bandeja-asistencia';
+import { JornadasComponent } from '@features/parametrizacion/jornadas/jornadas';
 import { MarcarPaginaComponent } from '@features/asistencia/marcar/marcar-pagina';
 import { MiAsistenciaComponent } from '@features/asistencia/mi-asistencia/mi-asistencia';
 import { MisSolicitudesAsistenciaComponent } from '@features/asistencia/mis-solicitudes/mis-solicitudes';
@@ -84,6 +87,10 @@ export const rutas: Routes = [
       { path: 'marcar', component: MarcarPaginaComponent },
       { path: 'mi-asistencia', component: MiAsistenciaComponent },
       { path: 'mis-solicitudes-asistencia', component: MisSolicitudesAsistenciaComponent },
+      // Supervision de asistencia: la API filtra por alcance (jefatura = su equipo, RH = institucion) y responde 403/409.
+      { path: 'asistencia/equipo', component: EquipoAsistenciaComponent, canActivate: [permisoGuard('asistencia.ver')] },
+      { path: 'asistencia/solicitudes', component: BandejaAsistenciaComponent },
+      { path: 'parametrizacion/jornadas', component: JornadasComponent, canActivate: [permisoGuard('asistencia.configurar')] },
       { path: 'mis-incapacidades', component: MisIncapacidadesComponent },
       { path: 'mis-constancias', component: MisConstanciasComponent },
       { path: 'mis-constancias-oficiales', component: MisConstanciasOficialesComponent },

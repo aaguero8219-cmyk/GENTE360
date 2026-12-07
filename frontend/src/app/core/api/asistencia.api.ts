@@ -25,7 +25,42 @@ export interface SolicitudAsistencia {
   estado: EstadoSolicitudAsistencia; resueltoPor: string | null; fechaResolucion: string | null; motivoResolucion: string | null;
 }
 
+// --- Jefatura / RH (supervision, bandeja, reportes y configuracion de jornadas) ---
+
+export type DiaSemana = 'Lunes' | 'Martes' | 'Miercoles' | 'Jueves' | 'Viernes' | 'Sabado' | 'Domingo';
+
+export interface SolicitudBandeja {
+  id: number; personaId: number; unidadId: number | null; fecha: string; tipo: TipoSolicitudAsistencia;
+  horaEntradaPropuesta: string | null; horaSalidaPropuesta: string | null; motivo: string; estado: EstadoSolicitudAsistencia;
+  resueltoPor: string | null; fechaResolucion: string | null; motivoResolucion: string | null;
+}
+export interface EquipoPersonaAsistencia { personaId: number; nombre: string; unidadId: number | null; dias: ResultadoDia[] }
+export interface EquipoAsistenciaPagina { items: EquipoPersonaAsistencia[]; total: number; pagina: number; tamano: number }
+export interface ResumenPersona {
+  personaId: number; nombre: string; unidadId: number | null; tardias: number; salidasTempranas: number;
+  ausenciasJustificadas: number; ausenciasInjustificadas: number; marcasIncompletas: number;
+}
+export interface ResumenUnidad {
+  unidadId: number | null; personas: number; tardias: number; salidasTempranas: number;
+  ausenciasJustificadas: number; ausenciasInjustificadas: number; marcasIncompletas: number;
+}
+export interface ResumenAsistencia { desde: string; hasta: string; personas: ResumenPersona[]; unidades: ResumenUnidad[] }
+
+export interface DiaJornada {
+  diaSemana: DiaSemana; esLaborable: boolean; horaEntrada: string; horaSalida: string;
+  inicioAlmuerzo: string | null; finAlmuerzo: string | null;
+}
+export interface Jornada {
+  id: number; nombre: string; codigo: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number;
+  activo: boolean; dias: DiaJornada[];
+}
+export interface AltaJornada { nombre: string; codigo: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number; dias: DiaJornada[] }
+export interface CambioJornada { nombre: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number; activo: boolean; dias: DiaJornada[] }
+export interface AsignacionJornada { id: number; personaId: number; jornadaId: number; vigenciaDesde: string; vigenciaHasta: string | null }
+export interface AltaAsignacionJornada { jornadaId: number; vigenciaDesde: string; vigenciaHasta: string | null }
+
 const B = '/me/asistencia';
+const A = '/asistencia';
 
 /** Autoservicio de asistencia: la persona se deriva del usuario autenticado (sin persona ligada la API responde 409). */
 @Injectable({ providedIn: 'root' })
@@ -37,4 +72,37 @@ export class AsistenciaApi {
   crearSolicitud(a: AltaSolicitudAsistencia): Promise<SolicitudAsistencia> { return this.api.post(`${B}/solicitudes`, a); }
   misSolicitudes(): Promise<SolicitudAsistencia[]> { return this.api.get(`${B}/solicitudes`); }
   cancelarSolicitud(id: number): Promise<SolicitudAsistencia> { return this.api.post(`${B}/solicitudes/${id}/cancelar`, {}); }
+
+  // --- Jefatura / RH: el alcance (equipo vs institucion) lo resuelve el servidor ---
+
+  equipo(desde: string, hasta: string, unidadId?: number | null, pagina = 1, tamano = 20): Promise<EquipoAsistenciaPagina> {
+    const u = unidadId ? `&unidadId=${unidadId}` : '';
+    return this.api.get(`${A}/equipo?desde=${desde}&hasta=${hasta}${u}&pagina=${pagina}&tamano=${tamano}`);
+  }
+  resumen(desde: string, hasta: string, unidadId?: number | null): Promise<ResumenAsistencia> {
+    const u = unidadId ? `&unidadId=${unidadId}` : '';
+    return this.api.get(`${A}/reportes/resumen?desde=${desde}&hasta=${hasta}${u}`);
+  }
+  bandeja(estado?: EstadoSolicitudAsistencia): Promise<SolicitudBandeja[]> {
+    return this.api.get(`${A}/solicitudes${estado ? `?estado=${estado}` : ''}`);
+  }
+  aprobar(id: number, motivoResolucion?: string): Promise<SolicitudAsistencia> {
+    return this.api.post(`${A}/solicitudes/${id}/aprobar`, motivoResolucion ? { motivoResolucion } : {});
+  }
+  /** El motivo es obligatorio: el servidor lo exige. */
+  rechazar(id: number, motivoResolucion: string): Promise<SolicitudAsistencia> {
+    return this.api.post(`${A}/solicitudes/${id}/rechazar`, { motivoResolucion });
+  }
+
+  // --- RH: configuracion de jornadas (permiso asistencia.configurar) ---
+
+  jornadas(): Promise<Jornada[]> { return this.api.get(`${A}/config/jornadas`); }
+  crearJornada(a: AltaJornada): Promise<Jornada> { return this.api.post(`${A}/config/jornadas`, a); }
+  actualizarJornada(id: number, c: CambioJornada): Promise<Jornada> { return this.api.put(`${A}/config/jornadas/${id}`, c); }
+  asignarJornada(personaId: number, a: AltaAsignacionJornada): Promise<AsignacionJornada> {
+    return this.api.post(`${A}/config/personas/${personaId}/jornada`, a);
+  }
+  terminarJornada(personaId: number, hasta: string): Promise<AsignacionJornada> {
+    return this.api.post(`${A}/config/personas/${personaId}/jornada/terminar`, { hasta });
+  }
 }
