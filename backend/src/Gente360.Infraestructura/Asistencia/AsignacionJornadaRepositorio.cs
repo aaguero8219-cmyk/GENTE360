@@ -40,4 +40,15 @@ public sealed class AsignacionJornadaRepositorio(Gente360DbContext db) : IAsigna
             return (ResultadoAsignacion.Solapada, null);
         }
     }
+
+    public async Task<(ResultadoTerminar, AsignacionJornada?)> TerminarAsync(long inst, long personaId, DateOnly hasta, CancellationToken ct = default)
+    {
+        // La exclusion garantiza a lo sumo una asignacion abierta por persona.
+        var a = await db.AsignacionesJornada.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.PersonaId == personaId && x.VigenciaHasta == null, ct);
+        if (a is null) return (ResultadoTerminar.NoEncontrada, null);
+        if (hasta <= a.VigenciaDesde) return (ResultadoTerminar.RangoInvalido, null);
+        a.VigenciaHasta = hasta;
+        await db.SaveChangesAsync(ct);
+        return (ResultadoTerminar.Ok, a);
+    }
 }

@@ -330,6 +330,7 @@ app.MapRubricaCallback();
 app.MapMisAtestados();
 app.MapMisAsistencia();
 app.MapAsistencia();
+app.MapAsistenciaConfig();
 app.MapAntiguedad();
 app.MapIncapacidades();
 app.MapReportes();
