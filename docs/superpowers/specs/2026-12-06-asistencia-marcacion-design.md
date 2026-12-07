@@ -42,7 +42,7 @@ Esto habilita dos cosas de valor inmediato:
 ## 2. Objetivos / No-objetivos / Anti-objetivos
 
 ### Objetivos
-1. Que un funcionario marque **entrada** y **salida** desde su sesión (web y móvil), de forma simple e instantánea.
+1. Que un funcionario marque **entrada** y **salida** desde su sesión (web en este incremento; la app móvil consumirá el mismo endpoint después), de forma simple e instantánea.
 2. Modelar la **jornada/horario** como entidad por institución, con horario por día de la semana y tolerancia, y **asignarla** a cada persona con vigencia.
 3. Calcular, para cualquier persona y rango de fechas, el **estado de cada día laboral** comparando marcas vs. jornada esperada.
 4. **Conciliar automáticamente** las ausencias con permisos, incapacidades, vacaciones y feriados ya aprobados en el sistema.
@@ -53,6 +53,7 @@ Esto habilita dos cosas de valor inmediato:
 - **Horas extra** (ordinarias vs. extraordinarias) → Incremento 16, que se apoyará en la jornada que este crea.
 - **Kiosko compartido**, lector biométrico, tarjeta/credencial física.
 - **Geocerca / validación de ubicación** en la marca.
+- **El botón de marcación en la app móvil** (repo aparte `C:/PROYECTO/MOVIL/ifam-movil`): Inc 15 entrega el endpoint que la móvil consumirá (acepta `Origen=Movil`) y la UI web; el cableado del botón móvil lo hace el proyecto móvil después.
 - **Turnos rotativos** (mañana/tarde/noche asignados por fecha).
 - **Cálculo de rebajos salariales**, sanciones disciplinarias automáticas o integración con planilla.
 - Migrar o reinterpretar el texto `Jornada` existente en `Nombramiento`/`Plaza` (se conserva tal cual; ver §7.2).
@@ -174,7 +175,7 @@ Algoritmo (orden de evaluación):
 2. **Feriado:** si la fecha es un `Feriado` activo de la institución → `Feriado` (fin).
 3. **Cobertura por ausencia aprobada:** consultar coberturas de la persona en la fecha:
    - `SolicitudVacaciones` aprobada que incluya la fecha, o `Incapacidad` registrada (rango de días naturales) que la incluya, o `SolicitudPermiso` **de día** aprobado que la incluya → `AusenteJustificado` (fin).
-   - `SolicitudPermiso` **por horas** aprobado reduce el horario esperado de ese día (se descuenta la franja del permiso) y el cálculo sigue con el horario restante.
+   - `SolicitudPermiso` **por horas** aprobado (que ya trae franja concreta `HoraInicio`/`HoraFin` — confirmado en `Dominio/Permisos/SolicitudPermiso.cs`) recorta el horario esperado de ese día: si la franja cubre el inicio de la jornada, se corre la **hora de entrada esperada** hasta el `HoraFin` del permiso; si cubre el final, se adelanta la **hora de salida esperada** hasta el `HoraInicio` del permiso; el cálculo sigue con el horario restante.
 4. **Marcas efectivas:** tomar las `Marca` de la fecha; si existe `SolicitudAsistencia(CorreccionMarca)` **Aprobada**, sus horas sustituyen/complementan a las marcas. Emparejar primera entrada y última salida del día.
    - Entrada sin salida (o viceversa) → `MarcaIncompleta` (salvo que una corrección aprobada la complete).
 5. **Comparación vs. jornada + tolerancia:**
@@ -187,6 +188,7 @@ Algoritmo (orden de evaluación):
 Notas:
 - Las fuentes de cobertura (permisos/incapacidades/vacaciones/feriados) se **leen** mediante los repositorios existentes; si hace falta, se agregan métodos de consulta "coberturas de persona en rango" sin modificar la lógica de esos módulos.
 - El cálculo usa `IReloj.HoyCR()` para "hoy" (p.ej. un día en curso sin salida aún no es `MarcaIncompleta` definitiva).
+- **El almuerzo no se marca** en este incremento: `Marca.Tipo` es solo `{Entrada, Salida}` y el día se arma con la primera entrada y la última salida. Los campos `InicioAlmuerzo`/`FinAlmuerzo` de `JornadaDia` solo sirven para calcular las horas esperadas (insumo de horas extra, Inc 16); no se verifica adherencia al almuerzo ni se construye una UX de 4 marcas.
 
 ---
 
@@ -221,9 +223,10 @@ de personal y obligaría a tocar ese módulo; `AsignacionJornada` lo mantiene in
 - `asistencia.resolver` — aprobar/rechazar solicitudes de asistencia.
 - `asistencia.configurar` — jornadas y asignaciones.
 - La **jefatura** ve y resuelve **solo dentro de su alcance** (`AlcanceHelper.EnAlcanceAsync`); RH (según rol/permiso) ve toda la institución. El admin de plataforma mantiene su bypass existente.
+- **Nadie resuelve su propia solicitud** (anti-objetivo): una `SolicitudAsistencia` queda excluida de la bandeja de quien la presentó. Si el solicitante es una jefatura, su solicitud se enruta a su **jefatura superior** (si existe dentro del alcance) o, en su defecto, a **RH** con `asistencia.resolver`. La regla vive en los endpoints de aprobar/rechazar (rechazo si `ResueltoPor == SolicitadoPor`) y en el filtrado de la bandeja.
 
 ### 7.4 Frontend (`frontend/src/app/features/asistencia/` + `core/api/asistencia.api.ts`)
-- **Marcar** (funcionario): tarjeta con botón Entrada/Salida grande, hora actual y estado del día; mismo componente reutilizable por el botón de la app móvil.
+- **Marcar** (funcionario): tarjeta con botón Entrada/Salida grande, hora actual y estado del día. **Alcance de este incremento: web.** La app móvil (repo aparte) solo consume el endpoint de marcación; su botón lo cablea el proyecto móvil después, no en Inc 15.
 - **Mi asistencia**: historial por mes con el estado de cada día y acceso a "solicitar corrección/justificación".
 - **Equipo** (jefatura): grilla de días del equipo en el alcance.
 - **Bandeja de excepciones** (jefatura/RH): lista de `SolicitudAsistencia` pendientes con aprobar/rechazar.
@@ -239,6 +242,13 @@ de personal y obligaría a tocar ese módulo; `AsignacionJornada` lo mantiene in
   y la conciliación con permiso/incapacidad/vacación/feriado (incluido permiso retroactivo).
 
 ---
+
+### 7.6 Notificaciones
+El flujo de solicitudes **espeja al de permisos**, reusando la infraestructura de avisos existente (correo Graph + push FCM):
+- Al **crear** una `SolicitudAsistencia`, se notifica a quien debe resolverla (la jefatura del alcance, o el superior/RH según la regla de §7.3).
+- Al **resolver** (aprobar/rechazar), se notifica al funcionario solicitante.
+- Las **marcas** en sí no generan notificación.
+Se reutiliza el mismo notificador/servicio que ya usan los permisos; no se crea infraestructura de avisos nueva.
 
 ## 8. Puntos de integración con lo existente (solo lectura)
 - `SolicitudPermiso` (Aprobada; día u horas, con/sin goce) — `Dominio/Permisos/`.
