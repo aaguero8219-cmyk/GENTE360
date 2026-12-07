@@ -10,7 +10,7 @@ public class SolicitudAsistenciaPersistenciaTests(PostgresFixture pg) : IClassFi
     {
         InstitucionId = inst, PersonaId = persona, Fecha = fecha, Tipo = TipoSolicitudAsistencia.CorreccionMarca,
         HoraEntradaPropuesta = new TimeOnly(8, 0), HoraSalidaPropuesta = new TimeOnly(17, 0),
-        Motivo = "Olvidé marcar", Estado = estado, SolicitadoPor = "1",
+        Motivo = "Olvid\u00e9 marcar", Estado = estado, SolicitadoPor = "1",
     };
 
     [Fact]
@@ -32,7 +32,7 @@ public class SolicitudAsistenciaPersistenciaTests(PostgresFixture pg) : IClassFi
         var aprobadas = await new SolicitudAsistenciaRepositorio(app).AprobadasDelDiaAsync(inst, persona, dia);
         var s = Assert.Single(aprobadas);
         Assert.Equal(new TimeOnly(8, 0), s.HoraEntradaPropuesta);
-        Assert.Equal("Olvidé marcar", s.Motivo);
+        Assert.Equal("Olvid\u00e9 marcar", s.Motivo);
         Assert.Equal(EstadoSolicitudAsistencia.Aprobada, s.Estado);
     }
 
