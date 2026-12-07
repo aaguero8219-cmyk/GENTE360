@@ -298,6 +298,16 @@ public class CalculadoraAsistenciaTests(PostgresFixture pg) : IClassFixture<Post
     }
 
     [Fact]
+    public async Task Dia_laborable_futuro_sin_marcas_es_EnCurso_no_AusenteInjustificado()
+    {
+        var e = await Sembrar("futurosinmarcas");
+        // "hoy" es Lunes: Martes (laborable, futuro) sin marcas todavia no es ausencia.
+        Assert.Equal(EstadoDia.EnCurso, (await Calcular(e.Inst, e.Persona, Martes, Lunes)).Estado);
+        // Un dia pasado laborable sin marcas sigue siendo ausencia injustificada.
+        Assert.Equal(EstadoDia.AusenteInjustificado, (await Calcular(e.Inst, e.Persona, Lunes, Martes)).Estado);
+    }
+
+    [Fact]
     public async Task Vacacion_aprobada_cubre_el_dia_es_AusenteJustificado()
     {
         var e = await Sembrar("vac");

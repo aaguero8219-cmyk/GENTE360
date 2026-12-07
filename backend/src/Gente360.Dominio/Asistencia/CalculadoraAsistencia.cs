@@ -81,8 +81,8 @@ public sealed class CalculadoraAsistencia(
         {
             if (aprobadas.Any(s => s.Tipo == TipoSolicitudAsistencia.JustificacionAusencia))
                 return new ResultadoDia(f, EstadoDia.AusenteJustificado, Cobertura: nameof(TipoSolicitudAsistencia.JustificacionAusencia));
-            // El dia de hoy aun no termina: sin marcas todavia no es una ausencia.
-            return new ResultadoDia(f, f == hoy ? EstadoDia.EnCurso : EstadoDia.AusenteInjustificado);
+            // Hoy aun no termina y un dia futuro aun no llega: sin marcas todavia no es una ausencia.
+            return new ResultadoDia(f, f >= hoy ? EstadoDia.EnCurso : EstadoDia.AusenteInjustificado);
         }
 
         var tolEntrada = await ToleranciaEntradaAsync(inst, asignacion.JornadaId, cacheJornada, ct);
