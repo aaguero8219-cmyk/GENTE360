@@ -1,3 +1,4 @@
+using Gente360.Dominio.Asistencia;
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Constancias;
 using Gente360.Dominio.Documentos;
@@ -69,6 +70,9 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<SolicitudActualizacionDatos> SolicitudesActualizacionDatos => Set<SolicitudActualizacionDatos>();
     public DbSet<SolicitudFirma> SolicitudesFirma => Set<SolicitudFirma>();
     public DbSet<SolicitudConstanciaOficial> SolicitudesConstanciaOficial => Set<SolicitudConstanciaOficial>();
+    public DbSet<Jornada> Jornadas => Set<Jornada>();
+    public DbSet<JornadaDia> JornadaDias => Set<JornadaDia>();
+    public DbSet<AsignacionJornada> AsignacionesJornada => Set<AsignacionJornada>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -111,6 +115,71 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarActualizaciones(modelBuilder);
         ConfigurarFirma(modelBuilder);
         ConfigurarConstanciaOficial(modelBuilder);
+        ConfigurarAsistencia(modelBuilder);
+    }
+
+    private static void ConfigurarAsistencia(ModelBuilder mb)
+    {
+        mb.Entity<Jornada>(e =>
+        {
+            e.ToTable("jornada");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
+            e.Property(x => x.ToleranciaEntradaMinutos).HasColumnName("tolerancia_entrada_minutos");
+            e.Property(x => x.ToleranciaSalidaMinutos).HasColumnName("tolerancia_salida_minutos");
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique().HasDatabaseName("ux_jornada_institucion_codigo");
+        });
+
+        mb.Entity<JornadaDia>(e =>
+        {
+            e.ToTable("jornada_dia");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.JornadaId).HasColumnName("jornada_id");
+            e.Property(x => x.DiaSemana).HasColumnName("dia_semana").HasConversion<short>();
+            e.Property(x => x.EsLaborable).HasColumnName("es_laborable");
+            e.Property(x => x.HoraEntrada).HasColumnName("hora_entrada");
+            e.Property(x => x.HoraSalida).HasColumnName("hora_salida");
+            e.Property(x => x.InicioAlmuerzo).HasColumnName("inicio_almuerzo");
+            e.Property(x => x.FinAlmuerzo).HasColumnName("fin_almuerzo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            // FK compuesta: la jornada debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Jornada>().WithMany()
+                .HasForeignKey(x => new { x.JornadaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.JornadaId, x.DiaSemana }).IsUnique().HasDatabaseName("ux_jornada_dia_jornada_dia");
+        });
+
+        mb.Entity<AsignacionJornada>(e =>
+        {
+            e.ToTable("asignacion_jornada");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.JornadaId).HasColumnName("jornada_id");
+            e.Property(x => x.VigenciaDesde).HasColumnName("vigencia_desde");
+            e.Property(x => x.VigenciaHasta).HasColumnName("vigencia_hasta");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Jornada>().WithMany()
+                .HasForeignKey(x => new { x.JornadaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.VigenciaDesde });
+            e.HasIndex(x => new { x.JornadaId, x.InstitucionId });
+        });
     }
 
     private static void ConfigurarConstanciaOficial(ModelBuilder mb)
