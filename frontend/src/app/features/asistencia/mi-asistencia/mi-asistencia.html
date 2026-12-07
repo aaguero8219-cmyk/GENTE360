@@ -1,0 +1,42 @@
+<div class="ph">
+  <div>
+    <h1>Mi asistencia</h1>
+    <div class="sub">Estado diario de su jornada, calculado con sus marcas y justificaciones</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no está ligado a un funcionario, por lo que no tiene asistencia que consultar. Consulte con Gestión Humana.</div>
+} @else {
+  <div class="card">
+    <div style="display:flex;align-items:center;gap:12px;padding:12px 16px">
+      <button type="button" class="btn btn-sec" name="anterior" [disabled]="cargando()" (click)="cambiarMes(-1)"><span>&laquo; Anterior</span></button>
+      <strong style="text-transform:capitalize">{{ titulo() }}</strong>
+      <button type="button" class="btn btn-sec" name="siguiente" [disabled]="cargando()" (click)="cambiarMes(1)"><span>Siguiente &raquo;</span></button>
+    </div>
+    <table class="tbl">
+      <thead><tr><th>Fecha</th><th>Estado</th><th>Entrada</th><th>Salida</th><th>Detalle</th></tr></thead>
+      <tbody>
+        @for (d of dias(); track d.fecha) {
+          <tr>
+            <td class="mono">{{ d.fecha }}</td>
+            <td><span class="nota {{ clase(d.estado) }}">{{ etiqueta(d.estado) }}</span></td>
+            <td class="mono">{{ hhmm(d.horaEntradaEfectiva) }}</td>
+            <td class="mono">{{ hhmm(d.horaSalidaEfectiva) }}</td>
+            <td>
+              @if (d.minutosTarde) { <div>Tardía: {{ d.minutosTarde }} min</div> }
+              @if (d.minutosSalidaTemprana) { <div>Salida temprana: {{ d.minutosSalidaTemprana }} min</div> }
+              @if (d.cobertura) { <div class="muted">{{ d.cobertura }}</div> }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'No hay días para mostrar en este mes.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

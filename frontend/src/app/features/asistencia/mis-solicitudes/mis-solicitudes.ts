@@ -1,0 +1,97 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { AltaSolicitudAsistencia, AsistenciaApi, SolicitudAsistencia, TipoSolicitudAsistencia } from '@core/api/asistencia.api';
+import { mensajeAccion } from '@core/api/errores-api';
+import { ShellService } from '@shared/layout/shell.service';
+import { hhmm } from '../asistencia-util';
+
+/** Mis solicitudes de asistencia: correccion de marcas y justificacion de ausencias, con seguimiento y cancelacion. */
+@Component({
+  selector: 'g360-mis-solicitudes-asistencia',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule],
+  templateUrl: './mis-solicitudes.html',
+})
+export class MisSolicitudesAsistenciaComponent implements OnInit {
+  private readonly api = inject(AsistenciaApi);
+  private readonly shell = inject(ShellService);
+
+  protected readonly solicitudes = signal<SolicitudAsistencia[]>([]);
+  protected readonly cargando = signal(true);
+  protected readonly sinPersona = signal(false);
+  protected readonly error = signal('');
+  protected readonly exito = signal('');
+  protected readonly enviando = signal(false);
+
+  protected readonly tipo = signal<TipoSolicitudAsistencia>('CorreccionMarca');
+  protected readonly fecha = signal('');
+  protected readonly horaEntrada = signal('');
+  protected readonly horaSalida = signal('');
+  protected readonly motivo = signal('');
+
+  protected readonly hhmm = hhmm;
+  protected readonly nombreTipo = (t: TipoSolicitudAsistencia) => (t === 'CorreccionMarca' ? 'Correcci\u00f3n de marca' : 'Justificaci\u00f3n de ausencia');
+
+  ngOnInit(): void {
+    this.shell.migas.set(['Autoservicio', 'Mis solicitudes de asistencia']);
+    void this.cargar();
+  }
+
+  protected async solicitar(): Promise<void> {
+    if (this.enviando()) return;
+    this.error.set('');
+    this.exito.set('');
+    const alta: AltaSolicitudAsistencia = { tipo: this.tipo(), fecha: this.fecha(), motivo: this.motivo().trim() };
+    if (!alta.fecha) { this.error.set('Indique la fecha.'); return; }
+    if (!alta.motivo) { this.error.set('El motivo es obligatorio.'); return; }
+    if (alta.tipo === 'CorreccionMarca') {
+      if (!this.horaEntrada() && !this.horaSalida()) { this.error.set('Indique al menos una hora propuesta (entrada o salida).'); return; }
+      if (this.horaEntrada() && this.horaSalida() && this.horaSalida() <= this.horaEntrada()) {
+        this.error.set('La hora de salida debe ser posterior a la de entrada.');
+        return;
+      }
+      if (this.horaEntrada()) alta.horaEntradaPropuesta = this.horaEntrada();
+      if (this.horaSalida()) alta.horaSalidaPropuesta = this.horaSalida();
+    }
+    this.enviando.set(true);
+    try {
+      await this.api.crearSolicitud(alta);
+      for (const s of [this.fecha, this.horaEntrada, this.horaSalida, this.motivo]) s.set('');
+      this.exito.set('Su solicitud fue registrada y qued\u00f3 pendiente de resoluci\u00f3n.');
+      this.enviando.set(false);
+      await this.cargar();
+    } catch (e) {
+      this.error.set(mensajeAccion(e, 'registrar la solicitud'));
+      this.enviando.set(false);
+    }
+  }
+
+  protected async cancelar(s: SolicitudAsistencia): Promise<void> {
+    if (this.enviando()) return;
+    this.error.set('');
+    this.exito.set('');
+    this.enviando.set(true);
+    try {
+      await this.api.cancelarSolicitud(s.id);
+      this.enviando.set(false);
+      await this.cargar();
+    } catch (e) {
+      this.error.set(mensajeAccion(e, 'cancelar la solicitud'));
+      this.enviando.set(false);
+    }
+  }
+
+  private async cargar(): Promise<void> {
+    this.cargando.set(true);
+    try {
+      this.solicitudes.set(await this.api.misSolicitudes());
+      this.sinPersona.set(false);
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.status === 409) this.sinPersona.set(true);
+      else this.error.set(mensajeAccion(e, 'consultar sus solicitudes'));
+    } finally {
+      this.cargando.set(false);
+    }
+  }
+}

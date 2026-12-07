@@ -1,0 +1,29 @@
+<div class="card" style="margin-bottom:16px">
+  <div class="card-pad" style="padding:20px">
+    <div class="form-sec" style="margin-top:0">Marcar asistencia</div>
+    @if (error()) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+    }
+    @if (exito()) {
+      <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+    }
+    @if (cargando() && !dia()) {
+      <p>Cargando&hellip;</p>
+    } @else {
+      @if (dia(); as d) {
+        <p>Estado de hoy: <span class="nota {{ clase() }}" id="estado-dia">{{ estado() }}</span></p>
+      }
+      <div style="display:flex;gap:12px;margin:14px 0">
+        <button type="button" class="btn" name="entrada" [disabled]="enviando()" (click)="marcar('Entrada')"><span>Marcar entrada</span></button>
+        <button type="button" class="btn btn-sec" name="salida" [disabled]="enviando()" (click)="marcar('Salida')"><span>Marcar salida</span></button>
+      </div>
+      <ul style="list-style:none;padding:0;margin:0">
+        @for (m of marcas(); track m.id) {
+          <li class="marca">{{ m.tipo === 'Entrada' ? 'Entrada' : 'Salida' }} &middot; <span class="mono">{{ hora(m) }}</span></li>
+        } @empty {
+          <li class="muted">Aún no hay marcas hoy.</li>
+        }
+      </ul>
+    }
+  </div>
+</div>

@@ -1,0 +1,75 @@
+<div class="ph">
+  <div>
+    <h1>Mis solicitudes de asistencia</h1>
+    <div class="sub">Corrija una marca o justifique una ausencia, y dé seguimiento a su solicitud</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no está ligado a un funcionario, por lo que no tiene solicitudes que gestionar. Consulte con Gestión Humana.</div>
+} @else {
+  <div class="card" style="margin-bottom:16px">
+    <form class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); solicitar()" novalidate>
+      <div class="form-sec" style="margin-top:0">Nueva solicitud</div>
+      <div class="campo">
+        <label for="tipo">Tipo de solicitud</label>
+        <select id="tipo" class="inp" name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+          <option value="CorreccionMarca">Corrección de marca</option>
+          <option value="JustificacionAusencia">Justificación de ausencia</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="fecha">Fecha</label>
+        <input id="fecha" class="inp" type="date" name="fecha" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)">
+      </div>
+      @if (tipo() === 'CorreccionMarca') {
+        <div class="campo">
+          <label for="hora-entrada">Hora de entrada propuesta</label>
+          <input id="hora-entrada" class="inp" type="time" name="horaEntrada" [ngModel]="horaEntrada()" (ngModelChange)="horaEntrada.set($event)">
+        </div>
+        <div class="campo">
+          <label for="hora-salida">Hora de salida propuesta</label>
+          <input id="hora-salida" class="inp" type="time" name="horaSalida" [ngModel]="horaSalida()" (ngModelChange)="horaSalida.set($event)">
+        </div>
+      }
+      <div class="campo">
+        <label for="motivo">Motivo</label>
+        <textarea id="motivo" class="inp" rows="2" name="motivo" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"></textarea>
+      </div>
+      <button type="submit" name="solicitar" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando…' : 'Solicitar' }}</span></button>
+    </form>
+  </div>
+
+  <div class="card">
+    <table class="tbl">
+      <thead><tr><th>Fecha</th><th>Tipo</th><th>Horas propuestas</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (x of solicitudes(); track x.id) {
+          <tr>
+            <td class="mono">{{ x.fecha }}</td>
+            <td>{{ nombreTipo(x.tipo) }}<div class="muted">{{ x.motivo }}</div></td>
+            <td class="mono">
+              @if (x.horaEntradaPropuesta) { <div>Entrada {{ hhmm(x.horaEntradaPropuesta) }}</div> }
+              @if (x.horaSalidaPropuesta) { <div>Salida {{ hhmm(x.horaSalidaPropuesta) }}</div> }
+            </td>
+            <td>{{ x.estado }}@if (x.motivoResolucion) { <div class="muted">{{ x.motivoResolucion }}</div> }</td>
+            <td>
+              @if (x.estado === 'Solicitada') {
+                <button type="button" class="btn btn-sec" name="cancelar" [disabled]="enviando()" (click)="cancelar(x)"><span>Cancelar</span></button>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'Aún no ha registrado solicitudes.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

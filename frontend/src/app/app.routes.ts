@@ -14,6 +14,9 @@ import { CatalogosComponent } from '@features/parametrizacion/catalogos';
 import { ConfiguracionVacacionesComponent } from '@features/vacaciones/configuracion-vacaciones';
 import { MisVacacionesComponent } from '@features/vacaciones/mis-vacaciones';
 import { BandejaVacacionesComponent } from '@features/vacaciones/bandeja-vacaciones';
+import { MarcarPaginaComponent } from '@features/asistencia/marcar/marcar-pagina';
+import { MiAsistenciaComponent } from '@features/asistencia/mi-asistencia/mi-asistencia';
+import { MisSolicitudesAsistenciaComponent } from '@features/asistencia/mis-solicitudes/mis-solicitudes';
 import { MisPermisosComponent } from '@features/permisos/mis-permisos';
 import { MisIncapacidadesComponent } from '@features/incapacidades/mis-incapacidades';
 import { MiExpedienteComponent } from '@features/mi-expediente/mi-expediente';
@@ -78,6 +81,9 @@ export const rutas: Routes = [
       { path: 'vacaciones/bandeja', component: BandejaVacacionesComponent },
       { path: 'vacaciones/configuracion', component: ConfiguracionVacacionesComponent, canActivate: [permisoGuard('vacaciones.configurar')] },
       { path: 'mis-permisos', component: MisPermisosComponent },
+      { path: 'marcar', component: MarcarPaginaComponent },
+      { path: 'mi-asistencia', component: MiAsistenciaComponent },
+      { path: 'mis-solicitudes-asistencia', component: MisSolicitudesAsistenciaComponent },
       { path: 'mis-incapacidades', component: MisIncapacidadesComponent },
       { path: 'mis-constancias', component: MisConstanciasComponent },
       { path: 'mis-constancias-oficiales', component: MisConstanciasOficialesComponent },
