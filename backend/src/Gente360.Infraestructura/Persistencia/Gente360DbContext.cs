@@ -73,6 +73,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Jornada> Jornadas => Set<Jornada>();
     public DbSet<JornadaDia> JornadaDias => Set<JornadaDia>();
     public DbSet<AsignacionJornada> AsignacionesJornada => Set<AsignacionJornada>();
+    public DbSet<Marca> Marcas => Set<Marca>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -179,6 +180,27 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.VigenciaDesde });
             e.HasIndex(x => new { x.JornadaId, x.InstitucionId });
+        });
+
+        // Marca: hoja (sin AK) y append-only (la migracion solo concede SELECT, INSERT).
+        mb.Entity<Marca>(e =>
+        {
+            e.ToTable("marca");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Momento).HasColumnName("momento");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Origen).HasColumnName("origen").HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por").HasMaxLength(64);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Fecha });
         });
     }
 
