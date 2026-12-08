@@ -1,0 +1,141 @@
+<div class="ph">
+  <div>
+    <h1>Configuración de horas extra</h1>
+    <div class="sub">Parámetros de cálculo y cadena de aprobación: niveles en orden; en cada nivel basta que apruebe una de las personas designadas</div>
+  </div>
+</div>
+
+@if (!puedeEditar()) {
+  <div class="nota n-in" style="margin-bottom:14px">Consulta solamente: configurar horas extra requiere el permiso «horas-extra.configurar».</div>
+}
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+<div class="card" style="margin-bottom:16px">
+  <form class="card-pad" (submit)="$event.preventDefault(); guardarParametros()" novalidate>
+    <div class="form-sec" style="margin-top:0">Parámetros de cálculo</div>
+    @let p = parametros();
+    <div class="campo">
+      <label for="hp-divisor">Divisor de horas (salario mensual ÷ divisor = valor hora)</label>
+      <input id="hp-divisor" class="inp" type="number" min="1" max="1000" name="hp-divisor" [ngModel]="p.divisor" (ngModelChange)="cambiarParam('divisor', '' + $event)">
+    </div>
+    <div class="campo">
+      <label for="hp-fo">Factor de hora ordinaria</label>
+      <input id="hp-fo" class="inp" type="number" step="0.01" min="0" max="10" name="hp-fo" [ngModel]="p.factorOrdinaria" (ngModelChange)="cambiarParam('factorOrdinaria', '' + $event)">
+    </div>
+    <div class="campo">
+      <label for="hp-ff">Factor de feriado o descanso</label>
+      <input id="hp-ff" class="inp" type="number" step="0.01" min="0" max="10" name="hp-ff" [ngModel]="p.factorFeriado" (ngModelChange)="cambiarParam('factorFeriado', '' + $event)">
+    </div>
+    <div class="campo">
+      <label for="hp-tope">Tope de horas por día (jornada + extra; solo avisa)</label>
+      <input id="hp-tope" class="inp" type="number" min="1" max="24" name="hp-tope" [ngModel]="p.tope" (ngModelChange)="cambiarParam('tope', '' + $event)">
+    </div>
+    <div class="campo">
+      <label for="hp-cadena">Cadena de aprobación activa</label>
+      <select id="hp-cadena" class="inp" name="hp-cadena" [ngModel]="p.cadenaId" (ngModelChange)="cambiarParam('cadenaId', $event)">
+        <option value="">— Sin cadena —</option>
+        @for (c of cadenas(); track c.id) {
+          <option [value]="'' + c.id">{{ c.nombre }}</option>
+        }
+      </select>
+    </div>
+    @if (puedeEditar()) {
+      <button type="submit" class="btn" name="guardar-parametros" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar parámetros' }}</span></button>
+    }
+  </form>
+</div>
+
+@if (form(); as f) {
+  <div class="card" style="margin-bottom:16px">
+    <form class="card-pad" (submit)="$event.preventDefault(); guardarCadena()" novalidate>
+      <div class="form-sec" style="margin-top:0">{{ f.id === null ? 'Nueva cadena' : 'Editar cadena' }}</div>
+      <div class="campo">
+        <label for="hc-nombre">Nombre</label>
+        <input id="hc-nombre" class="inp" type="text" maxlength="200" name="hc-nombre" [ngModel]="f.nombre" (ngModelChange)="cambiar('nombre', $event)">
+      </div>
+      <div class="campo">
+        <label for="hc-codigo">Código</label>
+        <input id="hc-codigo" class="inp" type="text" maxlength="50" name="hc-codigo" [ngModel]="f.codigo" (ngModelChange)="cambiar('codigo', $event)">
+      </div>
+      <div class="campo">
+        <label><input type="checkbox" name="hc-activo" [checked]="f.activo" (change)="cambiar('activo', $any($event.target).checked)"> Activa</label>
+      </div>
+      <div class="row" style="gap:10px">
+        <button type="submit" class="btn" name="guardar-cadena" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar' }}</span></button>
+        <button type="button" class="btn btn-sec" (click)="cancelarForm()"><span>Cancelar</span></button>
+      </div>
+    </form>
+  </div>
+}
+
+@if (editando(); as t) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad">
+      <div class="form-sec" style="margin-top:0">Cadena de «{{ t.nombre }}»</div>
+      @for (nivel of niveles(); track $index; let i = $index) {
+        <div class="row" style="gap:10px; margin-bottom:10px; align-items:center; flex-wrap:wrap">
+          <strong>Nivel {{ i + 1 }}</strong>
+          @for (p of nivel; track p) {
+            <span class="chip">{{ nombrePersona(p) }}
+              <button type="button" class="btn btn-sec" [attr.aria-label]="'Quitar a ' + nombrePersona(p)" (click)="quitar(i, p)"><span>×</span></button>
+            </span>
+          }
+          <select class="inp" [attr.aria-label]="'Agregar persona al nivel ' + (i + 1)" (change)="agregarAlNivel(i, +$any($event.target).value); $any($event.target).value = ''">
+            <option value="">+ Persona en este nivel</option>
+            @for (p of personas(); track p.id) {
+              <option [value]="'' + p.id">{{ nombrePersona(p.id) }}</option>
+            }
+          </select>
+          <button type="button" class="btn btn-sec" [disabled]="i === 0" (click)="subir(i)"><span>Subir</span></button>
+          <button type="button" class="btn btn-sec" [disabled]="i === niveles().length - 1" (click)="bajar(i)"><span>Bajar</span></button>
+        </div>
+      } @empty {
+        <div class="muted" style="margin-bottom:10px">La cadena no tiene niveles: no se podrán crear solicitudes con esta cadena.</div>
+      }
+      <div class="row" style="gap:10px; align-items:center; flex-wrap:wrap">
+        <select class="inp" aria-label="Agregar un nuevo nivel con una persona" (change)="agregarNivel(+$any($event.target).value); $any($event.target).value = ''">
+          <option value="">+ Nuevo nivel con persona…</option>
+          @for (p of personas(); track p.id) {
+            <option [value]="'' + p.id">{{ nombrePersona(p.id) }}</option>
+          }
+        </select>
+        <button type="button" class="btn" name="guardar-pasos" [disabled]="enviando() || !puedeEditar()" (click)="guardarPasos()"><span>{{ enviando() ? 'Guardando…' : 'Guardar cadena' }}</span></button>
+        <button type="button" class="btn btn-sec" (click)="cerrarEditor()"><span>Cerrar</span></button>
+      </div>
+    </div>
+  </div>
+}
+
+<div class="card">
+  <div class="card-pad" style="display:flex;justify-content:space-between;align-items:center">
+    <div class="form-sec" style="margin:0">Cadenas de aprobación</div>
+    @if (puedeEditar() && !form()) {
+      <button type="button" class="btn" name="nueva-cadena" (click)="nueva()"><span>Nueva cadena</span></button>
+    }
+  </div>
+  <table class="tbl">
+    <thead><tr><th>Nombre</th><th>Código</th><th>Niveles</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+      @for (c of cadenas(); track c.id) {
+        <tr>
+          <td>{{ c.nombre }}</td><td>{{ c.codigo }}</td>
+          <td>{{ c.pasos.length === 0 ? 'Sin pasos' : c.pasos.length + ' persona(s)' }}</td>
+          <td>{{ c.activo ? 'Activa' : 'Inactiva' }}</td>
+          <td>
+            @if (puedeEditar()) {
+              <button type="button" class="btn btn-sec" name="editar" (click)="editar(c)"><span>Editar</span></button>
+              <button type="button" class="btn btn-sec" name="cadena" (click)="seleccionar(c)"><span>Cadena</span></button>
+            }
+          </td>
+        </tr>
+      } @empty {
+        <tr><td colspan="5" class="muted">No hay cadenas de aprobación.</td></tr>
+      }
+    </tbody>
+  </table>
+</div>
