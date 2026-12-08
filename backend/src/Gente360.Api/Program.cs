@@ -138,6 +138,7 @@ builder.Services.AddScoped<Gente360.Dominio.Expediente.Incapacidades.IIncapacida
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ITipoAprobacionRepositorio, Gente360.Infraestructura.AccionesPersonal.TipoAprobacionRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.HorasExtra.ICadenaHorasExtraRepositorio, Gente360.Infraestructura.HorasExtra.CadenaHorasExtraRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.HorasExtra.IParametrosHoraExtraRepositorio, Gente360.Infraestructura.HorasExtra.ParametrosHoraExtraRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.HorasExtra.ISolicitudHoraExtraRepositorio, Gente360.Infraestructura.HorasExtra.SolicitudHoraExtraRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ITipoAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.TipoAccionPersonalRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ISolicitudAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.SolicitudAccionPersonalRepositorio>();
 // Generador del PDF de la resolucion que la cadena firma via RUBRICA (Inc 14, 7.2). Puro (sin RUBRICA): siempre registrado.
@@ -315,6 +316,7 @@ app.MapPermisosConfig();
 app.MapIncapacidadesConfig();
 app.MapAccionesPersonalConfig();
 app.MapHorasExtraConfig();
+app.MapHorasExtra();
 app.MapAccionesPersonal();
 app.MapPermisos();
 app.MapVacaciones();
