@@ -113,7 +113,7 @@ public static class HorasExtraEndpoints
             if (a.Lineas.Any(l => l.Horas <= 0))
                 return Invalido("lineas", "Las horas de cada l\u00ednea deben ser mayores que cero.");
             if (a.Justificacion.Trim().Length > 1000)
-                return Invalido("justificacion", "La justificaci00f3n no puede superar los 1000 caracteres.");
+                return Invalido("justificacion", "La justificaci\u00f3n no puede superar los 1000 caracteres.");
             if (a.Lineas.Any(l => l.Horas > 24))
                 return Invalido("lineas", "Las horas de una l\u00ednea no pueden superar 24.");
             if (a.Lineas.Any(l => decimal.Round(l.Horas, 2) != l.Horas))
