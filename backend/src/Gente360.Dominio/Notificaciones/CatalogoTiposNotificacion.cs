@@ -44,6 +44,9 @@ public static class CatalogoTiposNotificacion
         new("solicitud_asistencia_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
         // Resolucion firmada pero el nombramiento no se pudo aplicar (plaza ocupada, vigente cambiado...): RH debe resolver (12.1).
         new("accion_personal_pendiente_aplicar", SeveridadNotificacion.Aviso, [Rh], SoloCorreo),
+        // Inc 16 (Horas Extra): al resolverse (aprobar/rechazar) se avisa al proponente (Sol en SujetoAsync de HE = proponente).
+        // Los aprobadores del nivel actual NO tienen evento: entran al digest (pendiente_digest).
+        new("solicitud_hora_extra_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

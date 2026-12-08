@@ -1,5 +1,6 @@
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.HorasExtra;
 using Gente360.Dominio.Notificaciones;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Vacaciones;
@@ -32,11 +33,11 @@ public sealed class GeneradorDigest(
         if (cursor.FechaDigest == hoy) return 0; // ya se genero hoy: no repetir
 
         // Conteo por persona aprobadora: (vacaciones, permisos, acciones).
-        var porPersona = new Dictionary<long, (int Vac, int Perm, int Acc)>();
-        void Sumar(long persona, int vac, int perm, int acc)
+        var porPersona = new Dictionary<long, (int Vac, int Perm, int Acc, int He)>();
+        void Sumar(long persona, int vac, int perm, int acc, int he = 0)
         {
             var c = porPersona.GetValueOrDefault(persona);
-            porPersona[persona] = (c.Vac + vac, c.Perm + perm, c.Acc + acc);
+            porPersona[persona] = (c.Vac + vac, c.Perm + perm, c.Acc + acc, c.He + he);
         }
 
         // (1) Acciones de personal: aprobador del nivel actual de cada solicitud EnAprobacion.
@@ -49,6 +50,17 @@ public sealed class GeneradorDigest(
             group a by a.AprobadorPersonaId into g
             select new { Persona = g.Key, Total = g.Count() }).ToListAsync(ct);
         foreach (var r in acciones) Sumar(r.Persona, 0, 0, r.Total);
+
+        // (1b) Horas extra (Inc 16): igual que acciones; aprobador del nivel actual de cada solicitud EnAprobacion.
+        var horasExtra = await (
+            from a in db.AprobacionesHoraExtra.AsNoTracking()
+            join s in db.SolicitudesHoraExtra.AsNoTracking() on a.SolicitudId equals s.Id
+            where a.InstitucionId == inst && s.InstitucionId == inst
+                && s.Estado == EstadoSolicitudHoraExtra.EnAprobacion
+                && a.Orden == s.NivelActual && a.Estado == EstadoPasoAprobacionHE.Pendiente
+            group a by a.AprobadorPersonaId into g
+            select new { Persona = g.Key, Total = g.Count() }).ToListAsync(ct);
+        foreach (var r in horasExtra) Sumar(r.Persona, 0, 0, 0, r.Total);
 
         // (2)(3) Vacaciones y permisos: por aprobador designado (su unidad y descendientes).
         var designaciones = await db.AprobadoresVacaciones.AsNoTracking()
@@ -86,11 +98,11 @@ public sealed class GeneradorDigest(
 
         foreach (var (persona, c) in porPersona)
         {
-            var total = c.Vac + c.Perm + c.Acc;
+            var total = c.Vac + c.Perm + c.Acc + c.He;
             if (total == 0) continue;
             var usuarios = await db.Usuarios.Where(u => u.PersonaId == persona && u.InstitucionId == inst)
                 .Select(u => u.Id).ToListAsync(ct);
-            var cuerpo = Cuerpo(total, c.Vac, c.Perm, c.Acc);
+            var cuerpo = Cuerpo(total, c.Vac, c.Perm, c.Acc, c.He);
 
             foreach (var uid in usuarios)
             {
@@ -123,8 +135,9 @@ public sealed class GeneradorDigest(
         return creadas;
     }
 
-    private static string Cuerpo(int total, int vac, int perm, int acc) =>
-        $"Tienes {total} pendientes de aprobaci\u00f3n: {vac} de vacaciones, {perm} de permisos y {acc} de acciones de personal.";
+    private static string Cuerpo(int total, int vac, int perm, int acc, int he) => he == 0
+        ? $"Tienes {total} pendientes de aprobación: {vac} de vacaciones, {perm} de permisos y {acc} de acciones de personal."
+        : $"Tienes {total} pendientes de aprobación: {vac} de vacaciones, {perm} de permisos, {acc} de acciones de personal y {he} de horas extra.";
 
     /// <summary>Solicitudes de vacaciones Solicitada, agrupadas por la unidad de la persona (ignora las sin unidad).</summary>
     private async Task<Dictionary<long, int>> ConteoVacacionesPorUnidadAsync(long inst, CancellationToken ct) =>

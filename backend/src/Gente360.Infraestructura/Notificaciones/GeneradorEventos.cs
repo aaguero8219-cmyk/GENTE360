@@ -55,6 +55,9 @@ public sealed class GeneradorEventos(
         ["asistencia_solicitud_creada"] = ["solicitud_asistencia_creada"],
         ["asistencia_solicitud_aprobada"] = ["solicitud_asistencia_resuelta"],
         ["asistencia_solicitud_rechazada"] = ["solicitud_asistencia_resuelta"],
+        // Inc 16 (Horas Extra): solo la resolucion final avisa (al proponente). Alta/nivel_aprobado van por el digest; cancelada no avisa.
+        ["solicitud_hora_extra_aprobada"] = ["solicitud_hora_extra_resuelta"],
+        ["solicitud_hora_extra_rechazada"] = ["solicitud_hora_extra_resuelta"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -196,6 +199,10 @@ public sealed class GeneradorEventos(
             rechazada ? "Solicitud de asistencia rechazada" : "Solicitud de asistencia aprobada",
             rechazada ? "Tu solicitud de correcci\u00f3n o justificaci\u00f3n de asistencia fue rechazada." : "Tu solicitud de correcci\u00f3n o justificaci\u00f3n de asistencia fue aprobada.",
             "/mi-asistencia"),
+        "solicitud_hora_extra_resuelta" => (
+            rechazada ? "Solicitud de horas extra rechazada" : "Solicitud de horas extra aprobada",
+            rechazada ? "La solicitud de horas extra que propusiste fue rechazada." : "La solicitud de horas extra que propusiste fue aprobada.",
+            "/horas-extra"),
         "solicitud_asistencia_creada" => (
             "Solicitud de asistencia pendiente",
             "Un funcionario de tu unidad registr\u00f3 una solicitud de correcci\u00f3n o justificaci\u00f3n de asistencia.",
