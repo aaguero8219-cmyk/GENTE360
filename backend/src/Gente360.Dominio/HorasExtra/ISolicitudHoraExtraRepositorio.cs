@@ -9,6 +9,10 @@ public enum ResultadoResolucionHE { Resuelta, NoEncontrada, EstadoInvalido, NoEs
 public sealed record ItemBandejaHE(long Id, long PersonaId, string PersonaNombre, long? UnidadId, decimal TotalHoras,
     decimal CostoEstimadoTotal, int NivelActual, DateTimeOffset FechaCreacion);
 
+public sealed record ResumenPersonaHE(long PersonaId, string PersonaNombre, long? UnidadId, decimal Horas, decimal Costo);
+public sealed record ResumenUnidadHE(long? UnidadId, string? UnidadNombre, decimal Horas, decimal Costo);
+public sealed record ResumenHE(IReadOnlyList<ResumenPersonaHE> PorPersona, IReadOnlyList<ResumenUnidadHE> PorUnidad);
+
 public sealed record SolicitudHoraExtraDetalle(
     SolicitudHoraExtra Cabecera, IReadOnlyList<DetalleHoraExtra> Lineas, IReadOnlyList<AprobacionHoraExtra> Cadena);
 
@@ -38,4 +42,10 @@ public interface ISolicitudHoraExtraRepositorio
 
     /// <summary>Cancelacion condicional: solo prospera si sigue EnAprobacion (la autorizacion del actor la resuelve el endpoint).</summary>
     Task<ResultadoResolucionHE> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Resumen de horas y costo por persona y por unidad: solo solicitudes Aprobada, solo lineas con Fecha en [desde, hasta],
+    /// agrupado por la UnidadId snapshot de la cabecera y con el CostoEstimado persistido por linea.
+    /// </summary>
+    Task<ResumenHE> ResumenAsync(long inst, DateOnly desde, DateOnly hasta, CancellationToken ct = default);
 }

@@ -159,6 +159,36 @@ public sealed class SolicitudHoraExtraRepositorio(
         return (items, total);
     }
 
+    public async Task<ResumenHE> ResumenAsync(long inst, DateOnly desde, DateOnly hasta, CancellationToken ct = default)
+    {
+        var filas = await (
+            from l in db.DetallesHoraExtra.AsNoTracking()
+            join s in db.SolicitudesHoraExtra.AsNoTracking() on l.SolicitudId equals s.Id
+            where l.InstitucionId == inst && s.InstitucionId == inst
+                  && s.Estado == EstadoSolicitudHoraExtra.Aprobada && l.Fecha >= desde && l.Fecha <= hasta
+            group l by new { s.PersonaId, s.UnidadId } into g
+            select new { g.Key.PersonaId, g.Key.UnidadId, Horas = g.Sum(x => x.Horas), Costo = g.Sum(x => x.CostoEstimado) }
+        ).ToListAsync(ct);
+
+        var personaIds = filas.Select(f => f.PersonaId).Distinct().ToList();
+        var personas = await db.Personas.AsNoTracking().Where(p => p.InstitucionId == inst && personaIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido }).ToListAsync(ct);
+        var nombres = personas.ToDictionary(p => p.Id, p =>
+            string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x))));
+
+        var unidadIds = filas.Where(f => f.UnidadId is not null).Select(f => f.UnidadId!.Value).Distinct().ToList();
+        var unidades = await db.Unidades.AsNoTracking().Where(u => u.InstitucionId == inst && unidadIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.Nombre }).ToDictionaryAsync(u => u.Id, u => u.Nombre, ct);
+
+        var porPersona = filas
+            .Select(f => new ResumenPersonaHE(f.PersonaId, nombres.GetValueOrDefault(f.PersonaId, ""), f.UnidadId, f.Horas, f.Costo))
+            .OrderBy(x => x.PersonaNombre).ThenBy(x => x.PersonaId).ToList();
+        var porUnidad = filas.GroupBy(f => f.UnidadId)
+            .Select(g => new ResumenUnidadHE(g.Key, g.Key is { } u ? unidades.GetValueOrDefault(u) : null, g.Sum(x => x.Horas), g.Sum(x => x.Costo)))
+            .OrderBy(x => x.UnidadNombre).ThenBy(x => x.UnidadId).ToList();
+        return new ResumenHE(porPersona, porUnidad);
+    }
+
     /// <summary>
     /// Lee la solicitud con bloqueo de fila (FOR UPDATE) dentro de la transaccion en curso: una cancelacion concurrente
     /// serializa y al continuar se ve el estado real, de modo que no se resucita una solicitud ya resuelta.

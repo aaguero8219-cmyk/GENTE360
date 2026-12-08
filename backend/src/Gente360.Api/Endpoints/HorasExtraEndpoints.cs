@@ -224,5 +224,21 @@ public static class HorasExtraEndpoints
                 _ => Results.Conflict(new { error = "Solo se puede cancelar una solicitud de horas extra en aprobaci\u00f3n." }),
             };
         });
+
+        // Reporte: resumen de horas y costo por persona y unidad (solo solicitudes Aprobada; costo = snapshot por linea).
+        g.MapGet("/reportes/resumen", async (DateOnly? desde, DateOnly? hasta, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAutorizacion autorizacion, ISolicitudHoraExtraRepositorio repo, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst
+                || !autorizacion.Puede(actor, "horas-extra", "ver"))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (desde is null || hasta is null) return Invalido("rango", "Debe indicar las fechas desde y hasta.");
+            if (hasta < desde) return Invalido("rango", "La fecha hasta no puede ser anterior a la fecha desde.");
+            if (hasta.Value.DayNumber - desde.Value.DayNumber > 366)
+                return Invalido("rango", "El rango no puede superar 366 días.");
+            return Results.Ok(await repo.ResumenAsync(inst, desde.Value, hasta.Value, ct));
+        });
     }
 }
