@@ -36,7 +36,7 @@ export class SolicitarHorasExtraComponent implements OnInit {
   protected readonly etiqueta = etiquetaTipo;
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Horas extra', 'Solicitar']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Horas extra', 'Solicitar']);
   }
 
   protected async buscar(): Promise<void> {
@@ -70,13 +70,13 @@ export class SolicitarHorasExtraComponent implements OnInit {
     const p = this.persona();
     if (!p) falta.push('Seleccione el funcionario.');
     const just = this.justificacion().trim();
-    if (!just) falta.push('La justificación es obligatoria.');
-    else if (just.length > 1000) falta.push('La justificación admite 1000 caracteres como máximo.');
+    if (!just) falta.push('La justificaci\u00f3n es obligatoria.');
+    else if (just.length > 1000) falta.push('La justificaci\u00f3n admite 1000 caracteres como m\u00e1ximo.');
     const ls = this.lineas();
-    if (ls.some(l => !l.fecha)) falta.push('Cada línea necesita una fecha.');
-    if (ls.some(l => horasValidas(l.horas) === null)) falta.push('Las horas de cada línea deben ser mayores que 0, hasta 24 y con máximo 2 decimales.');
+    if (ls.some(l => !l.fecha)) falta.push('Cada l\u00ednea necesita una fecha.');
+    if (ls.some(l => horasValidas(l.horas) === null)) falta.push('Las horas de cada l\u00ednea deben ser mayores que 0, hasta 24 y con m\u00e1ximo 2 decimales.');
     const fechas = ls.map(l => l.fecha).filter(Boolean);
-    if (new Set(fechas).size !== fechas.length) falta.push('No puede repetirse una fecha en las líneas.');
+    if (new Set(fechas).size !== fechas.length) falta.push('No puede repetirse una fecha en las l\u00edneas.');
     this.faltantes.set(falta);
     if (falta.length || !p) return;
 

@@ -31,5 +31,5 @@ export function totalHoras(lineas: LineaForm[]): number {
 }
 
 export function etiquetaTipo(t: TipoHoraExtra | null): string {
-  return t === 'FeriadoDescanso' ? 'Feriado/Descanso' : t === 'Ordinaria' ? 'Ordinaria' : '—';
+  return t === 'FeriadoDescanso' ? 'Feriado/Descanso' : t === 'Ordinaria' ? 'Ordinaria' : '\u2014';
 }

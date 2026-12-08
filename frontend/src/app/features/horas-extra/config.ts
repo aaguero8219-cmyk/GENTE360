@@ -36,7 +36,7 @@ export class ConfigHorasExtraComponent implements OnInit {
   protected puedeEditar(): boolean { return this.auth.tienePermiso('horas-extra.configurar'); }
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Horas extra', 'Configuración']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Horas extra', 'Configuraci\u00f3n']);
     void this.cargarTodo();
   }
 
@@ -47,7 +47,7 @@ export class ConfigHorasExtraComponent implements OnInit {
       this.cadenas.set(c);
       this.personas.set(ps.items);
     } catch (e) {
-      this.error.set(mensajeAccion(e, 'consultar la configuración de horas extra'));
+      this.error.set(mensajeAccion(e, 'consultar la configuraci\u00f3n de horas extra'));
     }
   }
 
@@ -74,7 +74,7 @@ export class ConfigHorasExtraComponent implements OnInit {
     const divisor = Number(f.divisor), fo = Number(f.factorOrdinaria), ff = Number(f.factorFeriado), tope = Number(f.tope);
     if (!Number.isInteger(divisor) || divisor < 1 || divisor > 1000) { this.error.set('El divisor debe ser un entero entre 1 y 1000.'); return; }
     if (!(fo > 0 && fo <= 10) || !(ff > 0 && ff <= 10)) { this.error.set('Los factores deben ser mayores que 0 y no superar 10.'); return; }
-    if (!Number.isInteger(tope) || tope < 1 || tope > 24) { this.error.set('El tope de horas por día debe ser un entero entre 1 y 24.'); return; }
+    if (!Number.isInteger(tope) || tope < 1 || tope > 24) { this.error.set('El tope de horas por d\u00eda debe ser un entero entre 1 y 24.'); return; }
     this.limpiar();
     this.enviando.set(true);
     try {
@@ -83,9 +83,9 @@ export class ConfigHorasExtraComponent implements OnInit {
         tipoAprobacionId: f.cadenaId ? Number(f.cadenaId) : null,
       });
       this.aForm(r);
-      this.exito.set('Parámetros guardados.');
+      this.exito.set('Par\u00e1metros guardados.');
     } catch (e) {
-      this.error.set(mensajeAccion(e, 'guardar los parámetros de horas extra'));
+      this.error.set(mensajeAccion(e, 'guardar los par\u00e1metros de horas extra'));
     } finally {
       this.enviando.set(false);
     }
@@ -115,7 +115,7 @@ export class ConfigHorasExtraComponent implements OnInit {
     const f = this.form();
     if (!f || !this.puedeEditar() || this.enviando()) return;
     const a: AltaCadenaHE = { nombre: f.nombre.trim(), codigo: f.codigo.trim(), activo: f.activo };
-    if (!a.nombre || !a.codigo) { this.error.set('El nombre y el código son obligatorios.'); return; }
+    if (!a.nombre || !a.codigo) { this.error.set('El nombre y el c\u00f3digo son obligatorios.'); return; }
     this.limpiar();
     this.enviando.set(true);
     try {
@@ -124,7 +124,7 @@ export class ConfigHorasExtraComponent implements OnInit {
       this.exito.set('Cadena guardada.');
       this.cadenas.set(await this.api.cadenas());
     } catch (e) {
-      this.error.set(mensajeAccion(e, 'guardar la cadena de aprobación'));
+      this.error.set(mensajeAccion(e, 'guardar la cadena de aprobaci\u00f3n'));
     } finally {
       this.enviando.set(false);
     }
@@ -182,11 +182,11 @@ export class ConfigHorasExtraComponent implements OnInit {
     this.enviando.set(true);
     try {
       await this.api.guardarPasos(c.id, pasos);
-      this.exito.set('Cadena de aprobación guardada.');
+      this.exito.set('Cadena de aprobaci\u00f3n guardada.');
       this.editando.set(null);
       this.cadenas.set(await this.api.cadenas());
     } catch (e) {
-      this.error.set(mensajeAccion(e, 'guardar la cadena de aprobación'));
+      this.error.set(mensajeAccion(e, 'guardar la cadena de aprobaci\u00f3n'));
     } finally {
       this.enviando.set(false);
     }

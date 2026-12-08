@@ -25,7 +25,7 @@ export class ReporteHorasExtraComponent implements OnInit {
   protected readonly error = signal('');
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Horas extra', 'Reporte']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Horas extra', 'Reporte']);
   }
 
   protected async consultar(): Promise<void> {

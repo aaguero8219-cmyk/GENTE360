@@ -37,7 +37,7 @@ export class BandejaHorasExtraComponent implements OnInit {
   protected readonly haySiguiente = computed(() => this.pagina() * TAMANO < this.total());
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Horas extra', 'Bandeja']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Horas extra', 'Bandeja']);
     void this.cargar();
   }
 

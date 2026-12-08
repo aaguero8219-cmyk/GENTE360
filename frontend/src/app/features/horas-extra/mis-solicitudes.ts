@@ -22,7 +22,7 @@ export class MisSolicitudesHorasExtraComponent implements OnInit {
   protected readonly detalle = signal<DetalleHE | null>(null);
 
   ngOnInit(): void {
-    this.shell.migas.set(['Gestión Humana', 'Horas extra', 'Mis solicitudes']);
+    this.shell.migas.set(['Gesti\u00f3n Humana', 'Horas extra', 'Mis solicitudes']);
     void this.cargar();
   }
 
