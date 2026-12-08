@@ -136,8 +136,8 @@ public sealed class GeneradorDigest(
     }
 
     private static string Cuerpo(int total, int vac, int perm, int acc, int he) => he == 0
-        ? $"Tienes {total} pendientes de aprobación: {vac} de vacaciones, {perm} de permisos y {acc} de acciones de personal."
-        : $"Tienes {total} pendientes de aprobación: {vac} de vacaciones, {perm} de permisos, {acc} de acciones de personal y {he} de horas extra.";
+        ? $"Tienes {total} pendientes de aprobaci\u00f3n: {vac} de vacaciones, {perm} de permisos y {acc} de acciones de personal."
+        : $"Tienes {total} pendientes de aprobaci\u00f3n: {vac} de vacaciones, {perm} de permisos, {acc} de acciones de personal y {he} de horas extra.";
 
     /// <summary>Solicitudes de vacaciones Solicitada, agrupadas por la unidad de la persona (ignora las sin unidad).</summary>
     private async Task<Dictionary<long, int>> ConteoVacacionesPorUnidadAsync(long inst, CancellationToken ct) =>
