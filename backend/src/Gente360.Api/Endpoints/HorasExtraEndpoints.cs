@@ -237,7 +237,7 @@ public static class HorasExtraEndpoints
             if (desde is null || hasta is null) return Invalido("rango", "Debe indicar las fechas desde y hasta.");
             if (hasta < desde) return Invalido("rango", "La fecha hasta no puede ser anterior a la fecha desde.");
             if (hasta.Value.DayNumber - desde.Value.DayNumber > 366)
-                return Invalido("rango", "El rango no puede superar 366 d00edas.");
+                return Invalido("rango", "El rango no puede superar 366 d\u00edas.");
             return Results.Ok(await repo.ResumenAsync(inst, desde.Value, hasta.Value, ct));
         });
     }
