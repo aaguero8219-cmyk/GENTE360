@@ -36,6 +36,41 @@ public static class HorasExtraEndpoints
         d.Lineas.Select(l => new LineaDto(l.Id, l.Fecha, l.Horas, l.Tipo, l.FactorAplicado, l.CostoEstimado, l.ExcedeTope)).ToList(),
         d.Cadena.Select(p => new PasoDto(p.Id, p.Orden, p.AprobadorPersonaId, p.Estado, p.ResueltoPor, p.Fecha, p.Motivo)).ToList());
 
+    public sealed record MotivoRechazo(string? Motivo);
+
+    /// <summary>
+    /// Elegibilidad para resolver (aprobar/rechazar): admin de institucion (bypass) o aprobador del NIVEL ACTUAL.
+    /// Quien no esta en la cadena no debe saber que existe (404); en la cadena pero no en el nivel actual, 403.
+    /// El proponente nunca resuelve (separacion de deberes, 403). Devuelve el error o, si es elegible, la persona
+    /// cuyo paso se marca (el admin sin paso propio marca uno pendiente del nivel, que no sea el del proponente).
+    /// </summary>
+    private static IResult? Elegibilidad(Usuario actor, SolicitudHoraExtraDetalle det, out long? personaPaso)
+    {
+        personaPaso = actor.PersonaId;
+        var s = det.Cabecera;
+        var esAdmin = ActorHelper.EsAdminInstitucion(actor);
+        // El proponente conoce su solicitud: no se oculta (404) sino que se le niega resolverla.
+        if (actor.PersonaId is { } prop && prop == s.ProponentePersonaId) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (!esAdmin && (actor.PersonaId is not { } pid || !det.Cadena.Any(c => c.AprobadorPersonaId == pid)))
+            return Results.NotFound();
+        if (s.Estado != EstadoSolicitudHoraExtra.EnAprobacion)
+            return Results.Conflict(new { error = "La solicitud de horas extra no est\u00e1 en aprobaci\u00f3n." });
+        var delNivel = det.Cadena.Where(c => c.Orden == s.NivelActual && c.Estado == EstadoPasoAprobacionHE.Pendiente).ToList();
+        if (actor.PersonaId is { } yo && delNivel.Any(c => c.AprobadorPersonaId == yo)) return null;
+        if (!esAdmin) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        personaPaso = delNivel.Select(c => (long?)c.AprobadorPersonaId).FirstOrDefault(p => p != s.ProponentePersonaId);
+        return personaPaso is null ? Results.StatusCode(StatusCodes.Status403Forbidden) : null;
+    }
+
+    private static async Task<IResult> Finalizar(ResultadoResolucionHE r, long inst, long id, ISolicitudHoraExtraRepositorio repo,
+        CancellationToken ct) => r switch
+        {
+            ResultadoResolucionHE.Resuelta => await repo.ObtenerAsync(inst, id, ct) is { } det ? Results.Ok(Dto(det)) : Results.NoContent(),
+            ResultadoResolucionHE.NoEncontrada => Results.NotFound(),
+            ResultadoResolucionHE.NoEsAprobador => Results.StatusCode(StatusCodes.Status403Forbidden),
+            _ => Results.Conflict(new { error = "La solicitud de horas extra no est\u00e1 en aprobaci\u00f3n." }),
+        };
+
     private static IResult Invalido(string campo, string mensaje) =>
         Results.BadRequest(new { error = mensaje, campo });
 
@@ -108,8 +143,8 @@ public static class HorasExtraEndpoints
                 return Results.Ok((await repo.ListarPorInstitucionAsync(inst, estado, ct)).Select(Dto));
             if (actor.PersonaId is not { } persona)
                 return Results.Conflict(new { error = "Tu usuario no est\u00e1 ligado a un funcionario." });
-            var propias = await repo.ListarPorProponenteAsync(inst, persona, ct);
-            return Results.Ok(propias.Where(s => estado is null || s.Estado == estado).Select(Dto));
+            var propias = await repo.ListarPorProponenteAsync(inst, persona, estado, ct);
+            return Results.Ok(propias.Select(Dto));
         });
 
         g.MapGet("/{id:long}", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -127,6 +162,67 @@ public static class HorasExtraEndpoints
                 || (yo is { } p && (det.Cabecera.ProponentePersonaId == p || det.Cabecera.PersonaId == p
                     || det.Cadena.Any(c => c.AprobadorPersonaId == p)));
             return permitido ? Results.Ok(Dto(det)) : Results.NotFound();
+        });
+
+        // Bandeja (auth, sin permiso): el aprobador del NIVEL ACTUAL ve lo que le toca; el admin ve todo EnAprobacion.
+        g.MapGet("/bandeja", async (int? pagina, int? tamano, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudHoraExtraRepositorio repo, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var esAdmin = ActorHelper.EsAdminInstitucion(actor);
+            if (!esAdmin && actor.PersonaId is null) return Results.Ok(new { items = Array.Empty<ItemBandejaHE>(), total = 0 });
+            var (items, total) = await repo.BandejaAsync(inst, actor.PersonaId, esAdmin,
+                Math.Max(pagina ?? 1, 1), Math.Clamp(tamano ?? 20, 1, 100), ct);
+            return Results.Ok(new { items, total });
+        });
+
+        g.MapPost("/{id:long}/aprobar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudHoraExtraRepositorio repo, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await repo.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
+            if (Elegibilidad(actor, det, out var persona) is { } err) return err;
+            return await Finalizar(await repo.AprobarAsync(inst, id, persona, actor.Id, ct), inst, id, repo, ct);
+        });
+
+        g.MapPost("/{id:long}/rechazar", async (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudHoraExtraRepositorio repo, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await repo.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
+            // La elegibilidad (404/403/409) va ANTES del motivo: un actor no elegible no obtiene oraculo por el motivo.
+            if (Elegibilidad(actor, det, out var persona) is { } err) return err;
+            var motivo = cuerpo?.Motivo?.Trim();
+            if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
+                return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
+            return await Finalizar(await repo.RechazarAsync(inst, id, persona, actor.Id, motivo, ct), inst, id, repo, ct);
+        });
+
+        g.MapPost("/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudHoraExtraRepositorio repo, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await repo.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
+            var esProponente = actor.PersonaId is { } p && det.Cabecera.ProponentePersonaId == p;
+            if (!esProponente && !ActorHelper.EsAdminInstitucion(actor)) return Results.NotFound();
+            return await repo.CancelarAsync(inst, id, actor.Id, ct) switch
+            {
+                ResultadoResolucionHE.Resuelta => Results.NoContent(),
+                ResultadoResolucionHE.NoEncontrada => Results.NotFound(),
+                _ => Results.Conflict(new { error = "Solo se puede cancelar una solicitud de horas extra en aprobaci\u00f3n." }),
+            };
         });
     }
 }

@@ -203,6 +203,9 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.SalarioBaseSnapshot).HasColumnName("salario_base_snapshot").HasColumnType("numeric(14,2)");
             e.Property(x => x.DivisorSnapshot).HasColumnName("divisor_snapshot");
             e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.MotivoRechazo).HasColumnName("motivo_rechazo").HasMaxLength(1000);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasOne<Persona>().WithMany()

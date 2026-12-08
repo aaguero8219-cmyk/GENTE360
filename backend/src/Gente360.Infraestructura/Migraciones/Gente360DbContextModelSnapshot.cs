@@ -2426,6 +2426,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_creacion");
 
+                    b.Property<DateTimeOffset?>("FechaResolucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_resolucion");
+
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
@@ -2435,6 +2439,11 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("justificacion");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("motivo_rechazo");
 
                     b.Property<int>("NivelActual")
                         .HasColumnType("integer")
@@ -2447,6 +2456,10 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<long>("ProponentePersonaId")
                         .HasColumnType("bigint")
                         .HasColumnName("proponente_persona_id");
+
+                    b.Property<long?>("ResueltoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelto_por");
 
                     b.Property<decimal>("SalarioBaseSnapshot")
                         .HasColumnType("numeric(14,2)")

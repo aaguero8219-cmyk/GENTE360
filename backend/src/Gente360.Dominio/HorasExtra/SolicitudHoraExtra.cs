@@ -20,4 +20,8 @@ public class SolicitudHoraExtra
     public decimal SalarioBaseSnapshot { get; set; }
     public int DivisorSnapshot { get; set; }
     public DateTimeOffset FechaCreacion { get; set; }
+    /// <summary>Usuario que resolvio (aprobo el ultimo nivel, rechazo o cancelo).</summary>
+    public long? ResueltoPor { get; set; }
+    public DateTimeOffset? FechaResolucion { get; set; }
+    public string? MotivoRechazo { get; set; }
 }

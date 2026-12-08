@@ -4,6 +4,11 @@ public sealed record LineaAlta(DateOnly Fecha, decimal Horas);
 
 public enum ResultadoCrearHE { Creada, SinSalarioBase, SinLineas, FechaPasada, PersonaInexistente, FechaRepetida }
 
+public enum ResultadoResolucionHE { Resuelta, NoEncontrada, EstadoInvalido, NoEsAprobador }
+
+public sealed record ItemBandejaHE(long Id, long PersonaId, string PersonaNombre, long? UnidadId, decimal TotalHoras,
+    decimal CostoEstimadoTotal, int NivelActual, DateTimeOffset FechaCreacion);
+
 public sealed record SolicitudHoraExtraDetalle(
     SolicitudHoraExtra Cabecera, IReadOnlyList<DetalleHoraExtra> Lineas, IReadOnlyList<AprobacionHoraExtra> Cadena);
 
@@ -18,6 +23,19 @@ public interface ISolicitudHoraExtraRepositorio
         string justificacion, IReadOnlyList<LineaAlta> lineas, long usuarioId, CancellationToken ct = default);
 
     Task<SolicitudHoraExtraDetalle?> ObtenerAsync(long inst, long id, CancellationToken ct = default);
-    Task<IReadOnlyList<SolicitudHoraExtra>> ListarPorProponenteAsync(long inst, long proponentePersonaId, CancellationToken ct = default);
+    Task<IReadOnlyList<SolicitudHoraExtra>> ListarPorProponenteAsync(long inst, long proponentePersonaId,
+        EstadoSolicitudHoraExtra? estado = null, CancellationToken ct = default);
     Task<IReadOnlyList<SolicitudHoraExtra>> ListarPorInstitucionAsync(long inst, EstadoSolicitudHoraExtra? estado, CancellationToken ct = default);
+
+    /// <summary>Solicitudes EnAprobacion cuyo NivelActual tiene un paso Pendiente de la persona aprobadora; todas=true (admin) devuelve todas.</summary>
+    Task<(IReadOnlyList<ItemBandejaHE> Items, int Total)> BandejaAsync(
+        long inst, long? personaAprobadoraId, bool todas, int pagina, int tamano, CancellationToken ct = default);
+
+    /// <summary>Aprueba el nivel actual (cualquiera del nivel lo satisface). El proponente nunca aprueba (separacion de deberes).</summary>
+    Task<ResultadoResolucionHE> AprobarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, CancellationToken ct = default);
+
+    Task<ResultadoResolucionHE> RechazarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default);
+
+    /// <summary>Cancelacion condicional: solo prospera si sigue EnAprobacion (la autorizacion del actor la resuelve el endpoint).</summary>
+    Task<ResultadoResolucionHE> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default);
 }

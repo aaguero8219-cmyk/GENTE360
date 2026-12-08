@@ -122,13 +122,141 @@ public sealed class SolicitudHoraExtraRepositorio(
         return new SolicitudHoraExtraDetalle(cab, lineas, cadena);
     }
 
-    public async Task<IReadOnlyList<SolicitudHoraExtra>> ListarPorProponenteAsync(long inst, long proponentePersonaId, CancellationToken ct = default) =>
+    public async Task<IReadOnlyList<SolicitudHoraExtra>> ListarPorProponenteAsync(long inst, long proponentePersonaId,
+        EstadoSolicitudHoraExtra? estado = null, CancellationToken ct = default) =>
         await db.SolicitudesHoraExtra.AsNoTracking()
-            .Where(x => x.InstitucionId == inst && x.ProponentePersonaId == proponentePersonaId)
+            .Where(x => x.InstitucionId == inst && x.ProponentePersonaId == proponentePersonaId && (estado == null || x.Estado == estado))
             .OrderByDescending(x => x.Id).ToListAsync(ct);
 
     public async Task<IReadOnlyList<SolicitudHoraExtra>> ListarPorInstitucionAsync(long inst, EstadoSolicitudHoraExtra? estado, CancellationToken ct = default) =>
         await db.SolicitudesHoraExtra.AsNoTracking()
             .Where(x => x.InstitucionId == inst && (estado == null || x.Estado == estado))
             .OrderByDescending(x => x.Id).ToListAsync(ct);
+
+    public async Task<(IReadOnlyList<ItemBandejaHE> Items, int Total)> BandejaAsync(
+        long inst, long? personaAprobadoraId, bool todas, int pagina, int tamano, CancellationToken ct = default)
+    {
+        if (!todas && personaAprobadoraId is null) return ([], 0);
+        var consulta =
+            from s in db.SolicitudesHoraExtra.AsNoTracking()
+            join p in db.Personas.AsNoTracking() on s.PersonaId equals p.Id
+            where s.InstitucionId == inst && p.InstitucionId == inst
+                  && s.Estado == EstadoSolicitudHoraExtra.EnAprobacion
+                  && (todas || db.AprobacionesHoraExtra.Any(a => a.InstitucionId == inst && a.SolicitudId == s.Id
+                        && a.Orden == s.NivelActual && a.AprobadorPersonaId == personaAprobadoraId!.Value
+                        && a.Estado == EstadoPasoAprobacionHE.Pendiente))
+            orderby s.FechaCreacion, s.Id
+            select new
+            {
+                s.Id, s.PersonaId, p.Nombre, p.PrimerApellido, p.SegundoApellido, s.UnidadId,
+                s.TotalHoras, s.CostoEstimadoTotal, s.NivelActual, s.FechaCreacion,
+            };
+        var total = await consulta.CountAsync(ct);
+        var filas = await consulta.Skip((Math.Max(pagina, 1) - 1) * tamano).Take(tamano).ToListAsync(ct);
+        var items = filas.Select(f => new ItemBandejaHE(f.Id, f.PersonaId,
+            string.Join(' ', new[] { f.Nombre, f.PrimerApellido, f.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x))),
+            f.UnidadId, f.TotalHoras, f.CostoEstimadoTotal, f.NivelActual, f.FechaCreacion)).ToList();
+        return (items, total);
+    }
+
+    public async Task<ResultadoResolucionHE> AprobarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var sol = await db.SolicitudesHoraExtra.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (sol is null) return ResultadoResolucionHE.NoEncontrada;
+        if (sol.Estado != EstadoSolicitudHoraExtra.EnAprobacion) return ResultadoResolucionHE.EstadoInvalido;
+
+        var cadena = await db.AprobacionesHoraExtra.Where(x => x.InstitucionId == inst && x.SolicitudId == id)
+            .OrderBy(x => x.Orden).ThenBy(x => x.AprobadorPersonaId).ToListAsync(ct);
+        var paso = PasoAMarcar(cadena, sol, personaAprobadoraId);
+        if (paso is null) return ResultadoResolucionHE.NoEsAprobador;
+
+        var ahora = DateTimeOffset.UtcNow;
+        paso.Estado = EstadoPasoAprobacionHE.Aprobado;
+        paso.ResueltoPor = usuarioId;
+        paso.Fecha = ahora;
+        var siguientes = cadena.Where(c => c.Orden > sol.NivelActual).Select(c => c.Orden).ToList();
+        if (siguientes.Count > 0)
+        {
+            sol.NivelActual = siguientes.Min();
+            Registrar(inst, id, "solicitud_hora_extra_nivel_aprobado", usuarioId, new { nivel = paso.Orden, nivelActual = sol.NivelActual });
+        }
+        else
+        {
+            sol.Estado = EstadoSolicitudHoraExtra.Aprobada;
+            sol.ResueltoPor = usuarioId;
+            sol.FechaResolucion = ahora;
+            Registrar(inst, id, "solicitud_hora_extra_aprobada", usuarioId, new { estado = "Aprobada", nivel = paso.Orden });
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ResultadoResolucionHE.Resuelta;
+    }
+
+    public async Task<ResultadoResolucionHE> RechazarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var sol = await db.SolicitudesHoraExtra.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        if (sol is null) return ResultadoResolucionHE.NoEncontrada;
+        if (sol.Estado != EstadoSolicitudHoraExtra.EnAprobacion) return ResultadoResolucionHE.EstadoInvalido;
+
+        var cadena = await db.AprobacionesHoraExtra.Where(x => x.InstitucionId == inst && x.SolicitudId == id)
+            .OrderBy(x => x.Orden).ThenBy(x => x.AprobadorPersonaId).ToListAsync(ct);
+        var paso = PasoAMarcar(cadena, sol, personaAprobadoraId);
+        if (paso is null) return ResultadoResolucionHE.NoEsAprobador;
+
+        var ahora = DateTimeOffset.UtcNow;
+        paso.Estado = EstadoPasoAprobacionHE.Rechazado;
+        paso.ResueltoPor = usuarioId;
+        paso.Fecha = ahora;
+        paso.Motivo = motivo;
+        sol.Estado = EstadoSolicitudHoraExtra.Rechazada;
+        sol.MotivoRechazo = motivo;
+        sol.ResueltoPor = usuarioId;
+        sol.FechaResolucion = ahora;
+        Registrar(inst, id, "solicitud_hora_extra_rechazada", usuarioId, new { estado = "Rechazada", nivel = paso.Orden, motivo });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ResultadoResolucionHE.Resuelta;
+    }
+
+    public async Task<ResultadoResolucionHE> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await db.SolicitudesHoraExtra.AnyAsync(x => x.InstitucionId == inst && x.Id == id, ct))
+            return ResultadoResolucionHE.NoEncontrada;
+        var ahora = DateTimeOffset.UtcNow;
+        var n = await db.SolicitudesHoraExtra
+            .Where(x => x.InstitucionId == inst && x.Id == id && x.Estado == EstadoSolicitudHoraExtra.EnAprobacion)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Estado, EstadoSolicitudHoraExtra.Cancelada)
+                .SetProperty(x => x.ResueltoPor, usuarioId)
+                .SetProperty(x => x.FechaResolucion, ahora), ct);
+        if (n == 0) return ResultadoResolucionHE.EstadoInvalido;
+        Registrar(inst, id, "solicitud_hora_extra_cancelada", usuarioId, new { estado = EstadoSolicitudHoraExtra.Cancelada.ToString() });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ResultadoResolucionHE.Resuelta;
+    }
+
+    /// <summary>
+    /// El paso Pendiente del nivel actual de la propia persona aprobadora. Separacion de deberes: el proponente
+    /// nunca resuelve su propia solicitud.
+    /// </summary>
+    private static AprobacionHoraExtra? PasoAMarcar(IReadOnlyList<AprobacionHoraExtra> cadena, SolicitudHoraExtra sol, long? personaAprobadoraId)
+    {
+        if (personaAprobadoraId is not { } pid || pid == sol.ProponentePersonaId) return null;
+        return cadena.FirstOrDefault(c => c.Orden == sol.NivelActual && c.AprobadorPersonaId == pid && c.Estado == EstadoPasoAprobacionHE.Pendiente);
+    }
+
+    private void Registrar(long inst, long id, string accion, long? usuarioId, object valor) => db.Bitacora.Add(new Bitacora
+    {
+        InstitucionId = inst,
+        UsuarioId = usuarioId,
+        Accion = accion,
+        Entidad = nameof(SolicitudHoraExtra).ToLowerInvariant(),
+        EntidadId = id.ToString(CultureInfo.InvariantCulture),
+        ValorNuevo = JsonSerializer.Serialize(valor),
+        Fecha = DateTimeOffset.UtcNow,
+    });
 }
