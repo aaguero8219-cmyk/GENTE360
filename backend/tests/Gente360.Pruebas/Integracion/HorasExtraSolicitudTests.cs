@@ -211,6 +211,12 @@ public class HorasExtraSolicitudTests(PostgresFixture pg) : IClassFixture<Postgr
         Assert.Equal(HttpStatusCode.BadRequest, (await Crear(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 0m))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Crear(m.ClienteJefe, m.Funcionario)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Crear(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 1m), new LineaIn(Lunes(), 2m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Crear(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 25m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Crear(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 1.234m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Crear(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 99999m))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Crear(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 24m))).StatusCode);
+        var larga = await m.ClienteJefe.PostAsJsonAsync("/horas-extra", new AltaIn(m.Funcionario, new string('a', 1001), [new LineaIn(Lunes(), 1m)]));
+        Assert.Equal(HttpStatusCode.BadRequest, larga.StatusCode);
         var sinJust = await m.ClienteJefe.PostAsJsonAsync("/horas-extra", new AltaIn(m.Funcionario, "  ", [new LineaIn(Lunes(), 1m)]));
         Assert.Equal(HttpStatusCode.BadRequest, sinJust.StatusCode);
     }

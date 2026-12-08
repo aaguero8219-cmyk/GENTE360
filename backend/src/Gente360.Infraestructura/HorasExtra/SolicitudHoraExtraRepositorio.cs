@@ -22,8 +22,7 @@ public sealed class SolicitudHoraExtraRepositorio(
         if (lineas.Count == 0) return (ResultadoCrearHE.SinLineas, null);
         var hoy = reloj.HoyCR();
         if (lineas.Any(l => l.Fecha < hoy)) return (ResultadoCrearHE.FechaPasada, null);
-        if (lineas.Select(l => l.Fecha).Distinct().Count() != lineas.Count)
-            throw new ArgumentException("Hay fechas repetidas en las l\u00edneas.", nameof(lineas));
+        if (lineas.Select(l => l.Fecha).Distinct().Count() != lineas.Count) return (ResultadoCrearHE.FechaRepetida, null);
         if (!await db.Personas.AsNoTracking().AnyAsync(p => p.InstitucionId == inst && p.Id == personaId, ct))
             return (ResultadoCrearHE.PersonaInexistente, null);
 

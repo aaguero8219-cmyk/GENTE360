@@ -70,8 +70,12 @@ public static class HorasExtraEndpoints
                 return Invalido("lineas", "No se pueden solicitar horas extra en fechas pasadas.");
             if (a.Lineas.Any(l => l.Horas <= 0))
                 return Invalido("lineas", "Las horas de cada l\u00ednea deben ser mayores que cero.");
-            if (a.Lineas.Select(l => l.Fecha).Distinct().Count() != a.Lineas.Count)
-                return Invalido("lineas", "No puede repetirse una fecha en las l\u00edneas.");
+            if (a.Justificacion.Trim().Length > 1000)
+                return Invalido("justificacion", "La justificaci00f3n no puede superar los 1000 caracteres.");
+            if (a.Lineas.Any(l => l.Horas > 24))
+                return Invalido("lineas", "Las horas de una l\u00ednea no pueden superar 24.");
+            if (a.Lineas.Any(l => decimal.Round(l.Horas, 2) != l.Horas))
+                return Invalido("lineas", "Las horas admiten como m\u00e1ximo 2 decimales.");
 
             var (res, id) = await repo.CrearAsync(inst, a.PersonaId, proponente, a.Justificacion.Trim(),
                 a.Lineas.Select(l => new LineaAlta(l.Fecha, l.Horas)).ToList(), actor.Id, ct);
@@ -84,6 +88,8 @@ public static class HorasExtraEndpoints
                     return Results.Conflict(new { error = "El funcionario no tiene un nombramiento vigente con plaza y salario base definido." });
                 case ResultadoCrearHE.PersonaInexistente:
                     return Results.NotFound(new { error = "El funcionario no existe." });
+                case ResultadoCrearHE.FechaRepetida:
+                    return Invalido("lineas", "No puede repetirse una fecha en las l\u00edneas.");
                 case ResultadoCrearHE.FechaPasada:
                     return Invalido("lineas", "No se pueden solicitar horas extra en fechas pasadas.");
                 default:

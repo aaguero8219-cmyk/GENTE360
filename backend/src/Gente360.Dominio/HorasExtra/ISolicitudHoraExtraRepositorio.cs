@@ -2,7 +2,7 @@ namespace Gente360.Dominio.HorasExtra;
 
 public sealed record LineaAlta(DateOnly Fecha, decimal Horas);
 
-public enum ResultadoCrearHE { Creada, SinSalarioBase, SinLineas, FechaPasada, PersonaInexistente }
+public enum ResultadoCrearHE { Creada, SinSalarioBase, SinLineas, FechaPasada, PersonaInexistente, FechaRepetida }
 
 public sealed record SolicitudHoraExtraDetalle(
     SolicitudHoraExtra Cabecera, IReadOnlyList<DetalleHoraExtra> Lineas, IReadOnlyList<AprobacionHoraExtra> Cadena);
