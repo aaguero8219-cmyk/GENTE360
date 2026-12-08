@@ -159,10 +159,19 @@ public sealed class SolicitudHoraExtraRepositorio(
         return (items, total);
     }
 
+    /// <summary>
+    /// Lee la solicitud con bloqueo de fila (FOR UPDATE) dentro de la transaccion en curso: una cancelacion concurrente
+    /// serializa y al continuar se ve el estado real, de modo que no se resucita una solicitud ya resuelta.
+    /// </summary>
+    private async Task<SolicitudHoraExtra?> BloquearAsync(long inst, long id, CancellationToken ct) =>
+        (await db.SolicitudesHoraExtra
+            .FromSqlInterpolated($"SELECT * FROM solicitud_hora_extra WHERE institucion_id = {inst} AND id = {id} FOR UPDATE")
+            .ToListAsync(ct)).FirstOrDefault();
+
     public async Task<ResultadoResolucionHE> AprobarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, CancellationToken ct = default)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var sol = await db.SolicitudesHoraExtra.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        var sol = await BloquearAsync(inst, id, ct);
         if (sol is null) return ResultadoResolucionHE.NoEncontrada;
         if (sol.Estado != EstadoSolicitudHoraExtra.EnAprobacion) return ResultadoResolucionHE.EstadoInvalido;
 
@@ -196,7 +205,7 @@ public sealed class SolicitudHoraExtraRepositorio(
     public async Task<ResultadoResolucionHE> RechazarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var sol = await db.SolicitudesHoraExtra.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.Id == id, ct);
+        var sol = await BloquearAsync(inst, id, ct);
         if (sol is null) return ResultadoResolucionHE.NoEncontrada;
         if (sol.Estado != EstadoSolicitudHoraExtra.EnAprobacion) return ResultadoResolucionHE.EstadoInvalido;
 

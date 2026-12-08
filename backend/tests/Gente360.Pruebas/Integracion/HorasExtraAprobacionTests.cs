@@ -197,6 +197,45 @@ public class HorasExtraAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
     }
 
     [Fact]
+    public async Task Cancelada_no_resucita_al_aprobar_ni_rechazar_409()
+    {
+        var m = await Preparar("hea-resu");
+        var id = await Solicitud(m);
+        Assert.Equal(HttpStatusCode.NoContent, (await m.CJefe.PostAsync($"/horas-extra/{id}/cancelar", null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await Aprobar(m.CRh, id)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Rechazar(m.CRh, id, "no")).StatusCode);
+        Assert.Equal("Cancelada", (await Detalle(m.CAdmin, id)).Solicitud.Estado);
+        await using var db = m.D.Admin();
+        Assert.Equal(1, await db.Bitacora.CountAsync(b => b.EntidadId == id.ToString() && b.Entidad == "solicitudhoraextra"));
+    }
+
+    [Fact]
+    public async Task Carrera_cancelar_en_curso_y_aprobar_concurrente_serializa_y_no_resucita()
+    {
+        var m = await Preparar("hea-carrera");
+        var id = await Solicitud(m);
+
+        // La cancelacion toma el bloqueo de la fila y aun no confirma.
+        await using var dbCancel = m.D.Admin();
+        await using var txCancel = await dbCancel.Database.BeginTransactionAsync();
+        var n = await dbCancel.SolicitudesHoraExtra.Where(x => x.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Estado, EstadoSolicitudHoraExtra.Cancelada));
+        Assert.Equal(1, n);
+
+        // La aprobacion concurrente debe esperar al bloqueo (antes leia el estado viejo y lo pisaba).
+        await using var ctx = m.D.Admin();
+        var repo = new Gente360.Infraestructura.HorasExtra.SolicitudHoraExtraRepositorio(ctx, null!, null!, null!, null!, null!, null!, null!);
+        var aprobar = repo.AprobarAsync(m.Inst, id, m.Rh, m.AdminUsuario);
+        await Task.Delay(1500);
+        Assert.False(aprobar.IsCompleted);
+
+        await txCancel.CommitAsync();
+        Assert.Equal(ResultadoResolucionHE.EstadoInvalido, await aprobar);
+        Assert.Equal("Cancelada", (await Detalle(m.CAdmin, id)).Solicitud.Estado);
+    }
+
+    [Fact]
     public async Task Admin_ve_todas_las_EnAprobacion_y_puede_aprobar_por_bypass()
     {
         var m = await Preparar("hea-admin");
