@@ -17,6 +17,22 @@ public sealed class CalculadoraHoraExtraTests
         Assert.Equal(4000m, CalculadoraHoraExtra.ValorHora(960000m, 240));
 
     [Fact]
-    public void Divisor_cero_lanza() =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => CalculadoraHoraExtra.Costo(960000m, 0, 1.5m, 2m));
+    public void ValorHora_no_redondea_division_inexacta() =>
+        Assert.Equal(1000m / 3m, CalculadoraHoraExtra.ValorHora(1000m, 3));
+
+    [Fact]
+    public void Costo_no_redondea_resultado_no_entero() =>
+        Assert.Equal(1000m / 3m * 1.5m * 2.5m, CalculadoraHoraExtra.Costo(1000m, 3, 1.5m, 2.5m));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Costo_divisor_no_positivo_lanza(int divisor) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => CalculadoraHoraExtra.Costo(960000m, divisor, 1.5m, 2m));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void ValorHora_divisor_no_positivo_lanza(int divisor) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => CalculadoraHoraExtra.ValorHora(960000m, divisor));
 }
