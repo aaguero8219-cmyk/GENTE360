@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { SolicitarHorasExtraComponent } from './solicitar';
+import { DEBOUNCE_PREVIEW_MS, SolicitarHorasExtraComponent } from './solicitar';
 import { environment } from '@env/environment';
 
 const api = environment.apiBase;
@@ -87,5 +87,43 @@ describe('SolicitarHorasExtra', () => {
     http.expectNone(`${api}/horas-extra`);
     expect(el(f).textContent).toContain('Seleccione el funcionario.');
     expect(el(f).textContent).toContain('La justificación es obligatoria.');
+  });
+
+  const esperarPreview = async (f: { whenStable(): Promise<unknown> }) => { await new Promise(r => setTimeout(r, DEBOUNCE_PREVIEW_MS + 100)); await f.whenStable(); };
+
+  it('en_vivo_pide_estimar_con_debounce_y_muestra_tipo_real_costo_y_aviso_de_tope', async () => {
+    const f = await conPersona();
+    escribir(f, '#he-fecha-0', '2026-12-21'); // lunes: el guess diria Ordinaria
+    escribir(f, '#he-horas-0', '6');
+    await f.whenStable();
+    http.expectNone(`${api}/horas-extra/estimar`); // aun dentro del debounce
+    await esperarPreview(f);
+    const r = http.expectOne(`${api}/horas-extra/estimar`);
+    expect(r.request.method).toBe('POST');
+    expect(r.request.body).toEqual({ personaId: 5, lineas: [{ fecha: '2026-12-21', horas: 6 }] });
+    r.flush({
+      sinSalarioBase: false, totalHoras: 6, costoEstimadoTotal: 36000,
+      lineas: [{ fecha: '2026-12-21', horas: 6, tipo: 'FeriadoDescanso', factorAplicado: 2, costoEstimado: 36000, excedeTope: true }],
+    });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('.tipo-estimado')!.textContent).toContain('Feriado/Descanso'); // tipo real del backend (feriado)
+    expect(el(f).querySelector('.tipo-estimado')!.textContent).not.toContain('(estimado)');
+    expect(el(f).querySelector('.costo-estimado')!.textContent).toContain('36,000.00');
+    expect(el(f).querySelector('.tope-estimado')!.textContent).toContain('Excede el tope diario');
+    expect(el(f).querySelector('.aviso-tope-global')).not.toBeNull();
+    expect(el(f).querySelector('.total-costo')!.textContent).toContain('36,000.00');
+  });
+
+  it('en_vivo_sin_salario_base_lo_muestra_en_vez_de_costos', async () => {
+    const f = await conPersona();
+    escribir(f, '#he-fecha-0', '2026-12-21');
+    escribir(f, '#he-horas-0', '2');
+    await esperarPreview(f);
+    http.expectOne(`${api}/horas-extra/estimar`).flush({ sinSalarioBase: true, lineas: [], totalHoras: 2, costoEstimadoTotal: 0 });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('.sin-salario')).not.toBeNull();
+    expect(el(f).querySelector('.costo-estimado')!.textContent).not.toContain('0.00');
   });
 });

@@ -36,6 +36,13 @@ public static class HorasExtraEndpoints
         d.Lineas.Select(l => new LineaDto(l.Id, l.Fecha, l.Horas, l.Tipo, l.FactorAplicado, l.CostoEstimado, l.ExcedeTope)).ToList(),
         d.Cadena.Select(p => new PasoDto(p.Id, p.Orden, p.AprobadorPersonaId, p.Estado, p.ResueltoPor, p.Fecha, p.Motivo)).ToList());
 
+    public sealed record LineaEstimadaDto(DateOnly Fecha, decimal Horas, TipoHoraExtra Tipo, decimal FactorAplicado,
+        decimal CostoEstimado, bool ExcedeTope);
+
+    /// <summary>Vista previa sin persistir. SinSalarioBase = true: no hay salario base vigente (no se muestran costos).</summary>
+    public sealed record EstimacionDto(bool SinSalarioBase, IReadOnlyList<LineaEstimadaDto> Lineas, decimal TotalHoras,
+        decimal CostoEstimadoTotal);
+
     public sealed record MotivoRechazo(string? Motivo);
 
     /// <summary>
@@ -130,6 +137,44 @@ public static class HorasExtraEndpoints
                 default:
                     return Invalido("lineas", "Debe indicar al menos una l\u00ednea (fecha y horas).");
             }
+        });
+
+        // Vista previa (no persiste): mismo gating y poblacion que crear; reutiliza el calculo de CrearAsync.
+        g.MapPost("/estimar", async (SolicitudAlta a, HttpContext http, ContextoInstitucionPeticion ctx, ISolicitudHoraExtraRepositorio repo,
+            INombramientoRepositorio nombramientos, IAlcancePoblacion alcance, IReloj reloj, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (actor.PersonaId is null)
+                return Results.Conflict(new { error = "Tu usuario no est\u00e1 ligado a un funcionario." });
+
+            var visible = await alcance.ResolverAsync(actor, inst, ct);
+            if (!visible.EsTotal)
+            {
+                var nom = await nombramientos.VigenteEnAsync(inst, a.PersonaId, reloj.HoyCR(), ct);
+                if (!visible.Permite(nom?.UnidadId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            if (a.Lineas is not { Count: > 0 })
+                return Invalido("lineas", "Debe indicar al menos una l\u00ednea (fecha y horas).");
+            if (a.Lineas.Any(l => l.Fecha < reloj.HoyCR()))
+                return Invalido("lineas", "No se pueden solicitar horas extra en fechas pasadas.");
+            if (a.Lineas.Any(l => l.Horas <= 0 || l.Horas > 24 || decimal.Round(l.Horas, 2) != l.Horas))
+                return Invalido("lineas", "Las horas de cada l\u00ednea deben ser mayores que cero, hasta 24 y con m\u00e1ximo 2 decimales.");
+
+            var e = await repo.EstimarAsync(inst, a.PersonaId, a.Lineas.Select(l => new LineaAlta(l.Fecha, l.Horas)).ToList(), ct);
+            return e.Resultado switch
+            {
+                ResultadoCrearHE.Creada => Results.Ok(new EstimacionDto(false,
+                    e.Lineas.Select(l => new LineaEstimadaDto(l.Fecha, l.Horas, l.Tipo, l.FactorAplicado, l.CostoEstimado, l.ExcedeTope)).ToList(),
+                    e.TotalHoras, e.CostoEstimadoTotal)),
+                ResultadoCrearHE.SinSalarioBase => Results.Ok(new EstimacionDto(true, [], a.Lineas.Sum(l => l.Horas), 0m)),
+                ResultadoCrearHE.PersonaInexistente => Results.NotFound(new { error = "El funcionario no existe." }),
+                ResultadoCrearHE.FechaRepetida => Invalido("lineas", "No puede repetirse una fecha en las l\u00edneas."),
+                _ => Invalido("lineas", "Debe indicar al menos una l\u00ednea (fecha y horas)."),
+            };
         });
 
         g.MapGet("", async (EstadoSolicitudHoraExtra? estado, HttpContext http, ContextoInstitucionPeticion ctx,

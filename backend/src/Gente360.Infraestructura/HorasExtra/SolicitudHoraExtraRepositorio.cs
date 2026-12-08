@@ -16,8 +16,15 @@ public sealed class SolicitudHoraExtraRepositorio(
     INombramientoRepositorio nombramientos, IFeriadoRepositorio feriados, IAsignacionJornadaRepositorio asignaciones,
     IJornadaRepositorio jornadas) : ISolicitudHoraExtraRepositorio
 {
-    public async Task<(ResultadoCrearHE Resultado, long? Id)> CrearAsync(long inst, long personaId, long proponentePersonaId,
-        string justificacion, IReadOnlyList<LineaAlta> lineas, long usuarioId, CancellationToken ct = default)
+    /// <summary>Resultado de resolver (sin persistir) el calculo por linea: nombramiento, salario, parametros y detalles.</summary>
+    private sealed record Calculo(Nombramiento Nom, decimal Monto, ParametrosHoraExtra Par, List<DetalleHoraExtra> Detalles);
+
+    /// <summary>
+    /// Validaciones y calculo por linea compartidos por CrearAsync y EstimarAsync (misma logica, una sola formula).
+    /// No escribe nada: solo lee.
+    /// </summary>
+    private async Task<(ResultadoCrearHE Resultado, Calculo? Calculo)> CalcularAsync(long inst, long personaId,
+        IReadOnlyList<LineaAlta> lineas, CancellationToken ct)
     {
         if (lineas.Count == 0) return (ResultadoCrearHE.SinLineas, null);
         var hoy = reloj.HoyCR();
@@ -44,12 +51,6 @@ public sealed class SolicitudHoraExtraRepositorio(
         var tieneJornada = diasJornada.Count > 0;
         var holidays = await feriados.FechasActivasAsync(inst, lineas.Min(l => l.Fecha.Year), lineas.Max(l => l.Fecha.Year), ct);
 
-        var solicitud = new SolicitudHoraExtra
-        {
-            InstitucionId = inst, PersonaId = personaId, UnidadId = nom.UnidadId, ProponentePersonaId = proponentePersonaId,
-            Justificacion = justificacion, SalarioBaseSnapshot = monto.Value, DivisorSnapshot = par.DivisorHoras,
-            FechaCreacion = DateTimeOffset.UtcNow,
-        };
         var detalles = new List<DetalleHoraExtra>();
         foreach (var l in lineas.OrderBy(x => x.Fecha))
         {
@@ -62,10 +63,35 @@ public sealed class SolicitudHoraExtraRepositorio(
             detalles.Add(new DetalleHoraExtra
             {
                 InstitucionId = inst, Fecha = l.Fecha, Horas = l.Horas, Tipo = tipo, FactorAplicado = factor,
-                CostoEstimado = CalculadoraHoraExtra.Costo(solicitud.SalarioBaseSnapshot, solicitud.DivisorSnapshot, factor, l.Horas),
+                CostoEstimado = CalculadoraHoraExtra.Costo(monto.Value, par.DivisorHoras, factor, l.Horas),
                 ExcedeTope = horasJornada + l.Horas > par.TopeHorasDia,
             });
         }
+        return (ResultadoCrearHE.Creada, new Calculo(nom, monto.Value, par, detalles));
+    }
+
+    public async Task<EstimacionHE> EstimarAsync(long inst, long personaId, IReadOnlyList<LineaAlta> lineas, CancellationToken ct = default)
+    {
+        var (res, calc) = await CalcularAsync(inst, personaId, lineas, ct);
+        if (calc is null) return new EstimacionHE(res, [], 0m, 0m);
+        return new EstimacionHE(res,
+            calc.Detalles.Select(d => new LineaEstimadaHE(d.Fecha, d.Horas, d.Tipo, d.FactorAplicado, d.CostoEstimado, d.ExcedeTope)).ToList(),
+            calc.Detalles.Sum(x => x.Horas), calc.Detalles.Sum(x => x.CostoEstimado));
+    }
+
+    public async Task<(ResultadoCrearHE Resultado, long? Id)> CrearAsync(long inst, long personaId, long proponentePersonaId,
+        string justificacion, IReadOnlyList<LineaAlta> lineas, long usuarioId, CancellationToken ct = default)
+    {
+        var (res, calc) = await CalcularAsync(inst, personaId, lineas, ct);
+        if (calc is null) return (res, null);
+        var (nom, monto, par, detalles) = calc;
+
+        var solicitud = new SolicitudHoraExtra
+        {
+            InstitucionId = inst, PersonaId = personaId, UnidadId = nom.UnidadId, ProponentePersonaId = proponentePersonaId,
+            Justificacion = justificacion, SalarioBaseSnapshot = monto, DivisorSnapshot = par.DivisorHoras,
+            FechaCreacion = DateTimeOffset.UtcNow,
+        };
         solicitud.TotalHoras = detalles.Sum(x => x.Horas);
         solicitud.CostoEstimadoTotal = detalles.Sum(x => x.CostoEstimado);
 

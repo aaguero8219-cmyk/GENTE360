@@ -13,6 +13,13 @@ public sealed record ResumenPersonaHE(long PersonaId, string PersonaNombre, long
 public sealed record ResumenUnidadHE(long? UnidadId, string? UnidadNombre, decimal Horas, decimal Costo);
 public sealed record ResumenHE(IReadOnlyList<ResumenPersonaHE> PorPersona, IReadOnlyList<ResumenUnidadHE> PorUnidad);
 
+public sealed record LineaEstimadaHE(DateOnly Fecha, decimal Horas, TipoHoraExtra Tipo, decimal FactorAplicado,
+    decimal CostoEstimado, bool ExcedeTope);
+
+/// <summary>Estimacion sin persistir. Resultado distinto de Creada = no se pudo estimar (mismos codigos que crear).</summary>
+public sealed record EstimacionHE(ResultadoCrearHE Resultado, IReadOnlyList<LineaEstimadaHE> Lineas, decimal TotalHoras,
+    decimal CostoEstimadoTotal);
+
 public sealed record SolicitudHoraExtraDetalle(
     SolicitudHoraExtra Cabecera, IReadOnlyList<DetalleHoraExtra> Lineas, IReadOnlyList<AprobacionHoraExtra> Cadena);
 
@@ -25,6 +32,9 @@ public interface ISolicitudHoraExtraRepositorio
     /// </summary>
     Task<(ResultadoCrearHE Resultado, long? Id)> CrearAsync(long inst, long personaId, long proponentePersonaId,
         string justificacion, IReadOnlyList<LineaAlta> lineas, long usuarioId, CancellationToken ct = default);
+
+    /// <summary>Calcula tipo, factor, costo y aviso de tope por linea con la misma logica de crear, SIN persistir nada.</summary>
+    Task<EstimacionHE> EstimarAsync(long inst, long personaId, IReadOnlyList<LineaAlta> lineas, CancellationToken ct = default);
 
     Task<SolicitudHoraExtraDetalle?> ObtenerAsync(long inst, long id, CancellationToken ct = default);
     Task<IReadOnlyList<SolicitudHoraExtra>> ListarPorProponenteAsync(long inst, long proponentePersonaId,

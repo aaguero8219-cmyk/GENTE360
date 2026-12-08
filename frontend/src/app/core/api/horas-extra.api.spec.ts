@@ -26,6 +26,16 @@ describe('HorasExtraApi', () => {
     await p;
   });
 
+  it('Estimar_hace_POST_a_estimar_con_persona_y_lineas', async () => {
+    const lineas = [{ fecha: '2026-12-21', horas: 2 }];
+    const p = svc.estimar(5, lineas);
+    const r = http.expectOne(`${api}/horas-extra/estimar`);
+    expect(r.request.method).toBe('POST');
+    expect(r.request.body).toEqual({ personaId: 5, lineas });
+    r.flush({ sinSalarioBase: false, lineas: [], totalHoras: 2, costoEstimadoTotal: 0 });
+    await p;
+  });
+
   it('Listar_con_y_sin_estado', async () => {
     const a = svc.listar();
     http.expectOne(`${api}/horas-extra`).flush([]);

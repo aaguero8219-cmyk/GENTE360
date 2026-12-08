@@ -16,6 +16,9 @@ export interface SolicitudHE {
 export interface LineaHE { id: number; fecha: string; horas: number; tipo: TipoHoraExtra; factorAplicado: number; costoEstimado: number; excedeTope: boolean }
 export interface PasoHE { id: number; orden: number; aprobadorPersonaId: number; estado: EstadoPasoHE; resueltoPor: number | null; fecha: string | null; motivo: string | null }
 export interface DetalleHE { solicitud: SolicitudHE; lineas: LineaHE[]; cadena: PasoHE[] }
+export interface LineaEstimadaHE { fecha: string; horas: number; tipo: TipoHoraExtra; factorAplicado: number; costoEstimado: number; excedeTope: boolean }
+/** Vista previa sin persistir: sinSalarioBase = true cuando no hay salario base vigente (sin costos). */
+export interface EstimacionHE { sinSalarioBase: boolean; lineas: LineaEstimadaHE[]; totalHoras: number; costoEstimadoTotal: number }
 export interface ItemBandejaHE {
   id: number; personaId: number; personaNombre: string; unidadId: number | null; totalHoras: number;
   costoEstimadoTotal: number; nivelActual: number; fechaCreacion: string;
@@ -43,6 +46,7 @@ export class HorasExtraApi {
 
   // Flujo
   solicitar(a: AltaSolicitudHE): Promise<DetalleHE> { return this.api.post(H, a); }
+  estimar(personaId: number, lineas: LineaAltaHE[]): Promise<EstimacionHE> { return this.api.post(`${H}/estimar`, { personaId, lineas }); }
   listar(estado?: EstadoSolicitudHE): Promise<SolicitudHE[]> { return this.api.get(H + (estado ? `?estado=${estado}` : '')); }
   detalle(id: number): Promise<DetalleHE> { return this.api.get(`${H}/${id}`); }
   bandeja(pagina = 1, tamano = 20): Promise<PaginaBandejaHE> { return this.api.get(`${H}/bandeja?pagina=${pagina}&tamano=${tamano}`); }

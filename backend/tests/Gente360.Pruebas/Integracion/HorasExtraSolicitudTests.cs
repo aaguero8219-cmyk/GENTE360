@@ -329,4 +329,83 @@ public class HorasExtraSolicitudTests(PostgresFixture pg) : IClassFixture<Postgr
         var c = m.D.Cliente(u, m.Inst);
         Assert.Equal(HttpStatusCode.Conflict, (await Crear(c, m.Funcionario, new LineaIn(Lunes(), 1m))).StatusCode);
     }
+
+    // ---- Vista previa (POST /horas-extra/estimar): mismo calculo que crear, sin persistir ----
+
+    private record LineaEstDto(DateOnly Fecha, decimal Horas, string Tipo, decimal FactorAplicado, decimal CostoEstimado, bool ExcedeTope);
+    private record EstDto(bool SinSalarioBase, List<LineaEstDto> Lineas, decimal TotalHoras, decimal CostoEstimadoTotal);
+    private record EstIn(long PersonaId, List<LineaIn> Lineas);
+
+    private static Task<HttpResponseMessage> Estimar(HttpClient c, long persona, params LineaIn[] lineas) =>
+        c.PostAsJsonAsync("/horas-extra/estimar", new EstIn(persona, [.. lineas]));
+
+    private static async Task<int> Filas(Mundo m)
+    {
+        await using var db = m.D.Admin();
+        return await db.SolicitudesHoraExtra.CountAsync(x => x.InstitucionId == m.Inst)
+            + await db.DetallesHoraExtra.CountAsync(x => x.InstitucionId == m.Inst);
+    }
+
+    [Fact]
+    public async Task Estimar_devuelve_tipo_costo_y_tope_por_linea_reflejando_feriado_y_jornada_sin_persistir()
+    {
+        var m = await Preparar("hes-est");
+        var feriado = Lunes().AddDays(1);
+        await Feriado(m.D, m.Inst, feriado);
+        var r = await Estimar(m.ClienteJefe, m.Funcionario,
+            new LineaIn(Lunes(), 6m), new LineaIn(feriado, 1m), new LineaIn(Lunes().AddDays(2), 4m));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var e = (await r.Content.ReadFromJsonAsync<EstDto>())!;
+        Assert.False(e.SinSalarioBase);
+        var lun = e.Lineas.Single(l => l.Fecha == Lunes());
+        Assert.Equal(("Ordinaria", 1.5m, 36000m, true), (lun.Tipo, lun.FactorAplicado, lun.CostoEstimado, lun.ExcedeTope)); // 4000 x 1.5 x 6; 8 + 6 > 12
+        var fer = e.Lineas.Single(l => l.Fecha == feriado);
+        Assert.Equal(("FeriadoDescanso", 2.0m, 8000m), (fer.Tipo, fer.FactorAplicado, fer.CostoEstimado));
+        Assert.False(e.Lineas.Single(l => l.Fecha == Lunes().AddDays(2)).ExcedeTope); // 8 + 4 = 12
+        Assert.Equal(11m, e.TotalHoras);
+        Assert.Equal(e.Lineas.Sum(l => l.CostoEstimado), e.CostoEstimadoTotal);
+        Assert.Equal(0, await Filas(m)); // no persistio nada
+    }
+
+    [Fact]
+    public async Task Estimar_coincide_con_lo_que_crear_persiste()
+    {
+        var m = await Preparar("hes-estigual");
+        var e = (await (await Estimar(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 2m), new LineaIn(Lunes().AddDays(5), 3m)))
+            .Content.ReadFromJsonAsync<EstDto>())!;
+        var det = await Detalle(await Crear(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 2m), new LineaIn(Lunes().AddDays(5), 3m)));
+        Assert.Equal(det.Solicitud.CostoEstimadoTotal, e.CostoEstimadoTotal);
+        foreach (var l in det.Lineas)
+        {
+            var x = e.Lineas.Single(y => y.Fecha == l.Fecha);
+            Assert.Equal((l.Tipo, l.FactorAplicado, l.CostoEstimado, l.ExcedeTope), (x.Tipo, x.FactorAplicado, x.CostoEstimado, x.ExcedeTope));
+        }
+    }
+
+    [Fact]
+    public async Task Estimar_sin_salario_base_marca_SinSalarioBase_sin_costos()
+    {
+        var m = await Preparar("hes-estsin", monto: null);
+        var r = await Estimar(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 2m));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var e = (await r.Content.ReadFromJsonAsync<EstDto>())!;
+        Assert.True(e.SinSalarioBase);
+        Assert.Empty(e.Lineas);
+        Assert.Equal(0m, e.CostoEstimadoTotal);
+        Assert.Equal(0, await Filas(m));
+    }
+
+    [Fact]
+    public async Task Estimar_respeta_poblacion_y_valida_entrada()
+    {
+        var m = await Preparar("hes-estpob");
+        var ajena = await Persona(m.D, m.Inst, "ajena", m.Otra);
+        await Nombrar(m.D, m.Inst, ajena, m.Otra, 960000m);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Estimar(m.ClienteJefe, ajena, new LineaIn(Lunes(), 1m))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Estimar(m.ClienteAdmin, ajena, new LineaIn(Lunes(), 1m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Estimar(m.ClienteJefe, m.Funcionario)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Estimar(m.ClienteJefe, m.Funcionario, new LineaIn(Hoy().AddDays(-1), 1m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Estimar(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 1m), new LineaIn(Lunes(), 2m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Estimar(m.ClienteJefe, m.Funcionario, new LineaIn(Lunes(), 25m))).StatusCode);
+    }
 }

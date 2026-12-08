@@ -1,11 +1,14 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { mensajeAccion } from '@core/api/errores-api';
-import { DetalleHE, HorasExtraApi } from '@core/api/horas-extra.api';
+import { DetalleHE, EstimacionHE, HorasExtraApi } from '@core/api/horas-extra.api';
 import { Persona, PersonasApi } from '@core/api/personas.api';
 import { ShellService } from '@shared/layout/shell.service';
 import { LineaForm, estimar, etiquetaTipo, horasValidas, totalHoras } from './estimacion';
+
+/** Espera (ms) tras el último cambio antes de pedir la vista previa al backend. */
+export const DEBOUNCE_PREVIEW_MS = 350;
 
 /** Solicitar horas extra para un funcionario de su población. La API valida población, calcula tipo, costo y tope. */
 @Component({
@@ -18,6 +21,8 @@ export class SolicitarHorasExtraComponent implements OnInit {
   private readonly api = inject(HorasExtraApi);
   private readonly personasApi = inject(PersonasApi);
   private readonly shell = inject(ShellService);
+  private temporizador: ReturnType<typeof setTimeout> | undefined;
+  private peticion = 0;
 
   protected readonly busqueda = signal('');
   protected readonly resultados = signal<Persona[]>([]);
@@ -34,6 +39,54 @@ export class SolicitarHorasExtraComponent implements OnInit {
   protected readonly estimadas = computed(() => estimar(this.lineas()));
   protected readonly total = computed(() => totalHoras(this.lineas()));
   protected readonly etiqueta = etiquetaTipo;
+
+  /** Vista previa REAL del backend (tipo, costo y tope por línea); null mientras no haya datos suficientes. */
+  protected readonly preview = signal<EstimacionHE | null>(null);
+  protected readonly previewError = signal('');
+  protected readonly previewCargando = signal(false);
+  protected readonly previewPorFecha = computed(() => new Map((this.preview()?.lineas ?? []).map(l => [l.fecha, l])));
+  protected readonly hayTope = computed(() => (this.preview()?.lineas ?? []).some(l => l.excedeTope));
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.temporizador));
+    // Con cada cambio de persona o líneas se pide la vista previa con debounce (el costo/tope los calcula el backend).
+    effect(() => {
+      const p = this.persona();
+      const ls = this.lineas();
+      untracked(() => this.programarPreview(p, ls));
+    });
+  }
+
+  private programarPreview(p: Persona | null, ls: LineaForm[]): void {
+    clearTimeout(this.temporizador);
+    this.peticion++;
+    const fechas = ls.map(l => l.fecha);
+    const completo = ls.every(l => l.fecha && horasValidas(l.horas) !== null) && new Set(fechas).size === fechas.length;
+    if (!p || !completo) {
+      this.preview.set(null);
+      this.previewError.set('');
+      this.previewCargando.set(false);
+      return;
+    }
+    this.previewCargando.set(true);
+    this.temporizador = setTimeout(() => void this.pedirPreview(p.id, ls), DEBOUNCE_PREVIEW_MS);
+  }
+
+  private async pedirPreview(personaId: number, ls: LineaForm[]): Promise<void> {
+    const id = this.peticion;
+    try {
+      const r = await this.api.estimar(personaId, ls.map(l => ({ fecha: l.fecha, horas: horasValidas(l.horas)! })));
+      if (id !== this.peticion) return;
+      this.preview.set(r);
+      this.previewError.set('');
+    } catch (e) {
+      if (id !== this.peticion) return;
+      this.preview.set(null);
+      this.previewError.set(mensajeAccion(e, 'estimar las horas extra'));
+    } finally {
+      if (id === this.peticion) this.previewCargando.set(false);
+    }
+  }
 
   ngOnInit(): void {
     this.shell.migas.set(['Gesti\u00f3n Humana', 'Horas extra', 'Solicitar']);
