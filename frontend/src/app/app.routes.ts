@@ -33,6 +33,11 @@ import { ConfiguracionTiposAccionComponent } from '@features/acciones-personal/c
 import { ProponerAccionComponent } from '@features/acciones-personal/proponer';
 import { BandejaAccionesComponent } from '@features/acciones-personal/bandeja';
 import { SeguimientoAccionesComponent } from '@features/acciones-personal/seguimiento';
+import { SolicitarHorasExtraComponent } from '@features/horas-extra/solicitar';
+import { BandejaHorasExtraComponent } from '@features/horas-extra/bandeja';
+import { MisSolicitudesHorasExtraComponent } from '@features/horas-extra/mis-solicitudes';
+import { ReporteHorasExtraComponent } from '@features/horas-extra/reporte';
+import { ConfigHorasExtraComponent } from '@features/horas-extra/config';
 import { InstitucionesComponent } from '@features/parametrizacion/instituciones';
 import { DashboardComponent } from '@features/dashboard/dashboard';
 import { SeguridadComponent } from '@features/seguridad/seguridad';
@@ -109,6 +114,12 @@ export const rutas: Routes = [
       { path: 'acciones-personal/seguimiento', component: SeguimientoAccionesComponent },
       { path: 'acciones-personal/configuracion/aprobacion', component: ConfiguracionTiposAprobacionComponent, canActivate: [permisoGuard('acciones-personal.configurar')] },
       { path: 'acciones-personal/configuracion/tipos', component: ConfiguracionTiposAccionComponent, canActivate: [permisoGuard('acciones-personal.configurar')] },
+      // Horas extra: solicitar/bandeja/seguimiento sin guard (la API filtra por poblacion/aprobador); reporte y config por permiso.
+      { path: 'horas-extra/solicitar', component: SolicitarHorasExtraComponent },
+      { path: 'horas-extra/bandeja', component: BandejaHorasExtraComponent },
+      { path: 'horas-extra/mis-solicitudes', component: MisSolicitudesHorasExtraComponent },
+      { path: 'horas-extra/reporte', component: ReporteHorasExtraComponent, canActivate: [permisoGuard('horas-extra.ver')] },
+      { path: 'horas-extra/configuracion', component: ConfigHorasExtraComponent, canActivate: [permisoGuard('horas-extra.configurar')] },
       { path: 'mi-equipo', component: MiEquipoComponent, canActivate: [permisoGuard('personas.ver')] },
       { path: 'mi-equipo/pendientes', component: PendientesEquipoComponent, canActivate: [permisoGuard('personas.ver')] },
       { path: 'plazas', component: PlazasTableroComponent, canActivate: [permisoGuard('plazas.ver')] },

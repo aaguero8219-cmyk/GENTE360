@@ -1,0 +1,69 @@
+<div class="ph">
+  <div>
+    <h1>Mis solicitudes de horas extra</h1>
+    <div class="sub">Estado y avance de la cadena de aprobación de las solicitudes que usted presentó</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (detalle(); as d) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad">
+      <div class="form-sec" style="margin-top:0">Solicitud {{ d.solicitud.id }} ({{ d.solicitud.estado }}) · {{ d.solicitud.justificacion }}</div>
+      <table class="tbl">
+        <thead><tr><th>Fecha</th><th>Horas</th><th>Tipo</th><th>Costo</th><th>Tope</th></tr></thead>
+        <tbody>
+          @for (l of d.lineas; track l.id) {
+            <tr>
+              <td class="mono">{{ l.fecha }}</td><td>{{ l.horas | number:'1.0-2' }}</td>
+              <td>{{ l.tipo === 'FeriadoDescanso' ? 'Feriado/Descanso' : 'Ordinaria' }}</td>
+              <td>{{ l.costoEstimado | number:'1.2-2' }}</td>
+              <td>{{ l.excedeTope ? 'Excede el tope diario' : 'OK' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <div class="form-sec">Cadena de aprobación</div>
+      <table class="tbl">
+        <thead><tr><th>Nivel</th><th>Aprobador (persona)</th><th>Estado</th><th>Fecha</th><th>Motivo</th></tr></thead>
+        <tbody>
+          @for (p of d.cadena; track p.id) {
+            <tr>
+              <td>{{ p.orden }}{{ p.orden === d.solicitud.nivelActual && d.solicitud.estado === 'EnAprobacion' ? ' (nivel actual)' : '' }}</td>
+              <td>{{ p.aprobadorPersonaId }}</td><td>{{ p.estado }}</td>
+              <td class="mono">{{ p.fecha ? p.fecha.slice(0, 10) : '' }}</td><td>{{ p.motivo ?? '' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <div class="row" style="gap:10px;margin-top:12px">
+        @if (d.solicitud.estado === 'EnAprobacion') {
+          <button type="button" class="btn btn-sec" name="cancelar" [disabled]="enviando()" (click)="cancelar(d.solicitud.id)"><span>Cancelar solicitud</span></button>
+        }
+        <button type="button" class="btn btn-sec" name="cerrar" (click)="cerrarDetalle()"><span>Cerrar</span></button>
+      </div>
+    </div>
+  </div>
+}
+
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th>N.º</th><th>Funcionario (persona)</th><th>Horas</th><th>Costo estimado</th><th>Estado</th><th>Nivel</th><th>Creada</th><th></th></tr></thead>
+    <tbody>
+      @for (s of items(); track s.id) {
+        <tr>
+          <td>{{ s.id }}</td><td>{{ s.personaId }}</td>
+          <td>{{ s.totalHoras | number:'1.0-2' }}</td><td>{{ s.costoEstimadoTotal | number:'1.2-2' }}</td>
+          <td>{{ s.estado }}</td><td>{{ s.nivelActual }}</td>
+          <td class="mono">{{ s.fechaCreacion.slice(0, 10) }}</td>
+          <td><button type="button" class="btn btn-sec" name="ver" (click)="ver(s)"><span>Ver</span></button></td>
+        </tr>
+      } @empty {
+        <tr><td colspan="8" class="muted">{{ cargando() ? 'Cargando…' : 'No ha presentado solicitudes de horas extra.' }}</td></tr>
+      }
+    </tbody>
+  </table>
+</div>

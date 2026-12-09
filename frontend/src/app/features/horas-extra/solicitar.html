@@ -1,0 +1,111 @@
+<div class="ph">
+  <div>
+    <h1>Solicitar horas extra</h1>
+    <div class="sub">Indique el funcionario, la justificación y las fechas con sus horas; la solicitud entra a la cadena de aprobación</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (creada(); as c) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">Solicitud {{ c.solicitud.id }} creada. Quedó en aprobación; puede darle seguimiento en «Mis solicitudes de horas extra».</div>
+  <div class="card">
+    <div class="card-pad">
+      <div class="form-sec" style="margin-top:0">Resultado calculado por el sistema</div>
+      <table class="tbl">
+        <thead><tr><th>Fecha</th><th>Horas</th><th>Tipo</th><th>Factor</th><th>Costo</th><th>Tope</th></tr></thead>
+        <tbody>
+          @for (l of c.lineas; track l.id) {
+            <tr>
+              <td class="mono">{{ l.fecha }}</td>
+              <td>{{ l.horas | number:'1.0-2' }}</td>
+              <td>{{ l.tipo === 'FeriadoDescanso' ? 'Feriado/Descanso' : 'Ordinaria' }}</td>
+              <td>{{ l.factorAplicado | number:'1.0-2' }}</td>
+              <td>{{ l.costoEstimado | number:'1.2-2' }}</td>
+              <td>@if (l.excedeTope) { <span class="aviso-tope">Excede el tope diario</span> } @else { OK }</td>
+            </tr>
+          }
+        </tbody>
+        <tfoot><tr><th>Total</th><th>{{ c.solicitud.totalHoras | number:'1.0-2' }}</th><th></th><th></th><th>{{ c.solicitud.costoEstimadoTotal | number:'1.2-2' }}</th><th></th></tr></tfoot>
+      </table>
+      <div class="row" style="gap:10px;margin-top:12px">
+        <button type="button" class="btn" name="nueva" (click)="nueva()"><span>Nueva solicitud</span></button>
+      </div>
+    </div>
+  </div>
+} @else {
+  <div class="card">
+    <form class="card-pad" (submit)="$event.preventDefault(); solicitar()" novalidate>
+      <div class="form-sec" style="margin-top:0">Funcionario</div>
+      @if (persona(); as p) {
+        <div class="campo">
+          <strong>{{ p.nombre }} {{ p.primerApellido }}</strong> <span class="muted">{{ p.numeroIdentificacion }}</span>
+          <button type="button" class="btn btn-sec" name="cambiar-persona" (click)="persona.set(null)"><span>Cambiar</span></button>
+        </div>
+      } @else {
+        <div class="campo">
+          <label for="he-buscar">Buscar funcionario (nombre o identificación)</label>
+          <span class="row" style="gap:8px">
+            <input id="he-buscar" class="inp" type="text" name="he-buscar" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)">
+            <button type="button" class="btn btn-sec" name="buscar" (click)="buscar()"><span>Buscar</span></button>
+          </span>
+        </div>
+        @for (r of resultados(); track r.id) {
+          <div class="campo">
+            <button type="button" class="btn btn-sec" name="elegir" (click)="elegir(r)"><span>{{ r.nombre }} {{ r.primerApellido }} · {{ r.numeroIdentificacion }}</span></button>
+          </div>
+        }
+      }
+
+      <div class="form-sec">Justificación</div>
+      <div class="campo">
+        <label for="he-just">Justificación</label>
+        <textarea id="he-just" class="inp" rows="3" maxlength="1000" name="he-just" [ngModel]="justificacion()" (ngModelChange)="justificacion.set($event)"></textarea>
+      </div>
+
+      <div class="form-sec">Fechas y horas</div>
+      <table class="tbl">
+        <thead><tr><th>Fecha</th><th>Horas</th><th>Tipo</th><th>Costo estimado</th><th>Tope</th><th></th></tr></thead>
+        <tbody>
+          @for (l of lineas(); track $index; let i = $index) {
+            <tr>
+              <td><input class="inp" type="date" [attr.aria-label]="'Fecha de la línea ' + (i + 1)" [id]="'he-fecha-' + i" [name]="'he-fecha-' + i" [ngModel]="l.fecha" (ngModelChange)="cambiarLinea(i, 'fecha', $event)"></td>
+              <td><input class="inp" type="number" min="0.25" max="24" step="0.25" [attr.aria-label]="'Horas de la línea ' + (i + 1)" [id]="'he-horas-' + i" [name]="'he-horas-' + i" [ngModel]="l.horas" (ngModelChange)="cambiarLinea(i, 'horas', $event == null ? '' : '' + $event)"></td>
+              @let pv = previewPorFecha().get(l.fecha);
+              <td class="tipo-estimado">
+                @if (pv) { {{ pv.tipo === 'FeriadoDescanso' ? 'Feriado/Descanso' : 'Ordinaria' }} }
+                @else { {{ etiqueta(estimadas()[i].tipo) }} <span class="muted">(estimado)</span> }
+              </td>
+              <td class="costo-estimado">@if (pv) { {{ pv.costoEstimado | number:'1.2-2' }} } @else { <span class="muted">&mdash;</span> }</td>
+              <td class="tope-estimado">@if (pv?.excedeTope) { <span class="aviso-tope">Excede el tope diario</span> } @else if (pv) { OK }</td>
+              <td><button type="button" class="btn btn-sec" name="quitar-linea" [disabled]="lineas().length === 1" (click)="quitarLinea(i)"><span>Quitar</span></button></td>
+            </tr>
+          }
+        </tbody>
+        <tfoot><tr><th>Total</th><th class="total-horas">{{ (preview()?.totalHoras ?? total()) | number:'1.0-2' }}</th><th></th><th class="total-costo">@if (preview(); as pr) { {{ pr.costoEstimadoTotal | number:'1.2-2' }} }</th><th colspan="2"></th></tr></tfoot>
+      </table>
+      @if (preview()?.sinSalarioBase) {
+        <div class="nota n-wa sin-salario" style="margin:8px 0">El funcionario no tiene un nombramiento vigente con plaza y salario base definido: no se puede estimar el costo ni crear la solicitud.</div>
+      }
+      @if (hayTope()) {
+        <div class="nota n-wa aviso-tope-global" style="margin:8px 0">Alguna línea excede el tope diario de horas (jornada + extra). Es solo un aviso: puede enviar la solicitud.</div>
+      }
+      @if (previewError()) {
+        <div class="nota n-er" role="alert" style="margin:8px 0">{{ previewError() }}</div>
+      }
+      <div class="muted" style="margin:8px 0 10px">{{ previewCargando() ? 'Calculando…' : 'El tipo, el costo y el aviso de tope los calcula el sistema (feriados, jornada y salario) mientras usted completa las líneas; si a&uacute;n no hay cálculo, el tipo mostrado es un estimado por día de la semana.' }}</div>
+      <button type="button" class="btn btn-sec" name="agregar-linea" (click)="agregarLinea()"><span>Agregar línea</span></button>
+
+      @if (faltantes().length) {
+        <div class="nota n-er" role="alert" style="margin:14px 0">
+          @for (f of faltantes(); track f) { <div>{{ f }}</div> }
+        </div>
+      }
+      <div class="row" style="gap:10px;margin-top:14px">
+        <button type="submit" class="btn" name="solicitar" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando…' : 'Solicitar horas extra' }}</span></button>
+      </div>
+    </form>
+  </div>
+}

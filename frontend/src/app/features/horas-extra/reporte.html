@@ -1,0 +1,59 @@
+<div class="ph">
+  <div>
+    <h1>Reporte de horas extra</h1>
+    <div class="sub">Horas y costo de las solicitudes aprobadas, por funcionario y por unidad</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+<div class="card" style="margin-bottom:16px">
+  <form class="card-pad" (submit)="$event.preventDefault(); consultar()" novalidate>
+    <div class="row" style="gap:12px;align-items:flex-end;flex-wrap:wrap">
+      <div class="campo">
+        <label for="rhe-desde">Desde</label>
+        <input id="rhe-desde" class="inp" type="date" name="rhe-desde" [ngModel]="desde()" (ngModelChange)="desde.set($event)">
+      </div>
+      <div class="campo">
+        <label for="rhe-hasta">Hasta</label>
+        <input id="rhe-hasta" class="inp" type="date" name="rhe-hasta" [ngModel]="hasta()" (ngModelChange)="hasta.set($event)">
+      </div>
+      <button type="submit" class="btn" name="consultar" [disabled]="cargando()"><span>{{ cargando() ? 'Consultando…' : 'Consultar' }}</span></button>
+    </div>
+  </form>
+</div>
+
+@if (resumen(); as r) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad">
+      <div class="form-sec" style="margin-top:0">Por unidad</div>
+      <table class="tbl">
+        <thead><tr><th>Unidad</th><th>Horas</th><th>Costo</th></tr></thead>
+        <tbody>
+          @for (u of r.porUnidad; track $index) {
+            <tr><td>{{ u.unidadNombre ?? (u.unidadId ? 'Unidad ' + u.unidadId : 'Sin unidad') }}</td><td>{{ u.horas | number:'1.0-2' }}</td><td>{{ u.costo | number:'1.2-2' }}</td></tr>
+          } @empty {
+            <tr><td colspan="3" class="muted">Sin horas extra aprobadas en el rango.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-pad">
+      <div class="form-sec" style="margin-top:0">Por funcionario</div>
+      <table class="tbl">
+        <thead><tr><th>Funcionario</th><th>Unidad</th><th>Horas</th><th>Costo</th></tr></thead>
+        <tbody>
+          @for (p of r.porPersona; track p.personaId) {
+            <tr><td>{{ p.personaNombre }}</td><td>{{ p.unidadId ?? '' }}</td><td>{{ p.horas | number:'1.0-2' }}</td><td>{{ p.costo | number:'1.2-2' }}</td></tr>
+          } @empty {
+            <tr><td colspan="4" class="muted">Sin horas extra aprobadas en el rango.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+}

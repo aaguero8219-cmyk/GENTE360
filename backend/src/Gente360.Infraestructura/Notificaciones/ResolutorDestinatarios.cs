@@ -95,6 +95,14 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db)
             case "incapacidad":
                 return (await db.Incapacidades.Where(x => x.Id == id && x.InstitucionId == inst)
                     .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            // Horas extra (Inc 16): el "solicitante" a notificar es el PROPONENTE (la jefatura que pidio la extra), no el
+            // funcionario que la trabaja; la unidad es el snapshot de la solicitud.
+            case "solicitudhoraextra":
+            {
+                var row = await db.SolicitudesHoraExtra.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => new { x.ProponentePersonaId, x.UnidadId }).FirstOrDefaultAsync(ct);
+                return row is null ? (null, null) : (row.ProponentePersonaId, row.UnidadId);
+            }
             // Constancia oficial (Inc 14): el sujeto/solicitante es el FUNCIONARIO dueno de la constancia.
             case "solicitudconstanciaoficial":
                 return (await db.SolicitudesConstanciaOficial.Where(x => x.Id == id && x.InstitucionId == inst)

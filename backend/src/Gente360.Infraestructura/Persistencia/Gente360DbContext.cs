@@ -9,6 +9,7 @@ using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Dominio.Expediente.Incapacidades;
 using Gente360.Dominio.Firma;
+using Gente360.Dominio.HorasExtra;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Notificaciones;
 using Gente360.Dominio.Permisos;
@@ -75,6 +76,12 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<AsignacionJornada> AsignacionesJornada => Set<AsignacionJornada>();
     public DbSet<Marca> Marcas => Set<Marca>();
     public DbSet<SolicitudAsistencia> SolicitudesAsistencia => Set<SolicitudAsistencia>();
+    public DbSet<ParametrosHoraExtra> ParametrosHoraExtra => Set<ParametrosHoraExtra>();
+    public DbSet<TipoAprobacionHorasExtra> TiposAprobacionHorasExtra => Set<TipoAprobacionHorasExtra>();
+    public DbSet<PasoAprobacionHorasExtra> PasosAprobacionHorasExtra => Set<PasoAprobacionHorasExtra>();
+    public DbSet<SolicitudHoraExtra> SolicitudesHoraExtra => Set<SolicitudHoraExtra>();
+    public DbSet<DetalleHoraExtra> DetallesHoraExtra => Set<DetalleHoraExtra>();
+    public DbSet<AprobacionHoraExtra> AprobacionesHoraExtra => Set<AprobacionHoraExtra>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -118,6 +125,153 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarFirma(modelBuilder);
         ConfigurarConstanciaOficial(modelBuilder);
         ConfigurarAsistencia(modelBuilder);
+        ConfigurarHorasExtra(modelBuilder);
+    }
+
+    private static void ConfigurarHorasExtra(ModelBuilder mb)
+    {
+        mb.Entity<TipoAprobacionHorasExtra>(e =>
+        {
+            e.ToTable("tipo_aprobacion_horas_extra");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique();
+        });
+
+        mb.Entity<PasoAprobacionHorasExtra>(e =>
+        {
+            e.ToTable("paso_aprobacion_horas_extra");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.TipoAprobacionId).HasColumnName("tipo_aprobacion_id");
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.Property(x => x.AprobadorPersonaId).HasColumnName("aprobador_persona_id");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<TipoAprobacionHorasExtra>().WithMany()
+                .HasForeignKey(x => new { x.TipoAprobacionId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.AprobadorPersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.TipoAprobacionId, x.InstitucionId, x.Orden, x.AprobadorPersonaId }).IsUnique().HasDatabaseName("IX_paso_aprob_he_inst_orden_aprobador");
+            e.HasIndex(x => new { x.AprobadorPersonaId, x.InstitucionId });
+        });
+
+        mb.Entity<ParametrosHoraExtra>(e =>
+        {
+            e.ToTable("parametros_hora_extra");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.DivisorHoras).HasColumnName("divisor_horas");
+            e.Property(x => x.FactorOrdinaria).HasColumnName("factor_ordinaria").HasColumnType("numeric(6,3)");
+            e.Property(x => x.FactorFeriadoDescanso).HasColumnName("factor_feriado_descanso").HasColumnType("numeric(6,3)");
+            e.Property(x => x.TopeHorasDia).HasColumnName("tope_horas_dia");
+            e.Property(x => x.TipoAprobacionId).HasColumnName("tipo_aprobacion_id");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<TipoAprobacionHorasExtra>().WithMany()
+                .HasForeignKey(x => new { x.TipoAprobacionId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.InstitucionId).IsUnique();
+            e.HasIndex(x => new { x.TipoAprobacionId, x.InstitucionId });
+        });
+
+        mb.Entity<SolicitudHoraExtra>(e =>
+        {
+            e.ToTable("solicitud_hora_extra");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.UnidadId).HasColumnName("unidad_id");
+            e.Property(x => x.ProponentePersonaId).HasColumnName("proponente_persona_id");
+            e.Property(x => x.Justificacion).HasColumnName("justificacion").HasMaxLength(1000);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.NivelActual).HasColumnName("nivel_actual");
+            e.Property(x => x.TotalHoras).HasColumnName("total_horas").HasColumnType("numeric(8,2)");
+            e.Property(x => x.CostoEstimadoTotal).HasColumnName("costo_estimado_total").HasColumnType("numeric(14,2)");
+            e.Property(x => x.SalarioBaseSnapshot).HasColumnName("salario_base_snapshot").HasColumnType("numeric(14,2)");
+            e.Property(x => x.DivisorSnapshot).HasColumnName("divisor_snapshot");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.MotivoRechazo).HasColumnName("motivo_rechazo").HasMaxLength(1000);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.ProponentePersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Unidad>().WithMany()
+                .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.PersonaId, x.InstitucionId });
+            e.HasIndex(x => new { x.ProponentePersonaId, x.InstitucionId });
+            e.HasIndex(x => new { x.UnidadId, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
+
+        mb.Entity<DetalleHoraExtra>(e =>
+        {
+            e.ToTable("detalle_hora_extra");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Horas).HasColumnName("horas").HasColumnType("numeric(6,2)");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FactorAplicado).HasColumnName("factor_aplicado").HasColumnType("numeric(6,3)");
+            e.Property(x => x.CostoEstimado).HasColumnName("costo_estimado").HasColumnType("numeric(14,2)");
+            e.Property(x => x.ExcedeTope).HasColumnName("excede_tope");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudHoraExtra>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SolicitudId, x.InstitucionId, x.Fecha }).IsUnique().HasDatabaseName("IX_detalle_he_sol_inst_fecha");
+        });
+
+        mb.Entity<AprobacionHoraExtra>(e =>
+        {
+            e.ToTable("aprobacion_hora_extra");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.Property(x => x.AprobadorPersonaId).HasColumnName("aprobador_persona_id");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(1000);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudHoraExtra>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.AprobadorPersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SolicitudId, x.InstitucionId, x.Orden, x.AprobadorPersonaId }).IsUnique().HasDatabaseName("IX_aprob_he_sol_inst_orden_aprobador");
+            e.HasIndex(x => new { x.AprobadorPersonaId, x.InstitucionId });
+        });
     }
 
     private static void ConfigurarAsistencia(ModelBuilder mb)
