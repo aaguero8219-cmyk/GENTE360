@@ -33,6 +33,28 @@
         </button>
       </form>
 
+      @if (perfilesDemo.length) {
+        <div class="demo-acceso mt24">
+          <div class="row" style="align-items:center;gap:8px;margin-bottom:10px">
+            <span style="flex:1;height:1px;background:#e5e7eb"></span>
+            <span class="muted" style="font-size:11px;letter-spacing:.06em;text-transform:uppercase">Demo · entrar con un clic</span>
+            <span style="flex:1;height:1px;background:#e5e7eb"></span>
+          </div>
+          <div style="display:grid;gap:8px">
+            @for (p of perfilesDemo; track p.correo) {
+              <button type="button" class="demo-btn" [disabled]="enviando()"
+                      (click)="entrarComo(p.correo, p.contrasena, p.institucion)">
+                <span class="demo-btn-txt">
+                  <b>{{ p.etiqueta }}</b>
+                  <small class="muted">{{ p.detalle }}</small>
+                </span>
+                <span class="demo-btn-go" aria-hidden="true">→</span>
+              </button>
+            }
+          </div>
+        </div>
+      }
+
       <div class="nota n-in mt24" style="font-size:12px">
         Acceso con doble factor (MFA). Su sesión queda registrada en la bitácora institucional.
       </div>

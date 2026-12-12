@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { SesionStore } from '@core/auth/sesion.store';
 import { AuthService } from '@core/auth/auth.service';
+import { environment } from '@env/environment';
 import { mensajeError } from './mensaje-error';
 
 /** Ingreso con correo y contrasena (codigo de institucion opcional). Sin cascaron. */
@@ -22,6 +23,17 @@ export class LoginComponent {
   protected readonly institucion = signal('');
   protected readonly error = signal('');
   protected readonly enviando = signal(false);
+
+  /** Accesos de un clic por perfil (solo build de demo/dev; vacio en produccion). */
+  protected readonly perfilesDemo = environment.demo ?? [];
+
+  /** Entra directo con las credenciales de un perfil demo. */
+  protected entrarComo(correo: string, contrasena: string, institucion: string): void {
+    this.correo.set(correo);
+    this.contrasena.set(contrasena);
+    this.institucion.set(institucion);
+    void this.ingresar();
+  }
 
   protected async ingresar(): Promise<void> {
     if (this.enviando()) return;
