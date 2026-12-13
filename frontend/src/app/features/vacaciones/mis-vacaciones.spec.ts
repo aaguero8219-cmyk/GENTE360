@@ -48,7 +48,7 @@ describe('MisVacaciones', () => {
     el(f).querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
     const post = http.expectOne(`${api}/me/vacaciones`);
     expect(post.request.method).toBe('POST');
-    expect(post.request.body).toEqual({ fechaDesde: '2026-12-07', fechaHasta: '2026-12-11' });
+    expect(post.request.body).toEqual({ dias: ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'].map(fecha => ({ fecha, fraccion: 1 })) });
     post.flush(sol(2));
     await tick(f);
     http.expectOne(`${api}/me/vacaciones/saldo`).flush(saldo);

@@ -16,14 +16,21 @@ public static class VacacionesEndpoints
 {
     public const int MaxDiasPeriodo = 366;
 
-    public sealed record SolicitudAlta(DateOnly? FechaDesde, DateOnly? FechaHasta);
+    /// <summary>Un dia de la boleta: Fraccion 1.0 (completo) o 0.5 (medio dia).</summary>
+    public sealed record DiaAlta(DateOnly Fecha, decimal Fraccion);
+    /// <summary>Boleta de uno o varios tramos: la lista de dias marcados (solo habiles).</summary>
+    public sealed record SolicitudAlta(IReadOnlyList<DiaAlta>? Dias);
     public sealed record MotivoRechazo(string? Motivo);
 
     public sealed record SolicitudDto(
         long Id, long PersonaId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, string Estado, string? Observacion,
-        long SolicitadoPor, long? AprobadoPor, DateTimeOffset? FechaResolucion, DateTimeOffset FechaCreacion);
+        long SolicitadoPor, long? AprobadoPor, DateTimeOffset? FechaResolucion, DateTimeOffset FechaCreacion,
+        IReadOnlyList<DiaAlta> Dias);
 
-    /// <summary>Saldo por periodos; Reservado = dias en solicitudes Solicitada/Aprobada (aun sin movimiento), no descontado de TotalDisponible.</summary>
+    /// <summary>
+    /// Saldo por periodos. TotalDisponible YA descuenta las boletas pendientes y aprobadas (su consumo se registra al crearlas).
+    /// Reservado = solo dias de solicitudes anteriores al libro de periodos (sin movimientos), que aun no estan descontadas.
+    /// </summary>
     public sealed record SaldoDto(IReadOnlyList<SaldoPeriodo> Periodos, decimal TotalDisponible, decimal Reservado, bool TienePrograma, IReadOnlyList<SolicitudDto> Solicitudes);
 
     public static void MapVacaciones(this IEndpointRouteBuilder app)
@@ -37,22 +44,22 @@ public static class VacacionesEndpoints
             if (await personas.ObtenerAsync(inst, id, ct) is null
                 || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
             var s = await saldos.CalcularAsync(inst, id, fecha ?? reloj.HoyCR(), ct);
-            var lista = (await solicitudes.ListarPorPersonaAsync(inst, id, ct)).Select(Dto).ToList();
+            var lista = await ListaDtoAsync(solicitudes, inst, id, ct);
             return Results.Ok(new SaldoDto(s.Periodos, s.TotalDisponible, await solicitudes.ReservadoAsync(inst, id, ct), s.TienePrograma, lista));
         }).RequireAuthorization();
 
         app.MapPost("/personas/{id:long}/vacaciones", async (long id, SolicitudAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
             IPersonaRepositorio personas, IAlcancePoblacion alcance, ISaldoVacacionesServicio saldos,
-            ISolicitudVacacionesRepositorio solicitudes, IFeriadoRepositorio feriados, IReloj reloj, CancellationToken ct) =>
+            ISolicitudVacacionesRepositorio solicitudes, IFeriadoRepositorio feriados, CancellationToken ct) =>
         {
             if (await ActorConPermiso(http, ctx, "expediente", "editar", ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
             if (await personas.ObtenerAsync(inst, id, ct) is null
                 || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
 
-            var (s, error) = await CrearSolicitudAsync(inst, id, a, actor.Id, saldos, solicitudes, feriados, reloj, ct);
+            var (s, error) = await CrearSolicitudAsync(inst, id, a, actor.Id, saldos, solicitudes, feriados, ct);
             if (error is not null) return error;
-            return Results.Created($"/personas/{id}/vacaciones/saldo", Dto(s!));
+            return Results.Created($"/personas/{id}/vacaciones/saldo", await DtoConDiasAsync(solicitudes, inst, s!, ct));
         }).RequireAuthorization();
 
         app.MapGet("/vacaciones/bandeja", async (int? pagina, int? tamano, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -72,13 +79,13 @@ public static class VacacionesEndpoints
         app.MapPost("/vacaciones/{id:long}/aprobar", (long id, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas, IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
             Resolver(id, "vacaciones_solicitud_aprobada", conSeparacion: true, null, http, ctx, solicitudes, personas, aprobacion, ct,
-                (s, actor, _) => { s.Estado = EstadoSolicitud.Aprobada; s.AprobadoPor = actor.Id; }))
+                (s, actor, _) => { s.Estado = EstadoSolicitud.Aprobada; s.AprobadoPor = actor.Id; }, revertir: false))
             .RequireAuthorization();
 
         app.MapPost("/vacaciones/{id:long}/rechazar", (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas, IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
             Resolver(id, "vacaciones_solicitud_rechazada", conSeparacion: false, cuerpo?.Motivo, http, ctx, solicitudes, personas, aprobacion, ct,
-                (s, _, motivo) => { s.Estado = EstadoSolicitud.Rechazada; s.Observacion = motivo; }, motivoObligatorio: true))
+                (s, _, motivo) => { s.Estado = EstadoSolicitud.Rechazada; s.Observacion = motivo; }, revertir: true, motivoObligatorio: true))
             .RequireAuthorization();
 
         app.MapPost("/vacaciones/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -99,8 +106,8 @@ public static class VacacionesEndpoints
                 return Results.Conflict(new { error = $"Solo se puede cancelar una solicitud en estado Solicitada (estado actual: {s.Estado})." });
             s.Estado = EstadoSolicitud.Cancelada;
             s.FechaResolucion = DateTimeOffset.UtcNow;
-            await solicitudes.ActualizarEstadoAsync(s, "vacaciones_solicitud_cancelada", actor.Id, ct);
-            return Results.Ok(Dto(s));
+            await solicitudes.AnularMovimientosAsync(inst, s.Id, "vacaciones_solicitud_cancelada", actor.Id, ct);
+            return Results.Ok(await DtoConDiasAsync(solicitudes, inst, s, ct));
         }).RequireAuthorization();
     }
 
@@ -108,7 +115,7 @@ public static class VacacionesEndpoints
     // podrian pasar ambas la verificacion y gana la ultima escritura (misma brecha aceptada que en la verificacion de atestados).
     private static async Task<IResult> Resolver(long id, string accion, bool conSeparacion, string? motivo, HttpContext http,
         ContextoInstitucionPeticion ctx, ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas,
-        IServicioAprobacionJerarquica aprobacion, CancellationToken ct, Action<SolicitudVacaciones, Usuario, string?> mutar, bool motivoObligatorio = false)
+        IServicioAprobacionJerarquica aprobacion, CancellationToken ct, Action<SolicitudVacaciones, Usuario, string?> mutar, bool revertir, bool motivoObligatorio = false)
     {
         if (await ActorVacaciones(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -127,8 +134,11 @@ public static class VacacionesEndpoints
         }
         mutar(s, actor, m);
         s.FechaResolucion = DateTimeOffset.UtcNow;
-        await solicitudes.ActualizarEstadoAsync(s, accion, actor.Id, ct);
-        return Results.Ok(Dto(s));
+        // Rechazar revierte el consumo (anula los movimientos) y persiste el estado en la misma transaccion.
+        // La solicitud viene del repo en este mismo scope (tracked), requisito de AnularMovimientosAsync.
+        if (revertir) await solicitudes.AnularMovimientosAsync(inst, s.Id, accion, actor.Id, ct);
+        else await solicitudes.ActualizarEstadoAsync(s, accion, actor.Id, ct);
+        return Results.Ok(await DtoConDiasAsync(solicitudes, inst, s, ct));
     }
 
     /// <summary>Actor autenticado de una institucion (null = 403). La elegibilidad concreta se evalua despues, por solicitud.</summary>
@@ -146,38 +156,75 @@ public static class VacacionesEndpoints
     }
 
     /// <summary>
-    /// Reglas de creacion de una solicitud, compartidas por la alta de RH/jefatura y el autoservicio /me/vacaciones:
-    /// fechas obligatorias, rango valido (&lt; 366 dias), dias habiles &gt; 0, sin solape, con programa y dentro del saldo.
-    /// Devuelve la solicitud ya persistida, o el resultado HTTP de error (400/409).
+    /// Reglas de creacion de una boleta, compartidas por la alta de RH/jefatura y el autoservicio /me/vacaciones:
+    /// dias no vacios, unicos, habiles (sin fin de semana ni feriado), fraccion 0.5 o 1.0; sin solape a nivel de dia;
+    /// con programa; y dentro del saldo PROYECTADO a la fecha del primer dia (FIFO sin negativo).
+    /// Persiste, en una transaccion, la boleta + sus dias + los movimientos de consumo (se descuentan al CREAR, no al aprobar;
+    /// rechazar/cancelar los anula). Devuelve la solicitud persistida o el resultado HTTP de error (400/409).
     /// </summary>
     internal static async Task<(SolicitudVacaciones? Solicitud, IResult? Error)> CrearSolicitudAsync(long inst, long personaId,
         SolicitudAlta a, long solicitadoPor, ISaldoVacacionesServicio saldos, ISolicitudVacacionesRepositorio solicitudes,
-        IFeriadoRepositorio feriados, IReloj reloj, CancellationToken ct)
+        IFeriadoRepositorio feriados, CancellationToken ct)
     {
-        if (a.FechaDesde is not { } desde) return (null, Invalido("fechaDesde", "La fecha de inicio es obligatoria."));
-        if (a.FechaHasta is not { } hasta) return (null, Invalido("fechaHasta", "La fecha de fin es obligatoria."));
-        if (hasta < desde) return (null, Invalido("fechaHasta", "La fecha de fin no puede ser anterior a la de inicio."));
-        if (hasta.DayNumber - desde.DayNumber >= MaxDiasPeriodo) return (null, Invalido("fechaHasta", "El per\u00edodo no puede exceder un a\u00f1o."));
+        if (a.Dias is not { Count: > 0 } marcados) return (null, Invalido("dias", "Marque al menos un d\u00eda."));
+        if (marcados.Count > MaxDiasPeriodo) return (null, Invalido("dias", "La boleta no puede exceder un a\u00f1o."));
+        if (marcados.Any(d => d.Fraccion != 1m && d.Fraccion != 0.5m)) return (null, Invalido("dias", "Cada d\u00eda debe ser completo (1) o medio d\u00eda (0.5)."));
+        if (marcados.Select(d => d.Fecha).Distinct().Count() != marcados.Count) return (null, Invalido("dias", "Hay fechas repetidas."));
 
-        var dias = CalendarioHabil.DiasHabiles(desde, hasta, await feriados.FechasActivasAsync(inst, desde.Year, hasta.Year, ct));
-        if (dias == 0) return (null, Invalido("fechaDesde", "El per\u00edodo no tiene d\u00edas h\u00e1biles."));
-        if (await solicitudes.SolapaAsync(inst, personaId, desde, hasta, null, ct))
-            return (null, Results.Conflict(new { error = "Ya existe una solicitud de vacaciones que se traslapa con ese per\u00edodo." }));
-        var saldo = await saldos.CalcularAsync(inst, personaId, reloj.HoyCR(), ct);
+        var ordenados = marcados.OrderBy(d => d.Fecha).ToList();
+        var desde = ordenados[0].Fecha;
+        var hasta = ordenados[^1].Fecha;
+        var festivos = await feriados.FechasActivasAsync(inst, desde.Year, hasta.Year, ct);
+        if (ordenados.Any(d => CalendarioHabil.DiasHabiles(d.Fecha, d.Fecha, festivos) == 0))
+            return (null, Invalido("dias", "Solo se pueden marcar d\u00edas h\u00e1biles (sin fines de semana ni feriados)."));
+
+        if (await solicitudes.SolapaDiasAsync(inst, personaId, ordenados.Select(d => d.Fecha).ToList(), ct))
+            return (null, Results.Conflict(new { error = "Ya existe una solicitud de vacaciones que se traslapa con esos d\u00edas." }));
+
+        var total = ordenados.Sum(d => d.Fraccion);
+        var saldo = await saldos.CalcularAsync(inst, personaId, desde, ct); // saldo proyectado a la fecha de inicio
         if (!saldo.TienePrograma) return (null, Results.Conflict(new { error = "La persona no tiene programa de vacaciones asignado." }));
-        if (dias > saldo.TotalDisponible - await solicitudes.ReservadoAsync(inst, personaId, ct)) return (null, Results.Conflict(new { error = "La solicitud excede el saldo disponible." }));
+        var pendientesAntiguos = await solicitudes.ReservadoAsync(inst, personaId, ct); // solo solicitudes sin movimientos
+        var fifo = AsignadorFifo.Asignar(
+            saldo.Periodos.Select(p => new SaldoPeriodoFifo(p.PeriodoId, p.Disponible, !p.Cerrado)).ToList(),
+            ordenados.Select(d => (d.Fecha, d.Fraccion)).ToList(), permitirNegativo: false);
+        if (fifo.Faltante > 0m || total > saldo.TotalDisponible - pendientesAntiguos)
+            return (null, Results.Conflict(new { error = "La solicitud excede el saldo disponible." }));
 
+        var ahora = DateTimeOffset.UtcNow;
         var s = new SolicitudVacaciones
         {
-            InstitucionId = inst, PersonaId = personaId, FechaDesde = desde, FechaHasta = hasta, DiasHabiles = dias,
-            Estado = EstadoSolicitud.Solicitada, SolicitadoPor = solicitadoPor, FechaCreacion = DateTimeOffset.UtcNow,
+            InstitucionId = inst, PersonaId = personaId, FechaDesde = desde, FechaHasta = hasta, DiasHabiles = total,
+            Tipo = TipoBoleta.Madre, Estado = EstadoSolicitud.Solicitada, SolicitadoPor = solicitadoPor, FechaCreacion = ahora,
         };
-        await solicitudes.CrearAsync(s, solicitadoPor, ct);
+        var filas = fifo.Asignaciones
+            .Select(x => new DiaVacaciones { InstitucionId = inst, Fecha = x.Fecha, Fraccion = x.Fraccion, PeriodoId = x.PeriodoId }).ToList();
+        var movimientos = fifo.Asignaciones.GroupBy(x => x.PeriodoId)
+            .Select(g => new MovimientoVacaciones
+            {
+                InstitucionId = inst, PeriodoId = g.Key, Tipo = TipoMovimiento.Consumo, Dias = g.Sum(x => x.Fraccion),
+                Fecha = ahora, CreadoPor = solicitadoPor,
+            }).ToList();
+        await solicitudes.CrearConDiasAsync(s, filas, movimientos, solicitadoPor, ct);
         return (s, null);
     }
 
-    internal static SolicitudDto Dto(SolicitudVacaciones s) => new(s.Id, s.PersonaId, s.FechaDesde, s.FechaHasta, s.DiasHabiles,
-        s.Estado.ToString(), s.Observacion, s.SolicitadoPor, s.AprobadoPor, s.FechaResolucion, s.FechaCreacion);
+    internal static SolicitudDto Dto(SolicitudVacaciones s, IReadOnlyList<DiaVacaciones>? dias = null) => new(s.Id, s.PersonaId, s.FechaDesde, s.FechaHasta, s.DiasHabiles,
+        s.Estado.ToString(), s.Observacion, s.SolicitadoPor, s.AprobadoPor, s.FechaResolucion, s.FechaCreacion, DiasDto(dias));
+
+    /// <summary>Un dia partido entre dos periodos (dos filas) se muestra como un solo dia con la fraccion total.</summary>
+    private static IReadOnlyList<DiaAlta> DiasDto(IReadOnlyList<DiaVacaciones>? dias) =>
+        dias is null ? [] : dias.GroupBy(d => d.Fecha).OrderBy(g => g.Key).Select(g => new DiaAlta(g.Key, g.Sum(x => x.Fraccion))).ToList();
+
+    internal static async Task<SolicitudDto> DtoConDiasAsync(ISolicitudVacacionesRepositorio solicitudes, long inst, SolicitudVacaciones s, CancellationToken ct) =>
+        Dto(s, await solicitudes.DiasDeAsync(inst, s.Id, ct));
+
+    internal static async Task<List<SolicitudDto>> ListaDtoAsync(ISolicitudVacacionesRepositorio solicitudes, long inst, long personaId, CancellationToken ct)
+    {
+        var lista = await solicitudes.ListarPorPersonaAsync(inst, personaId, ct);
+        var dias = await solicitudes.DiasDeVariasAsync(inst, lista.Select(x => x.Id).ToList(), ct);
+        return lista.Select(x => Dto(x, dias.GetValueOrDefault(x.Id))).ToList();
+    }
 
     internal static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });

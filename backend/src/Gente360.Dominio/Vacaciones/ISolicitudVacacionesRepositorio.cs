@@ -16,7 +16,18 @@ public interface ISolicitudVacacionesRepositorio
     Task ActualizarEstadoAsync(SolicitudVacaciones s, string accion, long usuarioId, CancellationToken ct = default);
     /// <summary>Hay solicitud Solicitada/Aprobada de la persona que traslape el rango (excluyendo opcionalmente una)?</summary>
     Task<bool> SolapaAsync(long inst, long personaId, DateOnly desde, DateOnly hasta, long? excluyendoId, CancellationToken ct = default);
-    /// <summary>Suma de dias habiles de las solicitudes Solicitada + Aprobada.</summary>
+    /// <summary>
+    /// Alguna de las fechas coincide con un dia de otra boleta vigente (Solicitada/Aprobada) de la persona? Compara a nivel de dia
+    /// (los huecos entre tramos no cuentan); una solicitud antigua sin dias se compara por su rango.
+    /// </summary>
+    Task<bool> SolapaDiasAsync(long inst, long personaId, IReadOnlyCollection<DateOnly> fechas, CancellationToken ct = default);
+    /// <summary>Dias de varias solicitudes, por solicitud (un dia partido entre periodos aparece como varias filas).</summary>
+    Task<IReadOnlyDictionary<long, IReadOnlyList<DiaVacaciones>>> DiasDeVariasAsync(long inst, IReadOnlyCollection<long> solicitudIds, CancellationToken ct = default);
+    /// <summary>
+    /// Dias habiles de solicitudes madre vigentes (Solicitada/Aprobada) que TODAVIA NO tienen movimiento de consumo vigente
+    /// (solicitudes anteriores al libro de periodos). Las boletas con movimientos ya estan descontadas en el saldo por periodos
+    /// y NO se cuentan aqui, para no contar dos veces.
+    /// </summary>
     Task<decimal> ReservadoAsync(long inst, long personaId, CancellationToken ct = default);
     /// <summary>Solicitudes Solicitada por resolver, mas antiguas primero, de personas en unidades designadas o dentro del alcance central.</summary>
     Task<(IReadOnlyList<ItemBandejaVac> Items, int Total)> BandejaAsync(

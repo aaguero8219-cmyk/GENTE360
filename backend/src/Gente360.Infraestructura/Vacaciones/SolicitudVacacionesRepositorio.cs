@@ -76,10 +76,40 @@ public sealed class SolicitudVacacionesRepositorio(Gente360DbContext db) : ISoli
             && x.FechaDesde <= hasta && x.FechaHasta >= desde
             && (excluyendoId == null || x.Id != excluyendoId), ct);
 
+    public async Task<bool> SolapaDiasAsync(long inst, long personaId, IReadOnlyCollection<DateOnly> fechas, CancellationToken ct = default)
+    {
+        if (fechas.Count == 0) return false;
+        var lista = fechas.ToList();
+        var desde = lista.Min();
+        var hasta = lista.Max();
+        var vigentes = db.SolicitudesVacaciones.AsNoTracking().Where(x => x.InstitucionId == inst && x.PersonaId == personaId && x.Tipo == TipoBoleta.Madre
+            && (x.Estado == EstadoSolicitud.Solicitada || x.Estado == EstadoSolicitud.Aprobada));
+        var conDias = await (from d in db.DiasVacaciones.AsNoTracking()
+                             join s in vigentes on d.SolicitudId equals s.Id
+                             where d.InstitucionId == inst && lista.Contains(d.Fecha)
+                             select d.Id).AnyAsync(ct);
+        if (conDias) return true;
+        // Solicitudes antiguas (sin filas de dias): se comparan por rango.
+        return await vigentes.AnyAsync(s => s.FechaDesde <= hasta && s.FechaHasta >= desde
+            && !db.DiasVacaciones.Any(d => d.InstitucionId == inst && d.SolicitudId == s.Id), ct);
+    }
+
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<DiaVacaciones>>> DiasDeVariasAsync(long inst, IReadOnlyCollection<long> solicitudIds, CancellationToken ct = default)
+    {
+        if (solicitudIds.Count == 0) return new Dictionary<long, IReadOnlyList<DiaVacaciones>>();
+        var ids = solicitudIds.ToList();
+        var filas = await db.DiasVacaciones.AsNoTracking()
+            .Where(x => x.InstitucionId == inst && ids.Contains(x.SolicitudId))
+            .OrderBy(x => x.Fecha).ThenBy(x => x.Id).ToListAsync(ct);
+        return filas.GroupBy(x => x.SolicitudId).ToDictionary(g => g.Key, g => (IReadOnlyList<DiaVacaciones>)g.ToList());
+    }
+
     public async Task<decimal> ReservadoAsync(long inst, long personaId, CancellationToken ct = default) =>
         await db.SolicitudesVacaciones.AsNoTracking()
-            .Where(x => x.InstitucionId == inst && x.PersonaId == personaId
-                && (x.Estado == EstadoSolicitud.Solicitada || x.Estado == EstadoSolicitud.Aprobada))
+            .Where(x => x.InstitucionId == inst && x.PersonaId == personaId && x.Tipo == TipoBoleta.Madre
+                && (x.Estado == EstadoSolicitud.Solicitada || x.Estado == EstadoSolicitud.Aprobada)
+                && !db.MovimientosVacaciones.Any(m => m.InstitucionId == inst && m.SolicitudId == x.Id
+                    && m.Tipo == TipoMovimiento.Consumo && !m.Anulado))
             .SumAsync(x => (decimal?)x.DiasHabiles, ct) ?? 0m;
 
     public async Task<(IReadOnlyList<ItemBandejaVac> Items, int Total)> BandejaAsync(

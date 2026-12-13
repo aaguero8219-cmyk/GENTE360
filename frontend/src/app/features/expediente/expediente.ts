@@ -9,7 +9,7 @@ import { AltaIncapacidad, Incapacidad, IncapacidadesRegistroApi, TipoIncapacidad
 import { construirAlta, puedeCancelarPermiso, textoCantidad, textoPeriodo } from '@features/permisos/alta-permiso';
 import { AtestadosApi } from '@core/api/atestados.api';
 import { mensajeAccion } from '@core/api/errores-api';
-import { Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi } from '@core/api/vacaciones.api';
+import { Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi, diasDeRango } from '@core/api/vacaciones.api';
 import {
   AtestadoBase, Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
 } from '@core/api/expediente.api';
@@ -511,7 +511,7 @@ export class ExpedienteComponent implements OnInit {
   protected async solicitarVacaciones(): Promise<void> {
     if (!this.vDesde() || !this.vHasta()) { this.vError.set('Indique la fecha de inicio y la fecha de fin.'); return; }
     await this.correrVac(async () => {
-      await this.vacApi.crearSolicitudPersona(this.personaId, { fechaDesde: this.vDesde(), fechaHasta: this.vHasta() });
+      await this.vacApi.crearSolicitudPersona(this.personaId, { dias: diasDeRango(this.vDesde(), this.vHasta()) });
       this.vDesde.set('');
       this.vHasta.set('');
     }, 'Solicitud de vacaciones registrada.', 'solicitar vacaciones');

@@ -24,7 +24,7 @@ public static class MisVacacionesEndpoints
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
             var s = await saldos.CalcularAsync(p.Inst, p.PersonaId, reloj.HoyCR(), ct);
-            var lista = (await solicitudes.ListarPorPersonaAsync(p.Inst, p.PersonaId, ct)).Select(VacacionesEndpoints.Dto).ToList();
+            var lista = await VacacionesEndpoints.ListaDtoAsync(solicitudes, p.Inst, p.PersonaId, ct);
             return Results.Ok(new VacacionesEndpoints.SaldoDto(s.Periodos, s.TotalDisponible, await solicitudes.ReservadoAsync(p.Inst, p.PersonaId, ct), s.TienePrograma, lista));
         });
 
@@ -32,17 +32,17 @@ public static class MisVacacionesEndpoints
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
-            return Results.Ok((await solicitudes.ListarPorPersonaAsync(p.Inst, p.PersonaId, ct)).Select(VacacionesEndpoints.Dto).ToList());
+            return Results.Ok(await VacacionesEndpoints.ListaDtoAsync(solicitudes, p.Inst, p.PersonaId, ct));
         });
 
         g.MapPost("/", async (VacacionesEndpoints.SolicitudAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
             ISaldoVacacionesServicio saldos, ISolicitudVacacionesRepositorio solicitudes, IFeriadoRepositorio feriados,
-            IReloj reloj, CancellationToken ct) =>
+            CancellationToken ct) =>
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
-            var (s, error) = await VacacionesEndpoints.CrearSolicitudAsync(p.Inst, p.PersonaId, a, p.ActorId, saldos, solicitudes, feriados, reloj, ct);
-            return error ?? Results.Created("/me/vacaciones/saldo", VacacionesEndpoints.Dto(s!));
+            var (s, error) = await VacacionesEndpoints.CrearSolicitudAsync(p.Inst, p.PersonaId, a, p.ActorId, saldos, solicitudes, feriados, ct);
+            return error ?? Results.Created("/me/vacaciones/saldo", await VacacionesEndpoints.DtoConDiasAsync(solicitudes, p.Inst, s!, ct));
         });
 
         g.MapPost("/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -56,8 +56,8 @@ public static class MisVacacionesEndpoints
                 return Results.Conflict(new { error = $"Solo se puede cancelar una solicitud en estado Solicitada (estado actual: {s.Estado})." });
             s.Estado = EstadoSolicitud.Cancelada;
             s.FechaResolucion = DateTimeOffset.UtcNow;
-            await solicitudes.ActualizarEstadoAsync(s, "vacaciones_solicitud_cancelada", p.ActorId, ct);
-            return Results.Ok(VacacionesEndpoints.Dto(s));
+            await solicitudes.AnularMovimientosAsync(p.Inst, s.Id, "vacaciones_solicitud_cancelada", p.ActorId, ct);
+            return Results.Ok(await VacacionesEndpoints.DtoConDiasAsync(solicitudes, p.Inst, s, ct));
         });
     }
 

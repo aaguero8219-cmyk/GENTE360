@@ -81,7 +81,7 @@ describe('Expediente: pestana Vacaciones', () => {
     el.querySelector<HTMLFormElement>('#form-vacaciones')!.dispatchEvent(new Event('submit'));
     const r = http.expectOne(`${base}/vacaciones`);
     expect(r.request.method).toBe('POST');
-    expect(r.request.body).toEqual({ fechaDesde: '2026-12-10', fechaHasta: '2026-12-12' });
+    expect(r.request.body).toEqual({ dias: [{ fecha: '2026-12-10', fraccion: 1 }, { fecha: '2026-12-11', fraccion: 1 }] });
     r.flush(sol(6, 'Solicitada'), { status: 201, statusText: 'Created' });
     await tick(f);
     pedidoSaldo().flush(saldo());

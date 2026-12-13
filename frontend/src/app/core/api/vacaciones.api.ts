@@ -52,7 +52,22 @@ export interface SaldoPeriodo {
 export interface SaldoVacaciones {
   periodos: SaldoPeriodo[]; totalDisponible: number; reservado: number; tienePrograma: boolean; solicitudes: SolicitudVacaciones[];
 }
-export interface AltaSolicitud { fechaDesde: string; fechaHasta: string }
+/** Un dia de la boleta: fraccion 1 (completo) o 0.5 (medio dia). */
+export interface DiaAlta { fecha: string; fraccion: number }
+/** Boleta de uno o varios tramos: dias habiles marcados. */
+export interface AltaSolicitud { dias: DiaAlta[] }
+
+/** Dias lun-vie (completos) de un rango [desde, hasta] (yyyy-MM-dd). Transitorio hasta el selector de calendario; no conoce feriados (la API los rechaza). */
+export function diasDeRango(desde: string, hasta: string): DiaAlta[] {
+  const dias: DiaAlta[] = [];
+  const f = new Date(desde + 'T00:00:00Z');
+  const fin = new Date(hasta + 'T00:00:00Z');
+  for (; f <= fin; f.setUTCDate(f.getUTCDate() + 1)) {
+    const d = f.getUTCDay();
+    if (d !== 0 && d !== 6) dias.push({ fecha: f.toISOString().slice(0, 10), fraccion: 1 });
+  }
+  return dias;
+}
 export interface ItemBandejaVacaciones {
   id: number; personaNombre: string; unidadId?: number | null; fechaDesde: string; fechaHasta: string;
   diasHabiles: number; fechaCreacion: string;
