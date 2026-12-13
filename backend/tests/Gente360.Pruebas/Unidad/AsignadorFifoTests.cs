@@ -49,6 +49,12 @@ public class AsignadorFifoTests
     {
         var r = AsignadorFifo.Asignar([new(1, 1m, false), new(2, 0m, true)], [(D1, 1.0m), (D2, 1.0m)], true);
         Assert.Equal(0m, r.Faltante);
-        Assert.Contains(new AsignacionDia(D2, 2, 1.0m), r.Asignaciones);
+        Assert.Equal([new AsignacionDia(D1, 1, 1.0m), new AsignacionDia(D2, 2, 1.0m)], r.Asignaciones);
+    }
+
+    [Fact]
+    public void Con_negativo_sin_periodo_en_curso_lanza()
+    {
+        Assert.Throws<ArgumentException>(() => AsignadorFifo.Asignar([new(1, 0m, false)], [(D1, 1.0m)], true));
     }
 }

@@ -6,12 +6,13 @@ public sealed record SaldoPeriodoFifo(long PeriodoId, decimal Disponible, bool E
 /// <summary>Trozo de un dia (o dia completo) cargado a un periodo.</summary>
 public sealed record AsignacionDia(DateOnly Fecha, long PeriodoId, decimal Fraccion);
 
-/// <summary>Faltante &gt; 0 solo si no se permitio negativo y el saldo no alcanzo.</summary>
+/// <summary>Faltante &gt; 0 solo si permitirNegativo=false y el saldo positivo no alcanzo.</summary>
 public sealed record ResultadoFifo(IReadOnlyList<AsignacionDia> Asignaciones, decimal Faltante);
 
 /// <summary>
 /// Asigna dias de vacaciones a periodos en orden FIFO (viejo a nuevo, el en curso al final).
-/// Funcion pura.
+/// Funcion pura. Contrato del caller: cada Fraccion debe ser &gt; 0 y los dias venir en orden de fecha;
+/// con permitirNegativo=true debe existir al menos un periodo con EsEnCurso (si no, ArgumentException).
 /// </summary>
 public static class AsignadorFifo
 {
@@ -20,6 +21,9 @@ public static class AsignadorFifo
         IReadOnlyList<(DateOnly Fecha, decimal Fraccion)> dias,
         bool permitirNegativo)
     {
+        if (permitirNegativo && !periodos.Any(p => p.EsEnCurso))
+            throw new ArgumentException("permitirNegativo exige un periodo en curso (EsEnCurso = true).", nameof(periodos));
+
         var restantes = periodos.Select(p => p.Disponible).ToArray();
         var enCurso = -1;
         for (var i = periodos.Count - 1; i >= 0; i--)
