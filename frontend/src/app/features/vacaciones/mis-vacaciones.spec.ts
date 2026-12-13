@@ -6,7 +6,9 @@ import { environment } from '@env/environment';
 
 const api = environment.apiBase;
 const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promise(r => setTimeout(r)); await f.whenStable(); };
-const saldo = { periodos: [{ anioOrdinal: 1, fechaInicio: '2026-01-01', fechaFin: null, cerrado: false, devengado: 15, consumido: 5, reintegrado: 0, disponible: 10 }], totalDisponible: 10, reservado: 5, tienePrograma: true, solicitudes: [] };
+const saldo = { periodos: [
+  { anioOrdinal: 1, fechaInicio: '2025-01-01', fechaFin: '2025-12-31', cerrado: true, devengado: 12, consumido: 12, reintegrado: 0, disponible: 0 },
+  { anioOrdinal: 2, fechaInicio: '2026-01-01', fechaFin: null, cerrado: false, devengado: 15, consumido: 5, reintegrado: 0, disponible: 10 }], totalDisponible: 10, reservado: 5, tienePrograma: true, solicitudes: [] };
 const sol = (id: number, estado = 'Solicitada') => ({
   id, personaId: 7, fechaDesde: '2026-12-07', fechaHasta: '2026-12-11', diasHabiles: 5, estado, observacion: null,
 });
@@ -28,6 +30,9 @@ describe('MisVacaciones', () => {
     http.expectOne(`${api}/me/vacaciones`).flush(solicitudes);
     await tick(f);
     f.detectChanges();
+    http.expectOne(r => r.url.startsWith(`${api}/vacaciones/config/feriados`)).flush([]);
+    await tick(f);
+    f.detectChanges();
     return f;
   }
 
@@ -38,17 +43,33 @@ describe('MisVacaciones', () => {
     expect(el(f).querySelectorAll('table:not(#periodos) tbody tr').length).toBe(1);
   });
 
+  it('Muestra_el_desglose_por_periodos_con_el_en_curso_proporcional', async () => {
+    const f = await abrir();
+    const filas = [...el(f).querySelectorAll('#periodos tbody tr')];
+    expect(filas.length).toBe(2);
+    expect(filas[0].textContent).not.toContain('proporcional');
+    expect(filas[1].textContent).toContain('proporcional');
+  });
+
+  it('Sin_dias_marcados_no_envia', async () => {
+    const f = await abrir([]);
+    el(f).querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).textContent).toContain('al menos un d\u00eda');
+  });
+
   it('Crea_solicitud_propia_y_recarga', async () => {
     const f = await abrir([]);
-    const desde = el(f).querySelector<HTMLInputElement>('#desde')!;
-    const hasta = el(f).querySelector<HTMLInputElement>('#hasta')!;
-    desde.value = '2026-12-07'; desde.dispatchEvent(new Event('input'));
-    hasta.value = '2026-12-11'; hasta.dispatchEvent(new Event('input'));
-    await f.whenStable();
+    const libres = [...el(f).querySelectorAll<HTMLButtonElement>('.cal-d:not(:disabled)')];
+    const [a, b] = [libres[0], libres[2]];
+    a.click(); b.click(); b.click(); // a completo; b medio dia
+    await tick(f);
+    f.detectChanges();
     el(f).querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
     const post = http.expectOne(`${api}/me/vacaciones`);
     expect(post.request.method).toBe('POST');
-    expect(post.request.body).toEqual({ dias: ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'].map(fecha => ({ fecha, fraccion: 1 })) });
+    expect(post.request.body).toEqual({ dias: [{ fecha: a.dataset['fecha'], fraccion: 1 }, { fecha: b.dataset['fecha'], fraccion: 0.5 }] });
     post.flush(sol(2));
     await tick(f);
     http.expectOne(`${api}/me/vacaciones/saldo`).flush(saldo);

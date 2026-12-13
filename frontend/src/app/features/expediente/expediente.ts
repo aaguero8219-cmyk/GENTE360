@@ -9,7 +9,7 @@ import { AltaIncapacidad, Incapacidad, IncapacidadesRegistroApi, TipoIncapacidad
 import { construirAlta, puedeCancelarPermiso, textoCantidad, textoPeriodo } from '@features/permisos/alta-permiso';
 import { AtestadosApi } from '@core/api/atestados.api';
 import { mensajeAccion } from '@core/api/errores-api';
-import { Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi, diasDeRango } from '@core/api/vacaciones.api';
+import { DiaAlta, Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi } from '@core/api/vacaciones.api';
 import {
   AtestadoBase, Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
 } from '@core/api/expediente.api';
@@ -17,6 +17,8 @@ import { ShellService } from '@shared/layout/shell.service';
 import { AtestadoFormComponent, EdicionAtestado } from '@features/atestados/atestado-form';
 import { MotivoFormComponent } from '@features/atestados/motivo-form';
 import { ConstanciasPersonaComponent } from '@features/constancias/constancias-persona';
+import { CalendarioDiasComponent } from '@shared/vacaciones/calendario-dias';
+import { SaldoPeriodosComponent } from '@shared/vacaciones/saldo-periodos';
 import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { NombramientoFormComponent } from './nombramiento-form';
@@ -82,7 +84,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent, ConstanciasPersonaComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
@@ -127,8 +129,7 @@ export class ExpedienteComponent implements OnInit {
   protected readonly vacaciones = signal<Carga<SaldoVacaciones>>(vacio());
   protected readonly programas = signal<Programa[]>([]);
   protected readonly programaSel = signal('');
-  protected readonly vDesde = signal('');
-  protected readonly vHasta = signal('');
+  protected readonly vDias = signal<DiaAlta[]>([]);
   protected readonly vEnviando = signal(false);
   protected readonly vError = signal('');
   protected readonly vAviso = signal('');
@@ -218,8 +219,7 @@ export class ExpedienteComponent implements OnInit {
     this.vacaciones.set(vacio());
     this.programas.set([]);
     this.programaSel.set('');
-    this.vDesde.set('');
-    this.vHasta.set('');
+    this.vDias.set([]);
     this.vError.set('');
     this.vAviso.set('');
     this.vRechazo.set(null);
@@ -509,11 +509,10 @@ export class ExpedienteComponent implements OnInit {
   }
 
   protected async solicitarVacaciones(): Promise<void> {
-    if (!this.vDesde() || !this.vHasta()) { this.vError.set('Indique la fecha de inicio y la fecha de fin.'); return; }
+    if (!this.vDias().length) { this.vError.set('Marque en el calendario al menos un d\u00eda de vacaciones.'); return; }
     await this.correrVac(async () => {
-      await this.vacApi.crearSolicitudPersona(this.personaId, { dias: diasDeRango(this.vDesde(), this.vHasta()) });
-      this.vDesde.set('');
-      this.vHasta.set('');
+      await this.vacApi.crearSolicitudPersona(this.personaId, { dias: this.vDias() });
+      this.vDias.set([]);
     }, 'Solicitud de vacaciones registrada.', 'solicitar vacaciones');
   }
 

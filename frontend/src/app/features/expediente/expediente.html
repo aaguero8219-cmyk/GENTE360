@@ -226,11 +226,7 @@
         <div class="card" style="margin-bottom:16px">
           <div class="card-h"><h3>Saldo de vacaciones</h3></div>
           @if (v.tienePrograma) {
-            <div class="card-pad row" style="gap:32px">
-              <div><div class="muted">Per&iacute;odos</div><b data-saldo="periodos">{{ v.periodos.length }}</b></div>
-              <div><div class="muted">Reservado</div><b data-saldo="reservado">{{ v.reservado }}</b> días</div>
-              <div><div class="muted">Disponible</div><b data-saldo="disponible">{{ v.totalDisponible }}</b> días</div>
-            </div>
+            <g360-saldo-periodos [saldo]="v" />
           } @else {
             <div class="card-pad muted">La persona está sin programa de vacaciones asignado.</div>
           }
@@ -251,14 +247,7 @@
 
         @if (auth.tienePermiso('expediente.editar')) {
           <form id="form-vacaciones" class="card card-pad" style="margin-bottom:16px" (submit)="$event.preventDefault(); solicitarVacaciones()" novalidate>
-            <div class="campo">
-              <label for="vac-desde">Desde</label>
-              <input id="vac-desde" class="inp" type="date" name="vacDesde" [ngModel]="vDesde()" (ngModelChange)="vDesde.set($event)">
-            </div>
-            <div class="campo">
-              <label for="vac-hasta">Hasta</label>
-              <input id="vac-hasta" class="inp" type="date" name="vacHasta" [ngModel]="vHasta()" (ngModelChange)="vHasta.set($event)">
-            </div>
+            <g360-calendario-dias [dias]="vDias()" (diasChange)="vDias.set($event)" />
             <button type="submit" class="btn btn-mini" [disabled]="vEnviando()">Solicitar vacaciones</button>
           </form>
         }
