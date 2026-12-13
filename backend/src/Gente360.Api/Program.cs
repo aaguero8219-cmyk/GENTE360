@@ -131,6 +131,7 @@ builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IAprobadorVacacionesRepos
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.ISolicitudVacacionesRepositorio, Gente360.Infraestructura.Vacaciones.SolicitudVacacionesRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IPeriodoVacacionesRepositorio, Gente360.Infraestructura.Vacaciones.PeriodoVacacionesRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.ISaldoVacacionesServicio, Gente360.Infraestructura.Vacaciones.SaldoVacacionesServicio>();
+builder.Services.AddScoped<Gente360.Infraestructura.Vacaciones.BackfillVacacionesPeriodos>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IProcesoColectivoRepositorio, Gente360.Infraestructura.Vacaciones.ProcesoColectivoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Permisos.ITipoPermisoRepositorio, Gente360.Infraestructura.Permisos.TipoPermisoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Permisos.ISolicitudPermisoRepositorio, Gente360.Infraestructura.Permisos.SolicitudPermisoRepositorio>();
@@ -323,6 +324,7 @@ app.MapAccionesPersonal();
 app.MapPermisos();
 app.MapVacaciones();
 app.MapVacacionesColectivas();
+app.MapVacacionesBackfill();
 app.MapMiExpediente();
 app.MapMisVacaciones();
 app.MapNotificaciones();
