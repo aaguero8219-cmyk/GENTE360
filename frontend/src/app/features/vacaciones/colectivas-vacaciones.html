@@ -1,0 +1,164 @@
+<div class="ph">
+  <div>
+    <h1>{{ modoAprobar ? 'Aprobación de vacaciones colectivas' : 'Vacaciones colectivas' }}</h1>
+    <div class="sub">
+      @if (modoAprobar) { Procesos de la UTH pendientes de su resolución; se aprueban o rechazan en bloque }
+      @else { Genere un proceso con las mismas fechas para varios funcionarios activos; el faltante de saldo se carga al periodo en curso }
+    </div>
+  </div>
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (errorAccion() && !rechazando()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div> }
+@if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+
+@if (detalle(); as d) {
+  <div class="card" id="detalle-colectiva" style="margin-bottom:16px">
+    <div class="card-h">
+      <h3>{{ d.nombre }} <span class="badge" [class]="claseEstado(d.estado)" id="estado-colectiva">{{ d.estado }}</span></h3>
+    </div>
+    <div class="card-pad" style="padding:20px">
+      <div class="muted" style="margin-bottom:10px">
+        Tramos:
+        @for (t of d.tramos; track t.fechaDesde) { <span class="mono" style="margin-right:10px">{{ t.fechaDesde }} a {{ t.fechaHasta }}</span> }
+        &middot; {{ d.personaIds.length }} funcionario(s)
+        @if (d.observacion) { &middot; Motivo: {{ d.observacion }} }
+      </div>
+
+      @if (excluidosSolicitud().length) {
+        <div class="nota n-in" role="status" id="aviso-excluidos" style="margin-bottom:12px">
+          <strong>Funcionarios excluidos (sin boleta):</strong>
+          @for (x of excluidosSolicitud(); track x.personaId) { <div>#{{ x.personaId }}: {{ x.motivo }}</div> }
+        </div>
+      }
+
+      <table class="tbl">
+        <thead><tr><th>Funcionario</th><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Estado</th></tr></thead>
+        <tbody>
+          @for (b of d.boletas; track b.id) {
+            <tr>
+              <td>{{ b.personaNombre }}</td><td class="mono">{{ b.fechaDesde }}</td><td class="mono">{{ b.fechaHasta }}</td>
+              <td>{{ b.diasHabiles }}</td><td>{{ b.estado }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="muted">Aún no hay boletas: se generan al solicitar el proceso.</td></tr>
+          }
+        </tbody>
+      </table>
+
+      @if (d.excluidos.length) {
+        <p class="muted" style="margin:12px 0 4px">Excluidos del proceso:</p>
+        <ul id="lista-excluidos">
+          @for (x of d.excluidos; track x.personaId) { <li>Persona #{{ x.personaId }}: {{ x.motivo }}</li> }
+        </ul>
+      }
+
+      @if (rechazando()) {
+        @for (k of clavesRechazo(); track k) {
+          <g360-motivo-form titulo="Rechazar proceso colectivo" etiquetaAccion="Rechazar" [enviando]="enviando()" [error]="errorAccion()"
+            (confirmado)="confirmarRechazo($event)" (cancelado)="cerrarRechazo()" />
+        }
+      }
+
+      <div class="row" style="gap:10px;margin-top:14px">
+        @if (!modoAprobar && d.estado === 'Borrador') {
+          <button type="button" class="btn" name="solicitar" [disabled]="enviando()" (click)="solicitar()"><span>Solicitar</span></button>
+        }
+        @if (modoAprobar && d.estado === 'Solicitado') {
+          <button type="button" class="btn" name="aprobar" [disabled]="enviando()" (click)="aprobar()"><span>Aprobar en bloque</span></button>
+          <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirRechazo()"><span>Rechazar</span></button>
+        }
+        <button type="button" class="btn btn-sec" name="cerrar" (click)="cerrarDetalle()"><span>Cerrar</span></button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (!modoAprobar) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Nuevo proceso</h3></div>
+    <form class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); generar()" novalidate>
+      <div class="campo">
+        <label for="col-nombre">Nombre del proceso</label>
+        <input id="col-nombre" class="inp" name="nombre" maxlength="200" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)">
+      </div>
+
+      <div class="campo">
+        <label>Fechas comunes (uno o varios tramos)</label>
+        @for (t of tramos(); track $index; let i = $index) {
+          <div class="row" style="gap:8px;margin-bottom:6px">
+            <input class="inp" type="date" [name]="'desde-' + i" aria-label="Desde" [ngModel]="t.desde" (ngModelChange)="cambiarTramo(i, 'desde', $event)">
+            <input class="inp" type="date" [name]="'hasta-' + i" aria-label="Hasta" [ngModel]="t.hasta" (ngModelChange)="cambiarTramo(i, 'hasta', $event)">
+            <button type="button" class="btn btn-sec" [attr.name]="'quitar-tramo-' + i" [disabled]="tramos().length === 1" (click)="quitarTramo(i)"><span>Quitar</span></button>
+          </div>
+        }
+        <button type="button" class="btn btn-sec" name="agregar-tramo" (click)="agregarTramo()"><span>Agregar tramo</span></button>
+        <div class="muted" style="font-size:12px;margin-top:4px">Solo cuentan los días hábiles (lunes a viernes sin feriados). Los tramos no pueden traslaparse.</div>
+      </div>
+
+      <div class="campo">
+        <label for="col-buscar">Funcionarios activos ({{ idsSeleccionados().length }} seleccionados)</label>
+        <div class="row" style="gap:8px;margin-bottom:6px">
+          <input id="col-buscar" class="inp" name="buscar" placeholder="Buscar por nombre o identificación" [ngModel]="q()" (ngModelChange)="buscar($event)">
+          <button type="button" class="btn btn-sec" name="sel-pagina" (click)="seleccionarPagina()"><span>Seleccionar la página</span></button>
+          <button type="button" class="btn btn-sec" name="limpiar" (click)="limpiarSeleccion()"><span>Limpiar</span></button>
+        </div>
+        <table class="tbl" id="tabla-candidatos">
+          <thead><tr><th></th><th>Funcionario</th><th>Identificación</th></tr></thead>
+          <tbody>
+            @for (p of candidatos(); track p.id) {
+              <tr>
+                <td><input type="checkbox" [attr.name]="'sel-' + p.id" [attr.aria-label]="'Incluir a ' + nombreCompleto(p)" [checked]="estaSeleccionada(p)" (change)="alternar(p)"></td>
+                <td>{{ nombreCompleto(p) }}</td>
+                <td class="mono">{{ p.numeroIdentificacion }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="3" class="muted">{{ cargandoPersonas() ? 'Cargando…' : 'No hay funcionarios activos con ese criterio.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+        <div class="row" style="justify-content:space-between;margin-top:8px">
+          <span class="muted">{{ totalCandidatos() }} funcionario(s) activo(s)</span>
+          <span class="row" style="gap:8px">
+            <button type="button" class="btn btn-sec" name="pag-anterior" [disabled]="pagina() === 1 || cargandoPersonas()" (click)="irPagina(-1)">Anterior</button>
+            <button type="button" class="btn btn-sec" name="pag-siguiente" [disabled]="!haySiguiente() || cargandoPersonas()" (click)="irPagina(1)">Siguiente</button>
+          </span>
+        </div>
+        @if (nombresSeleccionados().length) {
+          <div class="muted" style="margin-top:8px" id="resumen-seleccion">
+            Seleccionados:
+            @for (n of nombresSeleccionados(); track n.id) { <span class="badge b-gris" style="margin:2px">{{ n.nombre }}</span> }
+          </div>
+        }
+      </div>
+
+      @if (faltantes().length) {
+        <div class="nota n-er" role="alert" style="margin-bottom:14px">
+          @for (f of faltantes(); track f) { <div>{{ f }}</div> }
+        </div>
+      }
+      <button type="submit" class="btn" name="generar" [disabled]="enviando()"><span>{{ enviando() ? 'Generando…' : 'Generar proceso' }}</span></button>
+    </form>
+  </div>
+}
+
+<div class="card">
+  <div class="card-h"><h3>Procesos</h3></div>
+  <table class="tbl" id="tabla-procesos">
+    <thead><tr><th>Nombre</th><th>Estado</th><th>Funcionarios</th><th>Tramos</th><th>Creado</th><th>Acciones</th></tr></thead>
+    <tbody>
+      @for (p of procesos(); track p.id) {
+        <tr>
+          <td>{{ p.nombre }}</td>
+          <td><span class="badge" [class]="claseEstado(p.estado)">{{ p.estado }}</span></td>
+          <td>{{ p.funcionarios }}</td>
+          <td class="mono">@for (t of p.tramos; track t.fechaDesde) { <div>{{ t.fechaDesde }} a {{ t.fechaHasta }}</div> }</td>
+          <td class="mono">{{ p.fechaCreacion.slice(0, 10) }}</td>
+          <td><button type="button" class="btn btn-sec" name="ver" (click)="abrir(p)"><span>Ver</span></button></td>
+        </tr>
+      } @empty {
+        <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando…' : 'No hay procesos colectivos.' }}</td></tr>
+      }
+    </tbody>
+  </table>
+</div>

@@ -100,3 +100,35 @@ export class VacacionesApi {
     return this.api.get(`/vacaciones/bandeja?pagina=${pagina}&tamano=${tamano}`);
   }
 }
+
+// ---- Procesos colectivos de la UTH (permisos vacaciones.colectiva.generar / vacaciones.colectiva.aprobar) ----
+export interface TramoColectivo { fechaDesde: string; fechaHasta: string }
+export interface AltaColectiva { nombre: string; tramos: TramoColectivo[]; personaIds: number[] }
+export interface ExcluidoColectiva { personaId: number; motivo: string }
+export interface BoletaColectiva {
+  id: number; personaId: number; personaNombre: string; fechaDesde: string; fechaHasta: string; diasHabiles: number; estado: string;
+}
+export type EstadoColectiva = 'Borrador' | 'Solicitado' | 'Aprobado' | 'Rechazado';
+export interface ResumenColectiva {
+  id: number; nombre: string; estado: string; generadoPor: number; fechaCreacion: string; aprobadoPor?: number | null;
+  fechaResolucion?: string | null; funcionarios: number; tramos: TramoColectivo[];
+}
+export interface DetalleColectiva {
+  id: number; nombre: string; estado: string; generadoPor: number; fechaCreacion: string; aprobadoPor?: number | null;
+  fechaResolucion?: string | null; observacion?: string | null; tramos: TramoColectivo[]; personaIds: number[];
+  boletas: BoletaColectiva[]; excluidos: ExcluidoColectiva[];
+}
+export interface ResultadoSolicitudColectiva { estado: string; generadas: BoletaColectiva[]; excluidos: ExcluidoColectiva[] }
+
+/** Procesos colectivos de vacaciones: la API aplica la separacion de deberes (409) y los permisos (403). */
+@Injectable({ providedIn: 'root' })
+export class VacacionesColectivasApi {
+  private readonly api = inject(ApiService);
+
+  listar(): Promise<ResumenColectiva[]> { return this.api.get('/vacaciones/colectivas'); }
+  detalle(id: number): Promise<DetalleColectiva> { return this.api.get(`/vacaciones/colectivas/${id}`); }
+  generar(a: AltaColectiva): Promise<DetalleColectiva> { return this.api.post('/vacaciones/colectivas', a); }
+  solicitar(id: number): Promise<ResultadoSolicitudColectiva> { return this.api.post(`/vacaciones/colectivas/${id}/solicitar`, {}); }
+  aprobar(id: number): Promise<DetalleColectiva> { return this.api.post(`/vacaciones/colectivas/${id}/aprobar`, {}); }
+  rechazar(id: number, motivo: string): Promise<DetalleColectiva> { return this.api.post(`/vacaciones/colectivas/${id}/rechazar`, { motivo }); }
+}
