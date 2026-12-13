@@ -3525,6 +3525,46 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("movimiento_vacaciones", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Vacaciones.ParticipanteProcesoColectivo", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoExclusion")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("motivo_exclusion");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<long>("ProcesoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("proceso_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId");
+
+                    b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.HasIndex("ProcesoId", "InstitucionId");
+
+                    b.HasIndex("ProcesoId", "PersonaId")
+                        .IsUnique();
+
+                    b.ToTable("participante_proceso_colectivo", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Vacaciones.PeriodoVacaciones", b =>
                 {
                     b.Property<long>("Id")
@@ -4732,6 +4772,29 @@ namespace Gente360.Infraestructura.Migraciones
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Vacaciones.ParticipanteProcesoColectivo", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Vacaciones.ProcesoColectivoVacaciones", null)
+                        .WithMany("Participantes")
+                        .HasForeignKey("ProcesoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Vacaciones.PeriodoVacaciones", b =>
                 {
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
@@ -4843,6 +4906,8 @@ namespace Gente360.Infraestructura.Migraciones
 
             modelBuilder.Entity("Gente360.Dominio.Vacaciones.ProcesoColectivoVacaciones", b =>
                 {
+                    b.Navigation("Participantes");
+
                     b.Navigation("Tramos");
                 });
 

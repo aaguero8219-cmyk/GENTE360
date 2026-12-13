@@ -56,6 +56,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<MovimientoVacaciones> MovimientosVacaciones => Set<MovimientoVacaciones>();
     public DbSet<ProcesoColectivoVacaciones> ProcesosColectivosVacaciones => Set<ProcesoColectivoVacaciones>();
     public DbSet<TramoProcesoColectivo> TramosProcesoColectivo => Set<TramoProcesoColectivo>();
+    public DbSet<ParticipanteProcesoColectivo> ParticipantesProcesoColectivo => Set<ParticipanteProcesoColectivo>();
     public DbSet<TipoPermiso> TiposPermiso => Set<TipoPermiso>();
     public DbSet<SolicitudPermiso> SolicitudesPermiso => Set<SolicitudPermiso>();
     public DbSet<TipoIncapacidad> TiposIncapacidad => Set<TipoIncapacidad>();
@@ -1135,6 +1136,27 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.ProcesoId, x.InstitucionId })
                 .HasPrincipalKey(p => new { p.Id, p.InstitucionId })
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<ParticipanteProcesoColectivo>(e =>
+        {
+            e.ToTable("participante_proceso_colectivo");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.ProcesoId).HasColumnName("proceso_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.MotivoExclusion).HasColumnName("motivo_exclusion").HasMaxLength(300);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<ProcesoColectivoVacaciones>().WithMany(p => p.Participantes)
+                .HasForeignKey(x => new { x.ProcesoId, x.InstitucionId })
+                .HasPrincipalKey(p => new { p.Id, p.InstitucionId })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.ProcesoId, x.PersonaId }).IsUnique();
         });
 
         // persona.programa_vacaciones_id: FK compuesta al programa de la MISMA institucion.

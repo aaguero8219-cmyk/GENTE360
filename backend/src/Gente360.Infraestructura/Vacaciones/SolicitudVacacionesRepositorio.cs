@@ -150,7 +150,7 @@ public sealed class SolicitudVacacionesRepositorio(Gente360DbContext db) : ISoli
 
         var consulta = from s in db.SolicitudesVacaciones.AsNoTracking()
                        join p in db.Personas.AsNoTracking() on s.PersonaId equals p.Id
-                       where s.InstitucionId == inst && p.InstitucionId == inst && s.Estado == EstadoSolicitud.Solicitada
+                       where s.InstitucionId == inst && p.InstitucionId == inst && s.Estado == EstadoSolicitud.Solicitada && s.ProcesoColectivoId == null
                              && (centralTotal
                                  || (p.UnidadId != null && designadas.Contains(p.UnidadId.Value))
                                  || (p.UnidadId != null && central.Contains(p.UnidadId.Value)))

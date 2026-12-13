@@ -138,6 +138,8 @@ public static class VacacionesEndpoints
         if (await ActorVacaciones(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
         if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } s) return Results.NotFound();
+        if (s.ProcesoColectivoId is not null)
+            return Results.Conflict(new { error = "La boleta pertenece a un proceso colectivo de la UTH: se aprueba o rechaza desde el proceso." });
         if (await personas.ObtenerAsync(inst, s.PersonaId, ct) is not { } persona) return Results.NotFound();
         if (!await aprobacion.EsElegibleAsync(actor, inst, persona, "vacaciones", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (conSeparacion && actor.PersonaId is { } pid && pid == s.PersonaId)
@@ -162,14 +164,14 @@ public static class VacacionesEndpoints
     }
 
     /// <summary>Actor autenticado de una institucion (null = 403). La elegibilidad concreta se evalua despues, por solicitud.</summary>
-    private static async Task<Usuario?> ActorVacaciones(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
+    internal static async Task<Usuario?> ActorVacaciones(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
     {
         if (ctx.InstitucionId is null) return null;
         var actor = await ActorHelper.CargarAsync(http, ct);
         return actor is { InstitucionId: not null } && actor.InstitucionId == ctx.InstitucionId ? actor : null;
     }
 
-    private static async Task<Usuario?> ActorConPermiso(HttpContext http, ContextoInstitucionPeticion ctx, string recurso, string accion, CancellationToken ct)
+    internal static async Task<Usuario?> ActorConPermiso(HttpContext http, ContextoInstitucionPeticion ctx, string recurso, string accion, CancellationToken ct)
     {
         var actor = await ActorVacaciones(http, ctx, ct);
         return actor is not null && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, recurso, accion) ? actor : null;

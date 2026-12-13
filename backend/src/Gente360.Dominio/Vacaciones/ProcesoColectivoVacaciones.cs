@@ -12,4 +12,5 @@ public class ProcesoColectivoVacaciones
     public DateTimeOffset? FechaResolucion { get; set; }
     public string? Observacion { get; set; }
     public List<TramoProcesoColectivo> Tramos { get; set; } = [];
+    public List<ParticipanteProcesoColectivo> Participantes { get; set; } = [];
 }
