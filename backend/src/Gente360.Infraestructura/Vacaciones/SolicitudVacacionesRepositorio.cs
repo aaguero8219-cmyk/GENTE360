@@ -43,11 +43,11 @@ public sealed class SolicitudVacacionesRepositorio(Gente360DbContext db) : ISoli
             && x.FechaDesde <= hasta && x.FechaHasta >= desde
             && (excluyendoId == null || x.Id != excluyendoId), ct);
 
-    public async Task<int> ReservadoAsync(long inst, long personaId, CancellationToken ct = default) =>
+    public async Task<decimal> ReservadoAsync(long inst, long personaId, CancellationToken ct = default) =>
         await db.SolicitudesVacaciones.AsNoTracking()
             .Where(x => x.InstitucionId == inst && x.PersonaId == personaId
                 && (x.Estado == EstadoSolicitud.Solicitada || x.Estado == EstadoSolicitud.Aprobada))
-            .SumAsync(x => (int?)x.DiasHabiles, ct) ?? 0;
+            .SumAsync(x => (decimal?)x.DiasHabiles, ct) ?? 0m;
 
     public async Task<(IReadOnlyList<ItemBandejaVac> Items, int Total)> BandejaAsync(
         long inst, IReadOnlyCollection<long> unidadesDesignadas, AlcanceVisible? alcanceCentral, int pagina, int tamano, CancellationToken ct = default)
@@ -75,7 +75,7 @@ public sealed class SolicitudVacacionesRepositorio(Gente360DbContext db) : ISoli
     }
 
     private sealed record Fila(long Id, long PersonaId, string Nombre, string PrimerApellido, string? SegundoApellido,
-        long? UnidadId, DateOnly FechaDesde, DateOnly FechaHasta, int DiasHabiles, DateTimeOffset FechaCreacion);
+        long? UnidadId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, DateTimeOffset FechaCreacion);
 
     private void Registrar(SolicitudVacaciones s, string accion, long usuarioId) => db.Bitacora.Add(new Bitacora
     {

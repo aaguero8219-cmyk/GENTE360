@@ -4,7 +4,7 @@ namespace Gente360.Dominio.Vacaciones;
 
 public sealed record ItemBandejaVac(
     long Id, long PersonaId, string PersonaNombre, long? UnidadId,
-    DateOnly FechaDesde, DateOnly FechaHasta, int DiasHabiles, DateTimeOffset FechaCreacion);
+    DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, DateTimeOffset FechaCreacion);
 
 public interface ISolicitudVacacionesRepositorio
 {
@@ -17,7 +17,7 @@ public interface ISolicitudVacacionesRepositorio
     /// <summary>Hay solicitud Solicitada/Aprobada de la persona que traslape el rango (excluyendo opcionalmente una)?</summary>
     Task<bool> SolapaAsync(long inst, long personaId, DateOnly desde, DateOnly hasta, long? excluyendoId, CancellationToken ct = default);
     /// <summary>Suma de dias habiles de las solicitudes Solicitada + Aprobada.</summary>
-    Task<int> ReservadoAsync(long inst, long personaId, CancellationToken ct = default);
+    Task<decimal> ReservadoAsync(long inst, long personaId, CancellationToken ct = default);
     /// <summary>Solicitudes Solicitada por resolver, mas antiguas primero, de personas en unidades designadas o dentro del alcance central.</summary>
     Task<(IReadOnlyList<ItemBandejaVac> Items, int Total)> BandejaAsync(
         long inst, IReadOnlyCollection<long> unidadesDesignadas, AlcanceVisible? alcanceCentral, int pagina, int tamano, CancellationToken ct = default);

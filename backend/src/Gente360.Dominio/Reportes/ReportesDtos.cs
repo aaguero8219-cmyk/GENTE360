@@ -17,13 +17,13 @@ public sealed record DotacionFila(
 // Vacaciones (devengado vs consumido)
 public sealed record VacacionesUnidad(
     long? UnidadId, string Unidad,
-    decimal Devengado, int Reservado, decimal Disponible, int Consumido);
+    decimal Devengado, decimal Reservado, decimal Disponible, decimal Consumido);
 public sealed record VacacionesReporte(
-    decimal TotalDevengado, int TotalReservado, decimal TotalDisponible, int TotalConsumido,
+    decimal TotalDevengado, decimal TotalReservado, decimal TotalDisponible, decimal TotalConsumido,
     IReadOnlyList<VacacionesUnidad> PorUnidad);
 public sealed record VacacionesFila(
     string Identificacion, string Nombre, string Unidad, string Programa,
-    decimal Devengado, int Reservado, decimal Disponible, int Consumido);
+    decimal Devengado, decimal Reservado, decimal Disponible, decimal Consumido);
 
 // Permisos (del anio)
 public sealed record PermisosTipo(

@@ -9,11 +9,11 @@ namespace Gente360.Pruebas.Integracion;
 /// <summary>Siembra compartida de las pruebas de vacaciones (solicitud y aprobacion).</summary>
 internal static class VacSiembra
 {
-    public sealed record SaldoDto(decimal Devengado, int Reservado, decimal Disponible, bool TienePrograma, List<SolDto> Solicitudes);
-    public sealed record SolDto(long Id, long PersonaId, DateOnly FechaDesde, DateOnly FechaHasta, int DiasHabiles, string Estado, string? Observacion);
+    public sealed record SaldoDto(decimal Devengado, decimal Reservado, decimal Disponible, bool TienePrograma, List<SolDto> Solicitudes);
+    public sealed record SolDto(long Id, long PersonaId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, string Estado, string? Observacion);
     public sealed record AltaDto(DateOnly FechaDesde, DateOnly FechaHasta);
     public sealed record MotivoDto(string? Motivo);
-    public sealed record ItemDto(long Id, long PersonaId, string PersonaNombre, long? UnidadId, DateOnly FechaDesde, DateOnly FechaHasta, int DiasHabiles);
+    public sealed record ItemDto(long Id, long PersonaId, string PersonaNombre, long? UnidadId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles);
     public sealed record BandejaDto(List<ItemDto> Items, int Total);
 
     public static async Task<long> Unidad(DatosTenant d, long inst, string codigo, long? padre)

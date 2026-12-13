@@ -138,7 +138,7 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
 
     private sealed record FilaVac(
         long PersonaId, string Identificacion, string Nombre, string? PrimerApellido, string NombreCompleto, long? UnidadId,
-        string Programa, decimal Devengado, int Reservado, decimal Disponible, int Consumido);
+        string Programa, decimal Devengado, decimal Reservado, decimal Disponible, decimal Consumido);
 
     /// <summary>
     /// Enfoque batch (5 consultas, sin N+1 ni <c>SaldoVacacionesServicio</c> en bucle): personas activas, programas con tramos,

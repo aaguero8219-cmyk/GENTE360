@@ -20,10 +20,10 @@ public static class VacacionesEndpoints
     public sealed record MotivoRechazo(string? Motivo);
 
     public sealed record SolicitudDto(
-        long Id, long PersonaId, DateOnly FechaDesde, DateOnly FechaHasta, int DiasHabiles, string Estado, string? Observacion,
+        long Id, long PersonaId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, string Estado, string? Observacion,
         long SolicitadoPor, long? AprobadoPor, DateTimeOffset? FechaResolucion, DateTimeOffset FechaCreacion);
 
-    public sealed record SaldoDto(decimal Devengado, int Reservado, decimal Disponible, bool TienePrograma, IReadOnlyList<SolicitudDto> Solicitudes);
+    public sealed record SaldoDto(decimal Devengado, decimal Reservado, decimal Disponible, bool TienePrograma, IReadOnlyList<SolicitudDto> Solicitudes);
 
     public static void MapVacaciones(this IEndpointRouteBuilder app)
     {

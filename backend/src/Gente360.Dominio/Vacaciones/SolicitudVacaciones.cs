@@ -7,7 +7,10 @@ public class SolicitudVacaciones
     public long PersonaId { get; set; }
     public DateOnly FechaDesde { get; set; }
     public DateOnly FechaHasta { get; set; }
-    public int DiasHabiles { get; set; }
+    public decimal DiasHabiles { get; set; }
+    public TipoBoleta Tipo { get; set; } = TipoBoleta.Madre;
+    public long? BoletaMadreId { get; set; }
+    public long? ProcesoColectivoId { get; set; }
     public EstadoSolicitud Estado { get; set; } = EstadoSolicitud.Solicitada;
     public string? Observacion { get; set; }
     public long SolicitadoPor { get; set; }
