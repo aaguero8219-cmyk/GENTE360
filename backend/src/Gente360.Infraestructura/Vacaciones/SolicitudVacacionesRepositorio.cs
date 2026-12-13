@@ -37,6 +37,39 @@ public sealed class SolicitudVacacionesRepositorio(Gente360DbContext db) : ISoli
         await tx.CommitAsync(ct);
     }
 
+    public async Task<long> CrearConDiasAsync(SolicitudVacaciones s, IReadOnlyList<DiaVacaciones> dias, IReadOnlyList<MovimientoVacaciones> movimientos, long usuarioId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        db.SolicitudesVacaciones.Add(s);
+        await db.SaveChangesAsync(ct);
+        foreach (var d in dias) { d.SolicitudId = s.Id; d.InstitucionId = s.InstitucionId; }
+        foreach (var m in movimientos) { m.SolicitudId = s.Id; m.InstitucionId = s.InstitucionId; }
+        db.DiasVacaciones.AddRange(dias);
+        db.MovimientosVacaciones.AddRange(movimientos);
+        Registrar(s, "solicitud_vacaciones_alta", usuarioId);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return s.Id;
+    }
+
+    public async Task<IReadOnlyList<DiaVacaciones>> DiasDeAsync(long inst, long solicitudId, CancellationToken ct = default) =>
+        await db.DiasVacaciones.AsNoTracking()
+            .Where(x => x.InstitucionId == inst && x.SolicitudId == solicitudId)
+            .OrderBy(x => x.Fecha).ThenBy(x => x.Id).ToListAsync(ct);
+
+    public async Task AnularMovimientosAsync(long inst, long solicitudId, string accion, long usuarioId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var movs = await db.MovimientosVacaciones
+            .Where(x => x.InstitucionId == inst && x.SolicitudId == solicitudId && !x.Anulado).ToListAsync(ct);
+        foreach (var m in movs) m.Anulado = true;
+        var s = await db.SolicitudesVacaciones.FirstAsync(x => x.InstitucionId == inst && x.Id == solicitudId, ct);
+        await db.SaveChangesAsync(ct);
+        Registrar(s, accion, usuarioId);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
     public Task<bool> SolapaAsync(long inst, long personaId, DateOnly desde, DateOnly hasta, long? excluyendoId, CancellationToken ct = default) =>
         db.SolicitudesVacaciones.AsNoTracking().AnyAsync(x => x.InstitucionId == inst && x.PersonaId == personaId
             && (x.Estado == EstadoSolicitud.Solicitada || x.Estado == EstadoSolicitud.Aprobada)

@@ -129,6 +129,7 @@ builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IProgramaVacacionesReposi
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IFeriadoRepositorio, Gente360.Infraestructura.Vacaciones.FeriadoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IAprobadorVacacionesRepositorio, Gente360.Infraestructura.Vacaciones.AprobadorVacacionesRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.ISolicitudVacacionesRepositorio, Gente360.Infraestructura.Vacaciones.SolicitudVacacionesRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Vacaciones.IPeriodoVacacionesRepositorio, Gente360.Infraestructura.Vacaciones.PeriodoVacacionesRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Vacaciones.ISaldoVacacionesServicio, Gente360.Infraestructura.Vacaciones.SaldoVacacionesServicio>();
 builder.Services.AddScoped<Gente360.Dominio.Permisos.ITipoPermisoRepositorio, Gente360.Infraestructura.Permisos.TipoPermisoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Permisos.ISolicitudPermisoRepositorio, Gente360.Infraestructura.Permisos.SolicitudPermisoRepositorio>();

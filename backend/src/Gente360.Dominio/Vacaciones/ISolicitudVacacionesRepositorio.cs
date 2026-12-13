@@ -21,4 +21,9 @@ public interface ISolicitudVacacionesRepositorio
     /// <summary>Solicitudes Solicitada por resolver, mas antiguas primero, de personas en unidades designadas o dentro del alcance central.</summary>
     Task<(IReadOnlyList<ItemBandejaVac> Items, int Total)> BandejaAsync(
         long inst, IReadOnlyCollection<long> unidadesDesignadas, AlcanceVisible? alcanceCentral, int pagina, int tamano, CancellationToken ct = default);
+    /// <summary>En una transaccion: solicitud + sus dias + movimientos del libro + bitacora.</summary>
+    Task<long> CrearConDiasAsync(SolicitudVacaciones s, IReadOnlyList<DiaVacaciones> dias, IReadOnlyList<MovimientoVacaciones> movimientos, long usuarioId, CancellationToken ct = default);
+    Task<IReadOnlyList<DiaVacaciones>> DiasDeAsync(long inst, long solicitudId, CancellationToken ct = default);
+    /// <summary>Marca Anulado los movimientos de la solicitud y persiste su estado (ya modificado) con bitacora.</summary>
+    Task AnularMovimientosAsync(long inst, long solicitudId, string accion, long usuarioId, CancellationToken ct = default);
 }
