@@ -23,7 +23,8 @@ public static class VacacionesEndpoints
         long Id, long PersonaId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, string Estado, string? Observacion,
         long SolicitadoPor, long? AprobadoPor, DateTimeOffset? FechaResolucion, DateTimeOffset FechaCreacion);
 
-    public sealed record SaldoDto(decimal Devengado, decimal Reservado, decimal Disponible, bool TienePrograma, IReadOnlyList<SolicitudDto> Solicitudes);
+    /// <summary>Saldo por periodos; Reservado = dias en solicitudes Solicitada/Aprobada (aun sin movimiento), no descontado de TotalDisponible.</summary>
+    public sealed record SaldoDto(IReadOnlyList<SaldoPeriodo> Periodos, decimal TotalDisponible, decimal Reservado, bool TienePrograma, IReadOnlyList<SolicitudDto> Solicitudes);
 
     public static void MapVacaciones(this IEndpointRouteBuilder app)
     {
@@ -37,7 +38,7 @@ public static class VacacionesEndpoints
                 || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
             var s = await saldos.CalcularAsync(inst, id, fecha ?? reloj.HoyCR(), ct);
             var lista = (await solicitudes.ListarPorPersonaAsync(inst, id, ct)).Select(Dto).ToList();
-            return Results.Ok(new SaldoDto(s.Devengado, s.Reservado, s.Disponible, s.TienePrograma, lista));
+            return Results.Ok(new SaldoDto(s.Periodos, s.TotalDisponible, await solicitudes.ReservadoAsync(inst, id, ct), s.TienePrograma, lista));
         }).RequireAuthorization();
 
         app.MapPost("/personas/{id:long}/vacaciones", async (long id, SolicitudAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -164,7 +165,7 @@ public static class VacacionesEndpoints
             return (null, Results.Conflict(new { error = "Ya existe una solicitud de vacaciones que se traslapa con ese per\u00edodo." }));
         var saldo = await saldos.CalcularAsync(inst, personaId, reloj.HoyCR(), ct);
         if (!saldo.TienePrograma) return (null, Results.Conflict(new { error = "La persona no tiene programa de vacaciones asignado." }));
-        if (dias > saldo.Disponible) return (null, Results.Conflict(new { error = "La solicitud excede el saldo disponible." }));
+        if (dias > saldo.TotalDisponible - await solicitudes.ReservadoAsync(inst, personaId, ct)) return (null, Results.Conflict(new { error = "La solicitud excede el saldo disponible." }));
 
         var s = new SolicitudVacaciones
         {

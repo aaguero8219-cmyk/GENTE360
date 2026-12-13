@@ -32,7 +32,7 @@ describe('Portal (MFA)', () => {
     const f = TestBed.createComponent(PortalComponent);
     await f.whenStable();
     http.expectOne(base).flush({ habilitado });
-    http.expectOne(`${environment.apiBase}/me/vacaciones/saldo`).flush({ devengado: 15, reservado: 5, disponible: 10, tienePrograma: true, solicitudes: [] });
+    http.expectOne(`${environment.apiBase}/me/vacaciones/saldo`).flush({ periodos: [], totalDisponible: 10, reservado: 5, tienePrograma: true, solicitudes: [] });
     const re = http.expectOne(`${environment.apiBase}/me/expediente`);
     if (expediente === 'ok') re.flush(RESUMEN);
     else re.flush({ title: 'Su usuario no est\u00e1 ligado a una persona.' }, { status: 409, statusText: 'Conflict' });

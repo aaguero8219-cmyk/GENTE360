@@ -20,10 +20,19 @@
   @if (saldo(); as s) {
     <div class="card" style="margin-bottom:16px">
       <div class="card-pad row" style="gap:32px;padding:20px">
-        <div><div class="muted">Devengado</div><strong id="devengado">{{ s.devengado }}</strong></div>
         <div><div class="muted">Reservado</div><strong id="reservado">{{ s.reservado }}</strong></div>
-        <div><div class="muted">Disponible</div><strong id="disponible">{{ s.disponible }}</strong></div>
+        <div><div class="muted">Disponible total</div><strong id="disponible">{{ s.totalDisponible }}</strong></div>
       </div>
+      @if (s.periodos.length) {
+        <table class="tbl" id="periodos" style="margin:0 20px 16px">
+          <thead><tr><th>Per&iacute;odo</th><th>Devengado</th><th>Consumido</th><th>Disponible</th></tr></thead>
+          <tbody>
+            @for (p of s.periodos; track p.anioOrdinal) {
+              <tr><td>A&ntilde;o {{ p.anioOrdinal }}</td><td>{{ p.devengado }}</td><td>{{ p.consumido }}</td><td>{{ p.disponible }}</td></tr>
+            }
+          </tbody>
+        </table>
+      }
       @if (!s.tienePrograma) {
         <div class="nota n-in" style="margin:0 20px 16px">No tiene un programa de vacaciones asignado; consulte con Gestión Humana.</div>
       }

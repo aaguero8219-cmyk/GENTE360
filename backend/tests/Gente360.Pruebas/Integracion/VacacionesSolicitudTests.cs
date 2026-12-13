@@ -9,7 +9,8 @@ namespace Gente360.Pruebas.Integracion;
 /// <summary>Siembra compartida de las pruebas de vacaciones (solicitud y aprobacion).</summary>
 internal static class VacSiembra
 {
-    public sealed record SaldoDto(decimal Devengado, decimal Reservado, decimal Disponible, bool TienePrograma, List<SolDto> Solicitudes);
+    public sealed record SaldoDto(List<PeriodoDto> Periodos, decimal TotalDisponible, decimal Reservado, bool TienePrograma, List<SolDto> Solicitudes);
+    public sealed record PeriodoDto(int AnioOrdinal, decimal Devengado, decimal Consumido, decimal Reintegrado, decimal Disponible);
     public sealed record SolDto(long Id, long PersonaId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, string Estado, string? Observacion);
     public sealed record AltaDto(DateOnly FechaDesde, DateOnly FechaHasta);
     public sealed record MotivoDto(string? Motivo);

@@ -20,7 +20,7 @@ const resumen = {
   documentos: 0,
 };
 const sol = (id: number, estado: string) => ({ id, personaId: 7, fechaDesde: '2026-12-01', fechaHasta: '2026-12-03', diasHabiles: 3, estado, observacion: null });
-const saldo = (extra: object = {}) => ({ devengado: 12, reservado: 3, disponible: 9, tienePrograma: true, solicitudes: [sol(5, 'Solicitada')], ...extra });
+const saldo = (extra: object = {}) => ({ periodos: [], totalDisponible: 9, reservado: 3, tienePrograma: true, solicitudes: [sol(5, 'Solicitada')], ...extra });
 
 describe('Expediente: pestana Vacaciones', () => {
   let http: HttpTestingController;
@@ -63,13 +63,13 @@ describe('Expediente: pestana Vacaciones', () => {
 
   it('Carga_el_saldo_y_lo_muestra', async () => {
     const { el } = await abrir();
-    expect(el.textContent).toContain('Devengado');
+    expect(el.textContent).toContain('Reservado');
     expect(el.querySelector('[data-saldo="disponible"]')!.textContent).toContain('9');
     expect(el.textContent).toContain('1 dic 2026');
   });
 
   it('Sin_programa_lo_indica', async () => {
-    const { el } = await abrir(saldo({ tienePrograma: false, devengado: 0, reservado: 0, disponible: 0, solicitudes: [] }));
+    const { el } = await abrir(saldo({ tienePrograma: false, periodos: [], totalDisponible: 0, reservado: 0, solicitudes: [] }));
     expect(el.textContent).toContain('sin programa');
   });
 

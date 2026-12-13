@@ -131,7 +131,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
 
         var saldo = (await c.GetFromJsonAsync<SaldoDto>($"/personas/{m.PHijo}/vacaciones/saldo"))!;
         Assert.Equal(5, saldo.Reservado);
-        Assert.Equal(saldo.Devengado - 5, saldo.Disponible);
+        Assert.Equal(saldo.Periodos.Sum(p => p.Devengado), saldo.TotalDisponible);
         Assert.Contains(saldo.Solicitudes, x => x.Id == m.Solicitud && x.Estado == "Aprobada");
     }
 

@@ -227,9 +227,9 @@
           <div class="card-h"><h3>Saldo de vacaciones</h3></div>
           @if (v.tienePrograma) {
             <div class="card-pad row" style="gap:32px">
-              <div><div class="muted">Devengado</div><b data-saldo="devengado">{{ v.devengado }}</b> días</div>
+              <div><div class="muted">Per&iacute;odos</div><b data-saldo="periodos">{{ v.periodos.length }}</b></div>
               <div><div class="muted">Reservado</div><b data-saldo="reservado">{{ v.reservado }}</b> días</div>
-              <div><div class="muted">Disponible</div><b data-saldo="disponible">{{ v.disponible }}</b> días</div>
+              <div><div class="muted">Disponible</div><b data-saldo="disponible">{{ v.totalDisponible }}</b> días</div>
             </div>
           } @else {
             <div class="card-pad muted">La persona está sin programa de vacaciones asignado.</div>

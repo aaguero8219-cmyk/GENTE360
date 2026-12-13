@@ -25,7 +25,7 @@ public static class MisVacacionesEndpoints
             if (p.Error is { } fallo) return fallo;
             var s = await saldos.CalcularAsync(p.Inst, p.PersonaId, reloj.HoyCR(), ct);
             var lista = (await solicitudes.ListarPorPersonaAsync(p.Inst, p.PersonaId, ct)).Select(VacacionesEndpoints.Dto).ToList();
-            return Results.Ok(new VacacionesEndpoints.SaldoDto(s.Devengado, s.Reservado, s.Disponible, s.TienePrograma, lista));
+            return Results.Ok(new VacacionesEndpoints.SaldoDto(s.Periodos, s.TotalDisponible, await solicitudes.ReservadoAsync(p.Inst, p.PersonaId, ct), s.TienePrograma, lista));
         });
 
         g.MapGet("/", async (HttpContext http, ContextoInstitucionPeticion ctx, ISolicitudVacacionesRepositorio solicitudes, CancellationToken ct) =>

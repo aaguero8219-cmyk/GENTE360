@@ -45,8 +45,12 @@ export interface SolicitudVacaciones {
   id: number; personaId: number; fechaDesde: string; fechaHasta: string; diasHabiles: number;
   estado: string; observacion?: string | null;
 }
+export interface SaldoPeriodo {
+  anioOrdinal: number; fechaInicio: string; fechaFin: string | null; cerrado: boolean;
+  devengado: number; consumido: number; reintegrado: number; disponible: number;
+}
 export interface SaldoVacaciones {
-  devengado: number; reservado: number; disponible: number; tienePrograma: boolean; solicitudes: SolicitudVacaciones[];
+  periodos: SaldoPeriodo[]; totalDisponible: number; reservado: number; tienePrograma: boolean; solicitudes: SolicitudVacaciones[];
 }
 export interface AltaSolicitud { fechaDesde: string; fechaHasta: string }
 export interface ItemBandejaVacaciones {
