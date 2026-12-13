@@ -11,6 +11,8 @@ public static class MaterializadorPeriodos
     public static IReadOnlyList<PeriodoCalculado> Materializar(
         DateOnly fechaBase, IReadOnlyList<TramoVacaciones> tramos, Antiguedad antiguedad)
     {
+        if (tramos.Count == 0)
+            return [new PeriodoCalculado(antiguedad.Anios + 1, fechaBase.AddYears(antiguedad.Anios), null, false, 0m)];
         var lista = new List<PeriodoCalculado>();
         for (var i = 1; i <= antiguedad.Anios; i++)
         {

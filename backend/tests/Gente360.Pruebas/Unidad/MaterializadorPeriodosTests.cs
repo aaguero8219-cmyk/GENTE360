@@ -27,6 +27,8 @@ public class MaterializadorPeriodosTests
         Assert.Equal(2.5m, ps[3].Devengado); // 10 * 3/12
         Assert.Equal(new DateOnly(2020, 1, 1), ps[0].FechaInicio);
         Assert.Equal(new DateOnly(2023, 1, 1), ps[3].FechaInicio);
+        Assert.Equal(new[] { 1, 2, 3, 4 }, ps.Select(p => p.AnioOrdinal).ToArray());
+        Assert.Equal(new DateOnly(2020, 12, 31), ps[0].FechaFin);
     }
 
     [Fact]
@@ -38,9 +40,21 @@ public class MaterializadorPeriodosTests
     }
 
     [Fact]
+    public void Suma_con_meses_fraccionarios_igual_a_CalculadoraDevengo()
+    {
+        var ant = new Antiguedad(5, 6, 0, 0, 0, 0);
+        var ps = MaterializadorPeriodos.Materializar(Base, Tramos, ant);
+        Assert.Equal(56m, ps.Sum(p => p.Devengado)); // 5*10 + 12*6/12
+        Assert.Equal(CalculadoraDevengo.Devengado(Tramos, ant), ps.Sum(p => p.Devengado));
+    }
+
+    [Fact]
     public void Sin_tramos_solo_periodo_en_curso_en_cero()
     {
         var ps = MaterializadorPeriodos.Materializar(Base, [], new(2, 5, 0, 0, 0, 0));
         Assert.Equal(0m, ps.Sum(p => p.Devengado));
+        Assert.Single(ps);
+        Assert.False(ps[0].Cerrado);
+        Assert.Null(ps[0].FechaFin);
     }
 }
