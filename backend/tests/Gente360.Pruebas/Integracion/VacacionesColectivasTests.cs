@@ -240,6 +240,25 @@ public class VacacionesColectivasTests(PostgresFixture pg) : IClassFixture<Postg
     }
 
     [Fact]
+    public async Task Boleta_colectiva_no_se_cancela_individualmente_ni_por_RH_ni_por_me()
+    {
+        var e = await Nuevo("vc-can");
+        var f = await VacSiembra.Persona(e.D, e.Inst, "vc-can-1", null);
+        var id = await Generar(e, "Cierre", [f]);
+        var boleta = (await Solicitar(e, id)).Generadas.Single();
+        var antes = (await Saldo(e, f)).TotalDisponible;
+        var propio = e.D.Cliente(await e.D.UsuarioPoblacion(e.Inst, "f@vc-can.test", f), e.Inst);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await e.Gen.PostAsync($"/vacaciones/{boleta.Id}/cancelar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await propio.PostAsync($"/me/vacaciones/{boleta.Id}/cancelar", null)).StatusCode);
+
+        Assert.Equal(antes, (await Saldo(e, f)).TotalDisponible);
+        await using var db = e.D.Admin();
+        Assert.All(await db.MovimientosVacaciones.Where(m => m.SolicitudId == boleta.Id).ToListAsync(), m => Assert.False(m.Anulado));
+        Assert.Equal(EstadoSolicitud.Solicitada, (await db.SolicitudesVacaciones.SingleAsync(s => s.Id == boleta.Id)).Estado);
+    }
+
+    [Fact]
     public async Task Rechazar_revierte_todas_y_el_saldo_vuelve()
     {
         var e = await Nuevo("vc-rec");

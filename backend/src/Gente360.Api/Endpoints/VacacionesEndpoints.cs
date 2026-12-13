@@ -120,6 +120,8 @@ public static class VacacionesEndpoints
                     return Results.StatusCode(StatusCodes.Status403Forbidden);
                 if (!await AlcanceHelper.EnAlcanceAsync(actor, inst, s.PersonaId, personas, alcance, ct)) return Results.NotFound();
             }
+            if (s.ProcesoColectivoId is not null)
+                return Results.Conflict(new { error = "Las boletas de un proceso colectivo se resuelven desde el proceso." });
             if (s.Estado != EstadoSolicitud.Solicitada)
                 return Results.Conflict(new { error = $"Solo se puede cancelar una solicitud en estado Solicitada (estado actual: {s.Estado})." });
             s.Estado = EstadoSolicitud.Cancelada;
