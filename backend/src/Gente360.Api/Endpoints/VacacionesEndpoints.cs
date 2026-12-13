@@ -15,6 +15,8 @@ namespace Gente360.Api.Endpoints;
 public static class VacacionesEndpoints
 {
     public const int MaxDiasPeriodo = 366;
+    /// <summary>Horizonte maximo de proyeccion de saldo (anios desde hoy): evita materializar periodos futuros arbitrarios.</summary>
+    public const int HorizonteAnios = 2;
 
     /// <summary>Un dia de la boleta: Fraccion 1.0 (completo) o 0.5 (medio dia).</summary>
     public sealed record DiaAlta(DateOnly Fecha, decimal Fraccion);
@@ -43,21 +45,23 @@ public static class VacacionesEndpoints
             var inst = ctx.InstitucionId!.Value;
             if (await personas.ObtenerAsync(inst, id, ct) is null
                 || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
-            var s = await saldos.CalcularAsync(inst, id, fecha ?? reloj.HoyCR(), ct);
+            var hoy = reloj.HoyCR();
+            var tope = hoy.AddYears(HorizonteAnios);
+            var s = await saldos.CalcularAsync(inst, id, fecha is { } fx ? (fx > tope ? tope : fx) : hoy, ct);
             var lista = await ListaDtoAsync(solicitudes, inst, id, ct);
             return Results.Ok(new SaldoDto(s.Periodos, s.TotalDisponible, await solicitudes.ReservadoAsync(inst, id, ct), s.TienePrograma, lista));
         }).RequireAuthorization();
 
         app.MapPost("/personas/{id:long}/vacaciones", async (long id, SolicitudAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
             IPersonaRepositorio personas, IAlcancePoblacion alcance, ISaldoVacacionesServicio saldos,
-            ISolicitudVacacionesRepositorio solicitudes, IFeriadoRepositorio feriados, CancellationToken ct) =>
+            ISolicitudVacacionesRepositorio solicitudes, IFeriadoRepositorio feriados, IReloj reloj, CancellationToken ct) =>
         {
             if (await ActorConPermiso(http, ctx, "expediente", "editar", ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
             if (await personas.ObtenerAsync(inst, id, ct) is null
                 || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
 
-            var (s, error) = await CrearSolicitudAsync(inst, id, a, actor.Id, saldos, solicitudes, feriados, ct);
+            var (s, error) = await CrearSolicitudAsync(inst, id, a, actor.Id, saldos, solicitudes, feriados, reloj, ct);
             if (error is not null) return error;
             return Results.Created($"/personas/{id}/vacaciones/saldo", await DtoConDiasAsync(solicitudes, inst, s!, ct));
         }).RequireAuthorization();
@@ -164,7 +168,7 @@ public static class VacacionesEndpoints
     /// </summary>
     internal static async Task<(SolicitudVacaciones? Solicitud, IResult? Error)> CrearSolicitudAsync(long inst, long personaId,
         SolicitudAlta a, long solicitadoPor, ISaldoVacacionesServicio saldos, ISolicitudVacacionesRepositorio solicitudes,
-        IFeriadoRepositorio feriados, CancellationToken ct)
+        IFeriadoRepositorio feriados, IReloj reloj, CancellationToken ct)
     {
         if (a.Dias is not { Count: > 0 } marcados) return (null, Invalido("dias", "Marque al menos un d\u00eda."));
         if (marcados.Count > MaxDiasPeriodo) return (null, Invalido("dias", "La boleta no puede exceder un a\u00f1o."));
@@ -174,6 +178,7 @@ public static class VacacionesEndpoints
         var ordenados = marcados.OrderBy(d => d.Fecha).ToList();
         var desde = ordenados[0].Fecha;
         var hasta = ordenados[^1].Fecha;
+        if (desde > reloj.HoyCR().AddYears(HorizonteAnios)) return (null, Invalido("dias", $"La fecha de inicio no puede superar {HorizonteAnios} a\u00f1os desde hoy."));
         var festivos = await feriados.FechasActivasAsync(inst, desde.Year, hasta.Year, ct);
         if (ordenados.Any(d => CalendarioHabil.DiasHabiles(d.Fecha, d.Fecha, festivos) == 0))
             return (null, Invalido("dias", "Solo se pueden marcar d\u00edas h\u00e1biles (sin fines de semana ni feriados)."));

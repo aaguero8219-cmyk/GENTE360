@@ -37,11 +37,11 @@ public static class MisVacacionesEndpoints
 
         g.MapPost("/", async (VacacionesEndpoints.SolicitudAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
             ISaldoVacacionesServicio saldos, ISolicitudVacacionesRepositorio solicitudes, IFeriadoRepositorio feriados,
-            CancellationToken ct) =>
+            IReloj reloj, CancellationToken ct) =>
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
-            var (s, error) = await VacacionesEndpoints.CrearSolicitudAsync(p.Inst, p.PersonaId, a, p.ActorId, saldos, solicitudes, feriados, ct);
+            var (s, error) = await VacacionesEndpoints.CrearSolicitudAsync(p.Inst, p.PersonaId, a, p.ActorId, saldos, solicitudes, feriados, reloj, ct);
             return error ?? Results.Created("/me/vacaciones/saldo", await VacacionesEndpoints.DtoConDiasAsync(solicitudes, p.Inst, s!, ct));
         });
 
