@@ -235,6 +235,27 @@ public class VacacionesSolicitudTests(PostgresFixture pg) : IClassFixture<Postgr
     }
 
     [Fact]
+    public async Task Inicio_mas_alla_del_horizonte_da_400_y_no_materializa_periodos()
+    {
+        var (d, _, persona, c) = await Entorno("vs-hor");
+        await using (var db0 = d.Admin()) Assert.Equal(0, await db0.PeriodosVacaciones.CountAsync(p => p.PersonaId == persona));
+
+        var r = await c.PostAsJsonAsync($"/personas/{persona}/vacaciones", new VacSiembra.AltaDto([new(new DateOnly(2099, 3, 1), 1m)]));
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        await using (var db1 = d.Admin()) Assert.Equal(0, await db1.PeriodosVacaciones.CountAsync(p => p.PersonaId == persona)); // el 400 no materializo nada
+
+        // el GET con fecha lejana se acota al horizonte (hoy + 2 anios): no crea periodos mas alla
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/personas/{persona}/vacaciones/saldo?fecha=2099-01-01")).StatusCode);
+        await using var db = d.Admin();
+        var tope = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(VacacionesEndpointsHorizonte + 1);
+        var filas = await db.PeriodosVacaciones.Where(p => p.PersonaId == persona).ToListAsync();
+        Assert.NotEmpty(filas);
+        Assert.DoesNotContain(filas, p => p.FechaInicio > tope);
+    }
+
+    private const int VacacionesEndpointsHorizonte = Gente360.Api.Endpoints.VacacionesEndpoints.HorizonteAnios;
+
+    [Fact]
     public async Task Cruza_aniversario_usa_saldo_proyectado()
     {
         var d = new DatosTenant(pg);
