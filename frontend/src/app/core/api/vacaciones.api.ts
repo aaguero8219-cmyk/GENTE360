@@ -68,6 +68,8 @@ export function diasDeRango(desde: string, hasta: string): DiaAlta[] {
   }
   return dias;
 }
+/** Boleta hija de reintegro: dias (de la madre) que se trabajaron; fraccion 1 o 0.5. Mueve saldo solo al aprobarse. */
+export interface AltaReintegro { dias: DiaAlta[] }
 export interface ItemBandejaVacaciones {
   id: number; personaNombre: string; unidadId?: number | null; fechaDesde: string; fechaHasta: string;
   diasHabiles: number; fechaCreacion: string;
@@ -84,6 +86,12 @@ export class VacacionesApi {
   }
   crearSolicitudPersona(id: number, a: AltaSolicitud): Promise<SolicitudVacaciones> {
     return this.api.post(`/personas/${id}/vacaciones`, a);
+  }
+  crearReintegroPersona(personaId: number, madreId: number, a: AltaReintegro): Promise<SolicitudVacaciones> {
+    return this.api.post(`/personas/${personaId}/vacaciones/${madreId}/reintegro`, a);
+  }
+  crearReintegroMio(madreId: number, a: AltaReintegro): Promise<SolicitudVacaciones> {
+    return this.api.post(`/me/vacaciones/${madreId}/reintegro`, a);
   }
   aprobar(solicitudId: number): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/aprobar`, {}); }
   rechazar(solicitudId: number, motivo: string): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/rechazar`, { motivo }); }

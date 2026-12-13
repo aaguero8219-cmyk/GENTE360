@@ -45,6 +45,15 @@ public static class MisVacacionesEndpoints
             return error ?? Results.Created("/me/vacaciones/saldo", await VacacionesEndpoints.DtoConDiasAsync(solicitudes, p.Inst, s!, ct));
         });
 
+        g.MapPost("/{madreId:long}/reintegro", async (long madreId, VacacionesEndpoints.ReintegroAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudVacacionesRepositorio solicitudes, CancellationToken ct) =>
+        {
+            var p = await Propia(http, ctx, ct);
+            if (p.Error is { } fallo) return fallo;
+            var (s, error) = await VacacionesEndpoints.CrearReintegroAsync(p.Inst, p.PersonaId, madreId, a, p.ActorId, solicitudes, ct);
+            return error ?? Results.Created("/me/vacaciones/saldo", await VacacionesEndpoints.DtoConDiasAsync(solicitudes, p.Inst, s!, ct));
+        });
+
         g.MapPost("/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudVacacionesRepositorio solicitudes, CancellationToken ct) =>
         {

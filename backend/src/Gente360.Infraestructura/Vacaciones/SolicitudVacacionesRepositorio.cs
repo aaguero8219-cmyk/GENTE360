@@ -70,6 +70,34 @@ public sealed class SolicitudVacacionesRepositorio(Gente360DbContext db) : ISoli
         await tx.CommitAsync(ct);
     }
 
+    public async Task<decimal> ReintegradoPorDiaAsync(long inst, long madreId, DateOnly fecha, CancellationToken ct = default) =>
+        await (from d in db.DiasVacaciones.AsNoTracking()
+               join s in db.SolicitudesVacaciones.AsNoTracking() on d.SolicitudId equals s.Id
+               where d.InstitucionId == inst && s.InstitucionId == inst && s.Tipo == TipoBoleta.Hija && s.BoletaMadreId == madreId
+                     && d.Fecha == fecha && (s.Estado == EstadoSolicitud.Solicitada || s.Estado == EstadoSolicitud.Aprobada)
+               select (decimal?)d.Fraccion).SumAsync(ct) ?? 0m;
+
+    public async Task AprobarReintegroAsync(SolicitudVacaciones hija, string accion, long usuarioId, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var ya = await db.MovimientosVacaciones.AnyAsync(x => x.InstitucionId == hija.InstitucionId && x.SolicitudId == hija.Id && !x.Anulado, ct);
+        if (!ya)
+        {
+            var porPeriodo = await db.DiasVacaciones.AsNoTracking()
+                .Where(x => x.InstitucionId == hija.InstitucionId && x.SolicitudId == hija.Id).ToListAsync(ct);
+            var ahora = DateTimeOffset.UtcNow;
+            db.MovimientosVacaciones.AddRange(porPeriodo.GroupBy(x => x.PeriodoId).Select(g => new MovimientoVacaciones
+            {
+                InstitucionId = hija.InstitucionId, PeriodoId = g.Key, SolicitudId = hija.Id, Tipo = TipoMovimiento.Reintegro,
+                Dias = g.Sum(x => x.Fraccion), Fecha = ahora, CreadoPor = usuarioId,
+            }));
+        }
+        await db.SaveChangesAsync(ct);
+        Registrar(hija, accion, usuarioId);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
     public Task<bool> SolapaAsync(long inst, long personaId, DateOnly desde, DateOnly hasta, long? excluyendoId, CancellationToken ct = default) =>
         db.SolicitudesVacaciones.AsNoTracking().AnyAsync(x => x.InstitucionId == inst && x.PersonaId == personaId
             && (x.Estado == EstadoSolicitud.Solicitada || x.Estado == EstadoSolicitud.Aprobada)

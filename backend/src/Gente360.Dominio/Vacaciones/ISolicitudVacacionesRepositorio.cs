@@ -37,4 +37,14 @@ public interface ISolicitudVacacionesRepositorio
     Task<IReadOnlyList<DiaVacaciones>> DiasDeAsync(long inst, long solicitudId, CancellationToken ct = default);
     /// <summary>Marca Anulado los movimientos de la solicitud y persiste su estado (ya modificado) con bitacora.</summary>
     Task AnularMovimientosAsync(long inst, long solicitudId, string accion, long usuarioId, CancellationToken ct = default);
+    /// <summary>
+    /// Fraccion ya reintegrada (o pedida y aun pendiente) de un dia de la madre: suma de los dias de las boletas hijas Solicitada/Aprobada
+    /// (las rechazadas o canceladas no cuentan). Permite reintegrar 0.5 ahora y 0.5 despues, nunca mas de lo consumido.
+    /// </summary>
+    Task<decimal> ReintegradoPorDiaAsync(long inst, long madreId, DateOnly fecha, CancellationToken ct = default);
+    /// <summary>
+    /// Aprueba una boleta hija (ya modificada, tracked): en una transaccion persiste el estado y escribe los movimientos de Reintegro
+    /// (uno por periodo, segun los dias de la hija) y la bitacora. Es el UNICO momento en que una hija mueve el saldo.
+    /// </summary>
+    Task AprobarReintegroAsync(SolicitudVacaciones hija, string accion, long usuarioId, CancellationToken ct = default);
 }

@@ -22,6 +22,8 @@ public static class VacacionesEndpoints
     public sealed record DiaAlta(DateOnly Fecha, decimal Fraccion);
     /// <summary>Boleta de uno o varios tramos: la lista de dias marcados (solo habiles).</summary>
     public sealed record SolicitudAlta(IReadOnlyList<DiaAlta>? Dias);
+    /// <summary>Boleta hija: los dias (de la madre) que se trabajaron y se devuelven al saldo. Fraccion 1.0 o 0.5 por dia.</summary>
+    public sealed record ReintegroAlta(IReadOnlyList<DiaAlta>? Dias);
     public sealed record MotivoRechazo(string? Motivo);
 
     public sealed record SolicitudDto(
@@ -62,6 +64,18 @@ public static class VacacionesEndpoints
                 || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
 
             var (s, error) = await CrearSolicitudAsync(inst, id, a, actor.Id, saldos, solicitudes, feriados, reloj, ct);
+            if (error is not null) return error;
+            return Results.Created($"/personas/{id}/vacaciones/saldo", await DtoConDiasAsync(solicitudes, inst, s!, ct));
+        }).RequireAuthorization();
+
+        app.MapPost("/personas/{id:long}/vacaciones/{madreId:long}/reintegro", async (long id, long madreId, ReintegroAlta a, HttpContext http,
+            ContextoInstitucionPeticion ctx, IPersonaRepositorio personas, IAlcancePoblacion alcance, ISolicitudVacacionesRepositorio solicitudes, CancellationToken ct) =>
+        {
+            if (await ActorConPermiso(http, ctx, "expediente", "editar", ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var inst = ctx.InstitucionId!.Value;
+            if (await personas.ObtenerAsync(inst, id, ct) is null
+                || !await AlcanceHelper.EnAlcanceAsync(actor, inst, id, personas, alcance, ct)) return Results.NotFound();
+            var (s, error) = await CrearReintegroAsync(inst, id, madreId, a, actor.Id, solicitudes, ct);
             if (error is not null) return error;
             return Results.Created($"/personas/{id}/vacaciones/saldo", await DtoConDiasAsync(solicitudes, inst, s!, ct));
         }).RequireAuthorization();
@@ -138,9 +152,11 @@ public static class VacacionesEndpoints
         }
         mutar(s, actor, m);
         s.FechaResolucion = DateTimeOffset.UtcNow;
-        // Rechazar revierte el consumo (anula los movimientos) y persiste el estado en la misma transaccion.
-        // La solicitud viene del repo en este mismo scope (tracked), requisito de AnularMovimientosAsync.
-        if (revertir) await solicitudes.AnularMovimientosAsync(inst, s.Id, accion, actor.Id, ct);
+        // Aprobar una boleta hija escribe los Reintegro (unico momento en que mueve saldo); rechazarla no reintegra nada.
+        // Rechazar una madre revierte el consumo (anula los movimientos); en una hija no hay movimientos que anular.
+        // En todos los casos el estado se persiste en la misma transaccion. La solicitud viene del repo en este mismo scope (tracked).
+        if (!revertir && s.Tipo == TipoBoleta.Hija) await solicitudes.AprobarReintegroAsync(s, accion, actor.Id, ct);
+        else if (revertir) await solicitudes.AnularMovimientosAsync(inst, s.Id, accion, actor.Id, ct);
         else await solicitudes.ActualizarEstadoAsync(s, accion, actor.Id, ct);
         return Results.Ok(await DtoConDiasAsync(solicitudes, inst, s, ct));
     }
@@ -211,6 +227,56 @@ public static class VacacionesEndpoints
                 Fecha = ahora, CreadoPor = solicitadoPor,
             }).ToList();
         await solicitudes.CrearConDiasAsync(s, filas, movimientos, solicitadoPor, ct);
+        return (s, null);
+    }
+
+    /// <summary>
+    /// Alta de una boleta hija de reintegro (dias trabajados que estaban tomados como vacaciones en una madre APROBADA de la misma persona).
+    /// Reglas: madre existente de la persona (404) y aprobada (409); dias unicos, 0.5/1.0, y presentes en la madre (400);
+    /// lo pedido + lo ya reintegrado/pendiente del dia no supera lo que la madre consumio ese dia (409). Retroactivo permitido.
+    /// La hija queda Solicitada SIN movimientos: guarda, por dia, la fraccion repartida entre los periodos de donde salio el dia
+    /// (proporcional a como la madre lo consumio); los Reintegro se escriben solo al aprobarla (repo.AprobarReintegroAsync).
+    /// </summary>
+    internal static async Task<(SolicitudVacaciones? Solicitud, IResult? Error)> CrearReintegroAsync(long inst, long personaId, long madreId,
+        ReintegroAlta a, long solicitadoPor, ISolicitudVacacionesRepositorio solicitudes, CancellationToken ct)
+    {
+        if (await solicitudes.ObtenerAsync(inst, madreId, ct) is not { } madre || madre.PersonaId != personaId) return (null, Results.NotFound());
+        if (madre.Tipo != TipoBoleta.Madre) return (null, Results.Conflict(new { error = "Solo se puede reintegrar sobre una boleta madre." }));
+        if (madre.Estado != EstadoSolicitud.Aprobada)
+            return (null, Results.Conflict(new { error = $"Solo se puede reintegrar sobre una boleta aprobada (estado actual: {madre.Estado})." }));
+        if (a.Dias is not { Count: > 0 } pedidos) return (null, Invalido("dias", "Marque al menos un d\u00eda."));
+        if (pedidos.Any(d => d.Fraccion != 1m && d.Fraccion != 0.5m)) return (null, Invalido("dias", "Cada d\u00eda debe ser completo (1) o medio d\u00eda (0.5)."));
+        if (pedidos.Select(d => d.Fecha).Distinct().Count() != pedidos.Count) return (null, Invalido("dias", "Hay fechas repetidas."));
+
+        var filasMadre = (await solicitudes.DiasDeAsync(inst, madreId, ct)).ToLookup(d => d.Fecha);
+        if (pedidos.Any(d => !filasMadre.Contains(d.Fecha))) return (null, Invalido("dias", "Solo se pueden reintegrar d\u00edas que estaban en la boleta de vacaciones."));
+
+        var ordenados = pedidos.OrderBy(d => d.Fecha).ToList();
+        var filas = new List<DiaVacaciones>();
+        foreach (var d in ordenados)
+        {
+            var origen = filasMadre[d.Fecha].OrderBy(x => x.Id).ToList();
+            var consumido = origen.Sum(x => x.Fraccion);
+            var ya = await solicitudes.ReintegradoPorDiaAsync(inst, madreId, d.Fecha, ct);
+            if (d.Fraccion + ya > consumido)
+                return (null, Results.Conflict(new { error = $"El d\u00eda {d.Fecha:yyyy-MM-dd} ya tiene reintegrado o pendiente {ya} de {consumido} d\u00edas consumidos." }));
+            // Reparto proporcional entre los periodos de donde salio el dia; la ultima fila absorbe el redondeo.
+            var restante = d.Fraccion;
+            for (var i = 0; i < origen.Count; i++)
+            {
+                var parte = i == origen.Count - 1 ? restante : Math.Round(d.Fraccion * origen[i].Fraccion / consumido, 2);
+                restante -= parte;
+                if (parte > 0m) filas.Add(new DiaVacaciones { InstitucionId = inst, Fecha = d.Fecha, Fraccion = parte, PeriodoId = origen[i].PeriodoId });
+            }
+        }
+
+        var s = new SolicitudVacaciones
+        {
+            InstitucionId = inst, PersonaId = personaId, FechaDesde = ordenados[0].Fecha, FechaHasta = ordenados[^1].Fecha,
+            DiasHabiles = ordenados.Sum(d => d.Fraccion), Tipo = TipoBoleta.Hija, BoletaMadreId = madreId,
+            Estado = EstadoSolicitud.Solicitada, SolicitadoPor = solicitadoPor, FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        await solicitudes.CrearConDiasAsync(s, filas, [], solicitadoPor, ct);
         return (s, null);
     }
 
