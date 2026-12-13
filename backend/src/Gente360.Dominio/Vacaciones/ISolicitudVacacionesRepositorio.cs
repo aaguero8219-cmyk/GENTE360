@@ -4,7 +4,8 @@ namespace Gente360.Dominio.Vacaciones;
 
 public sealed record ItemBandejaVac(
     long Id, long PersonaId, string PersonaNombre, long? UnidadId,
-    DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, DateTimeOffset FechaCreacion);
+    DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, DateTimeOffset FechaCreacion,
+    TipoBoleta Tipo = TipoBoleta.Madre, long? BoletaMadreId = null);
 
 public interface ISolicitudVacacionesRepositorio
 {

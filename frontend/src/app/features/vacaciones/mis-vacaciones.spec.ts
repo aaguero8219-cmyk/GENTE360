@@ -23,7 +23,7 @@ describe('MisVacaciones', () => {
 
   const el = (f: { nativeElement: unknown }) => f.nativeElement as HTMLElement;
 
-  async function abrir(solicitudes = [sol(1)]) {
+  async function abrir(solicitudes: object[] = [sol(1)]) {
     const f = TestBed.createComponent(MisVacacionesComponent);
     await f.whenStable();
     http.expectOne(`${api}/me/vacaciones/saldo`).flush(saldo);
@@ -87,6 +87,50 @@ describe('MisVacaciones', () => {
     http.expectOne(`${api}/me/vacaciones/saldo`).flush(saldo);
     http.expectOne(`${api}/me/vacaciones`).flush([]);
     await tick(f);
+  });
+
+  const madreAprobada = { ...sol(4, 'Aprobada'), tipo: 'Madre', dias: [{ fecha: '2026-12-07', fraccion: 1 }, { fecha: '2026-12-08', fraccion: 0.5 }] };
+  const poner = (s: HTMLSelectElement, v: string) => { s.value = v; s.dispatchEvent(new Event('change')); };
+
+  it('Reintegro_solo_ofrece_madres_aprobadas', async () => {
+    const f = await abrir([sol(1), { ...madreAprobada, id: 5, tipo: 'Hija', boletaMadreId: 4 }, madreAprobada]);
+    expect(el(f).querySelectorAll('button[name="reintegrar"]').length).toBe(1);
+    expect(el(f).textContent).toContain('Reintegro de #4');
+  });
+
+  it('Reintegro_envia_solo_los_dias_marcados_de_la_madre', async () => {
+    const f = await abrir([madreAprobada]);
+    el(f).querySelector<HTMLButtonElement>('button[name="reintegrar"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelectorAll('g360-reintegro-dias select').length).toBe(2);
+    poner(el(f).querySelector<HTMLSelectElement>('select[data-fecha="2026-12-08"]')!, '0.5');
+    await tick(f);
+    el(f).querySelector<HTMLFormElement>('g360-reintegro-dias form')!.dispatchEvent(new Event('submit'));
+    const post = http.expectOne(`${api}/me/vacaciones/4/reintegro`);
+    expect(post.request.body).toEqual({ dias: [{ fecha: '2026-12-08', fraccion: 0.5 }] });
+    post.flush({ ...sol(6), tipo: 'Hija', boletaMadreId: 4 });
+    await tick(f);
+    http.expectOne(`${api}/me/vacaciones/saldo`).flush(saldo);
+    http.expectOne(`${api}/me/vacaciones`).flush([madreAprobada]);
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('g360-reintegro-dias')).toBeNull();
+    expect(el(f).textContent).toContain('reintegro fue registrado');
+  });
+
+  it('Reintegro_muestra_el_error_del_backend', async () => {
+    const f = await abrir([madreAprobada]);
+    el(f).querySelector<HTMLButtonElement>('button[name="reintegrar"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    poner(el(f).querySelector<HTMLSelectElement>('select[data-fecha="2026-12-07"]')!, '1');
+    await tick(f);
+    el(f).querySelector<HTMLFormElement>('g360-reintegro-dias form')!.dispatchEvent(new Event('submit'));
+    http.expectOne(`${api}/me/vacaciones/4/reintegro`).flush({ error: 'El d\u00eda ya tiene reintegrado' }, { status: 409, statusText: 'Conflict' });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('g360-reintegro-dias [role="alert"]')!.textContent).toContain('ya tiene reintegrado');
   });
 
   it('Sin_persona_ligada_409_muestra_mensaje_amistoso', async () => {

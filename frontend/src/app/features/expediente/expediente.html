@@ -255,16 +255,20 @@
         <div class="card">
           <div class="card-h"><h3>Solicitudes</h3></div>
           <table class="tbl">
-            <thead><tr><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <thead><tr><th>Tipo</th><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody>
               @for (s of v.solicitudes; track s.id) {
                 <tr>
+                  <td>{{ s.tipo === 'Hija' ? 'Reintegro de #' + s.boletaMadreId : 'Vacaciones' }}</td>
                   <td>{{ fecha(s.fechaDesde) }}</td>
                   <td>{{ fecha(s.fechaHasta) }}</td>
                   <td>{{ s.diasHabiles }}</td>
                   <td><span class="badge" [class]="estadoVac(s.estado).clase">{{ estadoVac(s.estado).texto }}</span>
                     @if (s.observacion) { <div class="muted">{{ s.observacion }}</div> }</td>
                   <td>
+                    @if (puedeReintegrarVac(s) && auth.tienePermiso('expediente.editar')) {
+                      <button type="button" class="btn btn-sec btn-mini" name="reintegrar" [disabled]="vEnviando()" (click)="abrirReintegro(s)">Reintegrar días trabajados</button>
+                    }
                     @if (s.estado === 'Solicitada') {
                       <div class="row" style="gap:6px">
                         <button type="button" class="btn btn-sec btn-mini" [disabled]="vEnviando()" (click)="aprobarVac(s)">Aprobar</button>
@@ -274,9 +278,15 @@
                     }
                   </td>
                 </tr>
+                @if (vReintegro()?.id === s.id) {
+                  <tr><td colspan="6">
+                    <g360-reintegro-dias [madre]="s" [enviando]="vEnviando()" [error]="vReintegroError()"
+                      (confirmado)="reintegrarVac(s, $event)" (cancelado)="vReintegro.set(null)" />
+                  </td></tr>
+                }
                 @if (vRechazo() === s.id) {
                   <tr>
-                    <td colspan="5">
+                    <td colspan="6">
                       @for (k of claveMotivo(); track k) {
                         <g360-motivo-form titulo="Rechazar solicitud de vacaciones" etiquetaAccion="Rechazar solicitud"
                                           [enviando]="vEnviando()" [error]="vError()"
@@ -286,7 +296,7 @@
                   </tr>
                 }
               } @empty {
-                <tr><td colspan="5" class="muted">Sin solicitudes registradas.</td></tr>
+                <tr><td colspan="6" class="muted">Sin solicitudes registradas.</td></tr>
               }
             </tbody>
           </table>

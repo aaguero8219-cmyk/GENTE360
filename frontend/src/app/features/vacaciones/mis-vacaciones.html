@@ -36,22 +36,32 @@
 
   <div class="card">
     <table class="tbl">
-      <thead><tr><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Estado</th><th>Acciones</th></tr></thead>
       <tbody>
         @for (x of solicitudes(); track x.id) {
           <tr>
+            <td>{{ x.tipo === 'Hija' ? 'Reintegro de #' + x.boletaMadreId : 'Vacaciones' }}</td>
             <td class="mono">{{ x.fechaDesde }}</td>
             <td class="mono">{{ x.fechaHasta }}</td>
             <td>{{ x.diasHabiles }}</td>
             <td>{{ x.estado }}</td>
             <td>
+              @if (puedeReintegrar(x)) {
+                <button type="button" class="btn btn-sec" name="reintegrar" [disabled]="enviando()" (click)="abrirReintegro(x)"><span>Reintegrar días trabajados</span></button>
+              }
               @if (puedeCancelar(x)) {
                 <button type="button" class="btn btn-sec" name="cancelar" [disabled]="enviando()" (click)="cancelar(x)"><span>Cancelar</span></button>
               }
             </td>
           </tr>
+          @if (reintegrando()?.id === x.id) {
+            <tr><td colspan="6">
+              <g360-reintegro-dias [madre]="x" [enviando]="enviando()" [error]="errorReintegro()"
+                (confirmado)="reintegrar(x, $event)" (cancelado)="reintegrando.set(null)" />
+            </td></tr>
+          }
         } @empty {
-          <tr><td colspan="5" class="muted">Aún no ha registrado solicitudes.</td></tr>
+          <tr><td colspan="6" class="muted">Aún no ha registrado solicitudes.</td></tr>
         }
       </tbody>
     </table>

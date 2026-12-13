@@ -29,7 +29,11 @@ public static class VacacionesEndpoints
     public sealed record SolicitudDto(
         long Id, long PersonaId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, string Estado, string? Observacion,
         long SolicitadoPor, long? AprobadoPor, DateTimeOffset? FechaResolucion, DateTimeOffset FechaCreacion,
-        IReadOnlyList<DiaAlta> Dias);
+        IReadOnlyList<DiaAlta> Dias, string Tipo = "Madre", long? BoletaMadreId = null);
+
+    /// <summary>Item de bandeja: incluye el tipo (Madre/Hija), la madre a la que pertenece una hija y los dias de la boleta.</summary>
+    public sealed record ItemBandejaDto(long Id, long PersonaId, string PersonaNombre, long? UnidadId, DateOnly FechaDesde, DateOnly FechaHasta,
+        decimal DiasHabiles, DateTimeOffset FechaCreacion, string Tipo, long? BoletaMadreId, IReadOnlyList<DiaAlta> Dias);
 
     /// <summary>
     /// Saldo por periodos. TotalDisponible YA descuenta las boletas pendientes y aprobadas (su consumo se registra al crearlas).
@@ -91,7 +95,11 @@ public static class VacacionesEndpoints
             if (designadas.Count == 0 && central is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var (items, total) = await solicitudes.BandejaAsync(inst, designadas, central,
                 Math.Max(pagina ?? 1, 1), Math.Clamp(tamano ?? 20, 1, 100), ct);
-            return Results.Ok(new { items, total });
+            var diasPor = await solicitudes.DiasDeVariasAsync(inst, items.Select(i => i.Id).ToList(), ct);
+            var dtos = items.Select(i => new ItemBandejaDto(i.Id, i.PersonaId, i.PersonaNombre, i.UnidadId, i.FechaDesde, i.FechaHasta,
+                i.DiasHabiles, i.FechaCreacion, i.Tipo.ToString(), i.BoletaMadreId,
+                DiasDto(diasPor.TryGetValue(i.Id, out var ds) ? ds : null))).ToList();
+            return Results.Ok(new { items = dtos, total });
         }).RequireAuthorization();
 
         app.MapPost("/vacaciones/{id:long}/aprobar", (long id, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -285,7 +293,7 @@ public static class VacacionesEndpoints
     }
 
     internal static SolicitudDto Dto(SolicitudVacaciones s, IReadOnlyList<DiaVacaciones>? dias = null) => new(s.Id, s.PersonaId, s.FechaDesde, s.FechaHasta, s.DiasHabiles,
-        s.Estado.ToString(), s.Observacion, s.SolicitadoPor, s.AprobadoPor, s.FechaResolucion, s.FechaCreacion, DiasDto(dias));
+        s.Estado.ToString(), s.Observacion, s.SolicitadoPor, s.AprobadoPor, s.FechaResolucion, s.FechaCreacion, DiasDto(dias), s.Tipo.ToString(), s.BoletaMadreId);
 
     /// <summary>Un dia partido entre dos periodos (dos filas) se muestra como un solo dia con la fraccion total.</summary>
     private static IReadOnlyList<DiaAlta> DiasDto(IReadOnlyList<DiaVacaciones>? dias) =>

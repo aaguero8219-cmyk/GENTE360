@@ -40,6 +40,9 @@ export class BandejaVacacionesComponent implements OnInit {
     void this.cargar();
   }
 
+  /** Boleta hija: devuelve dias a una madre ya aprobada (el saldo se mueve solo al aprobarla). */
+  protected esReintegro(i: ItemBandejaVacaciones): boolean { return i.tipo === 'Hija'; }
+
   protected ir(delta: number): void { this.pagina.update(p => p + delta); void this.cargar(delta); }
 
   protected async aprobar(i: ItemBandejaVacaciones): Promise<void> {

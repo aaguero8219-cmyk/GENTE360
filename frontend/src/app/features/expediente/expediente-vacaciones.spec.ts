@@ -128,6 +128,26 @@ describe('Expediente: pestana Vacaciones', () => {
     await tick(f);
   });
 
+  it('RH_reintegra_dias_de_una_madre_aprobada', async () => {
+    const madre = { ...sol(8, 'Aprobada'), tipo: 'Madre', dias: [{ fecha: '2026-12-01', fraccion: 1 }, { fecha: '2026-12-02', fraccion: 1 }] };
+    const { f, el } = await abrir(saldo({ solicitudes: [madre] }));
+    click(el, 'Reintegrar');
+    await tick(f);
+    f.detectChanges();
+    const s1 = el.querySelector<HTMLSelectElement>('select[data-fecha="2026-12-02"]')!;
+    expect(el.querySelectorAll('g360-reintegro-dias select').length).toBe(2);
+    s1.value = '1';
+    s1.dispatchEvent(new Event('change'));
+    await tick(f);
+    el.querySelector<HTMLFormElement>('g360-reintegro-dias form')!.dispatchEvent(new Event('submit'));
+    const r = http.expectOne(`${base}/vacaciones/8/reintegro`);
+    expect(r.request.body).toEqual({ dias: [{ fecha: '2026-12-02', fraccion: 1 }] });
+    r.flush({ ...sol(9, 'Solicitada'), tipo: 'Hija', boletaMadreId: 8 }, { status: 201, statusText: 'Created' });
+    await tick(f);
+    pedidoSaldo().flush(saldo({ solicitudes: [madre] }));
+    await tick(f);
+  });
+
   it('Sin_permiso_no_se_ven_selector_ni_formulario', async () => {
     permisos = [];
     const { el } = await abrir();

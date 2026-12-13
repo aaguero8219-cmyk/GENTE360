@@ -44,7 +44,11 @@ export class VacacionesConfigApi {
 export interface SolicitudVacaciones {
   id: number; personaId: number; fechaDesde: string; fechaHasta: string; diasHabiles: number;
   estado: string; observacion?: string | null;
+  /** Dias de la boleta (fraccion por dia); en una hija, los dias que se reintegran. */
+  dias?: DiaAlta[]; tipo?: TipoBoleta; boletaMadreId?: number | null;
 }
+/** Madre = boleta normal; Hija = reintegro de dias de una madre aprobada. */
+export type TipoBoleta = 'Madre' | 'Hija';
 export interface SaldoPeriodo {
   anioOrdinal: number; fechaInicio: string; fechaFin: string | null; cerrado: boolean;
   devengado: number; consumido: number; reintegrado: number; disponible: number;
@@ -62,6 +66,7 @@ export interface AltaReintegro { dias: DiaAlta[] }
 export interface ItemBandejaVacaciones {
   id: number; personaNombre: string; unidadId?: number | null; fechaDesde: string; fechaHasta: string;
   diasHabiles: number; fechaCreacion: string;
+  tipo?: TipoBoleta; boletaMadreId?: number | null; dias?: DiaAlta[];
 }
 export interface PaginaBandejaVacaciones { items: ItemBandejaVacaciones[]; total: number }
 

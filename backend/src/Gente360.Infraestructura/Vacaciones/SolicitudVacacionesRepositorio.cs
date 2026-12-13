@@ -156,17 +156,17 @@ public sealed class SolicitudVacacionesRepositorio(Gente360DbContext db) : ISoli
                                  || (p.UnidadId != null && central.Contains(p.UnidadId.Value)))
                        orderby s.FechaCreacion, s.Id
                        select new Fila(s.Id, s.PersonaId, p.Nombre, p.PrimerApellido, p.SegundoApellido, p.UnidadId,
-                           s.FechaDesde, s.FechaHasta, s.DiasHabiles, s.FechaCreacion);
+                           s.FechaDesde, s.FechaHasta, s.DiasHabiles, s.FechaCreacion, s.Tipo, s.BoletaMadreId);
         var total = await consulta.CountAsync(ct);
         var filas = await consulta.Skip((Math.Max(pagina, 1) - 1) * tamano).Take(tamano).ToListAsync(ct);
         var items = filas.Select(f => new ItemBandejaVac(f.Id, f.PersonaId,
             string.Join(' ', new[] { f.Nombre, f.PrimerApellido, f.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x))),
-            f.UnidadId, f.FechaDesde, f.FechaHasta, f.DiasHabiles, f.FechaCreacion)).ToList();
+            f.UnidadId, f.FechaDesde, f.FechaHasta, f.DiasHabiles, f.FechaCreacion, f.Tipo, f.BoletaMadreId)).ToList();
         return (items, total);
     }
 
     private sealed record Fila(long Id, long PersonaId, string Nombre, string PrimerApellido, string? SegundoApellido,
-        long? UnidadId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, DateTimeOffset FechaCreacion);
+        long? UnidadId, DateOnly FechaDesde, DateOnly FechaHasta, decimal DiasHabiles, DateTimeOffset FechaCreacion, TipoBoleta Tipo, long? BoletaMadreId);
 
     private void Registrar(SolicitudVacaciones s, string accion, long usuarioId) => db.Bitacora.Add(new Bitacora
     {
