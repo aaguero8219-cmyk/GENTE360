@@ -41,6 +41,29 @@ describe('BandejaVacaciones', () => {
     expect(el(f).textContent).toContain('Ana Mora');
   });
 
+  const madre = { ...item(1), tipo: 'Madre', boletaMadreId: null, dias: [{ fecha: '2026-12-07', fraccion: 1 }, { fecha: '2026-12-08', fraccion: 0.5 }] };
+  const hija = { ...item(2), tipo: 'Hija', boletaMadreId: 1, diasHabiles: 1, dias: [{ fecha: '2026-12-08', fraccion: 0.5 }] };
+
+  it('Distingue_la_boleta_madre_del_reintegro_hija', async () => {
+    const f = await abrir([madre, hija]);
+    const filas = [...el(f).querySelectorAll('tbody tr')];
+    expect(filas.length).toBe(2);
+    expect(filas[0].textContent).toContain('Vacaciones');
+    expect(filas[0].textContent).toContain('2026-12-07');
+    expect(filas[0].textContent).not.toContain('Reintegro');
+    expect(filas[1].textContent).toContain('Reintegro de la boleta #1');
+    expect(filas[1].textContent).toContain('2026-12-08 (0.5)');
+    expect(filas[1].querySelectorAll('td')[2].textContent).not.toContain('2026-12-07');
+  });
+
+  it('Aprobar_un_reintegro_usa_el_mismo_endpoint', async () => {
+    const f = await abrir([hija]);
+    el(f).querySelector<HTMLButtonElement>('button[name="aprobar"]')!.click();
+    const post = http.expectOne(`${api}/vacaciones/2/aprobar`);
+    post.flush({});
+    await recargar(f);
+  });
+
   it('Vacia_muestra_nota', async () => {
     const f = await abrir([]);
     expect(el(f).textContent).toContain('No hay solicitudes');

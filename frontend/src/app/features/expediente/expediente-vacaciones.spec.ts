@@ -20,7 +20,7 @@ const resumen = {
   documentos: 0,
 };
 const sol = (id: number, estado: string) => ({ id, personaId: 7, fechaDesde: '2026-12-01', fechaHasta: '2026-12-03', diasHabiles: 3, estado, observacion: null });
-const saldo = (extra: object = {}) => ({ devengado: 12, reservado: 3, disponible: 9, tienePrograma: true, solicitudes: [sol(5, 'Solicitada')], ...extra });
+const saldo = (extra: object = {}) => ({ periodos: [], totalDisponible: 9, reservado: 3, tienePrograma: true, solicitudes: [sol(5, 'Solicitada')], ...extra });
 
 describe('Expediente: pestana Vacaciones', () => {
   let http: HttpTestingController;
@@ -58,30 +58,44 @@ describe('Expediente: pestana Vacaciones', () => {
       http.expectOne(`${api}/vacaciones/config/personas/7/programa`).flush({ programaId: 2 });
     }
     await tick(f);
+    if (permisos.includes('expediente.editar')) {
+      http.expectOne(r => r.url.startsWith(`${api}/vacaciones/config/feriados`)).flush([]);
+      await tick(f);
+      f.detectChanges();
+    }
     return { f, el };
   }
 
   it('Carga_el_saldo_y_lo_muestra', async () => {
     const { el } = await abrir();
-    expect(el.textContent).toContain('Devengado');
+    expect(el.textContent).toContain('Reservado');
     expect(el.querySelector('[data-saldo="disponible"]')!.textContent).toContain('9');
     expect(el.textContent).toContain('1 dic 2026');
   });
 
+  it('Muestra_los_periodos_con_el_en_curso_proporcional', async () => {
+    const { el } = await abrir(saldo({ periodos: [
+      { anioOrdinal: 1, fechaInicio: '2025-01-01', fechaFin: '2025-12-31', cerrado: true, devengado: 12, consumido: 4, reintegrado: 0, disponible: 8 },
+      { anioOrdinal: 2, fechaInicio: '2026-01-01', fechaFin: null, cerrado: false, devengado: 6, consumido: 0, reintegrado: 0, disponible: 6 }] }));
+    const filas = [...el.querySelectorAll('#periodos tbody tr')];
+    expect(filas.length).toBe(2);
+    expect(filas[1].textContent).toContain('proporcional');
+  });
+
   it('Sin_programa_lo_indica', async () => {
-    const { el } = await abrir(saldo({ tienePrograma: false, devengado: 0, reservado: 0, disponible: 0, solicitudes: [] }));
+    const { el } = await abrir(saldo({ tienePrograma: false, periodos: [], totalDisponible: 0, reservado: 0, solicitudes: [] }));
     expect(el.textContent).toContain('sin programa');
   });
 
   it('Crear_solicitud_llama_la_API_y_refresca', async () => {
     const { f, el } = await abrir();
-    poner(el, 'vac-desde', '2026-12-10');
-    poner(el, 'vac-hasta', '2026-12-12');
+    const libres = [...el.querySelectorAll<HTMLButtonElement>('.cal-d:not(:disabled)')];
+    libres[0].click(); libres[1].click(); libres[1].click(); // 1 dia completo + 1 medio dia
     await tick(f);
     el.querySelector<HTMLFormElement>('#form-vacaciones')!.dispatchEvent(new Event('submit'));
     const r = http.expectOne(`${base}/vacaciones`);
     expect(r.request.method).toBe('POST');
-    expect(r.request.body).toEqual({ fechaDesde: '2026-12-10', fechaHasta: '2026-12-12' });
+    expect(r.request.body).toEqual({ dias: [{ fecha: libres[0].dataset['fecha'], fraccion: 1 }, { fecha: libres[1].dataset['fecha'], fraccion: 0.5 }] });
     r.flush(sol(6, 'Solicitada'), { status: 201, statusText: 'Created' });
     await tick(f);
     pedidoSaldo().flush(saldo());
@@ -111,6 +125,26 @@ describe('Expediente: pestana Vacaciones', () => {
     http.expectOne(`${api}/vacaciones/5/cancelar`).flush(sol(5, 'Cancelada'));
     await tick(f);
     pedidoSaldo().flush(saldo({ solicitudes: [] }));
+    await tick(f);
+  });
+
+  it('RH_reintegra_dias_de_una_madre_aprobada', async () => {
+    const madre = { ...sol(8, 'Aprobada'), tipo: 'Madre', dias: [{ fecha: '2026-12-01', fraccion: 1 }, { fecha: '2026-12-02', fraccion: 1 }] };
+    const { f, el } = await abrir(saldo({ solicitudes: [madre] }));
+    click(el, 'Reintegrar');
+    await tick(f);
+    f.detectChanges();
+    const s1 = el.querySelector<HTMLSelectElement>('select[data-fecha="2026-12-02"]')!;
+    expect(el.querySelectorAll('g360-reintegro-dias select').length).toBe(2);
+    s1.value = '1';
+    s1.dispatchEvent(new Event('change'));
+    await tick(f);
+    el.querySelector<HTMLFormElement>('g360-reintegro-dias form')!.dispatchEvent(new Event('submit'));
+    const r = http.expectOne(`${base}/vacaciones/8/reintegro`);
+    expect(r.request.body).toEqual({ dias: [{ fecha: '2026-12-02', fraccion: 1 }] });
+    r.flush({ ...sol(9, 'Solicitada'), tipo: 'Hija', boletaMadreId: 8 }, { status: 201, statusText: 'Created' });
+    await tick(f);
+    pedidoSaldo().flush(saldo({ solicitudes: [madre] }));
     await tick(f);
   });
 

@@ -76,15 +76,18 @@ public class ReportesVacacionesTests(PostgresFixture pg) : IClassFixture<Postgre
         var filas = await Servicio(a.Inst).VacacionesDetalleAsync(a.Inst, Corte);
         await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = a.Inst });
         var saldo = new SaldoVacacionesServicio(new PersonaRepositorio(db), new PeriodoNoComputableRepositorio(db),
-            new ProgramaVacacionesRepositorio(db), new SolicitudVacacionesRepositorio(db));
+            new ProgramaVacacionesRepositorio(db), new PeriodoVacacionesRepositorio(db));
+        var solicitudes = new SolicitudVacacionesRepositorio(db);
         foreach (var (id, ident) in new[] { (a.P1, "vac-a-saldo-1"), (a.P2, "vac-a-saldo-2") })
         {
             var esperado = await saldo.CalcularAsync(a.Inst, id, Corte);
             var f = Assert.Single(filas, x => x.Identificacion == ident);
-            Assert.True(esperado.Devengado > 0m);
-            Assert.Equal(esperado.Devengado, f.Devengado);
-            Assert.Equal(esperado.Reservado, f.Reservado);
-            Assert.Equal(esperado.Disponible, f.Disponible);
+            var devengado = esperado.Periodos.Sum(p => p.Devengado);
+            var reservado = await solicitudes.ReservadoAsync(a.Inst, id);
+            Assert.True(devengado > 0m);
+            Assert.Equal(devengado, f.Devengado);
+            Assert.Equal(reservado, f.Reservado);
+            Assert.Equal(esperado.TotalDisponible - reservado, f.Disponible);
         }
         Assert.Equal("Programa vac-a-saldo", filas.Single(x => x.Identificacion == "vac-a-saldo-1").Programa);
     }

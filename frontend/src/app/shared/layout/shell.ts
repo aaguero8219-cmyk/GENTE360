@@ -49,6 +49,8 @@ export class ShellComponent {
       { t: 'Expediente 360', i: 'exp', ruta: '/expediente', pronto: true },
       { t: 'Documentos', i: 'doc', ruta: '/documentos', pronto: true },
       { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones/bandeja' },
+      { t: 'Vacaciones colectivas', i: 'vac', ruta: '/vacaciones/colectivas', permiso: 'vacaciones.colectiva.generar' },
+      { t: 'Aprobar vac. colectivas', i: 'vac', ruta: '/vacaciones/colectivas/aprobacion', permiso: 'vacaciones.colectiva.aprobar' },
       { t: 'Permisos', i: 'vac', ruta: '/permisos/bandeja' },
       { t: 'Aprobar datos', i: 'exp', ruta: '/actualizaciones/bandeja', permiso: 'actualizacion.aprobar' },
       { t: 'Proponer acci\u00f3n', i: 'exp', ruta: '/acciones-personal/proponer' },

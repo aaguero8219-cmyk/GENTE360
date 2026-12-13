@@ -26,7 +26,7 @@ public class MisVacacionesTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         var (_, _, _, _, c) = await Entorno("mv-saldo");
         var s = (await c.GetFromJsonAsync<VacSiembra.SaldoDto>("/me/vacaciones/saldo"))!;
         Assert.True(s.TienePrograma);
-        Assert.True(s.Disponible > 0);
+        Assert.True(s.TotalDisponible > 0);
     }
 
     [Fact]

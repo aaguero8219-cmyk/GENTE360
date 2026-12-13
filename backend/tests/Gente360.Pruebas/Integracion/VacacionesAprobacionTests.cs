@@ -131,7 +131,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
 
         var saldo = (await c.GetFromJsonAsync<SaldoDto>($"/personas/{m.PHijo}/vacaciones/saldo"))!;
         Assert.Equal(5, saldo.Reservado);
-        Assert.Equal(saldo.Devengado - 5, saldo.Disponible);
+        Assert.Equal(saldo.Periodos.Sum(p => p.Devengado), saldo.TotalDisponible);
         Assert.Contains(saldo.Solicitudes, x => x.Id == m.Solicitud && x.Estado == "Aprobada");
     }
 
@@ -189,7 +189,9 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         var otro = d.Cliente(await d.UsuarioPoblacion(inst, "otro@va-canc.test", null, ("expediente", "ver"), ("personas", "ver.todas")), inst);
 
         var s = (await (await rh.PostAsJsonAsync($"/personas/{persona}/vacaciones", new AltaDto(Lun, Vie))).Content.ReadFromJsonAsync<SolDto>())!;
-        Assert.Equal(5, (await rh.GetFromJsonAsync<SaldoDto>($"/personas/{persona}/vacaciones/saldo"))!.Reservado);
+        var creada = (await rh.GetFromJsonAsync<SaldoDto>($"/personas/{persona}/vacaciones/saldo"))!;
+        Assert.Equal(0, creada.Reservado);
+        Assert.Equal(5, creada.Periodos.Sum(p => p.Consumido));
 
         Assert.Equal(HttpStatusCode.Forbidden, (await otro.PostAsync($"/vacaciones/{s.Id}/cancelar", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await rh.PostAsync($"/vacaciones/{s.Id}/cancelar", null)).StatusCode);

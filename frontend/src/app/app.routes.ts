@@ -14,6 +14,7 @@ import { CatalogosComponent } from '@features/parametrizacion/catalogos';
 import { ConfiguracionVacacionesComponent } from '@features/vacaciones/configuracion-vacaciones';
 import { MisVacacionesComponent } from '@features/vacaciones/mis-vacaciones';
 import { BandejaVacacionesComponent } from '@features/vacaciones/bandeja-vacaciones';
+import { ColectivasVacacionesComponent } from '@features/vacaciones/colectivas-vacaciones';
 import { EquipoAsistenciaComponent } from '@features/asistencia/equipo/equipo-asistencia';
 import { BandejaAsistenciaComponent } from '@features/asistencia/bandeja/bandeja-asistencia';
 import { JornadasComponent } from '@features/parametrizacion/jornadas/jornadas';
@@ -88,6 +89,8 @@ export const rutas: Routes = [
       { path: 'mi-expediente', component: MiExpedienteComponent },
       { path: 'vacaciones/bandeja', component: BandejaVacacionesComponent },
       { path: 'vacaciones/configuracion', component: ConfiguracionVacacionesComponent, canActivate: [permisoGuard('vacaciones.configurar')] },
+      { path: 'vacaciones/colectivas', component: ColectivasVacacionesComponent, data: { modo: 'generar' }, canActivate: [permisoGuard('vacaciones.colectiva.generar')] },
+      { path: 'vacaciones/colectivas/aprobacion', component: ColectivasVacacionesComponent, data: { modo: 'aprobar' }, canActivate: [permisoGuard('vacaciones.colectiva.aprobar')] },
       { path: 'mis-permisos', component: MisPermisosComponent },
       { path: 'marcar', component: MarcarPaginaComponent },
       { path: 'mi-asistencia', component: MiAsistenciaComponent },

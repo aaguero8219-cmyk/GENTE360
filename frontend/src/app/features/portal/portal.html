@@ -33,7 +33,7 @@
   <div class="card-pad" style="padding:20px">
     <h2>Mis vacaciones</h2>
     @if (saldoVac(); as v) {
-      <p>Saldo disponible: <strong id="saldo-vac">{{ v.disponible }}</strong> d&iacute;as h&aacute;biles (devengado {{ v.devengado }}, reservado {{ v.reservado }}).</p>
+      <p>Saldo disponible: <strong id="saldo-vac">{{ v.totalDisponible }}</strong> d&iacute;as h&aacute;biles (reservado {{ v.reservado }}).</p>
     } @else {
       <p class="muted">Consulte su saldo y gestione sus solicitudes de vacaciones.</p>
     }

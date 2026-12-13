@@ -23,11 +23,17 @@
 
 <div class="card">
   <table class="tbl">
-    <thead><tr><th>Persona</th><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Solicitada</th><th>Acciones</th></tr></thead>
+    <thead><tr><th>Persona</th><th>Tipo</th><th>Días</th><th>Desde</th><th>Hasta</th><th>Días hábiles</th><th>Solicitada</th><th>Acciones</th></tr></thead>
     <tbody>
       @for (i of items(); track i.id) {
         <tr>
           <td>{{ i.personaNombre }}</td>
+          <td>
+            @if (esReintegro(i)) { <span class="badge b-gris">Reintegro de la boleta #{{ i.boletaMadreId }}</span> } @else { Vacaciones }
+          </td>
+          <td class="mono">
+            @for (d of i.dias ?? []; track d.fecha) { <div>{{ d.fecha }} ({{ d.fraccion }})</div> }
+          </td>
           <td class="mono">{{ i.fechaDesde }}</td>
           <td class="mono">{{ i.fechaHasta }}</td>
           <td>{{ i.diasHabiles }}</td>
@@ -40,7 +46,7 @@
           </td>
         </tr>
       } @empty {
-        <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando…' : 'No hay solicitudes pendientes. Si no es aprobador de ninguna unidad, esta bandeja siempre estará vacía.' }}</td></tr>
+        <tr><td colspan="8" class="muted">{{ cargando() ? 'Cargando…' : 'No hay solicitudes pendientes. Si no es aprobador de ninguna unidad, esta bandeja siempre estará vacía.' }}</td></tr>
       }
     </tbody>
   </table>

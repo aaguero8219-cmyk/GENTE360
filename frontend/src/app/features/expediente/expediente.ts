@@ -9,7 +9,7 @@ import { AltaIncapacidad, Incapacidad, IncapacidadesRegistroApi, TipoIncapacidad
 import { construirAlta, puedeCancelarPermiso, textoCantidad, textoPeriodo } from '@features/permisos/alta-permiso';
 import { AtestadosApi } from '@core/api/atestados.api';
 import { mensajeAccion } from '@core/api/errores-api';
-import { Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi } from '@core/api/vacaciones.api';
+import { DiaAlta, Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi } from '@core/api/vacaciones.api';
 import {
   AtestadoBase, Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
 } from '@core/api/expediente.api';
@@ -17,6 +17,9 @@ import { ShellService } from '@shared/layout/shell.service';
 import { AtestadoFormComponent, EdicionAtestado } from '@features/atestados/atestado-form';
 import { MotivoFormComponent } from '@features/atestados/motivo-form';
 import { ConstanciasPersonaComponent } from '@features/constancias/constancias-persona';
+import { CalendarioDiasComponent } from '@shared/vacaciones/calendario-dias';
+import { SaldoPeriodosComponent } from '@shared/vacaciones/saldo-periodos';
+import { ReintegroDiasComponent } from '@shared/vacaciones/reintegro-dias';
 import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { NombramientoFormComponent } from './nombramiento-form';
@@ -82,7 +85,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent, ConstanciasPersonaComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
@@ -127,12 +130,14 @@ export class ExpedienteComponent implements OnInit {
   protected readonly vacaciones = signal<Carga<SaldoVacaciones>>(vacio());
   protected readonly programas = signal<Programa[]>([]);
   protected readonly programaSel = signal('');
-  protected readonly vDesde = signal('');
-  protected readonly vHasta = signal('');
+  protected readonly vDias = signal<DiaAlta[]>([]);
   protected readonly vEnviando = signal(false);
   protected readonly vError = signal('');
   protected readonly vAviso = signal('');
   protected readonly vRechazo = signal<number | null>(null);
+  /** Madre sobre la que RH arma un reintegro (formulario bajo la fila). */
+  protected readonly vReintegro = signal<SolicitudVacaciones | null>(null);
+  protected readonly vReintegroError = signal('');
   /** Una clave por solicitud: Angular recrea el formulario de motivo al cambiar de fila y arranca limpio. */
   protected readonly claveMotivo = computed(() => { const id = this.vRechazo(); return id === null ? [] : ['vac' + id]; });
 
@@ -218,8 +223,7 @@ export class ExpedienteComponent implements OnInit {
     this.vacaciones.set(vacio());
     this.programas.set([]);
     this.programaSel.set('');
-    this.vDesde.set('');
-    this.vHasta.set('');
+    this.vDias.set([]);
     this.vError.set('');
     this.vAviso.set('');
     this.vRechazo.set(null);
@@ -509,12 +513,37 @@ export class ExpedienteComponent implements OnInit {
   }
 
   protected async solicitarVacaciones(): Promise<void> {
-    if (!this.vDesde() || !this.vHasta()) { this.vError.set('Indique la fecha de inicio y la fecha de fin.'); return; }
+    if (!this.vDias().length) { this.vError.set('Marque en el calendario al menos un d\u00eda de vacaciones.'); return; }
     await this.correrVac(async () => {
-      await this.vacApi.crearSolicitudPersona(this.personaId, { fechaDesde: this.vDesde(), fechaHasta: this.vHasta() });
-      this.vDesde.set('');
-      this.vHasta.set('');
+      await this.vacApi.crearSolicitudPersona(this.personaId, { dias: this.vDias() });
+      this.vDias.set([]);
     }, 'Solicitud de vacaciones registrada.', 'solicitar vacaciones');
+  }
+
+  protected puedeReintegrarVac(s: SolicitudVacaciones): boolean { return s.estado === 'Aprobada' && (s.tipo ?? 'Madre') === 'Madre' && !!s.dias?.length; }
+
+  protected abrirReintegro(s: SolicitudVacaciones): void {
+    this.vReintegroError.set('');
+    this.vReintegro.set(this.vReintegro()?.id === s.id ? null : s);
+  }
+
+  protected async reintegrarVac(madre: SolicitudVacaciones, dias: DiaAlta[]): Promise<void> {
+    if (this.vEnviando()) return;
+    this.vEnviando.set(true);
+    this.vError.set('');
+    this.vAviso.set('');
+    this.vReintegroError.set('');
+    try {
+      await this.vacApi.crearReintegroPersona(this.personaId, madre.id, { dias });
+    } catch (e) {
+      this.vReintegroError.set(mensajeAccion(e, 'registrar el reintegro'));
+      this.vEnviando.set(false);
+      return;
+    }
+    this.vReintegro.set(null);
+    this.vEnviando.set(false);
+    this.vAviso.set('Reintegro registrado; queda pendiente de aprobaci\u00f3n.');
+    await this.cargar(this.vacaciones, () => this.vacApi.saldoPersona(this.personaId), true);
   }
 
   protected aprobarVac(s: SolicitudVacaciones): Promise<void> {

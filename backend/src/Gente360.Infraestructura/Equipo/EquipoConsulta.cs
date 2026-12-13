@@ -73,7 +73,7 @@ public sealed class EquipoConsulta(Gente360DbContext db, IPlazaRepositorio plaza
             porUnidad, porCondicion);
     }
 
-    private sealed record FilaVac(long? UnidadId, decimal Devengado, int Reservado, decimal Disponible, int Consumido);
+    private sealed record FilaVac(long? UnidadId, decimal Devengado, decimal Reservado, decimal Disponible, decimal Consumido);
 
     /// <summary>
     /// Mismo enfoque batch que <c>ReportesConsulta.FilasVacaciones</c> (sin N+1): personas activas del alcance, programas con

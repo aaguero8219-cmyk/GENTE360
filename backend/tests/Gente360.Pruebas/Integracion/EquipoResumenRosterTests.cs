@@ -15,8 +15,8 @@ public class EquipoResumenRosterTests(PostgresFixture pg) : IClassFixture<Postgr
     private record ConteoUnidad(long? UnidadId, string Unidad, int Cantidad);
     private record Dotacion(int TotalActivos, int TotalPasivos, int TotalPreingreso,
         List<Conteo> PorEstado, List<ConteoUnidad> PorUnidad, List<Conteo> PorCondicion);
-    private record VacUnidad(long? UnidadId, string Unidad, decimal Devengado, int Reservado, decimal Disponible, int Consumido);
-    private record Vacaciones(decimal TotalDevengado, int TotalReservado, decimal TotalDisponible, int TotalConsumido, List<VacUnidad> PorUnidad);
+    private record VacUnidad(long? UnidadId, string Unidad, decimal Devengado, decimal Reservado, decimal Disponible, decimal Consumido);
+    private record Vacaciones(decimal TotalDevengado, decimal TotalReservado, decimal TotalDisponible, decimal TotalConsumido, List<VacUnidad> PorUnidad);
     private record Resumen(Dotacion Dotacion, Vacaciones Vacaciones);
 
     private sealed record Mundo(long Inst, long Ti, long Des, long Sop, long Rh,
@@ -149,8 +149,8 @@ public class EquipoResumenRosterTests(PostgresFixture pg) : IClassFixture<Postgr
         // Vacaciones: tres personas de igual antiguedad (3/5 del total) y solo la reserva de DES (2 dias) cuenta
         Assert.True(r.Vacaciones.TotalDevengado > 0m);
         Assert.Equal(t.Vacaciones.TotalDevengado * 3, r.Vacaciones.TotalDevengado * 5);
-        Assert.Equal(2, r.Vacaciones.TotalReservado);
-        Assert.Equal(6, t.Vacaciones.TotalReservado);
+        Assert.Equal(2m, r.Vacaciones.TotalReservado);
+        Assert.Equal(6m, t.Vacaciones.TotalReservado);
         Assert.DoesNotContain(r.Vacaciones.PorUnidad, u => u.Unidad == "RH" || u.UnidadId is null);
     }
 
@@ -179,7 +179,7 @@ public class EquipoResumenRosterTests(PostgresFixture pg) : IClassFixture<Postgr
             Assert.Equal(5, (await c.GetFromJsonAsync<PaginaDto>("/equipo/roster"))!.Total);
             var r = (await c.GetFromJsonAsync<Resumen>("/equipo/resumen"))!;
             Assert.Equal(5, r.Dotacion.TotalActivos);
-            Assert.Equal(6, r.Vacaciones.TotalReservado);
+            Assert.Equal(6m, r.Vacaciones.TotalReservado);
         }
     }
 

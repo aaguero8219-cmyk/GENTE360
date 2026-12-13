@@ -12,10 +12,10 @@ public sealed record DotacionEquipo(
     IReadOnlyList<ConteoEtiqueta> PorCondicion);
 
 public sealed record VacacionesUnidadEquipo(
-    long? UnidadId, string Unidad, decimal Devengado, int Reservado, decimal Disponible, int Consumido);
+    long? UnidadId, string Unidad, decimal Devengado, decimal Reservado, decimal Disponible, decimal Consumido);
 
 public sealed record VacacionesEquipo(
-    decimal TotalDevengado, int TotalReservado, decimal TotalDisponible, int TotalConsumido,
+    decimal TotalDevengado, decimal TotalReservado, decimal TotalDisponible, decimal TotalConsumido,
     IReadOnlyList<VacacionesUnidadEquipo> PorUnidad);
 
 /// <summary>Nombramiento a plazo fijo proximo a vencer (poblacion del actor).</summary>
