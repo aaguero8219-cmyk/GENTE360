@@ -35,6 +35,8 @@ public static class FotoPersonaEndpoints
         {
             if (!await Puede(http, ctx, "editar", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
+            if (await personas.ObtenerAsync(inst, id, ct) is not { } objetivo || !await AlcanceHelper.PersonaVisibleAsync(http, inst, objetivo, ct))
+                return Results.NotFound();
             if (!http.Request.HasFormContentType) return Invalido("archivo", "La solicitud debe ser multipart/form-data.");
             if (http.Request.ContentLength > TamanoMaximo + 1024 * 1024) return Excedido();
             var limite = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
@@ -50,7 +52,6 @@ public static class FotoPersonaEndpoints
             var nombre = Path.GetFileName(archivo.FileName);
             if (string.IsNullOrWhiteSpace(nombre) || !Tipos.ContainsKey(Path.GetExtension(nombre)))
                 return Invalido("archivo", "La foto debe ser png, jpg o jpeg.");
-            if (await personas.ObtenerAsync(inst, id, ct) is null) return Results.NotFound();
 
             var tipoId = await TiposDocumentalesPersona.AsegurarAsync(db, inst, ct);
             string huella, referencia;

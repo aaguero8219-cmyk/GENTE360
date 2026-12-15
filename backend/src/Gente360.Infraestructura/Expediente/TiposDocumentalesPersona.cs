@@ -34,7 +34,8 @@ public static class TiposDocumentalesPersona
     public static Task<Documento?> UltimaFotoAsync(Gente360DbContext db, long inst, long personaId, CancellationToken ct = default) =>
         db.Documentos.AsNoTracking()
             .Where(d => d.InstitucionId == inst && d.PersonaId == personaId
-                && db.TiposDocumentales.Any(t => t.Id == d.TipoDocumentalId && t.InstitucionId == inst && t.Codigo == FotoPersona && t.Activo))
+                && db.TiposDocumentales.Any(t => t.Id == d.TipoDocumentalId && t.InstitucionId == inst && t.Codigo == FotoPersona && t.Activo)
+                && d.Confidencialidad == NivelConfidencialidad.Normal)
             .OrderByDescending(d => d.Fecha).ThenByDescending(d => d.Id)
             .FirstOrDefaultAsync(ct);
 
@@ -44,7 +45,8 @@ public static class TiposDocumentalesPersona
         if (personaIds.Count == 0) return [];
         var ids = await db.Documentos.AsNoTracking()
             .Where(d => d.InstitucionId == inst && personaIds.Contains(d.PersonaId)
-                && db.TiposDocumentales.Any(t => t.Id == d.TipoDocumentalId && t.InstitucionId == inst && t.Codigo == FotoPersona && t.Activo))
+                && db.TiposDocumentales.Any(t => t.Id == d.TipoDocumentalId && t.InstitucionId == inst && t.Codigo == FotoPersona && t.Activo)
+                && d.Confidencialidad == NivelConfidencialidad.Normal)
             .Select(d => d.PersonaId).Distinct().ToListAsync(ct);
         return [.. ids];
     }

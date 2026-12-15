@@ -62,4 +62,45 @@ public class FotoPersonaTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
         Assert.Equal(HttpStatusCode.OK, g.StatusCode);
         Assert.Equal(Png, await g.Content.ReadAsByteArrayAsync());
     }
+
+    [Fact]
+    public async Task Fuera_de_alcance_responde_404_en_post_y_get()
+    {
+        var (datos, inst, rh, p) = await NombramientosTests.Entorno(pg, "foto-alc");
+        Assert.Equal(HttpStatusCode.Created, (await rh.PostAsync($"/personas/{p}/foto", Cuerpo(Png))).StatusCode);
+        long unidad;
+        await using (var db = datos.Admin())
+        {
+            var u = new Gente360.Dominio.Catalogos.Unidad { InstitucionId = inst, Codigo = "U-ALC", Nombre = "U-ALC" };
+            db.Unidades.Add(u);
+            await db.SaveChangesAsync();
+            unidad = u.Id;
+            (await db.Personas.FindAsync(p))!.UnidadId = unidad;
+            await db.SaveChangesAsync();
+        }
+        var limitado = datos.Cliente(await datos.UsuarioPoblacion(inst, "l@foto-alc.test", null, ("personas", "ver"), ("personas", "editar")), inst);
+        Assert.Equal(HttpStatusCode.NotFound, (await limitado.PostAsync($"/personas/{p}/foto", Cuerpo(Png))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await limitado.GetAsync($"/personas/{p}/foto")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Foto_confidencial_por_ruta_generica_no_se_sirve()
+    {
+        var (datos, inst, rh, p) = await NombramientosTests.Entorno(pg, "foto-conf");
+        long tipo;
+        await using (var db = datos.Admin())
+        {
+            tipo = await TiposDocumentalesPersona.AsegurarAsync(db, inst);
+            db.Documentos.Add(new Gente360.Dominio.Documentos.Documento
+            {
+                InstitucionId = inst, PersonaId = p, TipoDocumentalId = tipo, Nombre = "secreta.png", HuellaSha256 = new string('a', 64),
+                ReferenciaObjeto = "x", TamanoBytes = 1, Confidencialidad = Gente360.Dominio.Documentos.NivelConfidencialidad.Confidencial,
+                Fecha = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await rh.GetAsync($"/personas/{p}/foto")).StatusCode);
+        var persona = await rh.GetFromJsonAsync<JsonElement>($"/personas/{p}");
+        Assert.Equal(JsonValueKind.Null, persona.GetProperty("fotoUrl").ValueKind);
+    }
 }

@@ -74,7 +74,7 @@ public static class PersonasEndpoints
         });
 
         g.MapPost("/", async (PersonaAlta a, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio repo,
-            IReloj reloj, IContextoUsuario usuario, CancellationToken ct) =>
+            IReloj reloj, IContextoUsuario usuario, Gente360DbContext db, CancellationToken ct) =>
         {
             if (!await Puede(http, ctx, "editar", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var (persona, error) = Validar(a, reloj);
@@ -84,7 +84,7 @@ public static class PersonasEndpoints
             return resultado switch
             {
                 ResultadoAlta.Creada => Results.Created($"/personas/{guardada!.Id}", Dto(guardada)),
-                ResultadoAlta.Reabierta => Results.Ok(Dto(guardada!)),
+                ResultadoAlta.Reabierta => Results.Ok(Dto(guardada!, (await TiposDocumentalesPersona.ConFotoAsync(db, inst, [guardada!.Id], ct)).Count > 0)),
                 ResultadoAlta.UnidadInvalida => Invalido("unidadId", "La unidad no existe en esta instituci\u00f3n."),
                 _ => Results.Conflict(new { error = "Ya existe un expediente activo con esa identificaci\u00f3n." }),
             };
