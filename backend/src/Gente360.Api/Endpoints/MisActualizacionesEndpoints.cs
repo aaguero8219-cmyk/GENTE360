@@ -169,7 +169,7 @@ public static class MisActualizacionesEndpoints
         {
             if (v is null) return null;
             var m = validos.FirstOrDefault(x => string.Equals(x, v.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (m is null) e[campo] = [$"{etiqueta} no es válido."];
+            if (m is null) e[campo] = [$"{etiqueta} no es v\u00e1lido."];
             return m;
         }
 
@@ -181,7 +181,7 @@ public static class MisActualizacionesEndpoints
         if (c.Dependientes is not null)
         {
             deps = [];
-            if (c.Dependientes.Count > 30) e["dependientes"] = ["No puede indicar más de 30 dependientes."];
+            if (c.Dependientes.Count > 30) e["dependientes"] = ["No puede indicar m\u00e1s de 30 dependientes."];
             foreach (var x in c.Dependientes)
             {
                 var n = x?.Nombre?.Trim() ?? ""; var ti = x?.TipoIdentificacion?.Trim() ?? ""; var ni = x?.NumeroIdentificacion?.Trim() ?? "";
@@ -189,7 +189,7 @@ public static class MisActualizacionesEndpoints
                 if (n.Length is 0 or > 150 || ti.Length is 0 or > 30 || ni.Length is 0 or > 50 || pa is null
                     || (x!.FechaNacimiento is { } fnd && (fnd <= new DateOnly(1900, 1, 1) || fnd > hoy)))
                 {
-                    e["dependientes"] = ["Cada dependiente requiere nombre, tipo e identificación, parentesco válido y una fecha de nacimiento válida."];
+                    e["dependientes"] = ["Cada dependiente requiere nombre, tipo e identificaci\u00f3n, parentesco v\u00e1lido y una fecha de nacimiento v\u00e1lida."];
                     break;
                 }
                 deps.Add(new DependienteDatos(n, ti, ni, pa, x.FechaNacimiento, x.EsCargaFamiliar, x.TieneDiscapacidad));
