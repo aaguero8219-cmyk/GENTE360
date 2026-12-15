@@ -11,7 +11,7 @@ const sol = (id: number, estado: string) => ({
   id, personaId: 7, estado, cambios: { Nombre: 'Anita' }, valoresAnteriores: { Nombre: 'Ana' },
   justificacion: null, fechaCreacion: '2026-12-01T10:00:00Z', motivoResolucion: null,
 });
-const vacio = { nombre: '', primerApellido: '', segundoApellido: '', fechaNacimiento: '', tipoIdentificacion: '', numeroIdentificacion: '', contactos: [], beneficiarios: [] };
+const vacio = { nombre: '', primerApellido: '', segundoApellido: '', fechaNacimiento: '', tipoIdentificacion: '', numeroIdentificacion: '', estadoCivil: '', nacionalidad: '', sexo: '', contactos: [], beneficiarios: [], dependientes: null };
 
 describe('construirCambios', () => {
   it('Solo_incluye_lo_llenado', () => {

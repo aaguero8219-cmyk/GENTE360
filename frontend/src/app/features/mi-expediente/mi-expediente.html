@@ -46,6 +46,23 @@
     </div>
   </div>
 
+  @if (discapacidad(); as d) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-h"><h3>Condici&oacute;n de discapacidad</h3></div>
+      <div class="card-pad">
+        <p class="muted">Dato confidencial, solo de lectura. Para modificarlo consulte con Gesti&oacute;n Humana.</p>
+        <div class="row wrap-f" style="gap:32px">
+          <div><div class="muted">Registrada</div><b>{{ d.tieneDiscapacidad ? 'Sí' : 'No' }}</b></div>
+          @if (d.tieneDiscapacidad) {
+            <div><div class="muted">Tipo</div><b>{{ tipoDiscapacidad(d.tipo) }}</b></div>
+            @if (d.descripcion) { <div><div class="muted">Descripci&oacute;n</div><b>{{ d.descripcion }}</b></div> }
+            @if (d.ajustesRazonables) { <div><div class="muted">Ajustes razonables</div><b>{{ d.ajustesRazonables }}</b></div> }
+          }
+        </div>
+      </div>
+    </div>
+  }
+
   <div class="card" style="margin-bottom:16px">
     <div class="card-h"><h3>Nombramientos</h3></div>
     <table class="tbl">

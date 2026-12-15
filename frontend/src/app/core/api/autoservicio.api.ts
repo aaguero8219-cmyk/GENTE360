@@ -1,6 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
-import { Antiguedad, Atestados, DocumentoMeta, ExpedienteResumen, Nombramiento, tipoPlural } from './expediente.api';
+import { Antiguedad, Atestados, CondicionDiscapacidad, Dependiente, DocumentoMeta, ExpedienteResumen, Nombramiento, tipoPlural } from './expediente.api';
 
 export type { ExpedienteResumen, Atestados, DocumentoMeta, Nombramiento };
 
@@ -34,6 +35,12 @@ export class AutoservicioApi {
     return this.api.get('/me/antiguedad' + (fecha ? `?fecha=${encodeURIComponent(fecha)}` : ''));
   }
   misAtestados(): Promise<Atestados> { return this.api.get('/me/atestados'); }
+  misDependientes(): Promise<Dependiente[]> { return this.api.get('/me/dependientes'); }
+  /** Solo lectura; null si no hay condicion registrada (404). */
+  async miDiscapacidad(): Promise<CondicionDiscapacidad | null> {
+    try { return await this.api.get<CondicionDiscapacidad>('/me/discapacidad'); }
+    catch (e) { if (e instanceof HttpErrorResponse && e.status === 404) return null; throw e; }
+  }
   misDocumentos(): Promise<DocumentoMeta[]> { return this.api.get('/me/documentos'); }
 
   actualizarContacto(dto: ContactoDto): Promise<MiPersona> { return this.api.put('/me/persona/contacto', dto); }

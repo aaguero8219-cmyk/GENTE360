@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import type { Dependiente } from './expediente.api';
 
 export type TipoIdentificacion = 'Cedula' | 'Dimex' | 'Pasaporte';
 export type EstadoActualizacion = 'Solicitada' | 'Aprobada' | 'Rechazada' | 'Cancelada';
@@ -12,6 +13,7 @@ export interface CambiosDatos {
   nombre?: string | null; primerApellido?: string | null; segundoApellido?: string | null;
   fechaNacimiento?: string | null; tipoIdentificacion?: string | null; numeroIdentificacion?: string | null;
   contactosEmergencia?: ContactoEmergencia[] | null; beneficiarios?: Beneficiario[] | null;
+  estadoCivil?: string | null; nacionalidad?: string | null; sexo?: string | null; dependientes?: Dependiente[] | null;
 }
 
 export interface SolicitudActualizacion {
@@ -21,7 +23,8 @@ export interface SolicitudActualizacion {
 export interface ItemBandejaActualizacion { solicitud: SolicitudActualizacion; persona: { id: number; nombre: string } }
 export interface PaginaBandejaActualizaciones { items: ItemBandejaActualizacion[]; total: number }
 
-/** El API serializa los JSON guardados en PascalCase; se normalizan las claves a camelCase. */
+/** El API serializa los JSON guardados en PascalCase; se normalizan las claves a camelCase (tambien
+ * las del snapshot nuevo: EstadoCivil, Nacionalidad, Sexo y Dependientes, con sus objetos anidados). */
 function camel(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(camel);
   if (v && typeof v === 'object') {

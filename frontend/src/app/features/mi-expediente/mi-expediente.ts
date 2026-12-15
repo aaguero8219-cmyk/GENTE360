@@ -1,6 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { CondicionDiscapacidad } from '@core/api/expediente.api';
+import { TIPOS_DISCAPACIDAD, textoCatalogo } from '@core/api/personas.api';
 import { AntiguedadMe, AutoservicioApi, MiPersona } from '@core/api/autoservicio.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { AtestadoBase, Atestados, DocumentoMeta, Nombramiento, TipoAtestado, tipoPlural } from '@core/api/expediente.api';
@@ -52,6 +54,8 @@ export class MiExpedienteComponent implements OnInit {
   protected readonly antiguedad = signal<AntiguedadMe | null>(null);
   protected readonly atestados = signal<Atestados | null>(null);
   protected readonly documentos = signal<DocumentoMeta[]>([]);
+  protected readonly discapacidad = signal<CondicionDiscapacidad | null>(null);
+  protected readonly tipoDiscapacidad = (v?: string | null) => textoCatalogo(TIPOS_DISCAPACIDAD, v);
   protected readonly cargando = signal(true);
   protected readonly sinPersona = signal(false);
   protected readonly error = signal('');
@@ -124,6 +128,7 @@ export class MiExpedienteComponent implements OnInit {
       this.antiguedad.set(a);
       this.atestados.set(at);
       this.documentos.set(d);
+      try { this.discapacidad.set(await this.api.miDiscapacidad()); } catch { this.discapacidad.set(null); }
       this.sinPersona.set(false);
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 409) this.sinPersona.set(true);

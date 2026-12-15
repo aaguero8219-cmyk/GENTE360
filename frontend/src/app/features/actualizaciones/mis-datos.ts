@@ -3,6 +3,9 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { FormsModule } from '@angular/forms';
 import { ActualizacionesApi, Beneficiario, CambiosDatos, ContactoEmergencia, SolicitudActualizacion } from '@core/api/actualizaciones.api';
 import { mensajeAccion, textoDelApi } from '@core/api/errores-api';
+import { Dependiente } from '@core/api/expediente.api';
+import { AutoservicioApi } from '@core/api/autoservicio.api';
+import { ESTADOS_CIVILES, PARENTESCOS, SEXOS } from '@core/api/personas.api';
 import { ShellService } from '@shared/layout/shell.service';
 import { FilaDiff, filasDiff } from './diff-actualizacion';
 
@@ -11,7 +14,10 @@ const TIPOS_ID = ['Cedula', 'Dimex', 'Pasaporte'];
 export interface BorradorDatos {
   nombre: string; primerApellido: string; segundoApellido: string; fechaNacimiento: string;
   tipoIdentificacion: string; numeroIdentificacion: string;
+  estadoCivil: string; nacionalidad: string; sexo: string;
   contactos: ContactoEmergencia[]; beneficiarios: Beneficiario[];
+  /** null = el editor no se toco (sin cambio); una lista (aun vacia) reemplaza a la vigente. */
+  dependientes: Dependiente[] | null;
 }
 
 /** Arma los cambios a proponer: solo lo llenado. Devuelve el primer error de validacion si lo hay. */
@@ -27,6 +33,15 @@ export function construirCambios(b: BorradorDatos): { cambios?: CambiosDatos; er
     c.tipoIdentificacion = b.tipoIdentificacion;
   }
   if (t(b.numeroIdentificacion)) c.numeroIdentificacion = t(b.numeroIdentificacion);
+  if (b.estadoCivil) {
+    if (!ESTADOS_CIVILES.some(x => x.valor === b.estadoCivil)) return { error: 'El estado civil no es v\u00e1lido.' };
+    c.estadoCivil = b.estadoCivil;
+  }
+  if (t(b.nacionalidad)) c.nacionalidad = t(b.nacionalidad);
+  if (b.sexo) {
+    if (!SEXOS.some(x => x.valor === b.sexo)) return { error: 'El sexo no es v\u00e1lido.' };
+    c.sexo = b.sexo;
+  }
   if (b.contactos.length) {
     if (b.contactos.some(x => !t(x.nombre) || !t(x.parentesco) || !t(x.telefono))) return { error: 'Cada contacto de emergencia requiere nombre, parentesco y tel\u00e9fono.' };
     c.contactosEmergencia = b.contactos.map(x => ({ nombre: t(x.nombre), parentesco: t(x.parentesco), telefono: t(x.telefono) }));
@@ -36,6 +51,13 @@ export function construirCambios(b: BorradorDatos): { cambios?: CambiosDatos; er
     if (b.beneficiarios.some(x => !(Number(x.porcentaje) >= 0 && Number(x.porcentaje) <= 100))) return { error: 'El porcentaje de cada beneficiario debe estar entre 0 y 100.' };
     if (b.beneficiarios.reduce((s, x) => s + Number(x.porcentaje), 0) > 100) return { error: 'La suma de los porcentajes de los beneficiarios no puede superar 100%.' };
     c.beneficiarios = b.beneficiarios.map(x => ({ nombre: t(x.nombre), identificacion: t(x.identificacion), parentesco: t(x.parentesco), porcentaje: Number(x.porcentaje) }));
+  }
+  if (b.dependientes) {
+    if (b.dependientes.some(x => !t(x.nombre) || !t(x.numeroIdentificacion) || !x.tipoIdentificacion || !x.parentesco)) return { error: 'Cada dependiente requiere nombre, tipo e identificaci\u00f3n y parentesco.' };
+    c.dependientes = b.dependientes.map(x => ({
+      nombre: t(x.nombre), tipoIdentificacion: x.tipoIdentificacion, numeroIdentificacion: t(x.numeroIdentificacion), parentesco: x.parentesco,
+      fechaNacimiento: x.fechaNacimiento || null, esCargaFamiliar: !!x.esCargaFamiliar, tieneDiscapacidad: !!x.tieneDiscapacidad,
+    }));
   }
   if (Object.keys(c).length === 0) return { error: 'Indique al menos un dato a modificar.' };
   return { cambios: c };
@@ -50,7 +72,12 @@ export function construirCambios(b: BorradorDatos): { cambios?: CambiosDatos; er
 })
 export class MisDatosComponent implements OnInit {
   private readonly api = inject(ActualizacionesApi);
+  private readonly auto = inject(AutoservicioApi);
   private readonly shell = inject(ShellService);
+
+  protected readonly estadosCiviles = ESTADOS_CIVILES;
+  protected readonly sexos = SEXOS;
+  protected readonly parentescos = Object.entries(PARENTESCOS);
 
   protected readonly historial = signal<SolicitudActualizacion[]>([]);
   protected readonly cargando = signal(true);
@@ -66,6 +93,12 @@ export class MisDatosComponent implements OnInit {
   protected readonly tipoIdentificacion = signal('');
   protected readonly numeroIdentificacion = signal('');
   protected readonly justificacion = signal('');
+  protected readonly estadoCivil = signal('');
+  protected readonly nacionalidad = signal('');
+  protected readonly sexo = signal('');
+  /** null = sin tocar; se precarga con los vigentes al editar. */
+  protected readonly dependientes = signal<Dependiente[] | null>(null);
+  protected readonly dependientesVigentes = signal<Dependiente[]>([]);
   protected readonly contactos = signal<ContactoEmergencia[]>([]);
   protected readonly beneficiarios = signal<Beneficiario[]>([]);
 
@@ -80,6 +113,15 @@ export class MisDatosComponent implements OnInit {
     void this.cargar();
   }
 
+  protected editarDependientes(): void { this.dependientes.set(this.dependientesVigentes().map(d => ({ ...d, fechaNacimiento: d.fechaNacimiento?.slice(0, 10) ?? null }))); }
+  protected descartarDependientes(): void { this.dependientes.set(null); }
+  protected agregarDependiente(): void {
+    this.dependientes.update(l => [...(l ?? []), { nombre: '', tipoIdentificacion: 'Cedula', numeroIdentificacion: '', parentesco: '', fechaNacimiento: null, esCargaFamiliar: false, tieneDiscapacidad: false }]);
+  }
+  protected quitarDependiente(i: number): void { this.dependientes.update(l => (l ?? []).filter((_, j) => j !== i)); }
+  protected editarDependiente(i: number, campo: keyof Dependiente, v: string | boolean | null): void {
+    this.dependientes.update(l => (l ?? []).map((x, j) => (j === i ? { ...x, [campo]: v } : x)));
+  }
   protected agregarContacto(): void { this.contactos.update(l => [...l, { nombre: '', parentesco: '', telefono: '' }]); }
   protected quitarContacto(i: number): void { this.contactos.update(l => l.filter((_, j) => j !== i)); }
   protected editarContacto(i: number, campo: keyof ContactoEmergencia, v: string): void {
@@ -98,13 +140,15 @@ export class MisDatosComponent implements OnInit {
     const r = construirCambios({
       nombre: this.nombre(), primerApellido: this.primerApellido(), segundoApellido: this.segundoApellido(),
       fechaNacimiento: this.fechaNacimiento(), tipoIdentificacion: this.tipoIdentificacion(),
-      numeroIdentificacion: this.numeroIdentificacion(), contactos: this.contactos(), beneficiarios: this.beneficiarios(),
+      numeroIdentificacion: this.numeroIdentificacion(), estadoCivil: this.estadoCivil(), nacionalidad: this.nacionalidad(),
+      sexo: this.sexo(), contactos: this.contactos(), beneficiarios: this.beneficiarios(), dependientes: this.dependientes(),
     });
     if (!r.cambios) { this.error.set(r.error!); return; }
     this.enviando.set(true);
     try {
       await this.api.solicitar(r.cambios, this.justificacion().trim() || undefined);
-      for (const s of [this.nombre, this.primerApellido, this.segundoApellido, this.fechaNacimiento, this.tipoIdentificacion, this.numeroIdentificacion, this.justificacion]) s.set('');
+      for (const s of [this.nombre, this.primerApellido, this.segundoApellido, this.fechaNacimiento, this.tipoIdentificacion, this.numeroIdentificacion, this.estadoCivil, this.nacionalidad, this.sexo, this.justificacion]) s.set('');
+      this.dependientes.set(null);
       this.contactos.set([]);
       this.beneficiarios.set([]);
       this.exito.set('Su solicitud fue registrada y qued\u00f3 pendiente de aprobaci\u00f3n de Gesti\u00f3n Humana.');
@@ -146,6 +190,7 @@ export class MisDatosComponent implements OnInit {
     try {
       this.historial.set(await this.api.misActualizaciones());
       this.sinPersona.set(false);
+      try { this.dependientesVigentes.set(await this.auto.misDependientes()); } catch { this.dependientesVigentes.set([]); }
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 409) this.sinPersona.set(true);
       else this.error.set(mensajeAccion(e, 'consultar sus solicitudes'));
