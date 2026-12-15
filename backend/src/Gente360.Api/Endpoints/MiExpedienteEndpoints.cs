@@ -36,6 +36,15 @@ public static class MiExpedienteEndpoints
             return Results.Ok(MiPersona(x));
         });
 
+        // Solo lectura de la propia condicion: la autoridad es el enlace usuario-persona; no se acepta id externo ni escritura.
+        g.MapGet("/discapacidad", async (HttpContext http, ContextoInstitucionPeticion ctx, ICondicionDiscapacidadRepositorio repo, CancellationToken ct) =>
+        {
+            var p = await Propia(http, ctx, ct);
+            if (p.Error is { } fallo) return fallo;
+            return await repo.ObtenerDePersonaAsync(p.Inst, p.PersonaId, ct) is { } c
+                ? Results.Ok(DiscapacidadEndpoints.Dto(c)) : Results.NotFound();
+        });
+
         g.MapPut("/persona/contacto", async (ContactoAlta dto, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas, CancellationToken ct) =>
         {
             var p = await Propia(http, ctx, ct);
