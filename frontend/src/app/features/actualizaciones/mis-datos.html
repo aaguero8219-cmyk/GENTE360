@@ -139,8 +139,12 @@
           <button type="button" class="btn btn-sec" name="agregar-dependiente" (click)="agregarDependiente()"><span>Agregar dependiente</span></button>
           <button type="button" class="btn btn-sec" name="descartar-dependientes" (click)="descartarDependientes()"><span>No modificar dependientes</span></button>
         } @else {
-          <p class="muted">Dependientes vigentes: {{ dependientesVigentes().length }}. Si los modifica, la lista reemplaza a la vigente.</p>
-          <button type="button" class="btn btn-sec" name="editar-dependientes" (click)="editarDependientes()"><span>Modificar dependientes</span></button>
+          @if (dependientesCargados()) {
+            <p class="muted">Dependientes vigentes: {{ dependientesVigentes().length }}. Si los modifica, la lista reemplaza a la vigente.</p>
+            <button type="button" class="btn btn-sec" name="editar-dependientes" (click)="editarDependientes()"><span>Modificar dependientes</span></button>
+          } @else {
+            <p class="nota n-er" role="alert">No se pudieron cargar sus dependientes vigentes, por lo que no es posible modificarlos ahora. Recargue la p&aacute;gina.</p>
+          }
         }
 
         <div class="form-sec">Justificaci&oacute;n</div>

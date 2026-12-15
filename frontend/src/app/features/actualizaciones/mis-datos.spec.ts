@@ -30,13 +30,29 @@ describe('construirCambios', () => {
   });
 });
 
+describe('construirCambios dependientes', () => {
+  const dep = { nombre: 'Luis', tipoIdentificacion: 'Cedula', numeroIdentificacion: '1-111', parentesco: 'hijo', fechaNacimiento: null, esCargaFamiliar: true, tieneDiscapacidad: false };
+  it('Sin_tocar_se_omite', () => {
+    expect(construirCambios({ ...vacio, nombre: 'Ana', dependientes: null }).cambios).toEqual({ nombre: 'Ana' });
+  });
+  it('Editor_vaciado_envia_lista_vacia', () => {
+    expect(construirCambios({ ...vacio, dependientes: [] }).cambios).toEqual({ dependientes: [] });
+  });
+  it('Lista_poblada_se_envia', () => {
+    expect(construirCambios({ ...vacio, dependientes: [dep] }).cambios?.dependientes).toEqual([dep]);
+  });
+});
+
 describe('MisDatos', () => {
   let http: HttpTestingController;
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController);
   });
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.match(`${api}/me/dependientes`).forEach(r => r.flush([]));
+    http.verify();
+  });
 
   const el = (f: { nativeElement: unknown }) => f.nativeElement as HTMLElement;
   const q = (f: { nativeElement: unknown }, s: string) => el(f).querySelector<HTMLInputElement>(s)!;

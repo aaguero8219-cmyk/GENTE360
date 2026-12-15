@@ -99,6 +99,8 @@ export class MisDatosComponent implements OnInit {
   /** null = sin tocar; se precarga con los vigentes al editar. */
   protected readonly dependientes = signal<Dependiente[] | null>(null);
   protected readonly dependientesVigentes = signal<Dependiente[]>([]);
+  /** false si la carga de los vigentes fallo: no se permite editar (enviar [] borraria los reales). */
+  protected readonly dependientesCargados = signal(false);
   protected readonly contactos = signal<ContactoEmergencia[]>([]);
   protected readonly beneficiarios = signal<Beneficiario[]>([]);
 
@@ -113,7 +115,9 @@ export class MisDatosComponent implements OnInit {
     void this.cargar();
   }
 
-  protected editarDependientes(): void { this.dependientes.set(this.dependientesVigentes().map(d => ({ ...d, fechaNacimiento: d.fechaNacimiento?.slice(0, 10) ?? null }))); }
+  protected editarDependientes(): void {
+    if (!this.dependientesCargados()) return;
+    this.dependientes.set(this.dependientesVigentes().map(d => ({ ...d, fechaNacimiento: d.fechaNacimiento?.slice(0, 10) ?? null }))); }
   protected descartarDependientes(): void { this.dependientes.set(null); }
   protected agregarDependiente(): void {
     this.dependientes.update(l => [...(l ?? []), { nombre: '', tipoIdentificacion: 'Cedula', numeroIdentificacion: '', parentesco: '', fechaNacimiento: null, esCargaFamiliar: false, tieneDiscapacidad: false }]);
@@ -185,12 +189,17 @@ export class MisDatosComponent implements OnInit {
     return mensajeAccion(e, accion);
   }
 
+  private async cargarDependientes(): Promise<void> {
+    try { this.dependientesVigentes.set(await this.auto.misDependientes()); this.dependientesCargados.set(true); }
+    catch { this.dependientesCargados.set(false); }
+  }
+
   private async cargar(): Promise<void> {
     this.cargando.set(true);
     try {
       this.historial.set(await this.api.misActualizaciones());
       this.sinPersona.set(false);
-      try { this.dependientesVigentes.set(await this.auto.misDependientes()); } catch { this.dependientesVigentes.set([]); }
+      void this.cargarDependientes();
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 409) this.sinPersona.set(true);
       else this.error.set(mensajeAccion(e, 'consultar sus solicitudes'));

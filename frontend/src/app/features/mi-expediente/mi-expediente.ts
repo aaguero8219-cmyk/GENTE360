@@ -120,15 +120,16 @@ export class MiExpedienteComponent implements OnInit {
   private async cargar(): Promise<void> {
     this.cargando.set(true);
     try {
-      const [p, n, a, at, d] = await Promise.all([
+      const [p, n, a, at, d, dis] = await Promise.all([
         this.api.miPersona(), this.api.misNombramientos(), this.api.miAntiguedad(), this.api.misAtestados(), this.api.misDocumentos(),
+        this.api.miDiscapacidad().catch(() => null),
       ]);
       this.ponerPersona(p);
       this.nombramientos.set(n);
       this.antiguedad.set(a);
       this.atestados.set(at);
       this.documentos.set(d);
-      try { this.discapacidad.set(await this.api.miDiscapacidad()); } catch { this.discapacidad.set(null); }
+      this.discapacidad.set(dis);
       this.sinPersona.set(false);
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 409) this.sinPersona.set(true);
