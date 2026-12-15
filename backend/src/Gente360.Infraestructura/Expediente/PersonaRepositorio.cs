@@ -175,6 +175,21 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         if (cambios.ContactosEmergencia is not null) persona.ContactosEmergenciaJson = System.Text.Json.JsonSerializer.Serialize(cambios.ContactosEmergencia);
         if (cambios.Beneficiarios is not null) persona.BeneficiariosJson = System.Text.Json.JsonSerializer.Serialize(cambios.Beneficiarios);
 
+        if (cambios.EstadoCivil is not null) persona.EstadoCivil = cambios.EstadoCivil;
+        if (cambios.Nacionalidad is not null) persona.Nacionalidad = cambios.Nacionalidad;
+        if (cambios.Sexo is not null) persona.Sexo = cambios.Sexo;
+        // Dependientes: baja logica + alta de los nuevos con el MISMO contexto/transaccion (atomico con la persona).
+        if (cambios.Dependientes is not null)
+        {
+            var nuevos = cambios.Dependientes.Select(d => new DependienteFamiliar
+            {
+                Nombre = d.Nombre, TipoIdentificacion = d.TipoIdentificacion, NumeroIdentificacion = d.NumeroIdentificacion,
+                Parentesco = d.Parentesco, FechaNacimiento = d.FechaNacimiento, EsCargaFamiliar = d.EsCargaFamiliar,
+                TieneDiscapacidad = d.TieneDiscapacidad,
+            }).ToList();
+            await DependienteFamiliarRepositorio.AplicarReemplazoAsync(db, institucionId, personaId, nuevos, actorId, ct);
+        }
+
         db.Bitacora.Add(new Bitacora
         {
             InstitucionId = institucionId,
@@ -206,6 +221,7 @@ public sealed class PersonaRepositorio(Gente360DbContext db) : IPersonaRepositor
         fechaNacimiento = p.FechaNacimiento, tipoIdentificacion = p.TipoIdentificacion.ToString(),
         numeroIdentificacion = p.NumeroIdentificacion,
         contactosEmergencia = p.ContactosEmergenciaJson, beneficiarios = p.BeneficiariosJson,
+        estadoCivil = p.EstadoCivil, nacionalidad = p.Nacionalidad, sexo = p.Sexo,
     });
 
     public static string Normalizar(string numero) => numero.Trim().ToUpperInvariant();
