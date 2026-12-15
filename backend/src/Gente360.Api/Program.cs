@@ -350,6 +350,7 @@ app.MapReportes();
 app.MapPlazas();
 app.MapEquipo();
 app.MapDocumentos();
+app.MapFotoPersona();
 app.MapExpediente();
 app.MapBitacora();
 app.MapUsuarios();

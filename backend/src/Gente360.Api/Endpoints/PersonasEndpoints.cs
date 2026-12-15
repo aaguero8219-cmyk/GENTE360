@@ -3,6 +3,7 @@ using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Expediente;
 using Gente360.Infraestructura.Persistencia;
 
 namespace Gente360.Api.Endpoints;
@@ -29,7 +30,7 @@ public static class PersonasEndpoints
         string? SegundoApellido, DateOnly? FechaNacimiento, string? Correo, string? Telefono, string? Direccion,
         long? UnidadId, string Estado, DateOnly FechaIngreso, DateOnly FechaBaseAntiguedad,
         JsonElement ContactosEmergencia, JsonElement Beneficiarios, JsonElement CamposAdicionales,
-        string? EstadoCivil, string? Nacionalidad, string? Sexo);
+        string? EstadoCivil, string? Nacionalidad, string? Sexo, string? FotoUrl = null);
 
     public sealed record PaginaDto(IReadOnlyList<PersonaDto> Items, int Total, int Pagina, int Tamano);
 
@@ -38,7 +39,7 @@ public static class PersonasEndpoints
         var g = app.MapGroup("/personas").RequireAuthorization();
 
         g.MapGet("/", async (HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio repo,
-            IAlcancePoblacion alcancePob,
+            IAlcancePoblacion alcancePob, Gente360DbContext db,
             string? q, string? estado, long? unidadId, int? pagina, int? tamano, CancellationToken ct) =>
         {
             if (await PuedeVer(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -58,17 +59,18 @@ public static class PersonasEndpoints
             var alcance = await alcancePob.ResolverAsync(actor, ctx.InstitucionId!.Value, ct);
             var r = await repo.BuscarAsync(ctx.InstitucionId!.Value,
                 new FiltroPersonas(q, est, unidadId, pag, tam, alcance.UnidadIds), ct);
-            return Results.Ok(new PaginaDto(r.Items.Select(Dto).ToList(), r.Total, r.Pagina, r.Tamano));
+            var conFoto = await TiposDocumentalesPersona.ConFotoAsync(db, ctx.InstitucionId!.Value, r.Items.Select(i => i.Id).ToList(), ct);
+            return Results.Ok(new PaginaDto(r.Items.Select(i => Dto(i, conFoto.Contains(i.Id))).ToList(), r.Total, r.Pagina, r.Tamano));
         });
 
         g.MapGet("/{id:long}", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            IPersonaRepositorio repo, IAlcancePoblacion alcancePob, CancellationToken ct) =>
+            IPersonaRepositorio repo, IAlcancePoblacion alcancePob, Gente360DbContext db, CancellationToken ct) =>
         {
             if (await PuedeVer(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             // Fuera de la poblacion visible = 404 (no se revela la existencia).
             var alcance = await alcancePob.ResolverAsync(actor, ctx.InstitucionId!.Value, ct);
             return await repo.ObtenerAsync(ctx.InstitucionId!.Value, id, ct) is { } p && alcance.Permite(p.UnidadId)
-                ? Results.Ok(Dto(p)) : Results.NotFound();
+                ? Results.Ok(Dto(p, (await TiposDocumentalesPersona.ConFotoAsync(db, ctx.InstitucionId!.Value, [p.Id], ct)).Count > 0)) : Results.NotFound();
         });
 
         g.MapPost("/", async (PersonaAlta a, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio repo,
@@ -179,11 +181,11 @@ public static class PersonasEndpoints
         return texto;
     }
 
-    private static PersonaDto Dto(Persona p) => new(
+    private static PersonaDto Dto(Persona p, bool conFoto = false) => new(
         p.Id, p.TipoIdentificacion.ToString(), p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, p.SegundoApellido,
         p.FechaNacimiento, p.Correo, p.Telefono, p.Direccion, p.UnidadId, p.Estado.ToString(), p.FechaIngreso,
         p.FechaBaseAntiguedad, Parse(p.ContactosEmergenciaJson), Parse(p.BeneficiariosJson), Parse(p.CamposAdicionalesJson),
-        p.EstadoCivil, p.Nacionalidad, p.Sexo);
+        p.EstadoCivil, p.Nacionalidad, p.Sexo, conFoto ? TiposDocumentalesPersona.Ruta(p.Id) : null);
 
     private static JsonElement Parse(string json)
     {
