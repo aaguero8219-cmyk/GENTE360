@@ -37,6 +37,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
     public DbSet<TipoDocumental> TiposDocumentales => Set<TipoDocumental>();
     public DbSet<Persona> Personas => Set<Persona>();
+    public DbSet<DependienteFamiliar> DependientesFamiliares => Set<DependienteFamiliar>();
+    public DbSet<CondicionDiscapacidad> CondicionesDiscapacidad => Set<CondicionDiscapacidad>();
     public DbSet<Nombramiento> Nombramientos => Set<Nombramiento>();
     public DbSet<Cese> Ceses => Set<Cese>();
     public DbSet<GradoAcademico> GradosAcademicos => Set<GradoAcademico>();
@@ -1257,6 +1259,9 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.ContactosEmergenciaJson).HasColumnName("contactos_emergencia").HasColumnType("jsonb");
             e.Property(x => x.BeneficiariosJson).HasColumnName("beneficiarios").HasColumnType("jsonb");
             e.Property(x => x.CamposAdicionalesJson).HasColumnName("campos_adicionales").HasColumnType("jsonb");
+            e.Property(x => x.EstadoCivil).HasColumnName("estado_civil").HasMaxLength(20);
+            e.Property(x => x.Nacionalidad).HasColumnName("nacionalidad").HasMaxLength(100);
+            e.Property(x => x.Sexo).HasColumnName("sexo").HasMaxLength(20);
             e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
@@ -1267,6 +1272,59 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.TipoIdentificacion, x.NumeroIdentificacion }).IsUnique();
             e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
+
+        mb.Entity<DependienteFamiliar>(e =>
+        {
+            e.ToTable("dependiente_familiar");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.TipoIdentificacion).HasColumnName("tipo_identificacion").HasMaxLength(20);
+            e.Property(x => x.NumeroIdentificacion).HasColumnName("numero_identificacion").HasMaxLength(50);
+            e.Property(x => x.Parentesco).HasColumnName("parentesco").HasMaxLength(20);
+            e.Property(x => x.FechaNacimiento).HasColumnName("fecha_nacimiento");
+            e.Property(x => x.EsCargaFamiliar).HasColumnName("es_carga_familiar");
+            e.Property(x => x.TieneDiscapacidad).HasColumnName("tiene_discapacidad");
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.Property(x => x.FechaBaja).HasColumnName("fecha_baja");
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+        });
+
+        mb.Entity<CondicionDiscapacidad>(e =>
+        {
+            e.ToTable("condicion_discapacidad");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.TieneDiscapacidad).HasColumnName("tiene_discapacidad");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasMaxLength(20);
+            e.Property(x => x.Descripcion).HasColumnName("descripcion").HasMaxLength(1000);
+            e.Property(x => x.AjustesRazonables).HasColumnName("ajustes_razonables").HasMaxLength(2000);
+            e.Property(x => x.DocumentoDictamenId).HasColumnName("documento_dictamen_id");
+            e.Property(x => x.Confidencialidad).HasColumnName("confidencialidad").HasMaxLength(20);
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
+            e.Property(x => x.FechaRegistro).HasColumnName("fecha_registro");
+            e.Property(x => x.ActualizadoPor).HasColumnName("actualizado_por");
+            e.Property(x => x.FechaActualizacion).HasColumnName("fecha_actualizacion");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId }).IsUnique();
         });
 
         // Nombramiento con vigencia. El no-solapamiento (EXCLUDE USING gist) se declara en la migracion.
