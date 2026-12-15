@@ -76,6 +76,12 @@ public class DiscapacidadTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
         await using var db = d.Admin();
         Assert.Equal(1, await db.CondicionesDiscapacidad.CountAsync(x => x.PersonaId == persona));
         Assert.Equal(2, await db.Bitacora.CountAsync(b => b.Accion == "discapacidad_actualizada" && b.EntidadId == persona.ToString()));
+        var filas = await db.Bitacora.Where(b => b.Accion == "discapacidad_actualizada" && b.EntidadId == persona.ToString()).ToListAsync();
+        foreach (var b in filas)
+        {
+            Assert.Null(b.ValorAnterior);
+            Assert.Null(b.ValorNuevo);
+        }
     }
 
     [Fact]

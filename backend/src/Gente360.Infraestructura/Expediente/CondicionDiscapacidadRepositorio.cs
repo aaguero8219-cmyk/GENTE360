@@ -17,8 +17,7 @@ public sealed class CondicionDiscapacidadRepositorio(Gente360DbContext db) : ICo
         var ahora = DateTimeOffset.UtcNow;
         var actual = await db.CondicionesDiscapacidad
             .FirstOrDefaultAsync(x => x.InstitucionId == institucionId && x.PersonaId == c.PersonaId, ct);
-        // La bitacora NO copia texto libre (descripcion/ajustes): es dato sensible y la bitacora tiene otra audiencia.
-        string? anterior = actual is null ? null : System.Text.Json.JsonSerializer.Serialize(Resumen(actual));
+        // La bitacora NO registra el dato confidencial (ni tipo ni tieneDiscapacidad): solo que fue actualizada. El contenido vive en la tabla protegida.
         if (actual is null)
         {
             actual = new CondicionDiscapacidad
@@ -41,12 +40,9 @@ public sealed class CondicionDiscapacidadRepositorio(Gente360DbContext db) : ICo
             Accion = "discapacidad_actualizada",
             Entidad = "persona",
             EntidadId = c.PersonaId.ToString(CultureInfo.InvariantCulture),
-            ValorAnterior = anterior,
-            ValorNuevo = System.Text.Json.JsonSerializer.Serialize(Resumen(actual)),
             Fecha = ahora,
         });
         await db.SaveChangesAsync(ct);
     }
 
-    private static object Resumen(CondicionDiscapacidad x) => new { tieneDiscapacidad = x.TieneDiscapacidad, tipo = x.Tipo };
 }
