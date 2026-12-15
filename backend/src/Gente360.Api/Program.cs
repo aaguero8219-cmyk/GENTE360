@@ -317,6 +317,7 @@ app.MapPersonas();
 app.MapNombramientos();
 app.MapAtestados();
 app.MapDiscapacidad();
+app.MapDependientes();
 app.MapVacacionesConfig();
 app.MapPermisosConfig();
 app.MapIncapacidadesConfig();
