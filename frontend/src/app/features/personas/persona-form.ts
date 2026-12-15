@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { textoDelApi } from '@core/api/errores-api';
-import { PersonasApi, PersonaAlta } from '@core/api/personas.api';
+import { ESTADOS_CIVILES, PersonasApi, PersonaAlta, SEXOS } from '@core/api/personas.api';
 import { ShellService } from '@shared/layout/shell.service';
 
 /** Mensaje claro a partir de un error del API de alta (400 validacion, 409 duplicada). */
@@ -43,6 +43,11 @@ export class PersonaFormComponent implements OnInit {
   protected readonly telefono = signal('');
   protected readonly fechaIngreso = signal('');
   protected readonly unidad = signal('');
+  protected readonly estadoCivil = signal('');
+  protected readonly nacionalidad = signal('');
+  protected readonly sexo = signal('');
+  protected readonly estadosCiviles = ESTADOS_CIVILES;
+  protected readonly sexos = SEXOS;
   protected readonly error = signal('');
   protected readonly faltantes = signal<string[]>([]);
   protected readonly enviando = signal(false);
@@ -72,6 +77,9 @@ export class PersonaFormComponent implements OnInit {
     if (this.telefono().trim()) dto.telefono = this.telefono().trim();
     if (this.fechaIngreso()) dto.fechaIngreso = this.fechaIngreso();
     if (u) dto.unidadId = Number(u);
+    if (this.estadoCivil()) dto.estadoCivil = this.estadoCivil();
+    if (this.nacionalidad().trim()) dto.nacionalidad = this.nacionalidad().trim();
+    if (this.sexo()) dto.sexo = this.sexo();
 
     this.enviando.set(true);
     try {

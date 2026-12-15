@@ -6,7 +6,7 @@
   </div>
 } @else if (resumen().datos; as r) {
   <div class="card exp-head" style="display:flex;gap:20px;align-items:center;padding:22px;margin-bottom:20px">
-    <div class="exp-ava a-azul" style="width:84px;height:84px;border-radius:20px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:30px;flex:none">{{ iniciales() }}</div>
+    <g360-foto-persona [personaId]="r.persona.id" [fotoUrl]="r.persona.fotoUrl" [iniciales]="iniciales()" [editable]="puedeEditarPersona()" (subida)="fotoCambiada()" />
     <div style="flex:1">
       <div class="row wrap-f" style="gap:12px">
         <h1 style="font-size:22px">{{ nombreCompleto() }}</h1>
@@ -47,6 +47,9 @@
             <div class="dato"><span>Identificación</span><b>{{ r.persona.tipoIdentificacion }} · {{ r.persona.numeroIdentificacion }}</b></div>
             <div class="dato"><span>Correo</span><b>{{ r.persona.correo ?? '—' }}</b></div>
             <div class="dato"><span>Teléfono</span><b class="mono">{{ r.persona.telefono ?? '—' }}</b></div>
+            <div class="dato"><span>Estado civil</span><b>{{ estadoCivilTxt(r.persona.estadoCivil) }}</b></div>
+            <div class="dato"><span>Nacionalidad</span><b>{{ r.persona.nacionalidad ?? '—' }}</b></div>
+            <div class="dato"><span>Sexo</span><b>{{ sexoTxt(r.persona.sexo) }}</b></div>
             <div class="dato"><span>Unidad</span><b>{{ r.persona.unidadId ?? '—' }}</b></div>
             <div class="dato"><span>Fecha base de antigüedad</span><b>{{ fecha(r.persona.fechaBaseAntiguedad) }}</b></div>
           </div>
@@ -70,6 +73,7 @@
           </div>
         </div>
       </div>
+      <g360-datos-familiares [personaId]="r.persona.id" />
       <g360-constancias-persona [personaId]="r.persona.id" />
     }
     @case ('nombramientos') {

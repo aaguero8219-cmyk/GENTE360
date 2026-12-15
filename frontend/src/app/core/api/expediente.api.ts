@@ -1,4 +1,7 @@
+import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { environment } from '@env/environment';
 import { ApiService } from './api';
 
 export interface Antiguedad {
@@ -14,6 +17,7 @@ export interface ResumenPersona {
   id: number; tipoIdentificacion: string; numeroIdentificacion: string; nombre: string; primerApellido: string;
   segundoApellido?: string | null; correo?: string | null; telefono?: string | null; unidadId?: number | null;
   estado: string; fechaIngreso: string; fechaBaseAntiguedad: string;
+  estadoCivil?: string | null; nacionalidad?: string | null; sexo?: string | null; fotoUrl?: string | null;
 }
 
 export interface ConteoAtestados {
@@ -58,16 +62,38 @@ export interface DocumentoMeta {
 
 export interface AntiguedadDetalle extends Antiguedad { personaId: number; fechaBase: string; fechaCorte: string }
 
+export interface Dependiente {
+  nombre: string; tipoIdentificacion: string; numeroIdentificacion: string; parentesco: string;
+  fechaNacimiento?: string | null; esCargaFamiliar: boolean; tieneDiscapacidad: boolean;
+}
+
+/** Condicion de discapacidad (Ley 7600): dato CONFIDENCIAL. */
+export interface CondicionDiscapacidad {
+  tieneDiscapacidad: boolean; tipo?: string | null; descripcion?: string | null; ajustesRazonables?: string | null;
+  documentoDictamenId?: number | null; confidencialidad: string; fechaActualizacion: string;
+}
+
+export interface CondicionDiscapacidadAlta { tieneDiscapacidad: boolean; tipo?: string; descripcion?: string; ajustesRazonables?: string }
+
 /** Acceso de solo lectura al expediente 360 de una persona. */
 @Injectable({ providedIn: 'root' })
 export class ExpedienteApi {
   private readonly api = inject(ApiService);
+  private readonly http = inject(HttpClient);
 
   resumen(id: number): Promise<ExpedienteResumen> { return this.api.get(`/personas/${id}/expediente`); }
   lineaTiempo(id: number): Promise<EventoLineaTiempo[]> { return this.api.get(`/personas/${id}/linea-tiempo`); }
   nombramientos(id: number): Promise<Nombramiento[]> { return this.api.get(`/personas/${id}/nombramientos`); }
   atestados(id: number): Promise<Atestados> { return this.api.get(`/personas/${id}/atestados`); }
   documentos(id: number): Promise<DocumentoMeta[]> { return this.api.get(`/personas/${id}/documentos`); }
+  dependientes(id: number): Promise<Dependiente[]> { return this.api.get(`/personas/${id}/dependientes`); }
+  /** Null si no hay condicion registrada (404). Requiere discapacidad.ver. */
+  async discapacidad(id: number): Promise<CondicionDiscapacidad | null> {
+    try { return await this.api.get<CondicionDiscapacidad>(`/personas/${id}/discapacidad`); }
+    catch (e) { if ((e as { status?: number }).status === 404) return null; throw e; }
+  }
+  /** Foto como blob: el token lo pone el authInterceptor (no sirve un <img src> directo). */
+  foto(ruta: string): Promise<Blob> { return firstValueFrom(this.http.get(environment.apiBase + ruta, { responseType: 'blob' })); }
   antiguedad(id: number, fecha?: string): Promise<AntiguedadDetalle> {
     return this.api.get(`/personas/${id}/antiguedad` + (fecha ? `?fecha=${encodeURIComponent(fecha)}` : ''));
   }
@@ -106,5 +132,7 @@ export class ExpedienteAcciones {
   }
   crearNombramiento(id: number, dto: NombramientoAlta): Promise<unknown> { return this.api.post(`/personas/${id}/nombramientos`, dto); }
   cesar(id: number, dto: CeseAlta): Promise<unknown> { return this.api.post(`/personas/${id}/cese`, dto); }
+  guardarDiscapacidad(id: number, dto: CondicionDiscapacidadAlta): Promise<CondicionDiscapacidad> { return this.api.put(`/personas/${id}/discapacidad`, dto); }
+  subirFoto(id: number, datos: FormData): Promise<unknown> { return this.api.post(`/personas/${id}/foto`, datos); }
   subirDocumento(id: number, datos: FormData): Promise<DocumentoMeta> { return this.api.post(`/personas/${id}/documentos`, datos); }
 }

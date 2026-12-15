@@ -40,6 +40,24 @@
       <input id="telefono" class="inp" type="tel" [ngModel]="telefono()" (ngModelChange)="telefono.set($event)" name="telefono">
     </div>
     <div class="campo">
+      <label for="estadoCivil">Estado civil <span class="muted">(opcional)</span></label>
+      <select id="estadoCivil" class="inp" [ngModel]="estadoCivil()" (ngModelChange)="estadoCivil.set($event)" name="estadoCivil">
+        <option value="">Sin indicar</option>
+        @for (e of estadosCiviles; track e.valor) { <option [value]="e.valor">{{ e.texto }}</option> }
+      </select>
+    </div>
+    <div class="campo">
+      <label for="sexo">Sexo <span class="muted">(opcional)</span></label>
+      <select id="sexo" class="inp" [ngModel]="sexo()" (ngModelChange)="sexo.set($event)" name="sexo">
+        <option value="">Sin indicar</option>
+        @for (x of sexos; track x.valor) { <option [value]="x.valor">{{ x.texto }}</option> }
+      </select>
+    </div>
+    <div class="campo">
+      <label for="nacionalidad">Nacionalidad <span class="muted">(opcional)</span></label>
+      <input id="nacionalidad" class="inp" type="text" [ngModel]="nacionalidad()" (ngModelChange)="nacionalidad.set($event)" name="nacionalidad">
+    </div>
+    <div class="campo">
       <label for="fechaIngreso">Fecha de ingreso <span class="muted">(opcional, por defecto hoy)</span></label>
       <input id="fechaIngreso" class="inp" type="date" [ngModel]="fechaIngreso()" (ngModelChange)="fechaIngreso.set($event)" name="fechaIngreso">
     </div>

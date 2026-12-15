@@ -13,6 +13,7 @@ import { DiaAlta, Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi,
 import {
   AtestadoBase, Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
 } from '@core/api/expediente.api';
+import { ESTADOS_CIVILES, SEXOS, textoCatalogo } from '@core/api/personas.api';
 import { ShellService } from '@shared/layout/shell.service';
 import { AtestadoFormComponent, EdicionAtestado } from '@features/atestados/atestado-form';
 import { MotivoFormComponent } from '@features/atestados/motivo-form';
@@ -22,6 +23,8 @@ import { SaldoPeriodosComponent } from '@shared/vacaciones/saldo-periodos';
 import { ReintegroDiasComponent } from '@shared/vacaciones/reintegro-dias';
 import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
+import { DatosFamiliaresComponent } from './datos-familiares';
+import { FotoPersonaComponent } from './foto-persona';
 import { NombramientoFormComponent } from './nombramiento-form';
 
 type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo' | 'vacaciones' | 'permisos' | 'incapacidades';
@@ -85,7 +88,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
@@ -273,6 +276,11 @@ export class ExpedienteComponent implements OnInit {
     void this.cargarPestana(pestana, true);
   }
 
+  protected fotoCambiada(): void {
+    this.aviso.set('Foto actualizada.');
+    void this.cargarResumen(true);
+  }
+
   protected reintentar(): void {
     if (this.activa() === 'resumen') void this.cargarResumen();
     else void this.cargarPestana(this.activa(), true);
@@ -282,6 +290,10 @@ export class ExpedienteComponent implements OnInit {
     const a = this.resumen().datos?.antiguedad;
     return a ? `${a.anios} a \u00b7 ${a.meses} m \u00b7 ${a.semanas * 7 + a.dias} d` : '';
   }
+
+  protected readonly estadoCivilTxt = (v?: string | null) => textoCatalogo(ESTADOS_CIVILES, v);
+  protected readonly sexoTxt = (v?: string | null) => textoCatalogo(SEXOS, v);
+  protected readonly puedeEditarPersona = computed(() => this.auth.tienePermiso('personas.editar'));
 
   protected condicion(c: string): string { return CONDICIONES[c] ?? c; }
 

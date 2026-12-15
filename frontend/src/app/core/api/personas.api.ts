@@ -18,6 +18,11 @@ export interface Persona {
   estado: EstadoPersona;
   fechaIngreso: string;
   fechaBaseAntiguedad: string;
+  estadoCivil?: string | null;
+  nacionalidad?: string | null;
+  sexo?: string | null;
+  /** Ruta del API de la foto (se pide autenticada), o null si no tiene. */
+  fotoUrl?: string | null;
 }
 
 export interface PaginaPersonas { items: Persona[]; total: number; pagina: number; tamano: number }
@@ -36,6 +41,9 @@ export interface PersonaAlta {
   direccion?: string;
   unidadId?: number;
   fechaIngreso?: string;
+  estadoCivil?: string;
+  nacionalidad?: string;
+  sexo?: string;
 }
 
 /** Acceso al API de personas (directorio y expediente). */
@@ -61,4 +69,24 @@ export class PersonasApi {
   obtener(id: number): Promise<Persona> {
     return this.api.get<Persona>(`/personas/${id}`);
   }
+}
+
+/** Valores y etiquetas de los catalogos cerrados del backend (CatalogosPersona.cs). */
+export const ESTADOS_CIVILES: { valor: string; texto: string }[] = [
+  { valor: 'soltero', texto: 'Soltero(a)' }, { valor: 'casado', texto: 'Casado(a)' }, { valor: 'union_libre', texto: 'Uni\u00f3n libre' },
+  { valor: 'divorciado', texto: 'Divorciado(a)' }, { valor: 'viudo', texto: 'Viudo(a)' }, { valor: 'separado', texto: 'Separado(a)' },
+];
+export const SEXOS: { valor: string; texto: string }[] = [
+  { valor: 'femenino', texto: 'Femenino' }, { valor: 'masculino', texto: 'Masculino' }, { valor: 'no_indica', texto: 'No indica' },
+];
+export const PARENTESCOS: Record<string, string> = { hijo: 'Hijo(a)', conyuge: 'C\u00f3nyuge', padre: 'Padre', madre: 'Madre', otro: 'Otro' };
+export const TIPOS_DISCAPACIDAD: { valor: string; texto: string }[] = [
+  { valor: 'fisica', texto: 'F\u00edsica' }, { valor: 'visual', texto: 'Visual' }, { valor: 'auditiva', texto: 'Auditiva' },
+  { valor: 'cognitiva', texto: 'Cognitiva' }, { valor: 'psicosocial', texto: 'Psicosocial' }, { valor: 'multiple', texto: 'M\u00faltiple' },
+  { valor: 'otra', texto: 'Otra' },
+];
+
+/** Texto legible de un valor de catalogo (devuelve el valor tal cual si no se conoce). */
+export function textoCatalogo(lista: { valor: string; texto: string }[], v?: string | null): string {
+  return v ? (lista.find(x => x.valor === v)?.texto ?? v) : '\u2014';
 }
