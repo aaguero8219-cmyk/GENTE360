@@ -219,6 +219,43 @@ Cada ola puede estructurarse como uno o varios "Incrementos" en el flujo de desa
 
 ---
 
+## Anexo B — Análisis de contenido: información que el expediente hoy no maneja
+
+Mientras el cuerpo del estudio trata **capacidades** (versionado, auditoría, retención, etc.), este anexo trata el **contenido**: qué información/registros debería tener el legajo de un servidor público costarricense que el modelo de datos de Gente 360 **no captura hoy** de forma estructurada.
+
+**Alcance confirmado por la contraparte (14-dic-2026):** se incorporan los grupos **A, B, C, E, F, I**. Quedan **fuera de alcance por decisión** los grupos **D, G, H** (ver §B.4). La exclusión de G y H confirma que **Gente 360 no cubre remuneración/nómina ni gestión de pensiones**; la de D, que la **evaluación/gestión del desempeño se administra por fuera** de este sistema.
+
+### B.1 Lo que el expediente SÍ captura hoy (línea base)
+
+Datos básicos de la persona (identificación, nombre/apellidos, nacimiento, correo/teléfono/dirección, contactos de emergencia, beneficiarios, y un "campos adicionales" libre por institución); nombramientos con vigencia; atestados (grados, certificaciones, capacitaciones, experiencia, idiomas); acciones de personal; vacaciones; permisos/licencias; incapacidades; antigüedad; documentos adjuntos genéricos; constancias; firma digital; asistencia; horas extra.
+
+> Nota: muchos de los faltantes de abajo **pueden hoy adjuntarse como documento suelto**, pero **no existen como dato estructurado** con sus propios campos, vigencia, flujo de aprobación, alertas y reportería. "No se maneja" se refiere a esto último.
+
+### B.2 Información faltante — DENTRO del alcance
+
+| Grupo | Información faltante | Importancia | Norma / referencia |
+|---|---|---|---|
+| **A. Datos de la persona** | Estado civil, nacionalidad, sexo/género; fotografía/identificación visual; **condición de discapacidad y ajustes razonables**; **dependientes/carga familiar** (distinto de beneficiarios). | Media–Alta | Ley 7600 (discapacidad); Ley 8968 (datos) |
+| **B. Documentos de ingreso estructurados** | Hoja de delincuencia/antecedentes penales (con vencimiento); dictamen médico de ingreso; juramentación/acta de toma de posesión; **declaración jurada de no parentesco (nepotismo)**; consentimiento de tratamiento de datos. | Alta | Art. 194 Constitución; Ley 8422; Ley 8968 |
+| **C. Régimen disciplinario** *(no existe módulo)* | Amonestaciones (verbales/escritas), suspensiones, procedimientos administrativos disciplinarios y sanciones, con debido proceso e historial de conducta. | **Alta** | Estatuto de Servicio Civil y Reglamento (cap. disciplinario) |
+| **E. Incentivos y pluses (lado expediente)** | Registro de **carrera profesional** (puntaje y respaldos), **anualidades/antigüedad**, **dedicación exclusiva** (contrato), **prohibición**, **disponibilidad**, **zonaje** — qué aplica a cada funcionario y su respaldo, **no el cálculo de pago**. | Alta | Reglamento de Carrera Profesional; Decreto 42266-H; Ley 10159 |
+| **F. Transparencia / probidad** | **Declaración jurada de bienes** (puestos sujetos; se archiva en el expediente); declaración de incompatibilidades/conocimiento del régimen de prohibiciones. | Alta | Ley 8422, art. 21, y Reglamento (Decreto 32333) |
+| **I. Otros registros** | Acuerdo de **teletrabajo** (Ley 9738); **reconocimientos/méritos/felicitaciones**; **becas y compromisos de permanencia**; **reconocimiento de tiempo servido en otras instituciones** (para antigüedad); **activos institucionales asignados** (boletas de responsabilidad); **egreso completo** (hoy existe *Cese*, falta liquidación/finiquito, acta de entrega de puesto y activos, certificación de tiempo servido). | Media | Ley 9738; Ley 8292 (control interno/activos) |
+
+### B.3 Prioridad sugerida dentro del alcance
+
+Los tres vacíos de mayor peso confirmados en alcance: **C (régimen disciplinario)**, **F (declaración jurada de bienes)** y los **documentos de ingreso estructurados (B)**. Les siguen los **campos faltantes de la persona (A)** por ser de bajo costo, y el **registro de pluses/incentivos (E)** por su valor para RRHH.
+
+### B.4 Fuera de alcance por decisión
+
+- **D. Evaluación / gestión del desempeño** — obligatoria en el Régimen de Servicio Civil (art. 37.e y 41–44 del Reglamento; "Gestión del Desempeño" con la Ley 10159), pero **se administra fuera de Gente 360**.
+- **G. Seguridad social y pensión** — afiliación CCSS, régimen de pensión (IVM/JUPEMA/Poder Judicial/Magisterio), póliza INS de Riesgos del Trabajo. **Fuera**: Gente 360 no gestiona pensiones.
+- **H. Deducciones y órdenes judiciales** — asociación solidarista, cooperativa, pensión alimentaria, embargos. **Fuera**: corresponden al sistema de nómina, no a Gente 360.
+
+> Advertencia: el contenido exacto del legajo en Costa Rica reside en **normas dispersas + práctica institucional**, no en un único artículo-catálogo; los artículos precisos del Reglamento del Estatuto de Servicio Civil sobre contenido del expediente, ingreso (antecedentes, examen médico) y nepotismo quedan **[VERIFICAR]** en el SCIJ.
+
+---
+
 ## Anexo — Fuentes
 
 **Normativa Costa Rica:** Ley 8968 y Reglamento 37554-JP (PRODHAB); Ley 8454 y Reglamento 33018-MICIT (firma digital, CA del BCCR); Ley 7202 y Reglamento 40554-C (Sistema Nacional de Archivos, CNSED); Estatuto de Servicio Civil (Ley 1581) y Reglamento (DGSC); Normas de Control Interno para el Sector Público (N-2-2009-CO-DFOE) y Marco de Gobierno y Gestión de TI de MICITT 2022 (tras derogatoria de N-2-2007-CO-DFOE por R-DC-17-2020).
