@@ -35,7 +35,8 @@ public sealed class ExpedienteConsulta(
 
         return new ExpedienteResumen(
             new ResumenPersona(p.Id, p.TipoIdentificacion, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido,
-                p.SegundoApellido, p.Correo, p.Telefono, p.UnidadId, p.Estado, p.FechaIngreso, p.FechaBaseAntiguedad),
+                p.SegundoApellido, p.Correo, p.Telefono, p.UnidadId, p.Estado, p.FechaIngreso, p.FechaBaseAntiguedad,
+                p.EstadoCivil, p.Nacionalidad, p.Sexo),
             hoy,
             vigente is null ? null : new ResumenNombramiento(vigente.Id, vigente.Puesto, vigente.Clase, vigente.Especialidad,
                 vigente.UnidadId, vigente.Jornada, vigente.Condicion, vigente.VigenciaDesde, vigente.VigenciaHasta),

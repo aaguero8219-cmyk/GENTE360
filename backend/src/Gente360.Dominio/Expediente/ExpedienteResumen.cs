@@ -6,7 +6,8 @@ namespace Gente360.Dominio.Expediente;
 public sealed record ResumenPersona(
     long Id, TipoIdentificacion TipoIdentificacion, string NumeroIdentificacion, string Nombre, string PrimerApellido,
     string? SegundoApellido, string? Correo, string? Telefono, long? UnidadId, EstadoPersona Estado,
-    DateOnly FechaIngreso, DateOnly FechaBaseAntiguedad);
+    DateOnly FechaIngreso, DateOnly FechaBaseAntiguedad,
+    string? EstadoCivil = null, string? Nacionalidad = null, string? Sexo = null);
 
 public sealed record ResumenNombramiento(
     long Id, string Puesto, string Clase, string? Especialidad, long? UnidadId, string Jornada, Condicion Condicion,

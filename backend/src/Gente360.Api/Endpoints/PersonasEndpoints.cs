@@ -21,13 +21,15 @@ public static class PersonasEndpoints
         string? TipoIdentificacion, string? NumeroIdentificacion, string? Nombre, string? PrimerApellido,
         string? SegundoApellido, DateOnly? FechaNacimiento, string? Correo, string? Telefono, string? Direccion,
         long? UnidadId, DateOnly? FechaIngreso, DateOnly? FechaBaseAntiguedad,
-        JsonElement? ContactosEmergencia, JsonElement? Beneficiarios, JsonElement? CamposAdicionales);
+        JsonElement? ContactosEmergencia, JsonElement? Beneficiarios, JsonElement? CamposAdicionales,
+        string? EstadoCivil = null, string? Nacionalidad = null, string? Sexo = null);
 
     public sealed record PersonaDto(
         long Id, string TipoIdentificacion, string NumeroIdentificacion, string Nombre, string PrimerApellido,
         string? SegundoApellido, DateOnly? FechaNacimiento, string? Correo, string? Telefono, string? Direccion,
         long? UnidadId, string Estado, DateOnly FechaIngreso, DateOnly FechaBaseAntiguedad,
-        JsonElement ContactosEmergencia, JsonElement Beneficiarios, JsonElement CamposAdicionales);
+        JsonElement ContactosEmergencia, JsonElement Beneficiarios, JsonElement CamposAdicionales,
+        string? EstadoCivil, string? Nacionalidad, string? Sexo);
 
     public sealed record PaginaDto(IReadOnlyList<PersonaDto> Items, int Total, int Pagina, int Tamano);
 
@@ -118,6 +120,14 @@ public static class PersonasEndpoints
         if (a.Correo?.Length > 200) return (null, Invalido("correo", "M\u00e1ximo 200 caracteres."));
         if (a.Telefono?.Length > 50) return (null, Invalido("telefono", "M\u00e1ximo 50 caracteres."));
         if (a.Direccion?.Length > 500) return (null, Invalido("direccion", "M\u00e1ximo 500 caracteres."));
+        var estadoCivil = string.IsNullOrWhiteSpace(a.EstadoCivil) ? null : a.EstadoCivil.Trim();
+        if (estadoCivil is not null && !EstadoCivil.Validos.Contains(estadoCivil))
+            return (null, Semantico("estadoCivil", "El estado civil no es v\u00e1lido."));
+        var sexo = string.IsNullOrWhiteSpace(a.Sexo) ? null : a.Sexo.Trim();
+        if (sexo is not null && !Sexo.Validos.Contains(sexo))
+            return (null, Semantico("sexo", "El sexo no es v\u00e1lido."));
+        var nacionalidad = string.IsNullOrWhiteSpace(a.Nacionalidad) ? null : a.Nacionalidad.Trim();
+        if (nacionalidad?.Length > 60) return (null, Semantico("nacionalidad", "M\u00e1ximo 60 caracteres."));
 
         var contactos = Json(a.ContactosEmergencia, JsonValueKind.Array, "[]", "contactosEmergencia", out var e1);
         if (e1 is not null) return (null, e1);
@@ -138,6 +148,9 @@ public static class PersonasEndpoints
             Correo = a.Correo?.Trim(),
             Telefono = a.Telefono?.Trim(),
             Direccion = a.Direccion?.Trim(),
+            EstadoCivil = estadoCivil,
+            Nacionalidad = nacionalidad,
+            Sexo = sexo,
             UnidadId = a.UnidadId,
             Estado = EstadoPersona.Activo,
             FechaIngreso = ingreso,
@@ -169,13 +182,18 @@ public static class PersonasEndpoints
     private static PersonaDto Dto(Persona p) => new(
         p.Id, p.TipoIdentificacion.ToString(), p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, p.SegundoApellido,
         p.FechaNacimiento, p.Correo, p.Telefono, p.Direccion, p.UnidadId, p.Estado.ToString(), p.FechaIngreso,
-        p.FechaBaseAntiguedad, Parse(p.ContactosEmergenciaJson), Parse(p.BeneficiariosJson), Parse(p.CamposAdicionalesJson));
+        p.FechaBaseAntiguedad, Parse(p.ContactosEmergenciaJson), Parse(p.BeneficiariosJson), Parse(p.CamposAdicionalesJson),
+        p.EstadoCivil, p.Nacionalidad, p.Sexo);
 
     private static JsonElement Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
         return doc.RootElement.Clone();
     }
+
+    private static IResult Semantico(string campo, string mensaje) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] },
+            statusCode: StatusCodes.Status422UnprocessableEntity);
 
     private static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });

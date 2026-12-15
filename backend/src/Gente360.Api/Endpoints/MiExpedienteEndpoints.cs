@@ -19,7 +19,8 @@ public static class MiExpedienteEndpoints
         string Nombre, string PrimerApellido, string? SegundoApellido, DateOnly? FechaNacimiento,
         string? Correo, string? Telefono, string? Direccion,
         long? UnidadId, string Estado, DateOnly FechaIngreso, DateOnly FechaBaseAntiguedad,
-        JsonElement ContactosEmergencia, JsonElement Beneficiarios);
+        JsonElement ContactosEmergencia, JsonElement Beneficiarios,
+        string? EstadoCivil, string? Nacionalidad, string? Sexo);
 
     public sealed record ContactoAlta(string? Correo, string? Telefono, string? Direccion);
 
@@ -106,7 +107,8 @@ public static class MiExpedienteEndpoints
     private static MiPersonaDto MiPersona(Persona x) => new(
         x.Id, x.TipoIdentificacion.ToString(), x.NumeroIdentificacion, x.Nombre, x.PrimerApellido, x.SegundoApellido,
         x.FechaNacimiento, x.Correo, x.Telefono, x.Direccion, x.UnidadId, x.Estado.ToString(), x.FechaIngreso,
-        x.FechaBaseAntiguedad, ComoArreglo(x.ContactosEmergenciaJson), ComoArreglo(x.BeneficiariosJson));
+        x.FechaBaseAntiguedad, ComoArreglo(x.ContactosEmergenciaJson), ComoArreglo(x.BeneficiariosJson),
+        x.EstadoCivil, x.Nacionalidad, x.Sexo);
 
     private static string? Limpio(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
