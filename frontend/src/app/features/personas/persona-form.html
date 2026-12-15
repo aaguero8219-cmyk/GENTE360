@@ -55,7 +55,7 @@
     </div>
     <div class="campo">
       <label for="nacionalidad">Nacionalidad <span class="muted">(opcional)</span></label>
-      <input id="nacionalidad" class="inp" type="text" [ngModel]="nacionalidad()" (ngModelChange)="nacionalidad.set($event)" name="nacionalidad">
+      <input id="nacionalidad" class="inp" type="text" maxlength="60" [ngModel]="nacionalidad()" (ngModelChange)="nacionalidad.set($event)" name="nacionalidad">
     </div>
     <div class="campo">
       <label for="fechaIngreso">Fecha de ingreso <span class="muted">(opcional, por defecto hoy)</span></label>

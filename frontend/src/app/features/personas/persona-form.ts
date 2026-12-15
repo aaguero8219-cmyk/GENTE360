@@ -9,7 +9,7 @@ import { ShellService } from '@shared/layout/shell.service';
 /** Mensaje claro a partir de un error del API de alta (400 validacion, 409 duplicada). */
 export function mensajeAlta(e: unknown): string {
   if (e instanceof HttpErrorResponse) {
-    if (e.status === 409 || e.status === 400) {
+    if (e.status === 409 || e.status === 400 || e.status === 422) {
       const t = textoDelApi(e);
       if (t) return t;
       return e.status === 409

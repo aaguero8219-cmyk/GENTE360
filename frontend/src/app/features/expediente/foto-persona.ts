@@ -36,6 +36,7 @@ export class FotoPersonaComponent {
   readonly iniciales = input('');
   readonly editable = input(false);
   readonly subida = output<void>();
+  private readonly version = signal(0);
 
   protected readonly url = signal<string | null>(null);
   protected readonly subiendo = signal(false);
@@ -43,7 +44,7 @@ export class FotoPersonaComponent {
   private objeto: string | null = null;
 
   constructor() {
-    effect(() => { void this.cargar(this.fotoUrl()); });
+    effect(() => { void this.cargar(this.fotoUrl(), this.version()); });
     this.destruido.onDestroy(() => this.liberar());
   }
 
@@ -51,13 +52,13 @@ export class FotoPersonaComponent {
     if (this.objeto) { URL.revokeObjectURL(this.objeto); this.objeto = null; }
   }
 
-  private async cargar(ruta: string | null | undefined): Promise<void> {
+  private async cargar(ruta: string | null | undefined, actual: number): Promise<void> {
     this.liberar();
     this.url.set(null);
     if (!ruta) return;
     try {
       const blob = await this.api.foto(ruta);
-      if (ruta !== this.fotoUrl()) return;
+      if (ruta !== this.fotoUrl() || actual !== this.version()) return;
       this.objeto = URL.createObjectURL(blob);
       this.url.set(this.objeto);
     } catch { /* sin foto visible: se muestran las iniciales */ }
@@ -77,6 +78,7 @@ export class FotoPersonaComponent {
     this.subiendo.set(true);
     try {
       await this.acciones.subirFoto(this.personaId(), datos);
+      this.version.update(v => v + 1);
       this.subida.emit();
     } catch (e) {
       this.error.set(mensajeAccion(e, 'cambiar la foto'));
