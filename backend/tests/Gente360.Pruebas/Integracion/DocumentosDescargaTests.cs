@@ -91,8 +91,11 @@ public class DocumentosDescargaTests(PostgresFixture pg) : IClassFixture<Postgre
     [Fact]
     public async Task Rh_descarga_cualquier_nivel_con_permiso_y_poblacion()
     {
-        var (_, _, rh, p, tipo) = await Rh("dd-rh");
-        var doc = await Subir(rh, p, tipo, "reservado", "Reservado.pdf");
+        var (d, inst, rhSube, p, tipo) = await Rh("dd-rh");
+        var doc = await Subir(rhSube, p, tipo, "reservado", "Reservado.pdf");
+        // Lo no-normal exige la clearance discapacidad.ver (Inc 18): sin ella la descarga generica da 404.
+        Assert.Equal(HttpStatusCode.NotFound, (await rhSube.GetAsync($"/personas/{p}/documentos/{doc.Id}")).StatusCode);
+        var rh = d.Cliente(await d.Usuario(inst, "c@dd-rh.test", false, ("personas", "ver"), ("discapacidad", "ver")), inst);
 
         var r = await rh.GetAsync($"/personas/{p}/documentos/{doc.Id}");
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
