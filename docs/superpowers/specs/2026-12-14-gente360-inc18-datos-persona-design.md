@@ -85,8 +85,11 @@ dato sensible.
 **Tabla `dependiente_familiar`** (consultable):
 `id, institucion_id, persona_id, nombre, tipo_identificacion, numero_identificacion,
 parentesco (hijo|conyuge|padre|madre|otro), fecha_nacimiento date?, es_carga_familiar
-bool, tiene_discapacidad bool, activo bool, creado_por, fecha_creacion`. RLS + AK
-`(id, institucion_id)`, FK a `persona (id, institucion_id)`.
+bool, tiene_discapacidad bool, activo bool, fecha_baja timestamptz?, creado_por,
+fecha_creacion`. RLS + AK `(id, institucion_id)`, FK a `persona (id, institucion_id)`.
+Baja **lógica**: al reemplazar el conjunto activo se marca `activo=false` +
+`fecha_baja`, no se borra, para que los dependientes dados de baja sigan consultables
+para reportería.
 
 **Tabla `condicion_discapacidad`** (consultable, confidencial; una fila por persona):
 `id, institucion_id, persona_id (único), tiene_discapacidad bool, tipo
@@ -95,9 +98,13 @@ ajustes_razonables varchar(2000)?, documento_dictamen_id bigint? (FK Documento),
 confidencialidad varchar default 'confidencial', registrado_por, fecha_registro,
 actualizado_por, fecha_actualizacion`. RLS + AK `(id, institucion_id)`.
 
-**Fotografía:** sin columna nueva. Tipo documental "Fotografía" sembrado; la foto
-vigente = último `Documento` activo de ese tipo para la persona. Se reusa el almacén
-de objetos y la confidencialidad existentes.
+**Fotografía:** sin columna nueva. Se reusa el módulo de Documentos; la foto vigente =
+último `Documento` activo del tipo "Fotografía" para la persona, guardada con
+confidencialidad `normal`. El tipo documental **no se siembra en la migración** (es
+catálogo por institución con RLS): se **asegura en tiempo de ejecución** (patrón
+`AsegurarAsync`, igual que los tipos de firma) desde el endpoint de carga de foto, que
+resuelve el `tipoDocumentalId` en el servidor; el sembrador de demo lo crea para la
+institución de demostración.
 
 ### Autoservicio y edición
 - Se extiende el record `CambiosDatos` con: `EstadoCivil`, `Nacionalidad`, `Sexo` y
@@ -109,7 +116,14 @@ de objetos y la confidencialidad existentes.
 - **Discapacidad NO va por autoservicio.** Se gestiona solo por RRHH mediante endpoints
   dedicados, con permiso `discapacidad.gestionar`. Su lectura exige `discapacidad.ver`
   (o ser la propia persona en su autoservicio, solo lectura). El dictamen se sube como
-  Documento confidencial.
+  Documento confidencial y se sirve **solo** por el endpoint de discapacidad gated por
+  `discapacidad.ver` (o el dueño sobre su propio expediente), **no** por la lista/descarga
+  genérica de documentos. Para cerrar el hueco: la lista y descarga genéricas de
+  documentos de persona **excluyen** los documentos con confidencialidad distinta de
+  `normal` para quien no tenga la autorización correspondiente (hoy solo filtran por
+  `personas.ver`, lo que dejaría expuesto el dictamen). El funcionario lee su propio
+  dictamen por la ruta de discapacidad, no por el autoservicio de documentos (que filtra
+  a `normal`).
 - **Foto:** endpoint de carga (multipart) que crea el Documento; disponible tanto para
   RRHH sobre la ficha como para el funcionario sobre su propio expediente.
 
@@ -123,7 +137,9 @@ existente; no agregan permisos.
   `fotoUrl`, `dependientes[]` y, **solo si el actor tiene `discapacidad.ver` o es la
   propia persona**, el bloque `discapacidad`.
 - Discapacidad: `GET` y `PUT` bajo la persona, gated por los permisos de arriba.
-- Foto: `POST`/`GET` de foto bajo la persona y bajo mi-expediente.
+- Foto: `POST`/`GET` de foto bajo la persona y bajo mi-expediente, autenticado por token
+  (el frontend la trae por fetch con el JWT y arma un object URL; el DTO expone la ruta
+  del endpoint, no una URL pública).
 - Dependientes: se escriben por el flujo de `CambiosDatos`; `GET` incluido en el DTO de
   persona. (Si el plan lo ve más simple, RRHH puede además tener CRUD directo; no es
   requisito.)
@@ -144,9 +160,18 @@ existente; no agregan permisos.
   `aislamiento_institucion`, `GRANT` a `gente360_app`, AK `(id, institucion_id)` y FKs.
 - `INSERT INTO permiso (recurso, accion) VALUES ('discapacidad','ver'),
   ('discapacidad','gestionar') ON CONFLICT DO NOTHING;`
-- Sembrar el tipo documental "Fotografía" (idempotente) según como se siembran hoy los
-  tipos documentales.
-- `Down` revierte columnas, tablas, permisos y el tipo documental.
+- (El tipo documental "Fotografía" NO se siembra aquí: se asegura en tiempo de ejecución,
+  ver sección Fotografía.)
+- `Down` revierte columnas, tablas y permisos.
+
+## Decisiones de la revisión de constructor (resueltas en este diseño)
+1. **Confidencialidad de discapacidad/dictamen (seguridad).** El dictamen se sirve solo
+   por la ruta de discapacidad gated por `discapacidad.ver` (o el dueño); la lista/descarga
+   genérica de documentos excluye lo no-`normal` para quien no tenga autorización, cerrando
+   una fuga preexistente. (Ver Autoservicio y edición.)
+2. **Foto** con confidencialidad `normal`, servida por endpoint autenticado por token.
+3. **Tipo documental "Fotografía"** asegurado en tiempo de ejecución, no en la migración.
+4. **Dependientes** con baja lógica (`activo` + `fecha_baja`), consultables tras la baja.
 
 ## Qué queda al constructor
 - Firmas exactas de endpoints y el cableado concreto de la edición por RRHH (reusar la
