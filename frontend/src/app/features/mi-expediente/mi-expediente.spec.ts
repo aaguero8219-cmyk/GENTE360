@@ -45,6 +45,7 @@ describe('MiExpediente', () => {
     http.expectOne(r => r.url === `${api}/me/antiguedad`).flush(antiguedad);
     http.expectOne(`${api}/me/atestados`).flush(atestados);
     http.expectOne(`${api}/me/documentos`).flush(documentos);
+    http.expectOne(`${api}/me/discapacidad`).flush(null, { status: 404, statusText: 'Not Found' });
     await tick(f);
     f.detectChanges();
     return f;
@@ -163,6 +164,7 @@ describe('MiExpediente', () => {
     http.expectOne(r => r.url === `${api}/me/antiguedad`).flush(err, c);
     http.expectOne(`${api}/me/atestados`).flush(err, c);
     http.expectOne(`${api}/me/documentos`).flush(err, c);
+    http.expectOne(`${api}/me/discapacidad`).flush(err, c);
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('no est\u00e1 ligado a un funcionario');

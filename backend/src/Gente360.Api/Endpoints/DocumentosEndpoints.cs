@@ -33,7 +33,8 @@ public static class DocumentosEndpoints
             var inst = ctx.InstitucionId!.Value;
             if (await personas.ObtenerAsync(inst, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
             var docs = await repo.ListarAsync(inst, id, ct);
-            return Results.Ok(docs.Select(Dto));
+            var libera = await LiberaNoNormal(http, ct);
+            return Results.Ok(docs.Where(x => libera || EsNormal(x)).Select(Dto));
         });
 
         g.MapGet("/{docId:long}", async (long id, long docId, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -43,6 +44,8 @@ public static class DocumentosEndpoints
             var inst = ctx.InstitucionId!.Value;
             if (await personas.ObtenerAsync(inst, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
             if (await repo.ObtenerAsync(inst, docId, ct) is not { } doc || doc.PersonaId != id) return Results.NotFound();
+            // Un documento no-normal sin clearance se oculta como inexistente (404, no 403).
+            if (!EsNormal(doc) && !await LiberaNoNormal(http, ct)) return Results.NotFound();
             return await Descargar(doc, almacen, ct);
         });
 
@@ -127,6 +130,16 @@ public static class DocumentosEndpoints
         d.Id, d.PersonaId, d.TipoDocumentalId, d.Nombre, huellaSha256 = d.HuellaSha256, d.TamanoBytes,
         d.Confidencialidad, d.CreadoPor, d.Fecha,
     };
+
+    private static bool EsNormal(Documento d) => d.Confidencialidad == NivelConfidencialidad.Normal;
+
+    /// <summary>Unica clearance de documentos no-normales en este incremento: discapacidad.ver (admin pasa dentro de IAutorizacion).</summary>
+    private static async Task<bool> LiberaNoNormal(HttpContext http, CancellationToken ct)
+    {
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        return actor is { InstitucionId: not null }
+            && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "discapacidad", "ver");
+    }
 
     private static async Task<bool> Puede(HttpContext http, ContextoInstitucionPeticion ctx, string accion, CancellationToken ct)
     {

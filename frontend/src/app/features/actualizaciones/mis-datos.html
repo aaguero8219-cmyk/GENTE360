@@ -67,6 +67,24 @@
           <label for="numid">N&uacute;mero de identificaci&oacute;n</label>
           <input id="numid" class="inp" name="numid" [ngModel]="numeroIdentificacion()" (ngModelChange)="numeroIdentificacion.set($event)">
         </div>
+        <div class="campo">
+          <label for="ecivil">Estado civil</label>
+          <select id="ecivil" class="inp" name="ecivil" [ngModel]="estadoCivil()" (ngModelChange)="estadoCivil.set($event)">
+            <option value="">Sin cambio</option>
+            @for (o of estadosCiviles; track o.valor) { <option [value]="o.valor">{{ o.texto }}</option> }
+          </select>
+        </div>
+        <div class="campo">
+          <label for="nacion">Nacionalidad</label>
+          <input id="nacion" class="inp" name="nacion" maxlength="60" [ngModel]="nacionalidad()" (ngModelChange)="nacionalidad.set($event)">
+        </div>
+        <div class="campo">
+          <label for="sexo">Sexo</label>
+          <select id="sexo" class="inp" name="sexo" [ngModel]="sexo()" (ngModelChange)="sexo.set($event)">
+            <option value="">Sin cambio</option>
+            @for (o of sexos; track o.valor) { <option [value]="o.valor">{{ o.texto }}</option> }
+          </select>
+        </div>
 
         <div class="form-sec">Contactos de emergencia</div>
         <p class="muted">Si agrega contactos, la lista reemplaza a la vigente.</p>
@@ -94,6 +112,39 @@
         <button type="button" class="btn btn-sec" name="agregar-beneficiario" (click)="agregarBeneficiario()"><span>Agregar beneficiario</span></button>
         @if (beneficiarios().length) {
           <p [class]="excede() ? 'nota n-er' : 'muted'" id="suma" role="status">Suma de porcentajes: {{ sumaPorcentajes() }}%@if (excede()) { &mdash; no puede superar 100%. }</p>
+        }
+
+        <div class="form-sec">Dependientes</div>
+        @if (dependientes(); as deps) {
+          <p class="muted">La lista reemplaza a la vigente. Marque si es carga familiar o tiene discapacidad.</p>
+          @for (d of deps; track $index; let i = $index) {
+            <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center">
+              <input class="inp" [attr.aria-label]="'Nombre del dependiente ' + (i + 1)" placeholder="Nombre" [name]="'dn' + i" [ngModel]="d.nombre" (ngModelChange)="editarDependiente(i, 'nombre', $event)">
+              <select class="inp" [attr.aria-label]="'Tipo de identificaci&oacute;n del dependiente ' + (i + 1)" [name]="'dt' + i" [ngModel]="d.tipoIdentificacion" (ngModelChange)="editarDependiente(i, 'tipoIdentificacion', $event)">
+                <option value="Cedula">C&eacute;dula</option>
+                <option value="Dimex">DIMEX</option>
+                <option value="Pasaporte">Pasaporte</option>
+              </select>
+              <input class="inp" [attr.aria-label]="'Identificaci&oacute;n del dependiente ' + (i + 1)" placeholder="Identificaci&oacute;n" [name]="'di' + i" [ngModel]="d.numeroIdentificacion" (ngModelChange)="editarDependiente(i, 'numeroIdentificacion', $event)">
+              <select class="inp" [attr.aria-label]="'Parentesco del dependiente ' + (i + 1)" [name]="'dp' + i" [ngModel]="d.parentesco" (ngModelChange)="editarDependiente(i, 'parentesco', $event)">
+                <option value="">Parentesco</option>
+                @for (p of parentescos; track p[0]) { <option [value]="p[0]">{{ p[1] }}</option> }
+              </select>
+              <input class="inp" type="date" [attr.aria-label]="'Fecha de nacimiento del dependiente ' + (i + 1)" [name]="'df' + i" [ngModel]="d.fechaNacimiento" (ngModelChange)="editarDependiente(i, 'fechaNacimiento', $event || null)">
+              <label><input type="checkbox" [name]="'dc' + i" [ngModel]="d.esCargaFamiliar" (ngModelChange)="editarDependiente(i, 'esCargaFamiliar', $event)"> Carga familiar</label>
+              <label><input type="checkbox" [name]="'dd' + i" [ngModel]="d.tieneDiscapacidad" (ngModelChange)="editarDependiente(i, 'tieneDiscapacidad', $event)"> Discapacidad</label>
+              <button type="button" class="btn btn-sec" name="quitar-dependiente" (click)="quitarDependiente(i)"><span>Quitar</span></button>
+            </div>
+          }
+          <button type="button" class="btn btn-sec" name="agregar-dependiente" (click)="agregarDependiente()"><span>Agregar dependiente</span></button>
+          <button type="button" class="btn btn-sec" name="descartar-dependientes" (click)="descartarDependientes()"><span>No modificar dependientes</span></button>
+        } @else {
+          @if (dependientesCargados()) {
+            <p class="muted">Dependientes vigentes: {{ dependientesVigentes().length }}. Si los modifica, la lista reemplaza a la vigente.</p>
+            <button type="button" class="btn btn-sec" name="editar-dependientes" (click)="editarDependientes()"><span>Modificar dependientes</span></button>
+          } @else {
+            <p class="nota n-er" role="alert">No se pudieron cargar sus dependientes vigentes, por lo que no es posible modificarlos ahora. Recargue la p&aacute;gina.</p>
+          }
         }
 
         <div class="form-sec">Justificaci&oacute;n</div>

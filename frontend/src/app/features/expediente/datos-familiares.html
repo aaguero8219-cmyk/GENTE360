@@ -1,0 +1,81 @@
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h3>Dependientes</h3></div>
+  @if (errorDep()) {
+    <div class="nota n-er card-pad" role="alert">{{ errorDep() }}</div>
+  } @else {
+    <table class="tbl">
+      <thead><tr><th>Nombre</th><th>Identificación</th><th>Parentesco</th><th>Nacimiento</th><th>Carga familiar</th><th>Discapacidad</th></tr></thead>
+      <tbody>
+        @for (d of dependientes(); track d.numeroIdentificacion) {
+          <tr>
+            <td><b>{{ d.nombre }}</b></td>
+            <td class="mono">{{ d.tipoIdentificacion }} · {{ d.numeroIdentificacion }}</td>
+            <td>{{ parentesco(d.parentesco) }}</td>
+            <td>{{ fecha(d.fechaNacimiento) }}</td>
+            <td>{{ d.esCargaFamiliar ? 'Sí' : 'No' }}</td>
+            <td>{{ d.tieneDiscapacidad ? 'Sí' : 'No' }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6" class="muted">Sin dependientes registrados.</td></tr>
+        }
+      </tbody>
+    </table>
+  }
+</div>
+
+@if (puedeVer()) {
+  <div class="card" style="margin-top:16px">
+    <div class="card-h">
+      <h3>Condición de discapacidad <span class="badge b-er" style="margin-left:8px">Confidencial</span></h3>
+      @if (puedeGestionar() && !editando()) {
+        <button type="button" class="btn btn-sec btn-mini" (click)="editar()">{{ condicion() ? 'Editar' : 'Registrar' }}</button>
+      }
+    </div>
+    <div class="card-pad" style="padding-top:6px">
+      @if (errorDis()) {
+        <div class="nota n-er" role="alert">{{ errorDis() }}</div>
+      } @else if (editando()) {
+        <form (submit)="$event.preventDefault(); guardar()" novalidate>
+          <div class="campo">
+            <label for="dis-tiene">¿Tiene condición de discapacidad?</label>
+            <select id="dis-tiene" name="dis-tiene" class="inp" [ngModel]="tiene() ? 'si' : 'no'" (ngModelChange)="tiene.set($event === 'si')">
+              <option value="no">No</option>
+              <option value="si">Sí</option>
+            </select>
+          </div>
+          @if (tiene()) {
+            <div class="campo">
+              <label for="dis-tipo">Tipo</label>
+              <select id="dis-tipo" name="dis-tipo" class="inp" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+                <option value="">Seleccione…</option>
+                @for (t of tipos; track t.valor) { <option [value]="t.valor">{{ t.texto }}</option> }
+              </select>
+            </div>
+          }
+          <div class="campo">
+            <label for="dis-desc">Descripción <span class="muted">(opcional)</span></label>
+            <input id="dis-desc" name="dis-desc" class="inp" type="text" [ngModel]="descripcion()" (ngModelChange)="descripcion.set($event)">
+          </div>
+          <div class="campo">
+            <label for="dis-ajustes">Ajustes razonables <span class="muted">(opcional)</span></label>
+            <input id="dis-ajustes" name="dis-ajustes" class="inp" type="text" [ngModel]="ajustes()" (ngModelChange)="ajustes.set($event)">
+          </div>
+          @if (errorGuardar()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorGuardar() }}</div> }
+          <div class="row" style="gap:10px">
+            <button type="submit" class="btn" [disabled]="guardando()"><span>{{ guardando() ? 'Guardando…' : 'Guardar' }}</span></button>
+            <button type="button" class="btn btn-sec" (click)="editando.set(false)"><span>Cancelar</span></button>
+          </div>
+        </form>
+      } @else if (condicion(); as c) {
+        <div class="dato"><span>Condición de discapacidad</span><b>{{ c.tieneDiscapacidad ? 'Sí' : 'No' }}</b></div>
+        @if (c.tieneDiscapacidad) {
+          <div class="dato"><span>Tipo</span><b>{{ tipoTexto(c.tipo) }}</b></div>
+        }
+        <div class="dato"><span>Descripción</span><b>{{ c.descripcion ?? '—' }}</b></div>
+        <div class="dato"><span>Ajustes razonables</span><b>{{ c.ajustesRazonables ?? '—' }}</b></div>
+      } @else {
+        <div class="muted">Sin condición registrada.</div>
+      }
+    </div>
+  </div>
+}

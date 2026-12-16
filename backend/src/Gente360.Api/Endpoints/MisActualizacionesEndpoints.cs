@@ -23,7 +23,7 @@ public static class MisActualizacionesEndpoints
         var g = app.MapGroup("/me/actualizaciones").RequireAuthorization();
 
         g.MapPost("/", async (SolicitudAlta a, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas,
-            ISolicitudActualizacionRepositorio repo, IReloj reloj, CancellationToken ct) =>
+            ISolicitudActualizacionRepositorio repo, IDependienteFamiliarRepositorio dependientes, IReloj reloj, CancellationToken ct) =>
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
@@ -45,6 +45,10 @@ public static class MisActualizacionesEndpoints
                     Nombre = persona.Nombre, PrimerApellido = persona.PrimerApellido, SegundoApellido = persona.SegundoApellido,
                     FechaNacimiento = persona.FechaNacimiento, TipoIdentificacion = persona.TipoIdentificacion.ToString(),
                     NumeroIdentificacion = persona.NumeroIdentificacion,
+                    EstadoCivil = persona.EstadoCivil, Nacionalidad = persona.Nacionalidad, Sexo = persona.Sexo,
+                    Dependientes = (await dependientes.ListarActivosAsync(p.Inst, p.PersonaId, ct))
+                        .Select(d => new DependienteDatos(d.Nombre, d.TipoIdentificacion, d.NumeroIdentificacion, d.Parentesco,
+                            d.FechaNacimiento, d.EsCargaFamiliar, d.TieneDiscapacidad)).ToList(),
                 }),
                 Justificacion = string.IsNullOrEmpty(justificacion) ? null : justificacion,
                 Estado = EstadoSolicitudActualizacion.Solicitada, SolicitadoPor = p.ActorId, FechaCreacion = DateTimeOffset.UtcNow,
@@ -97,7 +101,8 @@ public static class MisActualizacionesEndpoints
         var e = new Dictionary<string, string[]>();
         if (c is null
             || (c.Nombre is null && c.PrimerApellido is null && c.SegundoApellido is null && c.FechaNacimiento is null
-                && c.TipoIdentificacion is null && c.NumeroIdentificacion is null && c.ContactosEmergencia is null && c.Beneficiarios is null))
+                && c.TipoIdentificacion is null && c.NumeroIdentificacion is null && c.ContactosEmergencia is null && c.Beneficiarios is null
+                && c.EstadoCivil is null && c.Nacionalidad is null && c.Sexo is null && c.Dependientes is null))
         {
             e["cambios"] = ["Debe indicar al menos un dato a cambiar."];
             return (null, e);
@@ -160,7 +165,39 @@ public static class MisActualizacionesEndpoints
             }
         }
 
-        var limpio = new CambiosDatos(nombre, primer, segundo, c.FechaNacimiento, tipo, numero, contactos, benef);
+        string? Catalogo(string campo, string? v, IReadOnlyList<string> validos, string etiqueta)
+        {
+            if (v is null) return null;
+            var m = validos.FirstOrDefault(x => string.Equals(x, v.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (m is null) e[campo] = [$"{etiqueta} no es v\u00e1lido."];
+            return m;
+        }
+
+        var estadoCivil = Catalogo("estadoCivil", c.EstadoCivil, EstadoCivil.Validos, "El estado civil");
+        var sexo = Catalogo("sexo", c.Sexo, Sexo.Validos, "El sexo");
+        var nacionalidad = Texto("nacionalidad", c.Nacionalidad, 60);
+
+        List<DependienteDatos>? deps = null;
+        if (c.Dependientes is not null)
+        {
+            deps = [];
+            if (c.Dependientes.Count > 30) e["dependientes"] = ["No puede indicar m\u00e1s de 30 dependientes."];
+            foreach (var x in c.Dependientes)
+            {
+                var n = x?.Nombre?.Trim() ?? ""; var ti = x?.TipoIdentificacion?.Trim() ?? ""; var ni = x?.NumeroIdentificacion?.Trim() ?? "";
+                var pa = Parentesco.Validos.FirstOrDefault(v => string.Equals(v, x?.Parentesco?.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (n.Length is 0 or > 150 || ti.Length is 0 or > 30 || ni.Length is 0 or > 50 || pa is null
+                    || (x!.FechaNacimiento is { } fnd && (fnd <= new DateOnly(1900, 1, 1) || fnd > hoy)))
+                {
+                    e["dependientes"] = ["Cada dependiente requiere nombre, tipo e identificaci\u00f3n, parentesco v\u00e1lido y una fecha de nacimiento v\u00e1lida."];
+                    break;
+                }
+                deps.Add(new DependienteDatos(n, ti, ni, pa, x.FechaNacimiento, x.EsCargaFamiliar, x.TieneDiscapacidad));
+            }
+        }
+
+        var limpio = new CambiosDatos(nombre, primer, segundo, c.FechaNacimiento, tipo, numero, contactos, benef,
+            estadoCivil, nacionalidad, sexo, deps);
         if (!e.ContainsKey("beneficiarios") && !limpio.PorcentajesBeneficiariosValidos())
             e["beneficiarios"] = ["La suma de los porcentajes de los beneficiarios no puede exceder 100."];
         return e.Count > 0 ? (null, e) : (limpio, e);

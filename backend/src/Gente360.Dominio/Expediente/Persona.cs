@@ -33,5 +33,8 @@ public class Persona
     public string CamposAdicionalesJson { get; set; } = "{}";
     /// <summary>Programa de vacaciones asignado (null = sin programa).</summary>
     public long? ProgramaVacacionesId { get; set; }
+    public string? EstadoCivil { get; set; }
+    public string? Nacionalidad { get; set; }
+    public string? Sexo { get; set; }
     public DateTimeOffset FechaCreacion { get; set; }
 }

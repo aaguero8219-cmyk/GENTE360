@@ -36,7 +36,7 @@ public class DocumentosTests(PostgresFixture pg) : IClassFixture<PostgresFixture
     [Fact]
     public async Task Carga_documento_calcula_huella_y_lo_lista()
     {
-        var (_, inst, c, p) = await NombramientosTests.Entorno(pg, "doc-ok");
+        var (datos, inst, c, p) = await NombramientosTests.Entorno(pg, "doc-ok");
         var tipo = await TipoDoc(inst, "TIT");
         var bytes = Encoding.UTF8.GetBytes("%PDF-1.4 contenido del titulo " + Guid.NewGuid());
 
@@ -45,7 +45,8 @@ public class DocumentosTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         var creado = await r.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(Hex(bytes), creado.GetProperty("huellaSha256").GetString());
 
-        var lista = await c.GetFromJsonAsync<JsonElement>($"/personas/{p}/documentos");
+        var lector = datos.Cliente(await datos.Usuario(inst, "l@doc-ok.test", false, ("personas", "ver"), ("discapacidad", "ver")), inst); // lo confidencial exige clearance (Inc 18)
+        var lista = await lector.GetFromJsonAsync<JsonElement>($"/personas/{p}/documentos");
         var fila = lista.EnumerateArray().Single();
         Assert.Equal(Hex(bytes), fila.GetProperty("huellaSha256").GetString());
         Assert.Equal("titulo.pdf", fila.GetProperty("nombre").GetString());
