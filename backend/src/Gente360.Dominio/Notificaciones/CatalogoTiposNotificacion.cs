@@ -47,6 +47,8 @@ public static class CatalogoTiposNotificacion
         // Inc 16 (Horas Extra): al resolverse (aprobar/rechazar) se avisa al proponente (Sol en SujetoAsync de HE = proponente).
         // Los aprobadores del nivel actual NO tienen evento: entran al digest (pendiente_digest).
         new("solicitud_hora_extra_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
+        // Inc 19: documento de ingreso por vencer; avisa a quienes gestionan el expediente.
+        new("venc_documento_ingreso", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("expediente", "editar")], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);
