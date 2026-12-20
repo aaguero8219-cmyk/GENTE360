@@ -97,14 +97,16 @@ o con `fecha_vencimiento >= hoy`) | `Vencido` (registro Registrado con
 
 ### Adjunto y confidencialidad
 - El PDF/soporte se guarda con el módulo **Documentos** (huella SHA-256, almacén fuera
-  de BD), confidencialidad **`normal`**, y se referencia por `documento_id`. Se sirve por
-  el endpoint dedicado de documentos de ingreso (gated `expediente.ver` + población) y
-  también aparece en la lista genérica de documentos (consistente con "reusar
-  `expediente.ver`" del roadmap).
-- **Ruling (confirmar con IFAM):** hoja de delincuencia y dictamen médico son sensibles;
-  si se requiere restringirlos más que el resto del expediente haría falta un permiso de
-  acceso confidencial dedicado (como `discapacidad.ver` del Inc 18) — se deja como
-  **follow-up**, fuera del alcance de v1 para no multiplicar permisos.
+  de BD) y se referencia por `documento_id` (un `long?` simple, **sin FK**: `Documento`
+  no tiene clave alterna a la cual apuntar). La confidencialidad se fija **por tipo**:
+  `hoja_delincuencia` y `dictamen_medico` se guardan **`confidencial`**; `juramentacion`,
+  `declaracion_no_parentesco` y `consentimiento_datos` quedan **`normal`**.
+- Los adjuntos confidenciales se sirven únicamente por el endpoint dedicado de documentos
+  de ingreso (`expediente.ver` + población) y al propio funcionario por `/me`. La lista
+  genérica de documentos está gated por `personas.ver`, y los documentos no `normal`
+  exigen además la habilitación confidencial (`discapacidad.ver`), por lo que quedan
+  ocultos para quien solo tiene `personas.ver`. Es consistente con el Inc 18, donde el
+  dictamen médico se guardó `confidencial`.
 
 ### Registro, anulación y vencimiento
 - **Registrar** (RRHH, `expediente.editar` + población): crea el Documento (multipart,

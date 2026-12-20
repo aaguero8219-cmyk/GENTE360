@@ -119,7 +119,7 @@ public static class DocumentosIngresoEndpoints
                 adjunto = new Documento
                 {
                     PersonaId = id, TipoDocumentalId = tipoDocId, Nombre = nombre, HuellaSha256 = huella,
-                    ReferenciaObjeto = referencia, TamanoBytes = archivo.Length, Confidencialidad = NivelConfidencialidad.Normal,
+                    ReferenciaObjeto = referencia, TamanoBytes = archivo.Length, Confidencialidad = ConfidencialidadDe(tipo),
                 };
             }
 
@@ -174,6 +174,13 @@ public static class DocumentosIngresoEndpoints
             return await Archivo(inst, personaId, did, repo, documentos, almacen, ct);
         }).RequireAuthorization();
     }
+
+    /// <summary>Hoja de delincuencia y dictamen m\u00e9dico son sensibles: solo se sirven por este m\u00f3dulo, no por la lista gen\u00e9rica.</summary>
+    private static string ConfidencialidadDe(string tipo) => tipo switch
+    {
+        TipoDocumentoIngreso.HojaDelincuencia or TipoDocumentoIngreso.DictamenMedico => NivelConfidencialidad.Confidencial,
+        _ => NivelConfidencialidad.Normal,
+    };
 
     private static async Task<IResult> Archivo(long inst, long personaId, long did, IDocumentoIngresoRepositorio repo,
         IDocumentoRepositorio documentos, IAlmacenObjetos almacen, CancellationToken ct)

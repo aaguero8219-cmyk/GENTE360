@@ -190,6 +190,25 @@ public class DocumentosIngresoTests(PostgresFixture pg) : IClassFixture<Postgres
     }
 
     [Fact]
+    public async Task Adjunto_sensible_es_confidencial_y_no_sale_en_lista_generica()
+    {
+        var (d, inst, editor, lector, p) = await Entorno(pg, "di-conf");
+        var id = (await Leer(await editor.PostAsync($"/personas/{p}/documentos-ingreso", Cuerpo("hoja_delincuencia")))).GetProperty("id").GetInt64();
+
+        // lista generica: personas.ver sin discapacidad.ver no lo ve
+        var generica = await Leer(await lector.GetAsync($"/personas/{p}/documentos"));
+        Assert.Equal(0, generica.GetArrayLength());
+        // con la habilitacion confidencial si aparece
+        var conClearance = d.Cliente(await d.Usuario(inst, "c@di-conf.test", false, ("personas", "ver"), ("discapacidad", "ver")), inst);
+        Assert.Equal(1, (await Leer(await conClearance.GetAsync($"/personas/{p}/documentos"))).GetArrayLength());
+
+        // el modulo de ingreso lo sigue sirviendo
+        Assert.Equal(HttpStatusCode.OK, (await lector.GetAsync($"/personas/{p}/documentos-ingreso/{id}/archivo")).StatusCode);
+        var dueno = d.Cliente(await d.UsuarioPoblacion(inst, "d@di-conf.test", p), inst);
+        Assert.Equal(HttpStatusCode.OK, (await dueno.GetAsync($"/me/documentos-ingreso/{id}/archivo")).StatusCode);
+    }
+
+    [Fact]
     public async Task Autoservicio_me_solo_lectura()
     {
         var (d, inst, editor, _, p) = await Entorno(pg, "di-me");
