@@ -157,6 +157,31 @@ public class ClasificacionEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
         Assert.False((await Leer(r)).GetProperty("activo").GetBoolean());
     }
 
+
+    [Fact]
+    public async Task Longitudes_rangos_y_vigencias_invalidos_dan_400()
+    {
+        var (c, _) = await Editor("clas-limites");
+        var largo = new string('x', 2001);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/catalogos/especialidades",
+            new { codigo = "L1", nombre = "L", requisitosAcademicos = largo })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/catalogos/categorias-salariales",
+            new { codigoCategoria = "L1", nivelSalarial = new string('x', 51) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/catalogos/categorias-salariales",
+            new { codigoCategoria = "L2", resolucionEscala = new string('x', 501) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/catalogos/categorias-salariales",
+            new { codigoCategoria = "L3", salarioBase = -1m })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/catalogos/categorias-salariales",
+            new { codigoCategoria = "L4", montoGlobal = 1000000000000m })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/catalogos/clases-puesto",
+            new { codigo = "L5", nombre = "L", vigenteDesde = "2026-05-01", vigenteHasta = "2026-04-01" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/catalogos/especialidades",
+            new { codigo = "L6", nombre = "L", vigenteDesde = "2026-05-01", vigenteHasta = "2026-04-01" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/catalogos/categorias-salariales",
+            new { codigoCategoria = "L7", vigenteDesde = "2026-05-01", vigenteHasta = "2026-04-01" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/catalogos/categorias-salariales",
+            new { codigoCategoria = "L8", salarioBase = 999999999999.99m, nivelSalarial = new string('x', 50) })).StatusCode);
+    }
     [Fact]
     public async Task Put_edita_campos_ricos()
     {

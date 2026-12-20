@@ -123,10 +123,11 @@ public static class ClasificacionEndpoints
 
     private static async Task<IResult?> ValidarClase(Gente360DbContext db, long? id, ClaseAlta a, CancellationToken ct)
     {
-        if (ValidarTexto(a.Estrato, 100, "estrato", "El estrato") is { } m1) return CatalogosEndpoints.Invalido("estrato", m1);
+        if (ValidarTexto(a.Estrato, 50, "estrato", "El estrato") is { } m1) return CatalogosEndpoints.Invalido("estrato", m1);
         if (ValidarTexto(a.Subnivel, 50, "subnivel", "El subnivel") is { } m2) return CatalogosEndpoints.Invalido("subnivel", m2);
         if (ValidarTexto(a.FuenteNormativa, 300, "fuenteNormativa", "La fuente normativa") is { } m3)
             return CatalogosEndpoints.Invalido("fuenteNormativa", m3);
+        if (ValidarVigencia(a.VigenteDesde, a.VigenteHasta) is { } mv) return mv;
         if (a.CategoriaSalarialId is { } cat && !await db.CategoriasSalariales.AnyAsync(c => c.Id == cat, ct))
             return CatalogosEndpoints.Invalido("categoriaSalarialId", "La categor\u00eda salarial no existe en esta instituci\u00f3n.");
         if (a.ClaseAnchaPadreId is { } padre)
@@ -207,6 +208,8 @@ public static class ClasificacionEndpoints
 
     private static async Task<IResult?> ValidarEspecialidad(Gente360DbContext db, EspecialidadAlta a, CancellationToken ct)
     {
+        if (ValidarTexto(a.RequisitosAcademicos, 2000, "requisitosAcademicos", "Los requisitos acad\u00e9micos") is { } m1) return CatalogosEndpoints.Invalido("requisitosAcademicos", m1);
+        if (ValidarVigencia(a.VigenteDesde, a.VigenteHasta) is { } mv) return mv;
         if (a.ClaseDePuestoId is { } clase && !await db.ClasesPuesto.AnyAsync(c => c.Id == clase, ct))
             return CatalogosEndpoints.Invalido("claseDePuestoId", "La clase de puesto no existe en esta instituci\u00f3n.");
         return null;
@@ -216,6 +219,28 @@ public static class ClasificacionEndpoints
         x.RequisitosAcademicos, x.ColegioProfesionalRequerido, x.VigenteDesde, x.VigenteHasta, x.Activo);
 
     // ---------------- Categorias salariales ----------------
+    private const decimal MontoMaximo = 999999999999.99m;
+
+    private static IResult? ValidarVigencia(DateOnly? desde, DateOnly? hasta) =>
+        desde is { } d && hasta is { } h && h < d
+            ? CatalogosEndpoints.Invalido("vigenteHasta", "La vigencia final no puede ser anterior a la inicial.")
+            : null;
+
+    private static IResult? ValidarMonto(decimal? monto, string campo, string etiqueta) =>
+        monto is { } m && (m < 0 || m > MontoMaximo)
+            ? CatalogosEndpoints.Invalido(campo, $"{etiqueta} debe estar entre 0 y {MontoMaximo:0.00}.")
+            : null;
+
+    private static IResult? ValidarCategoria(CategoriaAlta a)
+    {
+        if (ValidarCodigoCategoria(a.CodigoCategoria) is { } e1) return e1;
+        if (ValidarTexto(a.NivelSalarial, 50, "nivelSalarial", "El nivel salarial") is { } m1) return CatalogosEndpoints.Invalido("nivelSalarial", m1);
+        if (ValidarTexto(a.ResolucionEscala, 500, "resolucionEscala", "La resoluci\u00f3n de escala") is { } m2) return CatalogosEndpoints.Invalido("resolucionEscala", m2);
+        if (ValidarMonto(a.SalarioBase, "salarioBase", "El salario base") is { } e2) return e2;
+        if (ValidarMonto(a.MontoGlobal, "montoGlobal", "El monto global") is { } e3) return e3;
+        return ValidarVigencia(a.VigenteDesde, a.VigenteHasta);
+    }
+
     private static IResult? ValidarCodigoCategoria(string? codigo) =>
         string.IsNullOrWhiteSpace(codigo) || codigo.Trim().Length > 200
             ? CatalogosEndpoints.Invalido("codigoCategoria", "El c\u00f3digo de categor\u00eda es obligatorio (m\u00e1ximo 200 caracteres).")
@@ -233,7 +258,7 @@ public static class ClasificacionEndpoints
         g.MapPost("/", async (CategoriaAlta a, Gente360DbContext db, ContextoInstitucionPeticion ctx,
             IBitacoraServicio bitacora, CancellationToken ct) =>
         {
-            if (ValidarCodigoCategoria(a.CodigoCategoria) is { } err) return err;
+            if (ValidarCategoria(a) is { } err) return err;
             var tipo = TipoCategoriaSalarial.BaseMasPluses;
             if (a.Tipo is not null && !TryEnum(a.Tipo, out tipo))
                 return CatalogosEndpoints.Invalido("tipo", "El tipo no es v\u00e1lido (BaseMasPluses o Global).");
@@ -252,7 +277,7 @@ public static class ClasificacionEndpoints
         g.MapPut("/{id:long}", async (long id, CategoriaAlta a, Gente360DbContext db,
             IBitacoraServicio bitacora, CancellationToken ct) =>
         {
-            if (ValidarCodigoCategoria(a.CodigoCategoria) is { } err) return err;
+            if (ValidarCategoria(a) is { } err) return err;
             var x = await db.CategoriasSalariales.FirstOrDefaultAsync(y => y.Id == id, ct);
             if (x is null) return Results.NotFound();
             var tipo = x.Tipo;
