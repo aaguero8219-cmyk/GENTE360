@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { proveerStepUpDirecto } from '@shared/step-up/step-up.testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -32,7 +33,7 @@ describe('Expediente: pestana Permisos', () => {
   let http: HttpTestingController;
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      providers: [proveerStepUpDirecto(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
         { provide: Autorizacion, useValue: { tienePermiso: (p: string) => p === 'expediente.editar' } },
         { provide: ActivatedRoute, useValue: { paramMap: new BehaviorSubject(convertToParamMap({ id: '7' })).asObservable() } }],
     });

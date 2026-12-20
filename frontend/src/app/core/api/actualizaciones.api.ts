@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 import type { Dependiente } from './expediente.api';
 
 export type TipoIdentificacion = 'Cedula' | 'Dimex' | 'Pasaporte';
@@ -40,6 +41,7 @@ function normalizar(s: SolicitudActualizacion): SolicitudActualizacion {
 @Injectable({ providedIn: 'root' })
 export class ActualizacionesApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   async solicitar(cambios: CambiosDatos, justificacion?: string): Promise<SolicitudActualizacion> {
     return normalizar(await this.api.post<SolicitudActualizacion>('/me/actualizaciones', { cambios, justificacion }));
@@ -53,6 +55,6 @@ export class ActualizacionesApi {
     const r = await this.api.get<PaginaBandejaActualizaciones>(`/actualizaciones/bandeja?pagina=${pagina}&tamano=${tamano}`);
     return { ...r, items: r.items.map(i => ({ ...i, solicitud: normalizar(i.solicitud) })) };
   }
-  aprobar(id: number): Promise<unknown> { return this.api.post(`/actualizaciones/${id}/aprobar`, {}); }
+  aprobar(id: number): Promise<unknown> { return this.stepUp.post(`/actualizaciones/${id}/aprobar`, {}); }
   rechazar(id: number, motivo: string): Promise<unknown> { return this.api.post(`/actualizaciones/${id}/rechazar`, { motivo }); }
 }

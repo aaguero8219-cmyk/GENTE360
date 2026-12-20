@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { proveerStepUpDirecto } from '@shared/step-up/step-up.testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { BandejaAsistenciaComponent } from './bandeja-asistencia';
@@ -15,7 +16,7 @@ const sol = (id: number, estado = 'Solicitada') => ({
 describe('BandejaAsistencia', () => {
   let http: HttpTestingController;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [proveerStepUpDirecto(), provideHttpClient(), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());

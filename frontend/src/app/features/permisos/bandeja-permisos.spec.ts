@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { proveerStepUpDirecto } from '@shared/step-up/step-up.testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { BandejaPermisosComponent } from './bandeja-permisos';
@@ -15,7 +16,7 @@ const URL = `${api}/permisos/bandeja?pagina=1&tamano=20`;
 describe('BandejaPermisos', () => {
   let http: HttpTestingController;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [proveerStepUpDirecto(), provideHttpClient(), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());

@@ -4,8 +4,9 @@ import { Marca, ParametrizacionApi, Terminologia } from '@core/api/parametrizaci
 import { mensajeAccion } from '@core/api/errores-api';
 import { TemaService } from '@core/tema/tema.service';
 import { ShellService } from '@shared/layout/shell.service';
+import { ModoStepUp, StepUpService } from '@shared/step-up/step-up.service';
 
-type Pestana = 'term' | 'marca' | 'mod';
+type Pestana = 'term' | 'marca' | 'mod' | 'aprob';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -20,11 +21,13 @@ export class ParametrizacionComponent implements OnInit {
   private readonly api = inject(ParametrizacionApi);
   private readonly tema = inject(TemaService);
   private readonly shell = inject(ShellService);
+  private readonly stepUp = inject(StepUpService);
 
   protected readonly pestanas: { id: Pestana; texto: string }[] = [
     { id: 'term', texto: 'Terminolog\u00eda' },
     { id: 'marca', texto: 'Marca' },
     { id: 'mod', texto: 'M\u00f3dulos' },
+    { id: 'aprob', texto: 'Aprobaciones' },
   ];
 
   /** Claves de la terminologia que la UI edita; las demas claves del API se conservan al guardar. */
@@ -52,6 +55,7 @@ export class ParametrizacionComponent implements OnInit {
   protected readonly terminologia = signal<Terminologia>({});
   protected readonly marca = signal<Marca>({});
   protected readonly modulos = signal<string[]>([]);
+  protected readonly modoStepUp = signal<ModoStepUp>('Clave');
   protected readonly cargando = signal(true);
   protected readonly enviando = signal(false);
   protected readonly error = signal('');
@@ -79,6 +83,7 @@ export class ParametrizacionComponent implements OnInit {
     this.pestana.set(p);
     this.error.set('');
     this.exito.set('');
+    if (p === 'aprob') void this.cargarStepUp();
   }
 
   protected termino(clave: string): string { return this.terminologia()[clave] ?? ''; }
@@ -140,6 +145,20 @@ export class ParametrizacionComponent implements OnInit {
       const todos = [...new Set([...this.nucleo, ...this.modulos()])];
       this.modulos.set(await this.api.guardarModulos(todos));
     }, 'M\u00f3dulos guardados.');
+  }
+
+  private async cargarStepUp(): Promise<void> {
+    try {
+      this.modoStepUp.set(await this.stepUp.modo(true));
+    } catch (e) {
+      this.error.set(mensajeAccion(e, 'ver la parametrizaci\u00f3n'));
+    }
+  }
+
+  protected guardarStepUp(): Promise<void> {
+    return this.guardar(async () => {
+      this.modoStepUp.set(await this.stepUp.guardarModo(this.modoStepUp()));
+    }, 'Verificaci\u00f3n de aprobadores guardada.');
   }
 
   private async guardar(accion: () => Promise<void>, ok: string): Promise<void> {

@@ -1,8 +1,11 @@
+import { inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { HorasExtraApi } from './horas-extra.api';
 import { environment } from '@env/environment';
+import { StepUpService } from '@shared/step-up/step-up.service';
+import { ApiService } from './api';
 
 const api = environment.apiBase;
 
@@ -10,7 +13,9 @@ describe('HorasExtraApi', () => {
   let http: HttpTestingController;
   let svc: HorasExtraApi;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      // El dialogo de step-up se prueba en step-up.service.spec; aqui la aprobacion pasa directo.
+      { provide: StepUpService, useFactory: () => { const a = inject(ApiService); return { post: (r: string, b: unknown) => a.post(r, b) }; } }] });
     http = TestBed.inject(HttpTestingController);
     svc = TestBed.inject(HorasExtraApi);
   });

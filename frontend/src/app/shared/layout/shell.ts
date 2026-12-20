@@ -6,6 +6,7 @@ import { Notificacion, SeveridadNotificacion } from '@core/api/notificaciones.ap
 import { NotificacionesStore } from '@core/notificaciones/notificaciones.store';
 import { IconoComponent } from './icono';
 import { ShellService } from './shell.service';
+import { StepUpDialogComponent } from '@shared/step-up/step-up-dialog.component';
 
 interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; solo?: 'institucion' | 'plataforma' }
 interface GrupoNav { g: string; items: ItemNav[] }
@@ -14,7 +15,7 @@ interface GrupoNav { g: string; items: ItemNav[] }
 @Component({
   selector: 'g360-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconoComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconoComponent, StepUpDialogComponent],
   templateUrl: './shell.html',
   styleUrl: './shell.scss',
 })
