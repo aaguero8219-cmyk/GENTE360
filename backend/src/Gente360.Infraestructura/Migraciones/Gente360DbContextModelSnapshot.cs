@@ -912,6 +912,15 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("creado_por");
 
+                    b.Property<long?>("EntidadId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("entidad_id");
+
+                    b.Property<string>("EntidadTipo")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("entidad_tipo");
+
                     b.Property<DateTimeOffset>("Fecha")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha");
@@ -957,6 +966,8 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasIndex("PersonaId", "InstitucionId");
 
                     b.HasIndex("TipoDocumentalId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "EntidadTipo", "EntidadId");
 
                     b.ToTable("documento", null, t =>
                         {

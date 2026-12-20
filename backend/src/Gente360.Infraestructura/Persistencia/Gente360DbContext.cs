@@ -1558,6 +1558,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Confidencialidad).HasColumnName("confidencialidad").HasMaxLength(20);
             e.Property(x => x.CreadoPor).HasColumnName("creado_por");
             e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.EntidadTipo).HasColumnName("entidad_tipo").HasMaxLength(60);
+            e.Property(x => x.EntidadId).HasColumnName("entidad_id");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             // FK compuestas: persona y tipo documental deben ser de la MISMA institucion.
             e.HasOne<Persona>().WithMany()
@@ -1569,6 +1571,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            e.HasIndex(x => new { x.InstitucionId, x.EntidadTipo, x.EntidadId });
         });
 
         mb.Entity<Cese>(e =>
