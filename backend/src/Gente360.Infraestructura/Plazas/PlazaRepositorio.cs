@@ -30,6 +30,8 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
         // La unidad debe ser de la misma institucion (la FK compuesta no respeta RLS): unidad ajena / inexistente -> UnidadInvalida.
         if (datos.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == inst, ct))
             return (ResultadoPlaza.UnidadInvalida, null);
+        if (datos.Clasificacion is { } cl && !await ClasificacionValidaAsync(inst, cl, ct))
+            return (ResultadoPlaza.ClasificacionInvalida, null);
 
         var plaza = new Plaza
         {
@@ -42,6 +44,14 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
             CategoriaSalarial = datos.CategoriaSalarial,
             MontoBase = datos.MontoBase,
             Partida = datos.Partida,
+            ClaseDePuestoId = datos.Clasificacion?.ClaseDePuestoId,
+            EspecialidadId = datos.Clasificacion?.EspecialidadId,
+            CategoriaSalarialId = datos.Clasificacion?.CategoriaSalarialId,
+            Programa = datos.Clasificacion?.Programa,
+            Subprograma = datos.Clasificacion?.Subprograma,
+            Actividad = datos.Clasificacion?.Actividad,
+            Subpartida = datos.Clasificacion?.Subpartida,
+            FuenteFinanciamiento = datos.Clasificacion?.FuenteFinanciamiento,
             Estado = EstadoPlaza.Activa,
             FechaCreacion = DateTimeOffset.UtcNow,
         };
@@ -74,22 +84,24 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
             return null;
         }, ct);
 
-    public Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
-        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Reclasificacion, justificacion, fecha, plaza =>
+    public Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, ClasificacionPlaza? clasificacion = null, CancellationToken ct = default) =>
+        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Reclasificacion, justificacion, fecha, async plaza =>
         {
             plaza.Clase = clase;
             plaza.Jornada = jornada;
             plaza.Condicion = condicion;
-            return Task.FromResult<ResultadoPlaza?>(null);
+            if (await AplicarClasificacionAsync(inst, plaza, clasificacion, ct) is { } f1) return f1;
+            return null;
         }, ct);
 
-    public Task<ResultadoPlaza> CambiarPresupuestoAsync(long inst, long? usuarioId, long plazaId, string? categoria, decimal? monto, string? partida, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
-        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.CambioPresupuesto, justificacion, fecha, plaza =>
+    public Task<ResultadoPlaza> CambiarPresupuestoAsync(long inst, long? usuarioId, long plazaId, string? categoria, decimal? monto, string? partida, string justificacion, DateOnly fecha, ClasificacionPlaza? clasificacion = null, CancellationToken ct = default) =>
+        MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.CambioPresupuesto, justificacion, fecha, async plaza =>
         {
             plaza.CategoriaSalarial = categoria;
             plaza.MontoBase = monto;
             plaza.Partida = partida;
-            return Task.FromResult<ResultadoPlaza?>(null);
+            if (await AplicarClasificacionAsync(inst, plaza, clasificacion, ct) is { } f2) return f2;
+            return null;
         }, ct);
 
     public Task<ResultadoPlaza> CongelarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default) =>
@@ -244,6 +256,31 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
     }
 
     // ------------------------------------------------------------------ Comunes
+    /// <summary>Aplica la clasificacion (si viene) a la plaza tras validar que los catalogos son de la institucion.</summary>
+    private async Task<ResultadoPlaza?> AplicarClasificacionAsync(long inst, Plaza plaza, ClasificacionPlaza? c, CancellationToken ct)
+    {
+        if (c is null) return null;
+        if (!await ClasificacionValidaAsync(inst, c, ct)) return ResultadoPlaza.ClasificacionInvalida;
+        plaza.ClaseDePuestoId = c.ClaseDePuestoId;
+        plaza.EspecialidadId = c.EspecialidadId;
+        plaza.CategoriaSalarialId = c.CategoriaSalarialId;
+        plaza.Programa = c.Programa;
+        plaza.Subprograma = c.Subprograma;
+        plaza.Actividad = c.Actividad;
+        plaza.Subpartida = c.Subpartida;
+        plaza.FuenteFinanciamiento = c.FuenteFinanciamiento;
+        return null;
+    }
+
+    /// <summary>Las FK de catalogo deben existir en la MISMA institucion (la FK compuesta no basta si la peticion miente de inst; doble barrera con RLS).</summary>
+    private async Task<bool> ClasificacionValidaAsync(long inst, ClasificacionPlaza c, CancellationToken ct)
+    {
+        if (c.ClaseDePuestoId is { } clase && !await db.ClasesPuesto.AnyAsync(x => x.Id == clase && x.InstitucionId == inst, ct)) return false;
+        if (c.EspecialidadId is { } esp && !await db.EspecialidadesPuesto.AnyAsync(x => x.Id == esp && x.InstitucionId == inst, ct)) return false;
+        if (c.CategoriaSalarialId is { } cat && !await db.CategoriasSalariales.AnyAsync(x => x.Id == cat && x.InstitucionId == inst, ct)) return false;
+        return true;
+    }
+
 
     private static MovimientoPlaza Snapshot(Plaza plaza, TipoMovimientoPlaza tipo, string justificacion, DateOnly fecha, long? usuarioId) => new()
     {
@@ -259,6 +296,14 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
         CategoriaSalarial = plaza.CategoriaSalarial,
         MontoBase = plaza.MontoBase,
         Partida = plaza.Partida,
+        ClaseDePuestoId = plaza.ClaseDePuestoId,
+        EspecialidadId = plaza.EspecialidadId,
+        CategoriaSalarialId = plaza.CategoriaSalarialId,
+        Programa = plaza.Programa,
+        Subprograma = plaza.Subprograma,
+        Actividad = plaza.Actividad,
+        Subpartida = plaza.Subpartida,
+        FuenteFinanciamiento = plaza.FuenteFinanciamiento,
         Estado = plaza.Estado,
         RegistradoPor = usuarioId,
         FechaCreacion = DateTimeOffset.UtcNow,
