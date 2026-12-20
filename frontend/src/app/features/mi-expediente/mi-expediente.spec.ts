@@ -26,6 +26,10 @@ const atestados = {
     { ...base, id: 6, tipo: 'idioma', nombre: 'Frances', nivel: 'A1', estadoVerificacion: 'Verificado', observacion: null },
   ],
 };
+const ingreso = {
+  checklist: [{ tipo: 'antecedentes', estado: 'vigente' }, { tipo: 'cedula', estado: 'pendiente' }],
+  items: [{ id: 21, tipo: 'antecedentes', fechaEmision: '2026-01-10', fechaVencimiento: '2027-01-10', vencido: false, documentoId: 9, observacion: null, estado: 'vigente', fechaRegistro: '2026-01-11T10:00:00Z', motivoAnulacion: null, fechaAnulacion: null }],
+};
 const documentos = [{ id: 11, personaId: 7, nombre: 'Titulo.pdf', tamanoBytes: 2048, confidencialidad: 'Normal', fecha: '2026-05-01T10:00:00Z' }];
 
 describe('MiExpediente', () => {
@@ -46,6 +50,7 @@ describe('MiExpediente', () => {
     http.expectOne(`${api}/me/atestados`).flush(atestados);
     http.expectOne(`${api}/me/documentos`).flush(documentos);
     http.expectOne(`${api}/me/discapacidad`).flush(null, { status: 404, statusText: 'Not Found' });
+    http.expectOne(`${api}/me/documentos-ingreso`).flush(ingreso);
     await tick(f);
     f.detectChanges();
     return f;
@@ -90,6 +95,18 @@ describe('MiExpediente', () => {
     expect(t).toContain('Falta constancia');
     expect(t).toContain('Verificado');
     expect(t).toContain('Titulo.pdf');
+  });
+
+  it('Muestra_los_documentos_de_ingreso_solo_lectura_y_los_descarga', async () => {
+    const f = await abrir();
+    const t = el(f).textContent ?? '';
+    expect(t).toContain('Mis documentos de ingreso');
+    expect(el(f).querySelectorAll('[data-ingreso-check]').length).toBe(2);
+    expect(el(f).querySelectorAll('tr[data-ingreso-fila]').length).toBe(1);
+    expect(el(f).querySelector('button[name="registrar-ingreso"], button[name="anular-ingreso"]')).toBeNull();
+    const espia = vi.spyOn(TestBed.inject(AutoservicioApi), 'descargarDocumentoIngreso').mockResolvedValue();
+    boton(el(f), 'descargar-ingreso').click();
+    expect(espia).toHaveBeenCalledWith(21, expect.any(String));
   });
 
   it('Descargar_un_documento_llama_a_descargarDocumento', async () => {
@@ -165,6 +182,7 @@ describe('MiExpediente', () => {
     http.expectOne(`${api}/me/atestados`).flush(err, c);
     http.expectOne(`${api}/me/documentos`).flush(err, c);
     http.expectOne(`${api}/me/discapacidad`).flush(err, c);
+    http.expectOne(`${api}/me/documentos-ingreso`).flush(err, c);
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('no est\u00e1 ligado a un funcionario');

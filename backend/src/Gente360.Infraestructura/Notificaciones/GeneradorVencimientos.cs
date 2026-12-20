@@ -1,4 +1,5 @@
 using Gente360.Dominio.Equipo;
+using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Notificaciones;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
@@ -51,6 +52,16 @@ public sealed class GeneradorVencimientos(
         foreach (var c in certs)
             creadas += await ProcesarItemAsync(inst, hoy, "venc_certificacion", "certificacion",
                 c.Id.ToString(), c.Fecha, null, c.PersonaId, ct);
+
+        // Documentos de ingreso registrados (no anulados) que vencen dentro de la ventana.
+        var docs = await db.DocumentosIngreso.AsNoTracking()
+            .Where(d => d.InstitucionId == inst && d.Estado == EstadoDocumentoIngreso.Registrado
+                && d.FechaVencimiento != null && d.FechaVencimiento >= hoy && d.FechaVencimiento <= limite)
+            .Select(d => new { d.Id, d.PersonaId, Fecha = d.FechaVencimiento!.Value })
+            .ToListAsync(ct);
+        foreach (var d in docs)
+            creadas += await ProcesarItemAsync(inst, hoy, "venc_documento_ingreso", "documento_ingreso",
+                d.Id.ToString(), d.Fecha, null, d.PersonaId, ct);
 
         return creadas;
     }
@@ -167,6 +178,10 @@ public sealed class GeneradorVencimientos(
             "Certificaci\u00f3n por vencer",
             "Una certificaci\u00f3n de tu expediente est\u00e1 por vencer.",
             "/mi-expediente"),
+        "venc_documento_ingreso" => (
+            "Documento de ingreso por vencer",
+            "Un documento de ingreso de un funcionario est\u00e1 por vencer.",
+            "/personas"),
         _ => (
             "Vencimiento pr\u00f3ximo",
             "Tienes un vencimiento pr\u00f3ximo.",

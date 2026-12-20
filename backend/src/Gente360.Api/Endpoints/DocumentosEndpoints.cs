@@ -19,7 +19,7 @@ public static class DocumentosEndpoints
     public const long TamanoMaximoPorDefecto = 10 * 1024 * 1024;
     private const long SobrecargaMultipart = 1024 * 1024;
 
-    private static readonly HashSet<string> Extensiones = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> Extensiones = new(StringComparer.OrdinalIgnoreCase)
         { ".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".xls", ".xlsx", ".txt" };
 
     public static void MapDocumentos(this IEndpointRouteBuilder app)
