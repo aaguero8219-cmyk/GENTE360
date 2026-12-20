@@ -256,19 +256,19 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
     }
 
     // ------------------------------------------------------------------ Comunes
-    /// <summary>Aplica la clasificacion (si viene) a la plaza tras validar que los catalogos son de la institucion.</summary>
+    /// <summary>Aplica por MERGE de campo (solo los no nulos; omitir no borra) la clasificacion a la plaza tras validar que los catalogos son de la institucion.</summary>
     private async Task<ResultadoPlaza?> AplicarClasificacionAsync(long inst, Plaza plaza, ClasificacionPlaza? c, CancellationToken ct)
     {
         if (c is null) return null;
         if (!await ClasificacionValidaAsync(inst, c, ct)) return ResultadoPlaza.ClasificacionInvalida;
-        plaza.ClaseDePuestoId = c.ClaseDePuestoId;
-        plaza.EspecialidadId = c.EspecialidadId;
-        plaza.CategoriaSalarialId = c.CategoriaSalarialId;
-        plaza.Programa = c.Programa;
-        plaza.Subprograma = c.Subprograma;
-        plaza.Actividad = c.Actividad;
-        plaza.Subpartida = c.Subpartida;
-        plaza.FuenteFinanciamiento = c.FuenteFinanciamiento;
+        plaza.ClaseDePuestoId = c.ClaseDePuestoId ?? plaza.ClaseDePuestoId;
+        plaza.EspecialidadId = c.EspecialidadId ?? plaza.EspecialidadId;
+        plaza.CategoriaSalarialId = c.CategoriaSalarialId ?? plaza.CategoriaSalarialId;
+        plaza.Programa = c.Programa ?? plaza.Programa;
+        plaza.Subprograma = c.Subprograma ?? plaza.Subprograma;
+        plaza.Actividad = c.Actividad ?? plaza.Actividad;
+        plaza.Subpartida = c.Subpartida ?? plaza.Subpartida;
+        plaza.FuenteFinanciamiento = c.FuenteFinanciamiento ?? plaza.FuenteFinanciamiento;
         return null;
     }
 

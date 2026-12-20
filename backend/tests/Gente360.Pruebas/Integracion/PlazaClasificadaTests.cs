@@ -141,4 +141,54 @@ public class PlazaClasificadaTests(PostgresFixture pg) : IClassFixture<PostgresF
         Assert.Equal(2, movs.Count);
         Assert.All(movs, m => { Assert.Null(m.ClaseDePuestoId); Assert.Null(m.Programa); });
     }
+
+    [Fact]
+    public async Task Movimiento_parcial_solo_cambia_los_campos_enviados_y_conserva_el_resto()
+    {
+        var (d, inst, rh) = await Armar("p");
+        var c = await Sembrar(d, inst);
+        var r = await rh.PostAsJsonAsync("/plazas", Alta("CL-P", c));
+        var id = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+
+        var pr = await rh.PostAsJsonAsync($"/plazas/{id}/presupuesto", new { categoriaSalarial = "C2", montoBase = 5m, justificacion = "p", programa = "PRG-NUEVO" });
+        Assert.Equal(HttpStatusCode.OK, pr.StatusCode);
+        var rc = await rh.PostAsJsonAsync($"/plazas/{id}/reclasificar", new { clase = "Profesional 2", jornada = "Completa", condicion = "Propiedad", justificacion = "r", actividad = "ACT-NUEVA" });
+        Assert.Equal(HttpStatusCode.OK, rc.StatusCode);
+
+        await using var db = d.Admin();
+        var p = await db.Plazas.AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal((c.Clase, c.Esp, c.Categoria), (p.ClaseDePuestoId!.Value, p.EspecialidadId!.Value, p.CategoriaSalarialId!.Value));
+        Assert.Equal(("PRG-NUEVO", "SUB-1", "ACT-NUEVA", "1.01.01", "FF-001"), (p.Programa, p.Subprograma, p.Actividad, p.Subpartida, p.FuenteFinanciamiento));
+
+        var movs = await db.MovimientosPlaza.AsNoTracking().Where(x => x.PlazaId == id).OrderBy(x => x.Id).ToListAsync();
+        var m1 = movs[1]; // presupuesto: programa nuevo, resto conservado
+        Assert.Equal((c.Clase, c.Esp, c.Categoria), (m1.ClaseDePuestoId!.Value, m1.EspecialidadId!.Value, m1.CategoriaSalarialId!.Value));
+        Assert.Equal(("PRG-NUEVO", "SUB-1", "ACT-1", "1.01.01", "FF-001"), (m1.Programa, m1.Subprograma, m1.Actividad, m1.Subpartida, m1.FuenteFinanciamiento));
+        var m2 = movs[2];
+        Assert.Equal(("PRG-NUEVO", "ACT-NUEVA"), (m2.Programa, m2.Actividad));
+        Assert.Equal(c.Clase, m2.ClaseDePuestoId);
+    }
+
+    [Fact]
+    public async Task Ids_inexistentes_y_ajenos_se_rechazan_en_alta_y_en_movimiento()
+    {
+        var (d, instA, _) = await Armar("ia");
+        var (_, instB, rhB) = await Armar("ib");
+        var ajeno = await Sembrar(d, instA);
+        var propio = await Sembrar(d, instB);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await rhB.PostAsJsonAsync("/plazas", Alta("I-esp", propio with { Esp = 999_999_999 }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await rhB.PostAsJsonAsync("/plazas", Alta("I-cat", propio with { Categoria = 999_999_999 }))).StatusCode);
+
+        var ok = await rhB.PostAsJsonAsync("/plazas", Alta("I-ok", propio));
+        var id = (await ok.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        Assert.Equal(HttpStatusCode.BadRequest, (await rhB.PostAsJsonAsync($"/plazas/{id}/reclasificar", new { clase = "X", jornada = "Completa", condicion = "Propiedad", justificacion = "x", especialidadId = ajeno.Esp })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await rhB.PostAsJsonAsync($"/plazas/{id}/reclasificar", new { clase = "X", jornada = "Completa", condicion = "Propiedad", justificacion = "x", categoriaSalarialId = ajeno.Categoria })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await rhB.PostAsJsonAsync($"/plazas/{id}/presupuesto", new { justificacion = "x", claseDePuestoId = 999_999_999L })).StatusCode);
+
+        await using var db = d.Admin();
+        var p = await db.Plazas.AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal((propio.Clase, propio.Esp, propio.Categoria), (p.ClaseDePuestoId!.Value, p.EspecialidadId!.Value, p.CategoriaSalarialId!.Value));
+        Assert.Equal(1, await db.MovimientosPlaza.AsNoTracking().CountAsync(x => x.PlazaId == id));
+    }
 }
