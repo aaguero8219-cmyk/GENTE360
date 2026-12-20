@@ -14,6 +14,14 @@ public class Plaza
     public string? CategoriaSalarial { get; set; }
     public decimal? MontoBase { get; set; }
     public string? Partida { get; set; }
+    public long? ClaseDePuestoId { get; set; }
+    public long? EspecialidadId { get; set; }
+    public long? CategoriaSalarialId { get; set; }
+    public string? Programa { get; set; }
+    public string? Subprograma { get; set; }
+    public string? Actividad { get; set; }
+    public string? Subpartida { get; set; }
+    public string? FuenteFinanciamiento { get; set; }
     public EstadoPlaza Estado { get; set; }
     public DateTimeOffset FechaCreacion { get; set; }
 }

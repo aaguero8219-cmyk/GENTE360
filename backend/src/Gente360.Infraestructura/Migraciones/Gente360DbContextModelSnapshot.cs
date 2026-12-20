@@ -292,6 +292,69 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("solicitud_asistencia", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Catalogos.CategoriaSalarial", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<string>("CodigoCategoria")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("codigo_categoria");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<decimal?>("MontoGlobal")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("monto_global");
+
+                    b.Property<string>("NivelSalarial")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("nivel_salarial");
+
+                    b.Property<string>("ResolucionEscala")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resolucion_escala");
+
+                    b.Property<decimal?>("SalarioBase")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("salario_base");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_desde");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_hasta");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId", "CodigoCategoria")
+                        .IsUnique();
+
+                    b.ToTable("categoria_salarial", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Catalogos.ClasePuesto", b =>
                 {
                     b.Property<long>("Id")
@@ -305,11 +368,110 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("boolean")
                         .HasColumnName("activo");
 
+                    b.Property<long?>("CategoriaSalarialId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("categoria_salarial_id");
+
+                    b.Property<long?>("ClaseAnchaPadreId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clase_ancha_padre_id");
+
                     b.Property<string>("Codigo")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("codigo");
+
+                    b.Property<bool>("EsClaseAncha")
+                        .HasColumnType("boolean")
+                        .HasColumnName("es_clase_ancha");
+
+                    b.Property<string>("Estrato")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("")
+                        .HasColumnName("estrato");
+
+                    b.Property<string>("FuenteNormativa")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("fuente_normativa");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<int?>("NivelNumerico")
+                        .HasColumnType("integer")
+                        .HasColumnName("nivel_numerico");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("Regimen")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("ServicioCivil")
+                        .HasColumnName("regimen");
+
+                    b.Property<string>("Subnivel")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("subnivel");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_desde");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_hasta");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoriaSalarialId", "InstitucionId");
+
+                    b.HasIndex("ClaseAnchaPadreId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "Codigo")
+                        .IsUnique();
+
+                    b.ToTable("clase_puesto", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Catalogos.EspecialidadPuesto", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<long?>("ClaseDePuestoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clase_de_puesto_id");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("codigo");
+
+                    b.Property<bool>("ColegioProfesionalRequerido")
+                        .HasColumnType("boolean")
+                        .HasColumnName("colegio_profesional_requerido");
 
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
@@ -321,12 +483,27 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("nombre");
 
+                    b.Property<string>("RequisitosAcademicos")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("requisitos_academicos");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_desde");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_hasta");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("ClaseDePuestoId", "InstitucionId");
 
                     b.HasIndex("InstitucionId", "Codigo")
                         .IsUnique();
 
-                    b.ToTable("clase_puesto", (string)null);
+                    b.ToTable("especialidad_puesto", (string)null);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Catalogos.InstitucionEducativa", b =>
@@ -3131,10 +3308,19 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Actividad")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("actividad");
+
                     b.Property<string>("CategoriaSalarial")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("categoria_salarial");
+
+                    b.Property<long?>("CategoriaSalarialId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("categoria_salarial_id");
 
                     b.Property<string>("Clase")
                         .IsRequired()
@@ -3142,11 +3328,19 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("clase");
 
+                    b.Property<long?>("ClaseDePuestoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clase_de_puesto_id");
+
                     b.Property<string>("Condicion")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("condicion");
+
+                    b.Property<long?>("EspecialidadId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("especialidad_id");
 
                     b.Property<string>("Estado")
                         .IsRequired()
@@ -3161,6 +3355,11 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<DateTimeOffset>("FechaCreacion")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_creacion");
+
+                    b.Property<string>("FuenteFinanciamiento")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("fuente_financiamiento");
 
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
@@ -3191,9 +3390,24 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("plaza_id");
 
+                    b.Property<string>("Programa")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("programa");
+
                     b.Property<long?>("RegistradoPor")
                         .HasColumnType("bigint")
                         .HasColumnName("registrado_por");
+
+                    b.Property<string>("Subpartida")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("subpartida");
+
+                    b.Property<string>("Subprograma")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("subprograma");
 
                     b.Property<string>("Tipo")
                         .IsRequired()
@@ -3208,6 +3422,12 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasKey("Id");
 
                     b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("CategoriaSalarialId", "InstitucionId");
+
+                    b.HasIndex("ClaseDePuestoId", "InstitucionId");
+
+                    b.HasIndex("EspecialidadId", "InstitucionId");
 
                     b.HasIndex("InstitucionId", "Fecha");
 
@@ -3225,10 +3445,19 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Actividad")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("actividad");
+
                     b.Property<string>("CategoriaSalarial")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("categoria_salarial");
+
+                    b.Property<long?>("CategoriaSalarialId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("categoria_salarial_id");
 
                     b.Property<string>("Clase")
                         .IsRequired()
@@ -3236,11 +3465,19 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("clase");
 
+                    b.Property<long?>("ClaseDePuestoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clase_de_puesto_id");
+
                     b.Property<string>("Condicion")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("condicion");
+
+                    b.Property<long?>("EspecialidadId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("especialidad_id");
 
                     b.Property<string>("Estado")
                         .IsRequired()
@@ -3251,6 +3488,11 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<DateTimeOffset>("FechaCreacion")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_creacion");
+
+                    b.Property<string>("FuenteFinanciamiento")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("fuente_financiamiento");
 
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
@@ -3277,11 +3519,32 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(100)")
                         .HasColumnName("partida");
 
+                    b.Property<string>("Programa")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("programa");
+
+                    b.Property<string>("Subpartida")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("subpartida");
+
+                    b.Property<string>("Subprograma")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("subprograma");
+
                     b.Property<long?>("UnidadId")
                         .HasColumnType("bigint")
                         .HasColumnName("unidad_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CategoriaSalarialId", "InstitucionId");
+
+                    b.HasIndex("ClaseDePuestoId", "InstitucionId");
+
+                    b.HasIndex("EspecialidadId", "InstitucionId");
 
                     b.HasIndex("InstitucionId", "Numero")
                         .IsUnique()
@@ -4121,6 +4384,15 @@ namespace Gente360.Infraestructura.Migraciones
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Catalogos.CategoriaSalarial", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Catalogos.ClasePuesto", b =>
                 {
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
@@ -4128,6 +4400,33 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Catalogos.CategoriaSalarial", null)
+                        .WithMany()
+                        .HasForeignKey("CategoriaSalarialId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Gente360.Dominio.Catalogos.ClasePuesto", null)
+                        .WithMany()
+                        .HasForeignKey("ClaseAnchaPadreId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Catalogos.EspecialidadPuesto", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Catalogos.ClasePuesto", null)
+                        .WithMany()
+                        .HasForeignKey("ClaseDePuestoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Catalogos.TipoDocumental", b =>
@@ -4814,6 +5113,24 @@ namespace Gente360.Infraestructura.Migraciones
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Gente360.Dominio.Catalogos.CategoriaSalarial", null)
+                        .WithMany()
+                        .HasForeignKey("CategoriaSalarialId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Gente360.Dominio.Catalogos.ClasePuesto", null)
+                        .WithMany()
+                        .HasForeignKey("ClaseDePuestoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Gente360.Dominio.Catalogos.EspecialidadPuesto", null)
+                        .WithMany()
+                        .HasForeignKey("EspecialidadId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Gente360.Dominio.Plazas.Plaza", null)
                         .WithMany()
                         .HasForeignKey("PlazaId", "InstitucionId")
@@ -4829,6 +5146,24 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Catalogos.CategoriaSalarial", null)
+                        .WithMany()
+                        .HasForeignKey("CategoriaSalarialId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Gente360.Dominio.Catalogos.ClasePuesto", null)
+                        .WithMany()
+                        .HasForeignKey("ClaseDePuestoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Gente360.Dominio.Catalogos.EspecialidadPuesto", null)
+                        .WithMany()
+                        .HasForeignKey("EspecialidadId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Gente360.Dominio.Catalogos.Unidad", null)
                         .WithMany()
