@@ -41,6 +41,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Persona> Personas => Set<Persona>();
     public DbSet<DependienteFamiliar> DependientesFamiliares => Set<DependienteFamiliar>();
     public DbSet<CondicionDiscapacidad> CondicionesDiscapacidad => Set<CondicionDiscapacidad>();
+    public DbSet<DocumentoIngreso> DocumentosIngreso => Set<DocumentoIngreso>();
     public DbSet<Nombramiento> Nombramientos => Set<Nombramiento>();
     public DbSet<Cese> Ceses => Set<Cese>();
     public DbSet<GradoAcademico> GradosAcademicos => Set<GradoAcademico>();
@@ -1434,6 +1435,34 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId }).IsUnique();
+        });
+
+        mb.Entity<DocumentoIngreso>(e =>
+        {
+            e.ToTable("documento_ingreso");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasMaxLength(30);
+            e.Property(x => x.FechaEmision).HasColumnName("fecha_emision");
+            e.Property(x => x.FechaVencimiento).HasColumnName("fecha_vencimiento");
+            e.Property(x => x.DocumentoId).HasColumnName("documento_id");
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(1000);
+            e.Property(x => x.Estado).HasColumnName("estado").HasMaxLength(30);
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
+            e.Property(x => x.FechaRegistro).HasColumnName("fecha_registro");
+            e.Property(x => x.AnuladoPor).HasColumnName("anulado_por");
+            e.Property(x => x.FechaAnulacion).HasColumnName("fecha_anulacion");
+            e.Property(x => x.MotivoAnulacion).HasColumnName("motivo_anulacion").HasMaxLength(500);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            e.HasIndex(x => new { x.InstitucionId, x.FechaVencimiento });
         });
 
         // Nombramiento con vigencia. El no-solapamiento (EXCLUDE USING gist) se declara en la migracion.

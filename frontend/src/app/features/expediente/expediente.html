@@ -30,6 +30,7 @@
               (click)="elegir(p.id)"><span>{{ p.texto }}</span>
         @if (p.id === 'atestados') { <b class="tag">{{ r.atestados.total }}</b> }
         @if (p.id === 'documentos') { <b class="tag">{{ r.documentos }}</b> }
+        @if (p.id === 'documentos-ingreso' && docsIngreso().datos; as di) { <b class="tag">{{ vigentes(di.checklist) }}/{{ di.checklist.length }}</b> }
       </button>
     }
   </div>
@@ -219,6 +220,9 @@
           </table>
         </div>
       }
+    }
+    @case ('documentos-ingreso') {
+      <g360-documentos-ingreso [personaId]="idPersona()" (cambiado)="recargarIngreso()" />
     }
     @case ('vacaciones') {
       @if (vAviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ vAviso() }}</div> }

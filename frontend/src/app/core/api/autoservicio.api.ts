@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
-import { Antiguedad, Atestados, CondicionDiscapacidad, Dependiente, DocumentoMeta, ExpedienteResumen, Nombramiento, tipoPlural } from './expediente.api';
+import { Antiguedad, Atestados, ChecklistItem, CondicionDiscapacidad, Dependiente, DocumentoIngresoMeta, DocumentoMeta, ExpedienteResumen, Nombramiento, tipoPlural } from './expediente.api';
 
 export type { ExpedienteResumen, Atestados, DocumentoMeta, Nombramiento };
 
@@ -42,6 +42,12 @@ export class AutoservicioApi {
     catch (e) { if (e instanceof HttpErrorResponse && e.status === 404) return null; throw e; }
   }
   misDocumentos(): Promise<DocumentoMeta[]> { return this.api.get('/me/documentos'); }
+  /** Solo lectura; shape vacio si no hay datos (404). */
+  async misDocumentosIngreso(): Promise<{ checklist: ChecklistItem[]; items: DocumentoIngresoMeta[] }> {
+    try { return await this.api.get<{ checklist: ChecklistItem[]; items: DocumentoIngresoMeta[] }>('/me/documentos-ingreso'); }
+    catch (e) { if (e instanceof HttpErrorResponse && e.status === 404) return { checklist: [], items: [] }; throw e; }
+  }
+
 
   actualizarContacto(dto: ContactoDto): Promise<MiPersona> { return this.api.put('/me/persona/contacto', dto); }
   registrarAtestado(tipo: string, alta: Record<string, unknown>): Promise<{ estadoVerificacion: string }> {
@@ -61,4 +67,5 @@ export class AutoservicioApi {
   descargarConstancia(id: number, nombre: string): Promise<void> { return this.api.descargar('/me/constancias/' + id + '/pdf', nombre); }
 
   descargarDocumento(id: number, nombre: string): Promise<void> { return this.api.descargar(`/me/documentos/${id}`, nombre); }
+  descargarDocumentoIngreso(did: number, nombre: string): Promise<void> { return this.api.descargar(`/me/documentos-ingreso/${did}/archivo`, nombre); }
 }

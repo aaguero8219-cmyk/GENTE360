@@ -12,6 +12,7 @@ namespace Gente360.Infraestructura.Expediente;
 public static class TiposDocumentalesPersona
 {
     public const string FotoPersona = "foto-persona";
+    public const string DocumentoIngreso = "documento-ingreso";
 
     /// <summary>Asegura (idempotente) el tipo documental de la foto en la institucion y devuelve su id.
     /// Requiere que el contexto de institucion ya este fijado (RLS). No escribe bitacora: es catalogo de sistema.</summary>
@@ -25,6 +26,22 @@ public static class TiposDocumentalesPersona
             return existente.Id;
         }
         var nuevo = new TipoDocumental { InstitucionId = inst, Codigo = FotoPersona, Nombre = "Fotograf\u00eda de la persona", Activo = true };
+        db.TiposDocumentales.Add(nuevo);
+        await db.SaveChangesAsync(ct);
+        return nuevo.Id;
+    }
+
+    /// <summary>Asegura (idempotente) el tipo documental de los adjuntos de documentos de ingreso y devuelve su id.</summary>
+    public static async Task<long> AsegurarIngresoAsync(Gente360DbContext db, long inst, CancellationToken ct = default)
+    {
+        var existente = await db.TiposDocumentales
+            .FirstOrDefaultAsync(t => t.InstitucionId == inst && t.Codigo == DocumentoIngreso, ct);
+        if (existente is not null)
+        {
+            if (!existente.Activo) { existente.Activo = true; await db.SaveChangesAsync(ct); }
+            return existente.Id;
+        }
+        var nuevo = new TipoDocumental { InstitucionId = inst, Codigo = DocumentoIngreso, Nombre = "Documento de ingreso", Activo = true };
         db.TiposDocumentales.Add(nuevo);
         await db.SaveChangesAsync(ct);
         return nuevo.Id;

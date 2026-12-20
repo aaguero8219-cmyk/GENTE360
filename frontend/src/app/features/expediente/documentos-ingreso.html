@@ -1,0 +1,103 @@
+<div class="card">
+  <div class="card-h"><h3>Requisitos de ingreso</h3></div>
+  @if (cargando() && !checklist().length) {
+    <div class="card-pad" role="status">Cargando…</div>
+  } @else if (errorCarga()) {
+    <div class="nota n-er card-pad" role="alert">{{ errorCarga() }}</div>
+  } @else {
+    <ul class="checklist card-pad" style="list-style:none;margin:0">
+      @for (c of checklist(); track c.tipo) {
+        <li class="row" style="gap:10px;justify-content:space-between;padding:6px 0">
+          <span>{{ tipoTexto(c.tipo) }}</span>
+          <span [class]="'badge ' + estadoCheck(c).clase">{{ estadoCheck(c).texto }}</span>
+        </li>
+      }
+    </ul>
+  }
+</div>
+
+@if (puedeEditar()) {
+  <div class="card" style="margin-top:16px">
+    <div class="card-h"><h3>Registrar documento de ingreso</h3></div>
+    <form class="card-pad" (submit)="$event.preventDefault(); registrar()" novalidate>
+      <div class="campo">
+        <label for="di-tipo">Tipo de documento</label>
+        <select id="di-tipo" name="di-tipo" class="inp" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+          <option value="">Seleccione…</option>
+          @for (t of tipos; track t.valor) { <option [value]="t.valor">{{ t.texto }}</option> }
+        </select>
+      </div>
+      <div class="campo">
+        <label for="di-emision">Fecha de emisión</label>
+        <input id="di-emision" name="di-emision" class="inp" type="date" [ngModel]="emision()" (ngModelChange)="emision.set($event)">
+      </div>
+      <div class="campo">
+        <label for="di-venc">Fecha de vencimiento <span class="muted">(opcional)</span></label>
+        <input id="di-venc" name="di-venc" class="inp" type="date" [ngModel]="vencimiento()" (ngModelChange)="vencimiento.set($event)">
+      </div>
+      <div class="campo">
+        <label for="di-obs">Observación <span class="muted">(opcional)</span></label>
+        <input id="di-obs" name="di-obs" class="inp" type="text" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)">
+      </div>
+      <div class="campo">
+        <label for="di-archivo">Archivo <span class="muted">(opcional)</span></label>
+        @for (k of [claveArchivo()]; track k) {
+          <input id="di-archivo" class="inp" type="file" [accept]="accept" (change)="elegirArchivo($event)">
+        }
+        <div class="hint">Tamaño máximo: 10 MB.</div>
+      </div>
+      @if (errorAlta()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAlta() }}</div> }
+      <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Registrando…' : 'Registrar' }}</span></button>
+    </form>
+  </div>
+}
+
+<div class="card" style="margin-top:16px">
+  <div class="card-h"><h3>Documentos registrados</h3></div>
+  @if (errorDescarga()) { <div class="nota n-er card-pad" role="alert">{{ errorDescarga() }}</div> }
+  <table class="tbl">
+    <thead><tr><th>Tipo</th><th>Emisión</th><th>Vencimiento</th><th>Estado</th><th>Archivo</th>@if (puedeEditar()) { <th></th> }</tr></thead>
+    <tbody>
+      @for (d of items(); track d.id) {
+        <tr>
+          <td><b>{{ tipoTexto(d.tipo) }}</b>@if (d.observacion) { <div class="muted">{{ d.observacion }}</div> }</td>
+          <td>{{ fecha(d.fechaEmision) }}</td>
+          <td>{{ fecha(d.fechaVencimiento) }}@if (d.vencido) { <span class="badge b-er" style="margin-left:6px">Vencido</span> }</td>
+          <td>
+            @if (d.estado === 'anulado') {
+              <span class="badge b-gris">Anulado</span>
+              @if (d.motivoAnulacion) { <div class="muted">{{ d.motivoAnulacion }}</div> }
+            } @else { <span class="badge b-ok">Registrado</span> }
+          </td>
+          <td>
+            @if (d.documentoId !== null) {
+              <button type="button" class="btn btn-sec btn-mini" (click)="descargar(d)">Descargar</button>
+            } @else { <span class="muted">—</span> }
+          </td>
+          @if (puedeEditar()) {
+            <td>
+              @if (d.estado !== 'anulado') {
+                <button type="button" class="btn btn-sec btn-mini" (click)="abrirAnular(d.id)">Anular</button>
+              }
+            </td>
+          }
+        </tr>
+        @if (anulando() === d.id) {
+          <tr>
+            <td [attr.colspan]="6">
+              <div class="row" style="gap:10px;align-items:center">
+                <label for="di-motivo" class="muted">Motivo de la anulación</label>
+                <input id="di-motivo" name="di-motivo" class="inp" type="text" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)">
+                <button type="button" class="btn btn-mini" [disabled]="enviando()" (click)="confirmarAnular()">Confirmar</button>
+                <button type="button" class="btn btn-sec btn-mini" (click)="anulando.set(null)">Cancelar</button>
+              </div>
+              @if (errorAnular()) { <div class="nota n-er" role="alert" style="margin-top:8px">{{ errorAnular() }}</div> }
+            </td>
+          </tr>
+        }
+      } @empty {
+        <tr><td [attr.colspan]="6" class="muted">Sin documentos de ingreso registrados.</td></tr>
+      }
+    </tbody>
+  </table>
+</div>

@@ -11,7 +11,7 @@ import { AtestadosApi } from '@core/api/atestados.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { DiaAlta, Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi } from '@core/api/vacaciones.api';
 import {
-  AtestadoBase, Atestados, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
+  AtestadoBase, Atestados, ChecklistItem, DocumentoIngresoMeta, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
 } from '@core/api/expediente.api';
 import { ESTADOS_CIVILES, SEXOS, textoCatalogo } from '@core/api/personas.api';
 import { ShellService } from '@shared/layout/shell.service';
@@ -24,10 +24,11 @@ import { ReintegroDiasComponent } from '@shared/vacaciones/reintegro-dias';
 import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { DatosFamiliaresComponent } from './datos-familiares';
+import { DocumentosIngresoComponent } from './documentos-ingreso';
 import { FotoPersonaComponent } from './foto-persona';
 import { NombramientoFormComponent } from './nombramiento-form';
 
-type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'tiempo' | 'vacaciones' | 'permisos' | 'incapacidades';
+type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'documentos-ingreso' | 'tiempo' | 'vacaciones' | 'permisos' | 'incapacidades';
 type Panel = '' | 'atestado' | 'nombramiento' | 'cese' | 'documento';
 
 const AVISOS: Record<Exclude<Panel, ''>, string> = {
@@ -88,7 +89,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, DocumentosIngresoComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
@@ -110,6 +111,7 @@ export class ExpedienteComponent implements OnInit {
     { id: 'nombramientos', texto: 'Nombramientos' },
     { id: 'atestados', texto: 'Atestados' },
     { id: 'documentos', texto: 'Documentos' },
+    { id: 'documentos-ingreso', texto: 'Documentos de ingreso' },
     { id: 'vacaciones', texto: 'Vacaciones' },
     { id: 'permisos', texto: 'Permisos' },
     { id: 'incapacidades', texto: 'Incapacidades' },
@@ -128,6 +130,7 @@ export class ExpedienteComponent implements OnInit {
   protected readonly nombramientos = signal<Carga<Nombramiento[]>>(vacio());
   protected readonly atestados = signal<Carga<Atestados>>(vacio());
   protected readonly documentos = signal<Carga<DocumentoMeta[]>>(vacio());
+  protected readonly docsIngreso = signal<Carga<{ checklist: ChecklistItem[]; items: DocumentoIngresoMeta[] }>>(vacio());
   protected readonly tiempo = signal<Carga<EventoLineaTiempo[]>>(vacio());
 
   protected readonly vacaciones = signal<Carga<SaldoVacaciones>>(vacio());
@@ -222,6 +225,7 @@ export class ExpedienteComponent implements OnInit {
     this.nombramientos.set(vacio());
     this.atestados.set(vacio());
     this.documentos.set(vacio());
+    this.docsIngreso.set(vacio());
     this.tiempo.set(vacio());
     this.vacaciones.set(vacio());
     this.programas.set([]);
@@ -280,6 +284,11 @@ export class ExpedienteComponent implements OnInit {
     this.aviso.set('Foto actualizada.');
     void this.cargarResumen(true);
   }
+
+  /** Tras registrar/anular un documento de ingreso: refresca el conteo de la pestana. */
+  protected recargarIngreso(): void { void this.cargarPestana('documentos-ingreso', true); }
+
+  protected vigentes(c: ChecklistItem[]): number { return c.filter(x => x.estado === 'vigente').length; }
 
   protected reintentar(): void {
     if (this.activa() === 'resumen') void this.cargarResumen();
@@ -391,6 +400,7 @@ export class ExpedienteComponent implements OnInit {
       case 'nombramientos': return this.cargar(this.nombramientos, () => this.api.nombramientos(this.personaId), forzar);
       case 'atestados': return this.cargar(this.atestados, () => this.api.atestados(this.personaId), forzar);
       case 'documentos': return this.cargar(this.documentos, () => this.api.documentos(this.personaId), forzar);
+      case 'documentos-ingreso': return this.cargar(this.docsIngreso, () => this.api.documentosIngreso(this.personaId), forzar);
       case 'vacaciones': return this.cargarVacaciones(forzar);
       case 'permisos': return this.cargar(this.permisos, () => this.pedirPermisos(this.personaId), forzar);
       case 'incapacidades': return this.cargar(this.incapacidades, () => this.pedirIncapacidades(this.personaId), forzar);

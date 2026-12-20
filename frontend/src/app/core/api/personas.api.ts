@@ -90,3 +90,12 @@ export const TIPOS_DISCAPACIDAD: { valor: string; texto: string }[] = [
 export function textoCatalogo(lista: { valor: string; texto: string }[], v?: string | null): string {
   return v ? (lista.find(x => x.valor === v)?.texto ?? v) : '\u2014';
 }
+
+/** Requisitos de ingreso del expediente (Inc 19). */
+export const TIPOS_DOCUMENTO_INGRESO: { valor: string; texto: string }[] = [
+  { valor: 'hoja_delincuencia', texto: 'Hoja de delincuencia' },
+  { valor: 'dictamen_medico', texto: 'Dictamen m\u00e9dico de ingreso' },
+  { valor: 'juramentacion', texto: 'Juramentaci\u00f3n / acta de toma de posesi\u00f3n' },
+  { valor: 'declaracion_no_parentesco', texto: 'Declaraci\u00f3n jurada de no parentesco' },
+  { valor: 'consentimiento_datos', texto: 'Consentimiento de tratamiento de datos' },
+];
