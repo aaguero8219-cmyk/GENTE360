@@ -220,17 +220,17 @@ public class PoblacionTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var rev = d.Cliente(await d.UsuarioPoblacion(m.Inst, "rev@pob-rev.test", m.PJefe, ("atestados", "verificar")), m.Inst);
         var admin = d.Cliente(await d.Usuario(m.Inst, "adm@pob-rev.test", admin: true), m.Inst);
 
-        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{m.PAjena}/atestados/capacitaciones/{fuera}/verificar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAprobarAsync($"/personas/{m.PAjena}/atestados/capacitaciones/{fuera}/verificar")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{m.PAjena}/atestados/capacitaciones/{fuera}/tomar", null)).StatusCode);
         // id de atestado ajeno bajo una persona dentro de alcance: tambien 404
-        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{fuera}/verificar", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{dentro}/verificar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAprobarAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{fuera}/verificar")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAprobarAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{dentro}/verificar")).StatusCode);
         // el alcance total (admin) si llega a la persona ajena
-        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/personas/{m.PAjena}/atestados/capacitaciones/{fuera}/verificar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAprobarAsync($"/personas/{m.PAjena}/atestados/capacitaciones/{fuera}/verificar")).StatusCode);
 
         // otra institucion: 404
         var otra = await d.Institucion("pob-rev-b");
         var ajeno = d.Cliente(await d.Usuario(otra, "gh@pob-rev-b.test", permisos: [("atestados", "verificar")]), otra);
-        Assert.Equal(HttpStatusCode.NotFound, (await ajeno.PostAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{dentro}/verificar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ajeno.PostAprobarAsync($"/personas/{m.PHijo}/atestados/capacitaciones/{dentro}/verificar")).StatusCode);
     }
 }

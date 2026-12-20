@@ -32,7 +32,7 @@ public class VacacionesReintegroTests(PostgresFixture pg) : IClassFixture<Postgr
         var r = await m.Yo.PostAsJsonAsync("/me/vacaciones", new VacSiembra.AltaDto(dias.Select(x => new VacSiembra.DiaDto(x.F, x.Fr)).ToList()));
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         var id = (await r.Content.ReadFromJsonAsync<VacSiembra.SolDto>())!.Id;
-        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAsync($"/vacaciones/{id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAprobarAsync($"/vacaciones/{id}/aprobar")).StatusCode);
         return id;
     }
 
@@ -63,7 +63,7 @@ public class VacacionesReintegroTests(PostgresFixture pg) : IClassFixture<Postgr
         Assert.Equal(0m, pendiente.Periodos.Sum(p => p.Reintegrado));
         Assert.Equal(0m, pendiente.Reservado);
 
-        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAsync($"/vacaciones/{hija}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAprobarAsync($"/vacaciones/{hija}/aprobar")).StatusCode);
         var despues = await Saldo(m);
         var p1 = antes.Periodos.Single(p => p.Consumido > 0);
         var p2 = despues.Periodos.Single(p => p.AnioOrdinal == p1.AnioOrdinal);
@@ -97,9 +97,9 @@ public class VacacionesReintegroTests(PostgresFixture pg) : IClassFixture<Postgr
         var m = await Armar("vr-medio");
         var madre = await Madre(m, (Lun, 1m));
         var a = await HijaOk(m, madre, (Lun, 0.5m));
-        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAsync($"/vacaciones/{a}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAprobarAsync($"/vacaciones/{a}/aprobar")).StatusCode);
         var b = await HijaOk(m, madre, (Lun, 0.5m));
-        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAsync($"/vacaciones/{b}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAprobarAsync($"/vacaciones/{b}/aprobar")).StatusCode);
 
         Assert.Equal(1m, (await Saldo(m)).Periodos.Sum(p => p.Reintegrado));
         Assert.Equal(HttpStatusCode.Conflict, (await Hija(m, madre, (Lun, 0.5m))).StatusCode);
@@ -179,7 +179,7 @@ public class VacacionesReintegroTests(PostgresFixture pg) : IClassFixture<Postgr
         Assert.Equal(0.5m, ord[1].Consumido);
 
         var hija = await HijaOk(m, madre, (partida, 1m));
-        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAsync($"/vacaciones/{hija}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAprobarAsync($"/vacaciones/{hija}/aprobar")).StatusCode);
 
         var despues = await Saldo(m);
         Assert.Equal(0.5m, despues.Periodos.Single(p => p.AnioOrdinal == ord[0].AnioOrdinal).Reintegrado);
@@ -206,7 +206,7 @@ public class VacacionesReintegroTests(PostgresFixture pg) : IClassFixture<Postgr
         var m = await Armar("vr-nieta");
         var madre = await Madre(m, (Lun, 1m));
         var hija = await HijaOk(m, madre, (Lun, 1m));
-        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAsync($"/vacaciones/{hija}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.Ap.PostAprobarAsync($"/vacaciones/{hija}/aprobar")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Hija(m, hija, (Lun, 1m))).StatusCode);
     }
 
@@ -228,7 +228,7 @@ public class VacacionesReintegroTests(PostgresFixture pg) : IClassFixture<Postgr
         var madre = await Madre(m, (Lun, 1m));
         var hija = await HijaOk(m, madre, (Lun, 1m));
         // el funcionario no es aprobador: 403
-        Assert.Equal(HttpStatusCode.Forbidden, (await m.Yo.PostAsync($"/vacaciones/{hija}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await m.Yo.PostAprobarAsync($"/vacaciones/{hija}/aprobar")).StatusCode);
     }
 
     [Fact]

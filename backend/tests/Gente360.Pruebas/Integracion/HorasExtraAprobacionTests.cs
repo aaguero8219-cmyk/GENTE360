@@ -82,7 +82,7 @@ public class HorasExtraAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         return (await r.Content.ReadFromJsonAsync<DetalleDto>())!;
     }
 
-    private static Task<HttpResponseMessage> Aprobar(HttpClient c, long id) => c.PostAsync($"/horas-extra/{id}/aprobar", null);
+    private static Task<HttpResponseMessage> Aprobar(HttpClient c, long id) => c.PostAprobarAsync($"/horas-extra/{id}/aprobar");
     private static Task<HttpResponseMessage> Rechazar(HttpClient c, long id, string? motivo) =>
         c.PostAsJsonAsync($"/horas-extra/{id}/rechazar", new { motivo });
 
@@ -274,5 +274,20 @@ public class HorasExtraAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(a, Assert.Single(canceladas!).Id);
         var enApr = await m.CAdmin.GetFromJsonAsync<List<SolDto>>("/horas-extra?estado=EnAprobacion");
         Assert.Single(enApr!);
+    }
+
+    // Inc 22: step-up en el aprobar de horas extra.
+    [Fact]
+    public async Task StepUp_aprobar_sin_cabeceras_400_y_con_clave_correcta_aprueba()
+    {
+        var m = await Preparar("hea-su");
+        var id = await Solicitud(m);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await m.CRh.PostAsync($"/horas-extra/{id}/aprobar", null)).StatusCode);
+        var det = await Detalle(m.CAdmin, id);
+        Assert.Equal(("EnAprobacion", 1), (det.Solicitud.Estado, det.Solicitud.NivelActual));
+
+        Assert.Equal(HttpStatusCode.OK, (await Aprobar(m.CRh, id)).StatusCode);
+        Assert.Equal(2, (await Detalle(m.CAdmin, id)).Solicitud.NivelActual);
     }
 }

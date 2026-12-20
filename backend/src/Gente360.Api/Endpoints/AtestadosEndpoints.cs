@@ -65,13 +65,13 @@ public static class AtestadosEndpoints
                 (a, actor, _) => { a.EstadoVerificacion = EstadoVerificacion.EnRevision; a.EnRevisionPor = actor.Id; }));
 
         g.MapPost("/{tipo}/{aid:long}/verificar", (long id, string tipo, long aid, HttpContext http, ContextoInstitucionPeticion ctx,
-            IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
+            IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, IVerificadorStepUp stepUp, CancellationToken ct) =>
             Transicion(id, tipo, aid, "atestado_verificado", conSeparacion: true, null, http, ctx, repo, personas, usuario, ct,
                 (a, actor, _) =>
                 {
                     a.EstadoVerificacion = EstadoVerificacion.Verificado; a.VerificadoPor = actor.Id;
                     a.FechaVerificacion = DateTimeOffset.UtcNow; a.EnRevisionPor = null;
-                }));
+                }, stepUp: stepUp));
 
         g.MapPost("/{tipo}/{aid:long}/rechazar", (long id, string tipo, long aid, MotivoRevision? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
             IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
@@ -243,7 +243,7 @@ public static class AtestadosEndpoints
     // (el bloqueo suave de tomar muestra quien lo tiene); un endurecimiento futuro puede usar SELECT ... FOR UPDATE o un token de concurrencia.
     private static async Task<IResult> Transicion(long id, string tipo, long aid, string accion, bool conSeparacion, string? motivo,
         HttpContext http, ContextoInstitucionPeticion ctx, IAtestadoRepositorio repo, IPersonaRepositorio personas,
-        IContextoUsuario usuario, CancellationToken ct, Action<Atestado, Usuario, string?> mutar, bool motivoObligatorio = false)
+        IContextoUsuario usuario, CancellationToken ct, Action<Atestado, Usuario, string?> mutar, bool motivoObligatorio = false, IVerificadorStepUp? stepUp = null)
     {
         if (await ActorVerificador(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -254,6 +254,7 @@ public static class AtestadosEndpoints
             return Results.Conflict(new { error = "Separacion de deberes: quien registro el atestado no puede revisarlo." });
         if (atestado.EstadoVerificacion is not (EstadoVerificacion.Pendiente or EstadoVerificacion.EnRevision))
             return Results.Conflict(new { error = $"Transicion no permitida desde el estado {atestado.EstadoVerificacion}." });
+        if (stepUp is not null && await stepUp.VerificarAsync(http, actor, inst, "atestado", aid, ct) is { } errStepUp) return errStepUp;
         string? m = null;
         if (motivoObligatorio)
         {

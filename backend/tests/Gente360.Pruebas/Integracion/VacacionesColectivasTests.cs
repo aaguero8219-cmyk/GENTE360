@@ -193,7 +193,7 @@ public class VacacionesColectivasTests(PostgresFixture pg) : IClassFixture<Postg
         var id = await Generar(e, "Incluye a la jefa", [f, e.PJefa]);
         await Solicitar(e, id);
 
-        var r = await e.Jefa.PostAsync($"/vacaciones/colectivas/{id}/aprobar", null);
+        var r = await e.Jefa.PostAprobarAsync($"/vacaciones/colectivas/{id}/aprobar");
 
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
         await using var db = e.D.Admin();
@@ -206,7 +206,7 @@ public class VacacionesColectivasTests(PostgresFixture pg) : IClassFixture<Postg
         var f2 = await VacSiembra.Persona(e.D, e.Inst, "vc-sodj-2", null);
         var id2 = (await (await c.PostAsJsonAsync("/vacaciones/colectivas", Alta("propio", [f2]))).Content.ReadFromJsonAsync<Col.ColectivaDto>())!.Id;
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/vacaciones/colectivas/{id2}/solicitar", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync($"/vacaciones/colectivas/{id2}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAprobarAsync($"/vacaciones/colectivas/{id2}/aprobar")).StatusCode);
     }
 
     [Fact]
@@ -220,11 +220,11 @@ public class VacacionesColectivasTests(PostgresFixture pg) : IClassFixture<Postg
 
         // por la via individual no se puede
         var central = e.D.Cliente(await e.D.UsuarioPoblacion(e.Inst, "c@vc-apr.test", null, ("vacaciones", "aprobar"), ("personas", "ver.todas"), ("expediente", "ver")), e.Inst);
-        Assert.Equal(HttpStatusCode.Conflict, (await central.PostAsync($"/vacaciones/{res.Generadas[0].Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await central.PostAprobarAsync($"/vacaciones/{res.Generadas[0].Id}/aprobar")).StatusCode);
         var bandeja = (await central.GetFromJsonAsync<VacSiembra.BandejaDto>("/vacaciones/bandeja"))!;
         Assert.DoesNotContain(bandeja.Items, i => res.Generadas.Any(g => g.Id == i.Id));
 
-        var r = await e.Jefa.PostAsync($"/vacaciones/colectivas/{id}/aprobar", null);
+        var r = await e.Jefa.PostAprobarAsync($"/vacaciones/colectivas/{id}/aprobar");
 
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         var det = (await r.Content.ReadFromJsonAsync<Col.ColectivaDto>())!;
@@ -235,7 +235,7 @@ public class VacacionesColectivasTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.All(await db.SolicitudesVacaciones.Where(s => s.ProcesoColectivoId == id).ToListAsync(),
             s => { Assert.Equal(EstadoSolicitud.Aprobada, s.Estado); Assert.Equal(e.UJefa, s.AprobadoPor); });
         // ya no se puede resolver de nuevo
-        Assert.Equal(HttpStatusCode.Conflict, (await e.Jefa.PostAsync($"/vacaciones/colectivas/{id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await e.Jefa.PostAprobarAsync($"/vacaciones/colectivas/{id}/aprobar")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await e.Jefa.PostAsJsonAsync($"/vacaciones/colectivas/{id}/rechazar", new Col.MotivoColectiva("x"))).StatusCode);
     }
 
@@ -290,9 +290,9 @@ public class VacacionesColectivasTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(HttpStatusCode.Forbidden, (await e.Jefa.PostAsJsonAsync("/vacaciones/colectivas", Alta("x", [f]))).StatusCode);
         var id = await Generar(e, "ok", [f]);
         Assert.Equal(HttpStatusCode.Forbidden, (await e.Jefa.PostAsync($"/vacaciones/colectivas/{id}/solicitar", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await e.Gen.PostAsync($"/vacaciones/colectivas/{id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await e.Gen.PostAprobarAsync($"/vacaciones/colectivas/{id}/aprobar")).StatusCode);
         // aprobar un Borrador (aun no solicitado) es una transicion invalida
-        Assert.Equal(HttpStatusCode.Conflict, (await e.Jefa.PostAsync($"/vacaciones/colectivas/{id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await e.Jefa.PostAprobarAsync($"/vacaciones/colectivas/{id}/aprobar")).StatusCode);
         // solicitar dos veces
         await Solicitar(e, id);
         Assert.Equal(HttpStatusCode.Conflict, (await e.Gen.PostAsync($"/vacaciones/colectivas/{id}/solicitar", null)).StatusCode);
@@ -305,5 +305,23 @@ public class VacacionesColectivasTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(HttpStatusCode.NotFound, (await e.Gen.GetAsync("/vacaciones/colectivas/999999999")).StatusCode);
         var lista = (await e.Jefa.GetFromJsonAsync<List<System.Text.Json.JsonElement>>("/vacaciones/colectivas"))!;
         Assert.Single(lista);
+    }
+
+    // Inc 22: step-up en el aprobar en bloque de la colectiva.
+    [Fact]
+    public async Task StepUp_aprobar_sin_cabeceras_400_y_con_clave_correcta_aprueba()
+    {
+        var e = await Nuevo("vc-su");
+        var f1 = await VacSiembra.Persona(e.D, e.Inst, "vc-su-1", null);
+        var id = await Generar(e, "Cierre", [f1]);
+        await Solicitar(e, id);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await e.Jefa.PostAsync($"/vacaciones/colectivas/{id}/aprobar", null)).StatusCode);
+        await using (var db = e.D.Admin())
+            Assert.Equal(EstadoProcesoColectivo.Solicitado, (await db.ProcesosColectivosVacaciones.SingleAsync(p => p.Id == id)).Estado);
+
+        var r = await e.Jefa.PostAprobarAsync($"/vacaciones/colectivas/{id}/aprobar");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Equal("Aprobado", (await r.Content.ReadFromJsonAsync<Col.ColectivaDto>())!.Estado);
     }
 }

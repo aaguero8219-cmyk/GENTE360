@@ -121,7 +121,7 @@ public class AccionPlazaTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
         var tipo = await TipoTraslado(m, (1, m.Ap1));
         var s = await Proponer(m, tipo, destino);
 
-        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
 
         await using var db = m.D.Admin();
         var noms = await db.Nombramientos.Where(n => n.PersonaId == m.Sub).OrderBy(n => n.VigenciaDesde).ToListAsync();
@@ -147,7 +147,7 @@ public class AccionPlazaTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
         var tipo = await TipoTraslado(m, (1, m.Ap1));
         var s = await Proponer(m, tipo, destino);
 
-        Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
 
         await using var db = m.D.Admin();
         var noms = await db.Nombramientos.Where(n => n.PersonaId == m.Sub).OrderBy(n => n.VigenciaDesde).ToListAsync();
@@ -184,7 +184,7 @@ public class AccionPlazaTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
     private async Task RechazaPorPlazaInvalida(Mundo m, long tipo, long plaza)
     {
         var s = await Proponer(m, tipo, plaza);
-        Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
 
         await using var db = m.D.Admin();
         var noms = await db.Nombramientos.Where(n => n.PersonaId == m.Sub).ToListAsync();

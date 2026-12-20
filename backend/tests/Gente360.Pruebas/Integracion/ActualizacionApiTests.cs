@@ -89,15 +89,15 @@ public class ActualizacionApiTests(PostgresFixture pg) : IClassFixture<PostgresF
         var (d, inst, _, c) = await Entorno("ac-apr");
         var id = (await (await c.PostAsJsonAsync("/me/actualizaciones", Cambios("Aplicado", tipo: "Dimex"))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
         var sin = d.Cliente(await d.UsuarioPoblacion(inst, "sin@ac-apr.test", null, ("personas", "ver.todas")), inst);
-        Assert.Equal(HttpStatusCode.Forbidden, (await sin.PostAsync($"/actualizaciones/{id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sin.PostAprobarAsync($"/actualizaciones/{id}/aprobar")).StatusCode);
         var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@ac-apr.test", null, PermRh), inst);
-        var r = await rh.PostAsync($"/actualizaciones/{id}/aprobar", null);
+        var r = await rh.PostAprobarAsync($"/actualizaciones/{id}/aprobar");
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Equal("Aprobada", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("estado").GetString());
         var p = await c.GetFromJsonAsync<JsonElement>("/me/persona");
         Assert.Equal("Aplicado", p.GetProperty("nombre").GetString());
         Assert.Equal("Dimex", p.GetProperty("tipoIdentificacion").GetString());
-        Assert.Equal(HttpStatusCode.Conflict, (await rh.PostAsync($"/actualizaciones/{id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await rh.PostAprobarAsync($"/actualizaciones/{id}/aprobar")).StatusCode);
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public class ActualizacionApiTests(PostgresFixture pg) : IClassFixture<PostgresF
         // Se pide el MISMO numero en minusculas: la normalizacion (Trim+ToUpper) lo vuelve "DUP-OTRA" y choca con el indice UNIQUE.
         var id = (await (await c.PostAsJsonAsync("/me/actualizaciones", Cambios(tipo: "Cedula", numero: "dup-otra"))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
         var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@ac-dup.test", null, PermRh), inst);
-        var r = await rh.PostAsync($"/actualizaciones/{id}/aprobar", null);
+        var r = await rh.PostAprobarAsync($"/actualizaciones/{id}/aprobar");
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
         // La persona quedo intacta (identidad sin cambios).
         Assert.Equal(numOriginal, (await c.GetFromJsonAsync<JsonElement>("/me/persona")).GetProperty("numeroIdentificacion").GetString());
@@ -140,7 +140,7 @@ public class ActualizacionApiTests(PostgresFixture pg) : IClassFixture<PostgresF
         var persona = await VacSiembra.Persona(d, inst, "ac-own", null, conPrograma: false);
         var yo = d.Cliente(await d.UsuarioPoblacion(inst, "yo@ac-own.test", persona, PermRh), inst);
         var id = (await (await yo.PostAsJsonAsync("/me/actualizaciones", Cambios("Propio"))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
-        Assert.Equal(HttpStatusCode.Conflict, (await yo.PostAsync($"/actualizaciones/{id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await yo.PostAprobarAsync($"/actualizaciones/{id}/aprobar")).StatusCode);
     }
 
     [Fact]
@@ -156,5 +156,20 @@ public class ActualizacionApiTests(PostgresFixture pg) : IClassFixture<PostgresF
         Assert.Equal("Rechazada", j.GetProperty("estado").GetString());
         Assert.Equal("Sin respaldo", j.GetProperty("motivoResolucion").GetString());
         Assert.NotEqual("R", (await c.GetFromJsonAsync<JsonElement>("/me/persona")).GetProperty("nombre").GetString());
+    }
+
+    // Inc 22: step-up en el aprobar de actualizaciones de datos.
+    [Fact]
+    public async Task StepUp_aprobar_sin_cabeceras_400_y_con_clave_correcta_aprueba()
+    {
+        var (d, inst, _, c) = await Entorno("ac-su");
+        var id = (await (await c.PostAsJsonAsync("/me/actualizaciones", Cambios("Aplicado Su"))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@ac-su.test", null, PermRh), inst);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await rh.PostAsync($"/actualizaciones/{id}/aprobar", null)).StatusCode);
+        Assert.NotEqual("Aplicado Su", (await c.GetFromJsonAsync<JsonElement>("/me/persona")).GetProperty("nombre").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await rh.PostAprobarAsync($"/actualizaciones/{id}/aprobar")).StatusCode);
+        Assert.Equal("Aplicado Su", (await c.GetFromJsonAsync<JsonElement>("/me/persona")).GetProperty("nombre").GetString());
     }
 }

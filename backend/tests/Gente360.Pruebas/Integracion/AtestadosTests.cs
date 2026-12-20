@@ -120,10 +120,10 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var id = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
 
         // "verificar" sigue sin ser un tipo valido de alta
-        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{p}/atestados/verificar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAprobarJsonAsync($"/personas/{p}/atestados/verificar", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/personas/{p}/atestados/desconocido", new { })).StatusCode);
         // la ruta de verificacion existe pero exige atestados.verificar (el creador solo tiene personas.editar)
-        var v = await c.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones/{id}/verificar", new { });
+        var v = await c.PostAprobarJsonAsync($"/personas/{p}/atestados/capacitaciones/{id}/verificar", new { });
         Assert.Equal(HttpStatusCode.Forbidden, v.StatusCode);
         var ver = datos.Cliente(await datos.Usuario(inst, "ver@ate-ver.test", permisos: [("personas", "ver")]), inst);
         Assert.Equal(HttpStatusCode.Forbidden, (await ver.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones/{id}/tomar", new { })).StatusCode);
@@ -258,7 +258,7 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     {
         var (datos, _, _, rev, p, id) = await EntornoRevision("ate-vfy");
         await rev.PostAsync(Url(p, id, "tomar"), null);
-        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAprobarAsync(Url(p, id, "verificar"))).StatusCode);
         await using var db = datos.Admin();
         var x = await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id);
         Assert.Equal(Gente360.Dominio.Expediente.Atestados.EstadoVerificacion.Verificado, x.EstadoVerificacion);
@@ -267,7 +267,7 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Null(x.EnRevisionPor);
         Assert.True(await db.Bitacora.AnyAsync(b => b.Accion == "atestado_verificado" && b.EntidadId == id.ToString()));
         // ya verificado: transicion ilegal
-        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAprobarAsync(Url(p, id, "verificar"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsync(Url(p, id, "tomar"), null)).StatusCode);
     }
 
@@ -287,7 +287,7 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(esperado, estado);
         Assert.Equal("Documento ilegible", obs);
         // transicion ilegal desde un estado ya resuelto
-        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAprobarAsync(Url(p, id, "verificar"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await rev.PostAsJsonAsync(Url(p, id, accion), new { motivo = "otra" })).StatusCode);
     }
 
@@ -299,14 +299,14 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var dual = datos.Cliente(await datos.Usuario(inst, "dual@ate-sod.test", permisos: [("personas", "ver"), ("personas", "editar"), ("atestados", "verificar"), ("personas", "ver.todas")]), inst);
         var id = (await (await dual.PostAsJsonAsync($"/personas/{p}/atestados/capacitaciones", Cap())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
 
-        Assert.Equal(HttpStatusCode.Conflict, (await dual.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await dual.PostAprobarAsync(Url(p, id, "verificar"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await dual.PostAsJsonAsync(Url(p, id, "rechazar"), new { motivo = "m" })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await dual.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "m" })).StatusCode);
         Assert.Equal("Pendiente", (await Estado(datos, id)).Estado);
 
         // otro verificador si puede
         var otro = datos.Cliente(await datos.Usuario(inst, "otro@ate-sod.test", permisos: [("atestados", "verificar"), ("personas", "ver.todas")]), inst);
-        Assert.Equal(HttpStatusCode.OK, (await otro.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await otro.PostAprobarAsync(Url(p, id, "verificar"))).StatusCode);
     }
 
     [Fact]
@@ -314,10 +314,10 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     {
         var (_, _, _, rev, p, id) = await EntornoRevision("ate-rv1");
         var (_, _, _, rev2, _, _) = await EntornoRevision("ate-rv2");
-        Assert.Equal(HttpStatusCode.NotFound, (await rev2.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync(Url(p, id + 9999, "verificar"), null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{p + 9999}/atestados/capacitaciones/{id}/verificar", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAsync($"/personas/{p}/atestados/otros/{id}/verificar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev2.PostAprobarAsync(Url(p, id, "verificar"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAprobarAsync(Url(p, id + 9999, "verificar"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAprobarAsync($"/personas/{p + 9999}/atestados/capacitaciones/{id}/verificar")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await rev.PostAprobarAsync($"/personas/{p}/atestados/otros/{id}/verificar")).StatusCode);
     }
 
     [Fact]
@@ -368,7 +368,7 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     public async Task Editar_un_verificado_lo_regresa_a_pendiente()
     {
         var (datos, editor, rev, p, id) = await EntornoEdicion("ate-es2");
-        await rev.PostAsync(Url(p, id, "verificar"), null);
+        await rev.PostAprobarAsync(Url(p, id, "verificar"));
         Assert.Equal(HttpStatusCode.NoContent, (await editor.PutAsJsonAsync(UrlAte(p, id), Cap(horas: 20))).StatusCode);
         await using var db = datos.Admin();
         var x = await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id);
@@ -453,5 +453,21 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var (_, editor, rev, p, id) = await EntornoEdicion("ate-etp");
         await rev.PostAsJsonAsync(Url(p, id, "subsanacion"), new { motivo = "m" });
         Assert.Equal(HttpStatusCode.NotFound, (await editor.PutAsJsonAsync($"/personas/{p}/atestados/grados/{id}", await Grado())).StatusCode);
+    }
+
+    // Inc 22: step-up solo en verificar (tomar sigue sin cabeceras).
+    [Fact]
+    public async Task StepUp_verificar_sin_cabeceras_400_y_con_clave_correcta_verifica()
+    {
+        var (datos, _, _, rev, p, id) = await EntornoRevision("ate-su");
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync(Url(p, id, "tomar"), null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await rev.PostAsync(Url(p, id, "verificar"), null)).StatusCode);
+        await using (var db = datos.Admin())
+            Assert.Equal(Gente360.Dominio.Expediente.Atestados.EstadoVerificacion.EnRevision, (await db.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id)).EstadoVerificacion);
+
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAprobarAsync(Url(p, id, "verificar"))).StatusCode);
+        await using var db2 = datos.Admin();
+        Assert.Equal(Gente360.Dominio.Expediente.Atestados.EstadoVerificacion.Verificado, (await db2.Capacitaciones.AsNoTracking().SingleAsync(a => a.Id == id)).EstadoVerificacion);
     }
 }

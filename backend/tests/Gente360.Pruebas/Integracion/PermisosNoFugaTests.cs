@@ -164,14 +164,14 @@ public class PermisosNoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFix
     public async Task Aprobar_y_rechazar_una_solicitud_de_B_da_404_y_B_queda_intacta()
     {
         var m = await Armar("res");
-        Assert.Equal(HttpStatusCode.NotFound, (await m.CA.PostAsync($"/permisos/{m.SolB}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await m.CA.PostAprobarAsync($"/permisos/{m.SolB}/aprobar")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await m.CA.PostAsJsonAsync($"/permisos/{m.SolB}/rechazar", new { motivo = "Intento cruzado" })).StatusCode);
         await AssertSolicitudBIntacta(m);
         await using var db = m.D.Admin();
         Assert.False(await db.Bitacora.AnyAsync(b => b.EntidadId == m.SolB.ToString() && b.Accion.StartsWith("permiso_solicitud")));
         // Control positivo: sobre su propia solicitud el mismo actor si resuelve (200), por lo que el 404 anterior es aislamiento.
-        Assert.Equal(HttpStatusCode.OK, (await m.CA.PostAsync($"/permisos/{m.SolA}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.CA.PostAprobarAsync($"/permisos/{m.SolA}/aprobar")).StatusCode);
     }
 
     [Fact]

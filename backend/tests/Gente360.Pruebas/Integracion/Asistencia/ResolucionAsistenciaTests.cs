@@ -111,7 +111,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(sA, Assert.Single(lista).Id);
 
         // Fuera de alcance: no se resuelve (404) y la solicitud queda intacta.
-        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{sB}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{sB}/aprobar", new { })).StatusCode);
         Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, sB));
 
         // Equipo: solo la gente de su unidad, con el estado diario calculado.
@@ -137,9 +137,9 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var soloVer = d.Cliente(await d.UsuarioPoblacion(inst, "v@res-403.test", null, ("asistencia", "ver"), ("personas", "ver.todas")), inst);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/asistencia/solicitudes")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
         // ver NO basta para resolver.
-        Assert.Equal(HttpStatusCode.Forbidden, (await soloVer.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await soloVer.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
         Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, s));
     }
 
@@ -156,12 +156,12 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         // En su propia institucion no existe esa solicitud: bandeja vacia y 404.
         var cB = d.Cliente(rhB, instB);
         Assert.Empty((await (await cB.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!);
-        Assert.Equal(HttpStatusCode.NotFound, (await cB.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await cB.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
 
         // Apuntando a la institucion ajena con su token tampoco: el actor no pertenece a ese contexto.
         var cruzado = d.Cliente(rhB, instA);
         Assert.False((await cruzado.GetAsync("/asistencia/solicitudes")).IsSuccessStatusCode);
-        Assert.False((await cruzado.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).IsSuccessStatusCode);
+        Assert.False((await cruzado.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).IsSuccessStatusCode);
         Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, instA, s));
     }
 
@@ -175,7 +175,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var rh = await d.UsuarioPoblacion(inst, "rh@res-aprueba.test", null, Rh);
         var c = d.Cliente(rh, inst);
 
-        var r = await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { MotivoResolucion = "Conforme" });
+        var r = await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { MotivoResolucion = "Conforme" });
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         var dto = (await r.Content.ReadFromJsonAsync<SolicitudDto>())!;
         Assert.Equal("Aprobada", dto.Estado);
@@ -190,7 +190,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.NotNull(g.FechaResolucion);
 
         // Ya resuelta: no se resuelve de nuevo (ni en el otro sentido).
-        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/rechazar", new { MotivoResolucion = "x" })).StatusCode);
 
         // Y sale de la bandeja de pendientes pero se ve con el filtro por estado.
@@ -230,7 +230,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var s2 = await Solicitud(d, inst, p, yo.ToString());
         var c = d.Cliente(rh, inst);
 
-        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s1}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s1}/aprobar", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s2}/rechazar", new { MotivoResolucion = "No procede" })).StatusCode);
 
         await using (var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst }))
@@ -281,14 +281,14 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Contains(bandeja, x => x.Id == ajena);
 
         // ... y ni aprobar ni rechazar proceden (409); sigue pendiente.
-        Assert.Equal(HttpStatusCode.Conflict, (await cJefe.PostAsJsonAsync($"/asistencia/solicitudes/{propia}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await cJefe.PostAprobarJsonAsync($"/asistencia/solicitudes/{propia}/aprobar", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await cJefe.PostAsJsonAsync($"/asistencia/solicitudes/{propia}/rechazar", new { MotivoResolucion = "x" })).StatusCode);
         Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, propia));
 
         // Escala a RH: la ve y la resuelve.
         var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-propia.test", null, Rh), inst);
         Assert.Contains((await (await rh.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!, x => x.Id == propia);
-        Assert.Equal(HttpStatusCode.OK, (await rh.PostAsJsonAsync($"/asistencia/solicitudes/{propia}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await rh.PostAprobarJsonAsync($"/asistencia/solicitudes/{propia}/aprobar", new { })).StatusCode);
 
         // RH con persona ligada tampoco resuelve la suya.
         var personaRh = await Persona(d, inst, "pr-rh");
@@ -296,7 +296,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var cRh = d.Cliente(usuarioRh, inst);
         var propiaRh = (await (await cRh.PostAsJsonAsync("/me/asistencia/solicitudes",
             new { Tipo = "JustificacionAusencia", Fecha, Motivo = "Tr\u00e1mite" })).Content.ReadFromJsonAsync<SolicitudDto>())!.Id;
-        Assert.Equal(HttpStatusCode.Conflict, (await cRh.PostAsJsonAsync($"/asistencia/solicitudes/{propiaRh}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await cRh.PostAprobarJsonAsync($"/asistencia/solicitudes/{propiaRh}/aprobar", new { })).StatusCode);
         Assert.DoesNotContain((await (await cRh.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!, x => x.Id == propiaRh);
     }
 
@@ -323,12 +323,12 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         // La jefatura de otra unidad no la ve ni la resuelve.
         var cOtro = d.Cliente(await d.UsuarioPoblacion(inst, "otro@res-sinjefe.test", otroJefe, VerResolver), inst);
         Assert.Empty((await (await cOtro.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!);
-        Assert.Equal(HttpStatusCode.NotFound, (await cOtro.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await cOtro.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
 
         // RH (asistencia.resolver con alcance institucional) la ve y la resuelve.
         var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-sinjefe.test", null, Rh), inst);
         Assert.Equal(s, Assert.Single((await (await rh.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!).Id);
-        Assert.Equal(HttpStatusCode.OK, (await rh.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await rh.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
         Assert.Equal(EstadoSolicitudAsistencia.Aprobada, await EstadoDe(pg, inst, s));
     }
 
@@ -338,7 +338,24 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var c = new FabricaApi(pg.CadenaApp).CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/asistencia/solicitudes")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/asistencia/equipo?desde=2027-03-01&hasta=2027-03-02")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync("/asistencia/solicitudes/1/aprobar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAprobarJsonAsync("/asistencia/solicitudes/1/aprobar", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync("/asistencia/solicitudes/1/rechazar", new { MotivoResolucion = "x" })).StatusCode);
+    }
+
+    // Inc 22: step-up en el aprobar de asistencia (rechazar no lo exige).
+    [Fact]
+    public async Task StepUp_aprobar_sin_cabeceras_400_y_con_clave_correcta_aprueba()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-su");
+        var p = await Persona(d, inst, "su");
+        var s = await Solicitud(d, inst, p);
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-su.test", null, Rh), inst);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, s));
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Aprobada, await EstadoDe(pg, inst, s));
     }
 }

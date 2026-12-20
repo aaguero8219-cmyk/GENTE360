@@ -35,7 +35,7 @@ public static class ActualizacionesEndpoints
         }).RequireAuthorization();
 
         app.MapPost("/actualizaciones/{id:long}/aprobar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            IAlcancePoblacion alcance, IPersonaRepositorio personas, ISolicitudActualizacionRepositorio repo, CancellationToken ct) =>
+            IAlcancePoblacion alcance, IPersonaRepositorio personas, ISolicitudActualizacionRepositorio repo, IVerificadorStepUp stepUp, CancellationToken ct) =>
         {
             if (await ActorConPermiso(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
@@ -45,6 +45,7 @@ public static class ActualizacionesEndpoints
                 return Results.Conflict(new { error = "No puede aprobar su propia solicitud." });
             if (s.Estado != EstadoSolicitudActualizacion.Solicitada)
                 return Results.Conflict(new { error = $"Transici\u00f3n no permitida desde el estado {s.Estado}." });
+            if (await stepUp.VerificarAsync(http, actor, inst, "actualizacion", id, ct) is { } errStepUp) return errStepUp;
 
             // NOTA de concurrencia: aplicar y resolver son dos llamadas (no una sola transaccion). Se aplica primero para que
             // un fallo deje la solicitud aun aprobable; dos aprobaciones simultaneas pasan ambas la verificacion de estado

@@ -313,7 +313,7 @@ public class AccionFirmaFlujoTests(PostgresFixture pg) : IClassFixture<PostgresF
         var resp = (await (await jefeCli.PostAsJsonAsync("/acciones-personal", Traslado(tipo, m.Funcionario, m.Otra, m.PlazaDestino)))
             .Content.ReadFromJsonAsync<ProponerFirmaResp>())!;
 
-        // Aprobar por clic: 409 (se firma en RUBRICA) y la accion sigue EnFirma.
+        // Aprobar por clic: 409 (se firma en RUBRICA), SIN cabeceras de step-up (la rama EnFirma esta exenta) y la accion sigue EnFirma.
         var ap = await ap1Cli.PostAsync($"/acciones-personal/{resp.Solicitud.Id}/aprobar", null);
         Assert.Equal(HttpStatusCode.Conflict, ap.StatusCode);
         Assert.Equal(EstadoSolicitudAccion.EnFirma, await EstadoDe(m.D, m.Inst, resp.Solicitud.Id));

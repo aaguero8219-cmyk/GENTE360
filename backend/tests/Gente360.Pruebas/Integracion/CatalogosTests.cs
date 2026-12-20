@@ -12,6 +12,9 @@ namespace Gente360.Pruebas.Integracion;
 /// <summary>Siembra de apoyo con el contexto ADMIN (superusuario, sin RLS).</summary>
 public sealed class DatosTenant(PostgresFixture pg)
 {
+    /// <summary>Clave real de todo usuario sembrado sin clave propia: el step-up de las aprobaciones la exige (ver StepUpHttp).</summary>
+    private static readonly Lazy<string> HashClaveAprobacion = new(() => Gente360.Infraestructura.Seguridad.HashContrasena.Hash(StepUpHttp.Clave));
+
     public Gente360DbContext Admin() =>
         new(new DbContextOptionsBuilder<Gente360DbContext>().UseNpgsql(pg.CadenaAdmin).Options);
 
@@ -54,7 +57,7 @@ public sealed class DatosTenant(PostgresFixture pg)
         await using var db = Admin();
         var rol = new Rol { InstitucionId = institucionId, Nombre = "r-" + Guid.NewGuid().ToString("N"), EsAdmin = admin };
         db.Roles.Add(rol);
-        var u = new Usuario { InstitucionId = institucionId, Correo = correo, Nombre = correo, ContrasenaHash = clave is null ? "x" : Gente360.Infraestructura.Seguridad.HashContrasena.Hash(clave), PersonaId = personaId };
+        var u = new Usuario { InstitucionId = institucionId, Correo = correo, Nombre = correo, ContrasenaHash = clave is null ? HashClaveAprobacion.Value : Gente360.Infraestructura.Seguridad.HashContrasena.Hash(clave), PersonaId = personaId };
         if (totpSecretoBase32 is not null)
         {
             u.TotpSecret = protector!.Cifrar(totpSecretoBase32);

@@ -210,7 +210,7 @@ public class VacacionesSolicitudTests(PostgresFixture pg) : IClassFixture<Postgr
         var a = (await (await c.PostAsJsonAsync($"/personas/{persona}/vacaciones", new VacSiembra.AltaDto([new(new DateOnly(2027, 5, 11), 1m)]))).Content.ReadFromJsonAsync<VacSiembra.SolDto>())!;
         var b = (await (await c.PostAsJsonAsync($"/personas/{persona}/vacaciones", new VacSiembra.AltaDto([new(new DateOnly(2027, 5, 12), 1m)]))).Content.ReadFromJsonAsync<VacSiembra.SolDto>())!;
 
-        Assert.Equal(HttpStatusCode.OK, (await central.PostAsync($"/vacaciones/{a.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await central.PostAprobarAsync($"/vacaciones/{a.Id}/aprobar")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await central.PostAsJsonAsync($"/vacaciones/{b.Id}/rechazar", new VacSiembra.MotivoDto("no"))).StatusCode);
 
         var saldo = (await c.GetFromJsonAsync<VacSiembra.SaldoDto>($"/personas/{persona}/vacaciones/saldo?fecha=2027-05-11"))!;

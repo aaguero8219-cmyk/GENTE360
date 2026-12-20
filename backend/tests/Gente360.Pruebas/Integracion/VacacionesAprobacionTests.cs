@@ -45,7 +45,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         var c = await Designado(m, "anc", m.Raiz);
 
         Assert.Contains(m.Solicitud, await IdsBandeja(c));
-        var r = await c.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null);
+        var r = await c.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar");
 
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         await using var db = m.D.Admin();
@@ -62,7 +62,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
     {
         var m = await Armar("va-prop");
         var c = await Designado(m, "prop", m.Hijo);
-        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar")).StatusCode);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         var herm = await Designado(m, "herm", m.Hermana);
 
         Assert.DoesNotContain(m.Solicitud, await IdsBandeja(herm));
-        Assert.Equal(HttpStatusCode.Forbidden, (await herm.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await herm.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await herm.PostAsJsonAsync($"/vacaciones/{m.Solicitud}/rechazar", new MotivoDto("no"))).StatusCode);
     }
 
@@ -93,9 +93,9 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.DoesNotContain(m.Solicitud, ids); // persona en H (ancestro de N)
         Assert.DoesNotContain(solR, ids);        // persona en R
         Assert.Contains(solN, ids);              // control positivo: su propia unidad
-        Assert.Equal(HttpStatusCode.Forbidden, (await deN.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await deN.PostAsync($"/vacaciones/{solR}/aprobar", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await deN.PostAsync($"/vacaciones/{solN}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await deN.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await deN.PostAprobarAsync($"/vacaciones/{solR}/aprobar")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await deN.PostAprobarAsync($"/vacaciones/{solN}/aprobar")).StatusCode);
 
         // Aprobador de H: ve y aprueba lo de H y lo de su descendiente N (si no estuviera resuelta), pero no lo de R.
         var solN2 = await VacSiembra.Solicitud(m.D, m.Inst, pN, new DateOnly(2027, 4, 5), new DateOnly(2027, 4, 9), 5);
@@ -104,8 +104,8 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Contains(solN2, idsH);
         Assert.Contains(m.Solicitud, idsH);
         Assert.DoesNotContain(solR, idsH);
-        Assert.Equal(HttpStatusCode.Forbidden, (await deH.PostAsync($"/vacaciones/{solR}/aprobar", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await deH.PostAsync($"/vacaciones/{solN2}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await deH.PostAprobarAsync($"/vacaciones/{solR}/aprobar")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await deH.PostAprobarAsync($"/vacaciones/{solN2}/aprobar")).StatusCode);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         var u = await m.D.UsuarioPoblacion(m.Inst, "nada@va-nada.test", null, ("personas", "ver.todas"));
         var c = m.D.Cliente(u, m.Inst);
         Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/vacaciones/bandeja")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar")).StatusCode);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         var c = m.D.Cliente(u, m.Inst);
 
         Assert.Contains(m.Solicitud, await IdsBandeja(c));
-        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar")).StatusCode);
 
         var saldo = (await c.GetFromJsonAsync<SaldoDto>($"/personas/{m.PHijo}/vacaciones/saldo"))!;
         Assert.Equal(5, saldo.Reservado);
@@ -142,7 +142,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         var u = await m.D.UsuarioPoblacion(m.Inst, "c@va-cena.test", null, ("vacaciones", "aprobar")); // sin ver.todas ni persona
         var c = m.D.Cliente(u, m.Inst);
         Assert.Empty(await IdsBandeja(c));
-        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar")).StatusCode);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         var u = await m.D.UsuarioPoblacion(m.Inst, "yo@va-sep.test", m.PHijo, ("vacaciones", "aprobar"), ("personas", "ver.todas"));
         var c = m.D.Cliente(u, m.Inst);
 
-        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar")).StatusCode);
         await using var db = m.D.Admin();
         Assert.Equal(EstadoSolicitud.Solicitada, (await db.SolicitudesVacaciones.SingleAsync(x => x.Id == m.Solicitud)).Estado);
     }
@@ -175,7 +175,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(EstadoSolicitud.Rechazada, s.Estado);
         Assert.Equal("Cierre de periodo", s.Observacion);
         // una resuelta no se vuelve a resolver
-        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync($"/vacaciones/{m.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAprobarAsync($"/vacaciones/{m.Solicitud}/aprobar")).StatusCode);
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public class VacacionesAprobacionTests(PostgresFixture pg) : IClassFixture<Postg
         var c = await Designado(a, "isa", a.Raiz);
 
         Assert.DoesNotContain(b.Solicitud, await IdsBandeja(c));
-        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/vacaciones/{b.Solicitud}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAprobarAsync($"/vacaciones/{b.Solicitud}/aprobar")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/vacaciones/{b.Solicitud}/rechazar", new MotivoDto("x"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/vacaciones/{b.Solicitud}/cancelar", null)).StatusCode);
     }
