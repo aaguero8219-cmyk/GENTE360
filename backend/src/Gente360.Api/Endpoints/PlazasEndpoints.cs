@@ -20,13 +20,19 @@ public static class PlazasEndpoints
 
     public sealed record PlazaAltaSolicitud(
         string? Numero, string? Clase, string? Jornada, long? UnidadId, string? Condicion,
-        string? CategoriaSalarial, decimal? MontoBase, string? Partida, string? Justificacion, DateOnly? Fecha);
+        string? CategoriaSalarial, decimal? MontoBase, string? Partida, string? Justificacion, DateOnly? Fecha,
+        long? ClaseDePuestoId = null, long? EspecialidadId = null, long? CategoriaSalarialId = null, string? Programa = null,
+        string? Subprograma = null, string? Actividad = null, string? Subpartida = null, string? FuenteFinanciamiento = null);
 
     public sealed record TrasladoSolicitud(long? UnidadId, string? Justificacion, DateOnly? Fecha);
 
-    public sealed record ReclasificacionSolicitud(string? Clase, string? Jornada, string? Condicion, string? Justificacion, DateOnly? Fecha);
+    public sealed record ReclasificacionSolicitud(string? Clase, string? Jornada, string? Condicion, string? Justificacion, DateOnly? Fecha,
+        long? ClaseDePuestoId = null, long? EspecialidadId = null, long? CategoriaSalarialId = null, string? Programa = null,
+        string? Subprograma = null, string? Actividad = null, string? Subpartida = null, string? FuenteFinanciamiento = null);
 
-    public sealed record PresupuestoSolicitud(string? CategoriaSalarial, decimal? MontoBase, string? Partida, string? Justificacion, DateOnly? Fecha);
+    public sealed record PresupuestoSolicitud(string? CategoriaSalarial, decimal? MontoBase, string? Partida, string? Justificacion, DateOnly? Fecha,
+        long? ClaseDePuestoId = null, long? EspecialidadId = null, long? CategoriaSalarialId = null, string? Programa = null,
+        string? Subprograma = null, string? Actividad = null, string? Subpartida = null, string? FuenteFinanciamiento = null);
 
     public sealed record MovimientoSolicitud(string? Justificacion, DateOnly? Fecha);
 
@@ -76,7 +82,8 @@ public static class PlazasEndpoints
                 return Results.BadRequest(new { error = "El monto base no puede ser negativo." });
 
             var datos = new PlazaAltaDatos(numero, clase, jornada, s.UnidadId, condicion, Vacio(s.CategoriaSalarial), s.MontoBase,
-                Vacio(s.Partida), just, s.Fecha ?? reloj.HoyCR());
+                Vacio(s.Partida), just, s.Fecha ?? reloj.HoyCR(),
+                Clasif(s.ClaseDePuestoId, s.EspecialidadId, s.CategoriaSalarialId, s.Programa, s.Subprograma, s.Actividad, s.Subpartida, s.FuenteFinanciamiento));
             var (res, plaza) = await repo.CrearAsync(ctx.InstitucionId!.Value, usuario.UsuarioId, datos, ct);
             return res == ResultadoPlaza.Ok
                 ? Results.Created($"/plazas/{plaza!.Id}", plaza)
@@ -94,7 +101,8 @@ public static class PlazasEndpoints
                 return Task.FromResult(Results.BadRequest(new { error = "Clase y jornada son obligatorias." }));
             if (!TryCondicion(s.Condicion, out var condicion))
                 return Task.FromResult(Results.BadRequest(new { error = "La condici\u00f3n no es v\u00e1lida." }));
-            return Mover(s.Justificacion, j => repo.ReclasificarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId, id, clase, jornada, condicion, j, s.Fecha ?? reloj.HoyCR(), ct));
+            return Mover(s.Justificacion, j => repo.ReclasificarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId, id, clase, jornada, condicion, j, s.Fecha ?? reloj.HoyCR(),
+                Clasif(s.ClaseDePuestoId, s.EspecialidadId, s.CategoriaSalarialId, s.Programa, s.Subprograma, s.Actividad, s.Subpartida, s.FuenteFinanciamiento), ct));
         });
 
         escritura.MapPost("/{id:long}/presupuesto", (long id, PresupuestoSolicitud s, ContextoInstitucionPeticion ctx, IPlazaRepositorio repo,
@@ -103,7 +111,8 @@ public static class PlazasEndpoints
             if (s.MontoBase is < 0)
                 return Task.FromResult(Results.BadRequest(new { error = "El monto base no puede ser negativo." }));
             return Mover(s.Justificacion, j => repo.CambiarPresupuestoAsync(ctx.InstitucionId!.Value, usuario.UsuarioId, id,
-                Vacio(s.CategoriaSalarial), s.MontoBase, Vacio(s.Partida), j, s.Fecha ?? reloj.HoyCR(), ct));
+                Vacio(s.CategoriaSalarial), s.MontoBase, Vacio(s.Partida), j, s.Fecha ?? reloj.HoyCR(),
+                Clasif(s.ClaseDePuestoId, s.EspecialidadId, s.CategoriaSalarialId, s.Programa, s.Subprograma, s.Actividad, s.Subpartida, s.FuenteFinanciamiento), ct));
         });
 
         escritura.MapPost("/{id:long}/congelar", (long id, MovimientoSolicitud s, ContextoInstitucionPeticion ctx, IPlazaRepositorio repo,
@@ -132,6 +141,7 @@ public static class PlazasEndpoints
         ResultadoPlaza.Ok => Results.Ok(),
         ResultadoPlaza.NoEncontrada => Results.NotFound(),
         ResultadoPlaza.UnidadInvalida => Results.BadRequest(new { error = "La unidad indicada no existe." }),
+        ResultadoPlaza.ClasificacionInvalida => Results.BadRequest(new { error = "La clase, especialidad o categor\u00eda salarial indicada no existe en la instituci\u00f3n." }),
         ResultadoPlaza.NumeroDuplicado => Results.Conflict(new { error = "Ya existe una plaza con ese n\u00famero." }),
         ResultadoPlaza.PlazaEliminada => Results.Conflict(new { error = "La plaza est\u00e1 eliminada y no admite movimientos." }),
         ResultadoPlaza.RequiereVacante => Results.Conflict(new { error = "La plaza est\u00e1 ocupada: el movimiento requiere que est\u00e9 vacante." }),
@@ -145,6 +155,14 @@ public static class PlazasEndpoints
     }
 
     private static string? Vacio(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>Null si no viene ningun dato de clasificacion (el movimiento no la toca); si no, el bloque completo.</summary>
+    private static ClasificacionPlaza? Clasif(long? clase, long? esp, long? cat, string? prog, string? subprog, string? act, string? subp, string? fuente)
+    {
+        if (clase is null && esp is null && cat is null && Vacio(prog) is null && Vacio(subprog) is null && Vacio(act) is null && Vacio(subp) is null && Vacio(fuente) is null)
+            return null;
+        return new ClasificacionPlaza(clase, esp, cat, Vacio(prog), Vacio(subprog), Vacio(act), Vacio(subp), Vacio(fuente));
+    }
 
     private static string Num(int n) => n.ToString(CultureInfo.InvariantCulture);
 }

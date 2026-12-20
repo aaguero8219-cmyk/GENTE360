@@ -44,6 +44,7 @@ describe('NombramientoForm con plaza', () => {
     const f = await abrir();
     const el = f.nativeElement as HTMLElement;
     poner(el, 'plaza', '12');
+    http.expectOne(`${api}/plazas/12`).flush({ plaza: { id: 12 }, ocupante: null, movimientos: [] });
     await tick(f);
     f.detectChanges();
     expect(el.querySelector<HTMLInputElement>('#clase')!.value).toBe('Profesional 2');
@@ -59,6 +60,33 @@ describe('NombramientoForm con plaza', () => {
     });
     r.flush({ id: 1 }, { status: 201, statusText: 'Created' });
     await tick(f);
+  });
+
+  it('al elegir una plaza clasificada muestra clase, especialidad, categoria y presupuesto; sin clasificar no muestra filas', async () => {
+    const f = await abrir();
+    const el = f.nativeElement as HTMLElement;
+    poner(el, 'plaza', '12');
+    http.expectOne(`${api}/plazas/12`).flush({
+      plaza: { id: 12, claseDePuestoId: 1, especialidadId: 2, categoriaSalarialId: 3, programa: '01', fuenteFinanciamiento: '001' },
+      ocupante: null, movimientos: [],
+    });
+    await tick(f);
+    http.expectOne(`${api}/catalogos/clases-puesto`).flush([{ id: 1, codigo: 'PROF2', nombre: 'Profesional 2', activo: true }]);
+    http.expectOne(`${api}/catalogos/especialidades`).flush([{ id: 2, codigo: 'ADM', nombre: 'Administracion', activo: true }]);
+    http.expectOne(`${api}/catalogos/categorias-salariales`).flush([{ id: 3, codigoCategoria: 'C-12', activo: true }]);
+    await tick(f);
+    f.detectChanges();
+    const sec = el.querySelector('[data-seccion="clasificacion"]')?.textContent ?? '';
+    expect(sec).toContain('PROF2');
+    expect(sec).toContain('Profesional 2');
+    expect(sec).toContain('Administracion');
+    expect(sec).toContain('C-12');
+    expect(sec).toContain('001');
+
+    poner(el, 'plaza', '');
+    await tick(f);
+    f.detectChanges();
+    expect(el.querySelector('[data-seccion="clasificacion"]')).toBeNull();
   });
 
   it('sin plaza no llama a la API y avisa', async () => {
@@ -79,6 +107,7 @@ describe('NombramientoForm con plaza', () => {
     const f = await abrir();
     const el = f.nativeElement as HTMLElement;
     poner(el, 'plaza', '12');
+    http.expectOne(`${api}/plazas/12`).flush({ plaza: { id: 12 }, ocupante: null, movimientos: [] });
     await tick(f);
     f.detectChanges();
     poner(el, 'puesto', 'Profesional 2');

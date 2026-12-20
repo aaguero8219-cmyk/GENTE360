@@ -11,6 +11,9 @@
       </select>
       @if (!vacantes().length) { <span class="muted">No hay plazas vacantes activas.</span> }
     </div>
+    @if (plazaElegida(); as pl) {
+      <div class="campo"><g360-clasificacion-resumen [clasificacion]="pl" /></div>
+    }
     <div class="campo">
       <label for="puesto">Puesto</label>
       <input id="puesto" class="inp" type="text" name="puesto" [ngModel]="puesto()" (ngModelChange)="puesto.set($event)">

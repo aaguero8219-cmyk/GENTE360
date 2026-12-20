@@ -35,6 +35,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<InstitucionEducativa> InstitucionesEducativas => Set<InstitucionEducativa>();
     public DbSet<Unidad> Unidades => Set<Unidad>();
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
+    public DbSet<EspecialidadPuesto> EspecialidadesPuesto => Set<EspecialidadPuesto>();
+    public DbSet<CategoriaSalarial> CategoriasSalariales => Set<CategoriaSalarial>();
     public DbSet<TipoDocumental> TiposDocumentales => Set<TipoDocumental>();
     public DbSet<Persona> Personas => Set<Persona>();
     public DbSet<DependienteFamiliar> DependientesFamiliares => Set<DependienteFamiliar>();
@@ -643,6 +645,14 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.CategoriaSalarial).HasColumnName("categoria_salarial").HasMaxLength(100);
             e.Property(x => x.MontoBase).HasColumnName("monto_base").HasColumnType("numeric(14,2)");
             e.Property(x => x.Partida).HasColumnName("partida").HasMaxLength(100);
+            e.Property(x => x.ClaseDePuestoId).HasColumnName("clase_de_puesto_id");
+            e.Property(x => x.EspecialidadId).HasColumnName("especialidad_id");
+            e.Property(x => x.CategoriaSalarialId).HasColumnName("categoria_salarial_id");
+            e.Property(x => x.Programa).HasColumnName("programa").HasMaxLength(100);
+            e.Property(x => x.Subprograma).HasColumnName("subprograma").HasMaxLength(100);
+            e.Property(x => x.Actividad).HasColumnName("actividad").HasMaxLength(100);
+            e.Property(x => x.Subpartida).HasColumnName("subpartida").HasMaxLength(100);
+            e.Property(x => x.FuenteFinanciamiento).HasColumnName("fuente_financiamiento").HasMaxLength(100);
             e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
@@ -650,6 +660,19 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             // FK compuesta: la unidad debe ser de la MISMA institucion (las FK no respetan RLS).
             e.HasOne<Unidad>().WithMany()
                 .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            // FK compuestas de clasificacion: deben ser de la MISMA institucion.
+            e.HasOne<ClasePuesto>().WithMany()
+                .HasForeignKey(x => new { x.ClaseDePuestoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<EspecialidadPuesto>().WithMany()
+                .HasForeignKey(x => new { x.EspecialidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CategoriaSalarial>().WithMany()
+                .HasForeignKey(x => new { x.CategoriaSalarialId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.Numero }).IsUnique().HasDatabaseName("ux_plaza_institucion_numero");
@@ -672,6 +695,14 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.CategoriaSalarial).HasColumnName("categoria_salarial").HasMaxLength(100);
             e.Property(x => x.MontoBase).HasColumnName("monto_base").HasColumnType("numeric(14,2)");
             e.Property(x => x.Partida).HasColumnName("partida").HasMaxLength(100);
+            e.Property(x => x.ClaseDePuestoId).HasColumnName("clase_de_puesto_id");
+            e.Property(x => x.EspecialidadId).HasColumnName("especialidad_id");
+            e.Property(x => x.CategoriaSalarialId).HasColumnName("categoria_salarial_id");
+            e.Property(x => x.Programa).HasColumnName("programa").HasMaxLength(100);
+            e.Property(x => x.Subprograma).HasColumnName("subprograma").HasMaxLength(100);
+            e.Property(x => x.Actividad).HasColumnName("actividad").HasMaxLength(100);
+            e.Property(x => x.Subpartida).HasColumnName("subpartida").HasMaxLength(100);
+            e.Property(x => x.FuenteFinanciamiento).HasColumnName("fuente_financiamiento").HasMaxLength(100);
             e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
             e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
@@ -680,6 +711,19 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             // FK compuesta: la plaza debe ser de la MISMA institucion (las FK no respetan RLS).
             e.HasOne<Plaza>().WithMany()
                 .HasForeignKey(x => new { x.PlazaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            // FK compuestas de clasificacion: deben ser de la MISMA institucion.
+            e.HasOne<ClasePuesto>().WithMany()
+                .HasForeignKey(x => new { x.ClaseDePuestoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<EspecialidadPuesto>().WithMany()
+                .HasForeignKey(x => new { x.EspecialidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CategoriaSalarial>().WithMany()
+                .HasForeignKey(x => new { x.CategoriaSalarialId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.PlazaId, x.InstitucionId });
@@ -1231,6 +1275,71 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique();
         });
         ConfigurarSimple<ClasePuesto>(mb, "clase_puesto");
+        mb.Entity<ClasePuesto>(e =>
+        {
+            e.Property(x => x.Estrato).HasColumnName("estrato").HasMaxLength(50).HasDefaultValue("");
+            e.Property(x => x.NivelNumerico).HasColumnName("nivel_numerico");
+            e.Property(x => x.Subnivel).HasColumnName("subnivel").HasMaxLength(50);
+            e.Property(x => x.EsClaseAncha).HasColumnName("es_clase_ancha");
+            e.Property(x => x.ClaseAnchaPadreId).HasColumnName("clase_ancha_padre_id");
+            e.Property(x => x.Regimen).HasColumnName("regimen").HasConversion<string>().HasMaxLength(20)
+                .HasDefaultValue(RegimenClasificacion.ServicioCivil);
+            e.Property(x => x.CategoriaSalarialId).HasColumnName("categoria_salarial_id");
+            e.Property(x => x.FuenteNormativa).HasColumnName("fuente_normativa").HasMaxLength(500);
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde");
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuestas: padre (clase ancha) y categoria deben ser de la MISMA institucion.
+            e.HasOne<ClasePuesto>().WithMany()
+                .HasForeignKey(x => new { x.ClaseAnchaPadreId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CategoriaSalarial>().WithMany()
+                .HasForeignKey(x => new { x.CategoriaSalarialId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        mb.Entity<EspecialidadPuesto>(e =>
+        {
+            e.ToTable("especialidad_puesto");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.ClaseDePuestoId).HasColumnName("clase_de_puesto_id");
+            e.Property(x => x.RequisitosAcademicos).HasColumnName("requisitos_academicos").HasMaxLength(2000);
+            e.Property(x => x.ColegioProfesionalRequerido).HasColumnName("colegio_profesional_requerido");
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde");
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<ClasePuesto>().WithMany()
+                .HasForeignKey(x => new { x.ClaseDePuestoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique();
+        });
+        mb.Entity<CategoriaSalarial>(e =>
+        {
+            e.ToTable("categoria_salarial");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.CodigoCategoria).HasColumnName("codigo_categoria").HasMaxLength(50);
+            e.Property(x => x.NivelSalarial).HasColumnName("nivel_salarial").HasMaxLength(50);
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.SalarioBase).HasColumnName("salario_base").HasColumnType("numeric(14,2)");
+            e.Property(x => x.MontoGlobal).HasColumnName("monto_global").HasColumnType("numeric(14,2)");
+            e.Property(x => x.ResolucionEscala).HasColumnName("resolucion_escala").HasMaxLength(500);
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde");
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.CodigoCategoria }).IsUnique();
+        });
         ConfigurarSimple<TipoDocumental>(mb, "tipo_documental");
         // Clave alterna (id, institucion_id): permite la FK compuesta desde documento (las FK no respetan RLS).
         mb.Entity<TipoDocumental>().HasAlternateKey(x => new { x.Id, x.InstitucionId });

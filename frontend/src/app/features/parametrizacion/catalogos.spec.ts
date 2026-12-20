@@ -86,14 +86,14 @@ describe('Catalogos', () => {
     expect(filas[3].textContent).toContain('Desarrollo');
   });
 
-  it('Admin_crea_clase_de_puesto', async () => {
+  it('Admin_crea_tipo_documental', async () => {
     const f = await abrir({ sub: 'u1', institucion_id: 'i1', role: ['admin'] });
     const el = f.nativeElement as HTMLElement;
-    [...el.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.includes('Clases de puesto'))!.click();
+    [...el.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.includes('Tipos documentales'))!.click();
     await f.whenStable();
-    http.expectOne(`${base}/clases-puesto`).flush([]);
+    http.expectOne(`${base}/tipos-documentales`).flush([]);
     await esperar(f);
-    boton(el, 'Nueva').click();
+    boton(el, 'Nuevo').click();
     await f.whenStable();
     const set = (id: string, v: string) => {
       const i = el.querySelector<HTMLInputElement>('#' + id)!;
@@ -103,14 +103,19 @@ describe('Catalogos', () => {
     set('cat-codigo', 'PROF');
     set('cat-nombre', 'Profesional');
     boton(el, 'Guardar').click();
-    const r = http.expectOne(`${base}/clases-puesto`);
+    const r = http.expectOne(`${base}/tipos-documentales`);
     expect(r.request.method).toBe('POST');
     expect(r.request.body).toEqual({ codigo: 'PROF', nombre: 'Profesional', activo: true });
     r.flush({ id: 9, codigo: 'PROF', nombre: 'Profesional', activo: true });
     await esperar(f);
-    http.expectOne(`${base}/clases-puesto`).flush([{ id: 9, codigo: 'PROF', nombre: 'Profesional', activo: true }]);
+    http.expectOne(`${base}/tipos-documentales`).flush([{ id: 9, codigo: 'PROF', nombre: 'Profesional', activo: true }]);
     await esperar(f);
     expect(el.textContent).toContain('Profesional');
+  });
+
+  it('Clases_de_puesto_ya_no_se_administran_aqui', async () => {
+    const f = await abrir({ sub: 'u1', institucion_id: 'i1', role: ['admin'] });
+    expect((f.nativeElement as HTMLElement).textContent).not.toContain('Clases de puesto');
   });
 
   it('Desactivar_pide_confirmacion', async () => {

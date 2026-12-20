@@ -15,7 +15,24 @@ export interface PlazaFila {
 }
 export interface PlazaPagina { items: PlazaFila[]; total: number }
 
-export interface Plaza {
+/** Clasificacion de la plaza (Inc 20): ids de catalogo + codigo presupuestario. Todo opcional. */
+export interface ClasificacionPlaza {
+  claseDePuestoId?: number | null; especialidadId?: number | null; categoriaSalarialId?: number | null;
+  programa?: string | null; subprograma?: string | null; actividad?: string | null; subpartida?: string | null;
+  fuenteFinanciamiento?: string | null;
+}
+
+/** Quita los vacios (null/undefined/cadena en blanco) para que el API los omita; las cadenas se recortan. */
+export function clasificacionParaEnviar(c: ClasificacionPlaza): ClasificacionPlaza {
+  const r: Record<string, number | string> = {};
+  for (const [k, v] of Object.entries(c)) {
+    if (v == null) continue;
+    if (typeof v === 'string') { const t = v.trim(); if (t) r[k] = t; } else r[k] = v;
+  }
+  return r as ClasificacionPlaza;
+}
+
+export interface Plaza extends ClasificacionPlaza {
   id: number; numero: string; clase: string; jornada: string; unidadId: number | null; condicion: CondicionPlaza;
   categoriaSalarial: string | null; montoBase: number | null; partida: string | null; estado: EstadoPlaza; fechaCreacion: string;
 }
@@ -36,14 +53,14 @@ export interface FiltroPlazas {
   numero?: string; clase?: string; unidadId?: number; estado?: EstadoPlaza; ocupacion?: string; pagina?: number; tamano?: number;
 }
 
-export interface PlazaAlta {
+export interface PlazaAlta extends ClasificacionPlaza {
   numero: string; clase: string; jornada: string; unidadId?: number | null; condicion: CondicionPlaza;
   categoriaSalarial?: string | null; montoBase?: number | null; partida?: string | null; justificacion: string; fecha?: string | null;
 }
 export interface MovimientoDto { justificacion: string; fecha?: string | null }
 export interface TrasladoDto extends MovimientoDto { unidadId: number | null }
-export interface ReclasificacionDto extends MovimientoDto { clase: string; jornada: string; condicion: CondicionPlaza }
-export interface PresupuestoDto extends MovimientoDto { categoriaSalarial?: string | null; montoBase?: number | null; partida?: string | null }
+export interface ReclasificacionDto extends MovimientoDto, ClasificacionPlaza { clase: string; jornada: string; condicion: CondicionPlaza }
+export interface PresupuestoDto extends MovimientoDto, ClasificacionPlaza { categoriaSalarial?: string | null; montoBase?: number | null; partida?: string | null }
 
 /** Plazas presupuestadas de RH. Lectura = plazas.ver; alta y movimientos = plazas.gestionar. */
 @Injectable({ providedIn: 'root' })

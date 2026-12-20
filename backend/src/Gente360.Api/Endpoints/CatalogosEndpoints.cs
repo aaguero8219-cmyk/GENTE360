@@ -1,5 +1,8 @@
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Catalogos;
+using Gente360.Dominio.Comun;
+using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Clasificacion;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -22,7 +25,8 @@ public static class CatalogosEndpoints
         var g = app.MapGroup("/catalogos").RequireAuthorization().RequierePermisoEscritura(Recurso, Accion);
 
         MapUnidades(g.MapGroup("/unidades"));
-        MapSimple<ClasePuesto>(g.MapGroup("/clases-puesto"), "/catalogos/clases-puesto");
+        MapImportar(g);
+        ClasificacionEndpoints.MapClasificacion(g);
         MapSimple<TipoDocumental>(g.MapGroup("/tipos-documentales"), "/catalogos/tipos-documentales");
 
         // Catalogos GLOBALES: solo lectura (la BD ni siquiera concede escritura al rol de la app).
@@ -36,6 +40,46 @@ public static class CatalogosEndpoints
             Results.Ok(await db.InstitucionesEducativas.AsNoTracking().OrderBy(x => x.Nombre)
                 .Select(x => new { x.Id, x.Nombre, x.PaisCodigo }).ToListAsync(ct)));
     }
+
+    private const long ImportarMaximoBytes = 5 * 1024 * 1024;
+
+    /// <summary>POST /catalogos/importar: CSV multipart (campo "archivo") de la Relacion de Puestos; ver ImportadorRelacionPuestos para las columnas.</summary>
+    private static void MapImportar(RouteGroupBuilder g)
+    {
+        // API con JWT en cabecera (sin cookies): no aplica antiforgery de formularios.
+        g.MapPost("/importar", async (HttpContext http, ContextoInstitucionPeticion ctx, IConfiguration config,
+            IContextoUsuario usuario, IReloj reloj, IBitacoraServicio bitacora, ImportadorRelacionPuestos importador, CancellationToken ct) =>
+        {
+            if (!http.Request.HasFormContentType) return Invalido("archivo", "La solicitud debe ser multipart/form-data.");
+            var maximo = config.GetValue("Catalogos:ImportarMaximoBytes", ImportarMaximoBytes);
+            var tope = maximo + 1024 * 1024;
+            if (http.Request.ContentLength > tope) return TamanoExcedido(maximo);
+            var limite = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (limite is { IsReadOnly: false }) limite.MaxRequestBodySize = tope;
+            IFormCollection form;
+            try { form = await http.Request.ReadFormAsync(ct); }
+            catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge) { return TamanoExcedido(maximo); }
+            catch (InvalidDataException) { return TamanoExcedido(maximo); }
+            var archivo = form.Files.GetFile("archivo");
+            if (archivo is null || archivo.Length == 0) return Invalido("archivo", "El archivo es obligatorio y no puede estar vac\u00edo.");
+            if (archivo.Length > maximo) return TamanoExcedido(maximo);
+            string texto;
+            using (var lector = new StreamReader(archivo.OpenReadStream(), System.Text.Encoding.UTF8, true))
+                texto = await lector.ReadToEndAsync(ct);
+            var r = await importador.ImportarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId, texto, reloj.HoyCR(), ct);
+            await bitacora.Registrar("relacion_puestos_importada", "relacion_puestos", null,
+                $"creados={r.Creados};actualizados={r.Actualizados};errores={r.Errores.Count}", ct);
+            return Results.Ok(new
+            {
+                creados = r.Creados, actualizados = r.Actualizados, omitidos = r.Omitidos,
+                errores = r.Errores.Select(e => new { fila = e.Fila, mensaje = e.Mensaje }),
+            });
+        }).DisableAntiforgery();
+    }
+
+    private static IResult TamanoExcedido(long maximo) =>
+        Results.Json(new { error = $"El archivo excede el tama\u00f1o m\u00e1ximo de {maximo / (1024 * 1024)} MB." },
+            statusCode: StatusCodes.Status413PayloadTooLarge);
 
     private static void MapUnidades(RouteGroupBuilder g)
     {
@@ -138,10 +182,10 @@ public static class CatalogosEndpoints
     private static UnidadDto Dto(Unidad u) => new(u.Id, u.Codigo, u.Nombre, u.PadreId, u.JefaturaPersonaId, u.Activo);
     private static SimpleDto Dto(ICatalogoSimple x) => new(x.Id, x.Codigo, x.Nombre, x.Activo);
 
-    private static IResult Invalido(string campo, string mensaje) =>
+    internal static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
 
-    private static IResult? Validar(string? codigo, string? nombre)
+    internal static IResult? Validar(string? codigo, string? nombre)
     {
         if (string.IsNullOrWhiteSpace(codigo) || codigo.Trim().Length > 50)
             return Invalido("codigo", "El c\u00f3digo es obligatorio (m\u00e1ximo 50 caracteres).");
@@ -150,7 +194,7 @@ public static class CatalogosEndpoints
         return null;
     }
 
-    private static async Task<IResult> Guardar(Gente360DbContext db, CancellationToken ct, Func<IResult> ok)
+    internal static async Task<IResult> Guardar(Gente360DbContext db, CancellationToken ct, Func<IResult> ok)
     {
         try
         {

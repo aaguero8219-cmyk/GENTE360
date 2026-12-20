@@ -44,6 +44,7 @@
       <label for="partida">Partida <span class="muted">(opcional)</span></label>
       <input id="partida" class="inp" type="text" name="partida" [ngModel]="partida()" (ngModelChange)="partida.set($event)">
     </div>
+    <g360-clasificacion-campos [valor]="clasif()" (valorChange)="clasif.set($event)" />
     <div class="campo">
       <label for="justificacion">Justificación</label>
       <textarea id="justificacion" class="inp" rows="3" name="justificacion" [ngModel]="justificacion()" (ngModelChange)="justificacion.set($event)"></textarea>

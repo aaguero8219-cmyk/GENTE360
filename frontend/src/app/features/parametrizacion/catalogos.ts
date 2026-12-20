@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CatalogosApi, AltaUnidad, ClasePuesto, TipoDocumental, Unidad } from '@core/api/catalogos.api';
+import { CatalogosApi, AltaUnidad, TipoDocumental, Unidad } from '@core/api/catalogos.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { ShellService } from '@shared/layout/shell.service';
 
-type Seccion = 'unidades' | 'clases' | 'tipos';
-type Simple = ClasePuesto | TipoDocumental;
+type Seccion = 'unidades' | 'tipos';
+type Simple = TipoDocumental;
 
 interface FilaUnidad { u: Unidad; nivel: number }
 interface Formulario { id: number | null; codigo: string; nombre: string; padreId: string; activo: boolean }
@@ -27,7 +27,6 @@ export class CatalogosComponent implements OnInit {
 
   protected readonly secciones: { id: Seccion; texto: string; nueva: string }[] = [
     { id: 'unidades', texto: 'Unidades', nueva: 'Nueva unidad' },
-    { id: 'clases', texto: 'Clases de puesto', nueva: 'Nueva clase' },
     { id: 'tipos', texto: 'Tipos documentales', nueva: 'Nuevo tipo' },
   ];
 
@@ -99,7 +98,6 @@ export class CatalogosComponent implements OnInit {
     try {
       switch (this.seccion()) {
         case 'unidades': { const r = await this.api.unidades(); if (id === this.peticion) this.unidades.set(r); break; }
-        case 'clases': { const r = await this.api.clasesPuesto(); if (id === this.peticion) this.simples.set(r); break; }
         case 'tipos': { const r = await this.api.tiposDocumentales(); if (id === this.peticion) this.simples.set(r); break; }
       }
     } catch (e) {
@@ -152,9 +150,6 @@ export class CatalogosComponent implements OnInit {
           await (f.id === null ? this.api.crearUnidad(a) : this.api.actualizarUnidad(f.id, a));
           break;
         }
-        case 'clases':
-          await (f.id === null ? this.api.crearClasePuesto(base) : this.api.actualizarClasePuesto(f.id, base));
-          break;
         case 'tipos':
           await (f.id === null ? this.api.crearTipoDocumental(base) : this.api.actualizarTipoDocumental(f.id, base));
           break;
@@ -177,7 +172,6 @@ export class CatalogosComponent implements OnInit {
     try {
       switch (this.seccion()) {
         case 'unidades': await this.api.desactivarUnidad(x.id); break;
-        case 'clases': await this.api.desactivarClasePuesto(x.id); break;
         case 'tipos': await this.api.desactivarTipoDocumental(x.id); break;
       }
       this.exito.set(`Se desactiv\u00f3 \u00ab${x.nombre}\u00bb.`);

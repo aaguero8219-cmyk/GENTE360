@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { mensajeAccion } from '@core/api/errores-api';
-import { CondicionPlaza, PlazasApi } from '@core/api/plazas.api';
+import { ClasificacionPlaza, CondicionPlaza, PlazasApi, clasificacionParaEnviar } from '@core/api/plazas.api';
 import { ShellService } from '@shared/layout/shell.service';
+import { ClasificacionCamposComponent } from './clasificacion-campos';
 
 /** Alta de una plaza presupuestada (exige plazas.gestionar). */
 @Component({
   selector: 'g360-plaza-form',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, ClasificacionCamposComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './plaza-form.html',
 })
@@ -25,6 +26,7 @@ export class PlazaFormComponent implements OnInit {
   protected readonly categoria = signal('');
   protected readonly monto = signal('');
   protected readonly partida = signal('');
+  protected readonly clasif = signal<ClasificacionPlaza>({});
   protected readonly justificacion = signal('');
   protected readonly error = signal('');
   protected readonly faltantes = signal<string[]>([]);
@@ -53,6 +55,7 @@ export class PlazaFormComponent implements OnInit {
         numero: this.numero().trim(), clase: this.clase().trim(), jornada: this.jornada().trim(), condicion: this.condicion(),
         unidadId: u ? Number(u) : null, categoriaSalarial: this.categoria().trim() || null,
         montoBase: m ? Number(m) : null, partida: this.partida().trim() || null, justificacion: this.justificacion().trim(),
+        ...clasificacionParaEnviar(this.clasif()),
       });
       await this.router.navigate(['/plazas', p.id]);
     } catch (e) {

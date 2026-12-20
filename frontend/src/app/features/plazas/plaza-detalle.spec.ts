@@ -3,6 +3,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { BehaviorSubject } from 'rxjs';
 import { PlazaDetalleComponent } from './plaza-detalle';
 import { PlazasApi } from '@core/api/plazas.api';
+import { ClasificacionApi } from '@core/api/clasificacion.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 
 const detalle = {
@@ -67,5 +68,43 @@ describe('PlazaDetalle', () => {
     await new Promise((r) => setTimeout(r));
     await f.whenStable();
     expect(congelar).toHaveBeenCalledWith(5, { justificacion: 'Recorte presupuestario' });
+  });
+
+  it('muestra la clasificacion y la envia en un cambio de presupuesto', async () => {
+    const clasif = { claseDePuestoId: 1, especialidadId: 2, categoriaSalarialId: 3, programa: '01' };
+    const conClasif = { ...detalle, plaza: { ...detalle.plaza, ...clasif } };
+    const presupuesto = vi.fn(async () => undefined);
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]),
+        { provide: PlazasApi, useValue: { detalle: async () => conClasif, presupuesto } },
+        { provide: ClasificacionApi, useValue: {
+          clases: async () => [{ id: 1, codigo: 'PROF2', nombre: 'Profesional 2', activo: true }],
+          especialidades: async () => [{ id: 2, codigo: 'ADM', nombre: 'Administracion', claseDePuestoId: 1, activo: true }],
+          categorias: async () => [{ id: 3, codigoCategoria: 'C-12', activo: true }],
+        } },
+        { provide: Autorizacion, useValue: { tienePermiso: () => true } },
+        { provide: ActivatedRoute, useValue: { paramMap: new BehaviorSubject(convertToParamMap({ id: '5' })).asObservable() } }],
+    });
+    const f = TestBed.createComponent(PlazaDetalleComponent);
+    const el = f.nativeElement as HTMLElement;
+    const esperar = async () => { await f.whenStable(); await new Promise((r) => setTimeout(r)); await f.whenStable(); f.detectChanges(); };
+    await esperar();
+    await esperar();
+    const sec = el.querySelector('[data-seccion="clasificacion"]')?.textContent ?? '';
+    expect(sec).toContain('PROF2 \u2014 Profesional 2');
+    expect(sec).toContain('ADM \u2014 Administracion');
+    expect(sec).toContain('C-12');
+
+    (el.querySelector('[data-movimiento="presupuesto"]') as HTMLButtonElement).click();
+    await esperar();
+    await esperar();
+    const ta = el.querySelector('#mv-justificacion') as HTMLTextAreaElement;
+    ta.value = 'Ajuste';
+    ta.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    (el.querySelector('form button[type="submit"]') as HTMLButtonElement).click();
+    await esperar();
+    expect(presupuesto).toHaveBeenCalledTimes(1);
+    expect((presupuesto.mock.calls[0] as unknown[])[1]).toMatchObject({ ...clasif, justificacion: 'Ajuste' });
   });
 });
