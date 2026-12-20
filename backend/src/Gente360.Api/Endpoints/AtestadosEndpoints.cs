@@ -24,7 +24,8 @@ public static class AtestadosEndpoints
         string? EnlaceVerificacionEmisor, string? EntidadOrganizadora, string? Modalidad, decimal? Horas, DateOnly? FechaInicio,
         DateOnly? FechaFin, string? AreaTematica, bool? FinanciamientoInstitucional, string? Certificado,
         string? Empleador, string? Puesto, string? Tipo, bool? Interna, bool? SectorPublico, string? Descripcion, string? Constancia,
-        string? Nivel, string? Colegio, string? NumeroCarne, string? EstadoColegiatura, DateOnly? FechaVencimientoColegiatura);
+        string? Nivel, string? Colegio, string? NumeroCarne, string? EstadoColegiatura, DateOnly? FechaVencimientoColegiatura,
+        DateOnly? FechaReconocimiento = null);
 
     public static void MapAtestados(this IEndpointRouteBuilder app)
     {
@@ -129,9 +130,9 @@ public static class AtestadosEndpoints
     /// <summary>Forma comun del listado de atestados de una persona (RH y autoservicio).</summary>
     internal static object Listado(AtestadosPersona a) => new
     {
-        grados = a.Grados.Select(x => new { tipo = "grado", x.Id, x.PersonaId, x.NivelAcademicoId, x.InstitucionEducativaId, x.PaisId, x.Carrera, x.Enfasis, x.Titulo, x.FechaObtencion, x.NumeroTituloRegistro, x.ReconocimientoEquiparacion, x.IncorporacionColegio, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
+        grados = a.Grados.Select(x => new { tipo = "grado", x.Id, x.PersonaId, x.NivelAcademicoId, x.InstitucionEducativaId, x.PaisId, x.Carrera, x.Enfasis, x.Titulo, x.FechaObtencion, x.NumeroTituloRegistro, x.ReconocimientoEquiparacion, x.IncorporacionColegio, x.FechaReconocimiento, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
         certificaciones = a.Certificaciones.Select(x => new { tipo = "certificacion", x.Id, x.PersonaId, x.Nombre, x.EntidadEmisora, x.NumeroCertificado, x.FechaEmision, x.FechaVencimiento, x.EnlaceVerificacionEmisor, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
-        capacitaciones = a.Capacitaciones.Select(x => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.EntidadOrganizadora, modalidad = x.Modalidad.ToString(), x.Horas, x.FechaInicio, x.FechaFin, x.AreaTematica, x.FinanciamientoInstitucional, x.Certificado, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
+        capacitaciones = a.Capacitaciones.Select(x => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.EntidadOrganizadora, modalidad = x.Modalidad.ToString(), x.Horas, x.FechaInicio, x.FechaFin, x.AreaTematica, x.FinanciamientoInstitucional, x.Certificado, x.FechaReconocimiento, x.FechaVencimiento, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
         experiencias = a.Experiencias.Select(x => new { tipo = "experiencia", x.Id, x.PersonaId, x.Empleador, x.Interna, x.SectorPublico, x.Puesto, tipoExperiencia = x.Tipo.ToString(), x.FechaInicio, x.FechaFin, x.Descripcion, x.Constancia, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
         idiomas = a.Idiomas.Select(x => new { tipo = "idioma", x.Id, x.PersonaId, x.Nombre, nivel = x.Nivel.ToString(), x.Constancia, x.Colegio, x.NumeroCarne, x.EstadoColegiatura, x.FechaVencimientoColegiatura, estadoVerificacion = x.EstadoVerificacion.ToString(), creadoPor = x.CreadoPor, enRevisionPor = x.EnRevisionPor, verificadoPor = x.VerificadoPor, fechaVerificacion = x.FechaVerificacion, observacion = x.Observacion }),
     };
@@ -157,7 +158,7 @@ public static class AtestadosEndpoints
                     PersonaId = id, NivelAcademicoId = a.NivelAcademicoId.Value, InstitucionEducativaId = a.InstitucionEducativaId.Value,
                     PaisId = a.PaisId, Carrera = a.Carrera!.Trim(), Enfasis = Limpio(a.Enfasis), Titulo = a.Titulo!.Trim(),
                     FechaObtencion = a.FechaObtencion.Value, NumeroTituloRegistro = a.NumeroTituloRegistro!.Trim(),
-                    ReconocimientoEquiparacion = Limpio(a.ReconocimientoEquiparacion), IncorporacionColegio = Limpio(a.IncorporacionColegio),
+                    ReconocimientoEquiparacion = Limpio(a.ReconocimientoEquiparacion), IncorporacionColegio = Limpio(a.IncorporacionColegio), FechaReconocimiento = a.FechaReconocimiento,
                 };
                 return (x, null, () => new { tipo = "grado", x.Id, x.PersonaId, x.Carrera, x.Titulo, estadoVerificacion = x.EstadoVerificacion.ToString() });
             }
@@ -189,11 +190,15 @@ public static class AtestadosEndpoints
                 if (a.FechaInicio is not { } ini) return (null, Invalido("fechaInicio", "La fecha de inicio es obligatoria."), null);
                 if (a.FechaFin is { } fin && fin < ini)
                     return (null, Invalido("fechaFin", "La fecha de finalizaci\u00f3n no puede ser anterior a la fecha de inicio."), null);
+                if (a.FechaVencimiento is { } vcto && vcto < ini)
+                    return (null, Invalido("fechaVencimiento", "La fecha de vencimiento no puede ser anterior a la fecha de inicio."), null);
+                if (a.FechaReconocimiento is { } rec && a.FechaVencimiento is { } vc2 && vc2 < rec)
+                    return (null, Invalido("fechaVencimiento", "La fecha de vencimiento no puede ser anterior a la de reconocimiento."), null);
                 var x = new Capacitacion
                 {
                     PersonaId = id, Nombre = a.Nombre!.Trim(), EntidadOrganizadora = Limpio(a.EntidadOrganizadora),
                     Modalidad = mod, Horas = h, FechaInicio = ini, FechaFin = a.FechaFin, AreaTematica = Limpio(a.AreaTematica),
-                    FinanciamientoInstitucional = a.FinanciamientoInstitucional ?? false, Certificado = Limpio(a.Certificado),
+                    FinanciamientoInstitucional = a.FinanciamientoInstitucional ?? false, Certificado = Limpio(a.Certificado), FechaReconocimiento = a.FechaReconocimiento, FechaVencimiento = a.FechaVencimiento,
                 };
                 return (x, null, () => new { tipo = "capacitacion", x.Id, x.PersonaId, x.Nombre, x.Horas, estadoVerificacion = x.EstadoVerificacion.ToString() });
             }
@@ -284,14 +289,15 @@ public static class AtestadosEndpoints
                 d.NivelAcademicoId = o.NivelAcademicoId; d.InstitucionEducativaId = o.InstitucionEducativaId; d.PaisId = o.PaisId;
                 d.Carrera = o.Carrera; d.Enfasis = o.Enfasis; d.Titulo = o.Titulo; d.FechaObtencion = o.FechaObtencion;
                 d.NumeroTituloRegistro = o.NumeroTituloRegistro; d.ReconocimientoEquiparacion = o.ReconocimientoEquiparacion;
-                d.IncorporacionColegio = o.IncorporacionColegio; break;
+                d.IncorporacionColegio = o.IncorporacionColegio; d.FechaReconocimiento = o.FechaReconocimiento; break;
             case (Certificacion d, Certificacion o):
                 d.Nombre = o.Nombre; d.EntidadEmisora = o.EntidadEmisora; d.NumeroCertificado = o.NumeroCertificado;
                 d.EnlaceVerificacionEmisor = o.EnlaceVerificacionEmisor; d.FechaEmision = o.FechaEmision; d.FechaVencimiento = o.FechaVencimiento; break;
             case (Capacitacion d, Capacitacion o):
                 d.Nombre = o.Nombre; d.EntidadOrganizadora = o.EntidadOrganizadora; d.Modalidad = o.Modalidad; d.Horas = o.Horas;
                 d.FechaInicio = o.FechaInicio; d.FechaFin = o.FechaFin; d.AreaTematica = o.AreaTematica;
-                d.FinanciamientoInstitucional = o.FinanciamientoInstitucional; d.Certificado = o.Certificado; break;
+                d.FinanciamientoInstitucional = o.FinanciamientoInstitucional; d.Certificado = o.Certificado;
+                d.FechaReconocimiento = o.FechaReconocimiento; d.FechaVencimiento = o.FechaVencimiento; break;
             case (ExperienciaLaboral d, ExperienciaLaboral o):
                 d.Empleador = o.Empleador; d.Puesto = o.Puesto; d.SectorPublico = o.SectorPublico; d.Interna = o.Interna; d.Tipo = o.Tipo;
                 d.Constancia = o.Constancia; d.FechaInicio = o.FechaInicio; d.FechaFin = o.FechaFin; d.Descripcion = o.Descripcion; break;

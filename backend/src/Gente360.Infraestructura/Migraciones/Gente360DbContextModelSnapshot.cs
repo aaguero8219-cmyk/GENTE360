@@ -1443,6 +1443,14 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("date")
                         .HasColumnName("fecha_inicio");
 
+                    b.Property<DateOnly?>("FechaReconocimiento")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_reconocimiento");
+
+                    b.Property<DateOnly?>("FechaVencimiento")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_vencimiento");
+
                     b.Property<DateTimeOffset?>("FechaVerificacion")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_verificacion");
@@ -1728,6 +1736,10 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<DateOnly>("FechaObtencion")
                         .HasColumnType("date")
                         .HasColumnName("fecha_obtencion");
+
+                    b.Property<DateOnly?>("FechaReconocimiento")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_reconocimiento");
 
                     b.Property<DateTimeOffset?>("FechaVerificacion")
                         .HasColumnType("timestamp with time zone")

@@ -10,6 +10,7 @@ public class GradoAcademico : Atestado
     public string? Enfasis { get; set; }
     public string Titulo { get; set; } = "";
     public DateOnly FechaObtencion { get; set; }
+    public DateOnly? FechaReconocimiento { get; set; }
     public string NumeroTituloRegistro { get; set; } = "";
     /// <summary>Reconocimiento o equiparacion (titulos extranjeros).</summary>
     public string? ReconocimientoEquiparacion { get; set; }

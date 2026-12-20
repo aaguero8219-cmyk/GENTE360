@@ -1604,6 +1604,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.NumeroTituloRegistro).HasColumnName("numero_titulo_registro").HasMaxLength(100);
             e.Property(x => x.ReconocimientoEquiparacion).HasColumnName("reconocimiento_equiparacion").HasMaxLength(300);
             e.Property(x => x.IncorporacionColegio).HasColumnName("incorporacion_colegio").HasMaxLength(300);
+            e.Property(x => x.FechaReconocimiento).HasColumnName("fecha_reconocimiento").HasColumnType("date");
             // Catalogos GLOBALES (sin RLS): la FK es segura.
             e.HasOne<NivelAcademico>().WithMany().HasForeignKey(x => x.NivelAcademicoId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<InstitucionEducativa>().WithMany().HasForeignKey(x => x.InstitucionEducativaId).OnDelete(DeleteBehavior.Restrict);
@@ -1629,6 +1630,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.AreaTematica).HasColumnName("area_tematica").HasMaxLength(200);
             e.Property(x => x.FinanciamientoInstitucional).HasColumnName("financiamiento_institucional");
             e.Property(x => x.Certificado).HasColumnName("certificado").HasMaxLength(300);
+            e.Property(x => x.FechaReconocimiento).HasColumnName("fecha_reconocimiento").HasColumnType("date");
+            e.Property(x => x.FechaVencimiento).HasColumnName("fecha_vencimiento").HasColumnType("date");
             e.ToTable("capacitacion", t =>
             {
                 t.HasCheckConstraint("ck_capacitacion_horas", "horas > 0");
