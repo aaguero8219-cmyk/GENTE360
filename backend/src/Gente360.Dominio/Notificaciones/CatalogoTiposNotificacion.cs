@@ -30,6 +30,8 @@ public static class CatalogoTiposNotificacion
         new("venc_nombramiento_plazo_fijo", SeveridadNotificacion.Aviso, [Jefe, Rh], [CanalEntrega.Correo, CanalEntrega.Push]),
         new("venc_incapacidad", SeveridadNotificacion.Aviso, [Jefe, Rh], SoloCorreo),
         new("venc_certificacion", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
+        // Inc 23: capacitacion por vencer (Capacitacion.FechaVencimiento), espejo de venc_certificacion.
+        new("venc_capacitacion", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
         new("pendiente_digest", SeveridadNotificacion.Info, [Aprob, Jefe], SoloCorreo),
         new("actualizacion_datos_solicitada", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("actualizacion", "aprobar")], SoloCorreo),
         new("actualizacion_datos_resuelta", SeveridadNotificacion.Info, [Persona], SoloCorreo),
