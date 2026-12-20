@@ -1,8 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CondicionDiscapacidad } from '@core/api/expediente.api';
-import { TIPOS_DISCAPACIDAD, textoCatalogo } from '@core/api/personas.api';
+import { ChecklistItem, CondicionDiscapacidad, DocumentoIngresoMeta } from '@core/api/expediente.api';
+import { TIPOS_DISCAPACIDAD, TIPOS_DOCUMENTO_INGRESO, textoCatalogo } from '@core/api/personas.api';
 import { AntiguedadMe, AutoservicioApi, MiPersona } from '@core/api/autoservicio.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { AtestadoBase, Atestados, DocumentoMeta, Nombramiento, TipoAtestado, tipoPlural } from '@core/api/expediente.api';
@@ -56,6 +56,9 @@ export class MiExpedienteComponent implements OnInit {
   protected readonly documentos = signal<DocumentoMeta[]>([]);
   protected readonly discapacidad = signal<CondicionDiscapacidad | null>(null);
   protected readonly tipoDiscapacidad = (v?: string | null) => textoCatalogo(TIPOS_DISCAPACIDAD, v);
+  protected readonly documentosIngreso = signal<{ checklist: ChecklistItem[]; items: DocumentoIngresoMeta[] }>({ checklist: [], items: [] });
+  protected readonly tipoIngreso = (v?: string | null) => textoCatalogo(TIPOS_DOCUMENTO_INGRESO, v);
+  protected readonly errorIngreso = signal('');
   protected readonly cargando = signal(true);
   protected readonly sinPersona = signal(false);
   protected readonly error = signal('');
@@ -120,9 +123,10 @@ export class MiExpedienteComponent implements OnInit {
   private async cargar(): Promise<void> {
     this.cargando.set(true);
     try {
-      const [p, n, a, at, d, dis] = await Promise.all([
+      const [p, n, a, at, d, dis, ing] = await Promise.all([
         this.api.miPersona(), this.api.misNombramientos(), this.api.miAntiguedad(), this.api.misAtestados(), this.api.misDocumentos(),
         this.api.miDiscapacidad().catch(() => null),
+        this.api.misDocumentosIngreso().catch(() => ({ checklist: [] as ChecklistItem[], items: [] as DocumentoIngresoMeta[] })),
       ]);
       this.ponerPersona(p);
       this.nombramientos.set(n);
@@ -130,6 +134,7 @@ export class MiExpedienteComponent implements OnInit {
       this.atestados.set(at);
       this.documentos.set(d);
       this.discapacidad.set(dis);
+      this.documentosIngreso.set(ing);
       this.sinPersona.set(false);
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 409) this.sinPersona.set(true);
@@ -203,6 +208,19 @@ export class MiExpedienteComponent implements OnInit {
       await this.api.descargarDocumento(d.id, d.nombre);
     } catch (e) {
       this.errorDocumento.set(mensajeAccion(e, 'descargar el documento'));
+    }
+  }
+
+  protected estadoIngreso(e: string): { texto: string; clase: string } {
+    return e === 'vigente' ? { texto: 'Vigente', clase: 'b-ok' } : e === 'vencido' ? { texto: 'Vencido', clase: 'b-er' } : e === 'anulado' ? { texto: 'Anulado', clase: 'b-gris' } : { texto: 'Pendiente', clase: 'b-av' };
+  }
+
+  protected async descargarIngreso(d: DocumentoIngresoMeta): Promise<void> {
+    this.errorIngreso.set('');
+    try {
+      await this.api.descargarDocumentoIngreso(d.id, this.tipoIngreso(d.tipo));
+    } catch (e) {
+      this.errorIngreso.set(mensajeAccion(e, 'descargar el documento'));
     }
   }
 }

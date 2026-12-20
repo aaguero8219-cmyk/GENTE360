@@ -163,4 +163,32 @@
       </tbody>
     </table>
   </div>
+
+  <div class="card">
+    <div class="card-h"><h3>Mis documentos de ingreso</h3></div>
+    @if (errorIngreso()) { <div class="nota n-er" role="alert" style="margin:14px">{{ errorIngreso() }}</div> }
+    <div style="display:flex;flex-wrap:wrap;gap:8px;padding:14px">
+      @for (c of documentosIngreso().checklist; track c.tipo) {
+        <span data-ingreso-check [class]="'badge ' + estadoIngreso(c.estado).clase">{{ tipoIngreso(c.tipo) }}: {{ estadoIngreso(c.estado).texto }}</span>
+      } @empty {
+        <span class="muted">Sin requisitos configurados.</span>
+      }
+    </div>
+    <table class="tbl">
+      <thead><tr><th>Documento</th><th>Emisión</th><th>Vencimiento</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (d of documentosIngreso().items; track d.id) {
+          <tr data-ingreso-fila>
+            <td><b>{{ tipoIngreso(d.tipo) }}</b></td>
+            <td>{{ fecha(d.fechaEmision) }}</td>
+            <td>{{ fecha(d.fechaVencimiento) }}</td>
+            <td><span [class]="'badge ' + estadoIngreso(d.vencido ? 'vencido' : d.estado).clase">{{ estadoIngreso(d.vencido ? 'vencido' : d.estado).texto }}</span></td>
+            <td>@if (d.documentoId) { <button type="button" class="btn btn-sec btn-mini" name="descargar-ingreso" (click)="descargarIngreso(d)"><span>Descargar</span></button> }</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">Sin documentos de ingreso.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
 }
