@@ -319,6 +319,7 @@ app.MapNombramientos();
 app.MapAtestados();
 app.MapDiscapacidad();
 app.MapDependientes();
+app.MapDocumentosIngreso();
 app.MapVacacionesConfig();
 app.MapPermisosConfig();
 app.MapIncapacidadesConfig();
