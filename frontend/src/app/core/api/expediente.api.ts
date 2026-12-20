@@ -75,6 +75,15 @@ export interface CondicionDiscapacidad {
 
 export interface CondicionDiscapacidadAlta { tieneDiscapacidad: boolean; tipo?: string; descripcion?: string; ajustesRazonables?: string }
 
+/** Documento de ingreso (requisito de contratacion) registrado; el archivo es opcional. */
+export interface DocumentoIngresoMeta {
+  id: number; tipo: string; fechaEmision: string; fechaVencimiento: string | null; vencido: boolean; documentoId: number | null;
+  observacion: string | null; estado: string; fechaRegistro: string; motivoAnulacion: string | null; fechaAnulacion: string | null;
+}
+
+/** Estado de un requisito del checklist: pendiente | vigente | vencido. */
+export interface ChecklistItem { tipo: string; estado: string }
+
 /** Acceso de solo lectura al expediente 360 de una persona. */
 @Injectable({ providedIn: 'root' })
 export class ExpedienteApi {
@@ -94,6 +103,9 @@ export class ExpedienteApi {
   }
   /** Foto como blob: el token lo pone el authInterceptor (no sirve un <img src> directo). */
   foto(ruta: string): Promise<Blob> { return firstValueFrom(this.http.get(environment.apiBase + ruta, { responseType: 'blob' })); }
+  documentosIngreso(id: number): Promise<{ checklist: ChecklistItem[]; items: DocumentoIngresoMeta[] }> {
+    return this.api.get(`/personas/${id}/documentos-ingreso`);
+  }
   antiguedad(id: number, fecha?: string): Promise<AntiguedadDetalle> {
     return this.api.get(`/personas/${id}/antiguedad` + (fecha ? `?fecha=${encodeURIComponent(fecha)}` : ''));
   }
@@ -135,4 +147,7 @@ export class ExpedienteAcciones {
   guardarDiscapacidad(id: number, dto: CondicionDiscapacidadAlta): Promise<CondicionDiscapacidad> { return this.api.put(`/personas/${id}/discapacidad`, dto); }
   subirFoto(id: number, datos: FormData): Promise<unknown> { return this.api.post(`/personas/${id}/foto`, datos); }
   subirDocumento(id: number, datos: FormData): Promise<DocumentoMeta> { return this.api.post(`/personas/${id}/documentos`, datos); }
+  registrarDocumentoIngreso(id: number, datos: FormData): Promise<DocumentoIngresoMeta> { return this.api.post(`/personas/${id}/documentos-ingreso`, datos); }
+  anularDocumentoIngreso(id: number, did: number, motivo: string): Promise<void> { return this.api.post(`/personas/${id}/documentos-ingreso/${did}/anular`, { motivo }); }
+  descargarDocumentoIngreso(id: number, did: number, nombre: string): Promise<void> { return this.api.descargar(`/personas/${id}/documentos-ingreso/${did}/archivo`, nombre); }
 }
