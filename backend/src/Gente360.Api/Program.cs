@@ -189,6 +189,7 @@ builder.Services.AddSingleton<IReloj, RelojCR>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IContextoUsuario, ContextoUsuarioHttp>();
 builder.Services.AddScoped<IBitacoraServicio, BitacoraServicio>();
+builder.Services.AddScoped<Gente360.Api.Seguridad.IVerificadorStepUp, Gente360.Api.Seguridad.VerificadorStepUp>();
 builder.Services.AddScoped<Gente360.Infraestructura.Clasificacion.ImportadorRelacionPuestos>();
 builder.Services.AddScoped<IBitacoraConsulta, BitacoraConsulta>();
 builder.Services.AddSingleton<IAutorizacion, AutorizacionServicio>();

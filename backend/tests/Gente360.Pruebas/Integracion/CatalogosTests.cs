@@ -43,12 +43,23 @@ public sealed class DatosTenant(PostgresFixture pg)
     public Task<long> UsuarioPoblacion(long institucionId, string correo, long? personaId, params (string Recurso, string Accion)[] permisos) =>
         CrearUsuario(institucionId, correo, personaId, false, permisos);
 
-    private async Task<long> CrearUsuario(long institucionId, string correo, long? personaId, bool admin, (string Recurso, string Accion)[] permisos)
+    /// <summary>Como UsuarioPoblacion pero con clave real y, opcional, secreto TOTP (cifrado con el protector de la fabrica bajo prueba; MFA habilitado).</summary>
+    public Task<long> UsuarioConCredenciales(long institucionId, string correo, long? personaId, string clave, string? totpSecretoBase32 = null,
+        Gente360.Infraestructura.Seguridad.IProtectorSecretos? protector = null, params (string Recurso, string Accion)[] permisos) =>
+        CrearUsuario(institucionId, correo, personaId, false, permisos, clave, totpSecretoBase32, protector);
+
+    private async Task<long> CrearUsuario(long institucionId, string correo, long? personaId, bool admin, (string Recurso, string Accion)[] permisos,
+        string? clave = null, string? totpSecretoBase32 = null, Gente360.Infraestructura.Seguridad.IProtectorSecretos? protector = null)
     {
         await using var db = Admin();
         var rol = new Rol { InstitucionId = institucionId, Nombre = "r-" + Guid.NewGuid().ToString("N"), EsAdmin = admin };
         db.Roles.Add(rol);
-        var u = new Usuario { InstitucionId = institucionId, Correo = correo, Nombre = correo, ContrasenaHash = "x", PersonaId = personaId };
+        var u = new Usuario { InstitucionId = institucionId, Correo = correo, Nombre = correo, ContrasenaHash = clave is null ? "x" : Gente360.Infraestructura.Seguridad.HashContrasena.Hash(clave), PersonaId = personaId };
+        if (totpSecretoBase32 is not null)
+        {
+            u.TotpSecret = protector!.Cifrar(totpSecretoBase32);
+            u.MfaHabilitado = true;
+        }
         db.Usuarios.Add(u);
         await db.SaveChangesAsync();
         db.UsuarioRoles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = rol.Id, InstitucionId = institucionId });
