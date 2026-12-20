@@ -3,10 +3,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { mensajeAccion } from '@core/api/errores-api';
-import { CondicionPlaza, PlazaDetalle, PlazasApi } from '@core/api/plazas.api';
+import { ClasificacionPlaza, CondicionPlaza, PlazaDetalle, PlazasApi, clasificacionParaEnviar } from '@core/api/plazas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { MotivoFormComponent } from '@features/atestados/motivo-form';
 import { ShellService } from '@shared/layout/shell.service';
+import { ClasificacionCamposComponent } from './clasificacion-campos';
+import { ClasificacionResumenComponent } from './clasificacion-resumen';
 
 export type Movimiento = 'trasladar' | 'reclasificar' | 'presupuesto' | 'congelar' | 'reactivar' | 'eliminar';
 
@@ -18,7 +20,7 @@ const ETIQUETA_TIPO: Record<string, string> = {
 /** Detalle de una plaza: datos, ocupante vigente, historial y (con plazas.gestionar) los movimientos. */
 @Component({
   selector: 'g360-plaza-detalle',
-  imports: [FormsModule, RouterLink, MotivoFormComponent],
+  imports: [FormsModule, RouterLink, MotivoFormComponent, ClasificacionCamposComponent, ClasificacionResumenComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './plaza-detalle.html',
 })
@@ -46,6 +48,7 @@ export class PlazaDetalleComponent implements OnInit {
   protected readonly categoria = signal('');
   protected readonly monto = signal('');
   protected readonly partida = signal('');
+  protected readonly clasif = signal<ClasificacionPlaza>({});
   protected readonly justificacion = signal('');
 
   private id = 0;
@@ -85,6 +88,11 @@ export class PlazaDetalleComponent implements OnInit {
     this.categoria.set(p?.categoriaSalarial ?? '');
     this.monto.set(p?.montoBase != null ? String(p.montoBase) : '');
     this.partida.set(p?.partida ?? '');
+    this.clasif.set(p ? {
+      claseDePuestoId: p.claseDePuestoId, especialidadId: p.especialidadId, categoriaSalarialId: p.categoriaSalarialId,
+      programa: p.programa, subprograma: p.subprograma, actividad: p.actividad, subpartida: p.subpartida,
+      fuenteFinanciamiento: p.fuenteFinanciamiento,
+    } : {});
     this.justificacion.set('');
     this.faltantes.set([]);
     this.errorMov.set('');
@@ -127,10 +135,10 @@ export class PlazaDetalleComponent implements OnInit {
     await this.ejecutar(() =>
       m === 'trasladar' ? this.api.trasladar(id, { unidadId: u ? Number(u) : null, justificacion: just })
         : m === 'reclasificar'
-          ? this.api.reclasificar(id, { clase: this.clase().trim(), jornada: this.jornada().trim(), condicion: this.condicion(), justificacion: just })
+          ? this.api.reclasificar(id, { clase: this.clase().trim(), jornada: this.jornada().trim(), condicion: this.condicion(), justificacion: just, ...clasificacionParaEnviar(this.clasif()) })
           : this.api.presupuesto(id, {
             categoriaSalarial: this.categoria().trim() || null, montoBase: monto ? Number(monto) : null,
-            partida: this.partida().trim() || null, justificacion: just,
+            partida: this.partida().trim() || null, justificacion: just, ...clasificacionParaEnviar(this.clasif()),
           }));
   }
 

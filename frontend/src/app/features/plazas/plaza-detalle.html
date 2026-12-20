@@ -28,6 +28,7 @@
       <div><div class="muted">Monto base</div><div class="strong">{{ d.plaza.montoBase != null ? d.plaza.montoBase.toLocaleString('es-CR') : '—' }}</div></div>
       <div><div class="muted">Partida</div><div class="strong">{{ d.plaza.partida ?? '—' }}</div></div>
     </div>
+    <div class="card-pad" style="padding-top:0"><g360-clasificacion-resumen [clasificacion]="d.plaza" /></div>
   </div>
 
   <div class="card" style="margin-bottom:16px" data-seccion="ocupante">
@@ -92,6 +93,9 @@
                 <option value="PlazoFijo">Plazo fijo</option>
               </select>
             </div>
+          }
+          @if (m === 'reclasificar' || m === 'presupuesto') {
+            <g360-clasificacion-campos [valor]="clasif()" (valorChange)="clasif.set($event)" />
           }
           @if (m === 'presupuesto') {
             <div class="campo">

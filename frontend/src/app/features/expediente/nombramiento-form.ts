@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, sign
 import { FormsModule } from '@angular/forms';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ExpedienteAcciones, NombramientoAlta } from '@core/api/expediente.api';
-import { PlazaFila, PlazasApi } from '@core/api/plazas.api';
+import { Plaza, PlazaFila, PlazasApi } from '@core/api/plazas.api';
+import { ClasificacionResumenComponent } from '@features/plazas/clasificacion-resumen';
 
 /** Alta de nombramiento; el API responde 409 si se traslapa con otro de la persona. */
 @Component({
   selector: 'g360-nombramiento-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, ClasificacionResumenComponent],
   templateUrl: './nombramiento-form.html',
 })
 export class NombramientoFormComponent implements OnInit {
@@ -21,6 +22,7 @@ export class NombramientoFormComponent implements OnInit {
 
   protected readonly vacantes = signal<PlazaFila[]>([]);
   protected readonly plazaId = signal('');
+  protected readonly plazaElegida = signal<Plaza | null>(null);
   protected readonly puesto = signal('');
   protected readonly clase = signal('');
   protected readonly especialidad = signal('');
@@ -45,11 +47,21 @@ export class NombramientoFormComponent implements OnInit {
   /** Al elegir una plaza se prellenan clase, jornada y unidad (la API exige que calcen). */
   protected elegirPlaza(id: string): void {
     this.plazaId.set(id);
+    this.plazaElegida.set(null);
+    if (id) void this.cargarClasificacion(id);
     const p = this.vacantes().find(v => String(v.id) === id);
     if (!p) return;
     this.clase.set(p.clase);
     this.jornada.set(p.jornada);
     this.unidad.set(p.unidadId == null ? '' : String(p.unidadId));
+  }
+
+  /** Trae la clasificacion de la plaza elegida para mostrarla (solo lectura) en el formulario. */
+  private async cargarClasificacion(id: string): Promise<void> {
+    try {
+      const d = await this.plazasApi.detalle(Number(id));
+      if (this.plazaId() === id) this.plazaElegida.set(d.plaza);
+    } catch { /* la clasificacion es informativa: no bloquea el nombramiento */ }
   }
 
   protected async guardar(): Promise<void> {
