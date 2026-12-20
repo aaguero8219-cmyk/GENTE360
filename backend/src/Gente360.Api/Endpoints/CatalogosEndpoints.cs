@@ -22,7 +22,7 @@ public static class CatalogosEndpoints
         var g = app.MapGroup("/catalogos").RequireAuthorization().RequierePermisoEscritura(Recurso, Accion);
 
         MapUnidades(g.MapGroup("/unidades"));
-        MapSimple<ClasePuesto>(g.MapGroup("/clases-puesto"), "/catalogos/clases-puesto");
+        ClasificacionEndpoints.MapClasificacion(g);
         MapSimple<TipoDocumental>(g.MapGroup("/tipos-documentales"), "/catalogos/tipos-documentales");
 
         // Catalogos GLOBALES: solo lectura (la BD ni siquiera concede escritura al rol de la app).
@@ -138,10 +138,10 @@ public static class CatalogosEndpoints
     private static UnidadDto Dto(Unidad u) => new(u.Id, u.Codigo, u.Nombre, u.PadreId, u.JefaturaPersonaId, u.Activo);
     private static SimpleDto Dto(ICatalogoSimple x) => new(x.Id, x.Codigo, x.Nombre, x.Activo);
 
-    private static IResult Invalido(string campo, string mensaje) =>
+    internal static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
 
-    private static IResult? Validar(string? codigo, string? nombre)
+    internal static IResult? Validar(string? codigo, string? nombre)
     {
         if (string.IsNullOrWhiteSpace(codigo) || codigo.Trim().Length > 50)
             return Invalido("codigo", "El c\u00f3digo es obligatorio (m\u00e1ximo 50 caracteres).");
@@ -150,7 +150,7 @@ public static class CatalogosEndpoints
         return null;
     }
 
-    private static async Task<IResult> Guardar(Gente360DbContext db, CancellationToken ct, Func<IResult> ok)
+    internal static async Task<IResult> Guardar(Gente360DbContext db, CancellationToken ct, Func<IResult> ok)
     {
         try
         {
