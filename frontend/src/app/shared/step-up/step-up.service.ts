@@ -2,7 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { ApiService } from '@core/api/api';
 import { MfaApi } from '@core/api/mfa.api';
-import { textoDelApi } from '@core/api/errores-api';
+import { StepUpCancelado, textoDelApi } from '@core/api/errores-api';
+
+export { StepUpCancelado };
 
 export type MetodoStepUp = 'clave' | 'totp';
 export type ModoStepUp = 'Clave' | 'ClaveOTotp';
@@ -14,11 +16,6 @@ export interface SolicitudStepUp {
   error: string;
   puedeTotp: boolean;
   resolver: (c: CredencialStepUp | null) => void;
-}
-
-/** Cancelacion silenciosa: el usuario cerro el dialogo de re-verificacion. */
-export class StepUpCancelado extends Error {
-  constructor() { super('step_up_cancelado'); }
 }
 
 /**

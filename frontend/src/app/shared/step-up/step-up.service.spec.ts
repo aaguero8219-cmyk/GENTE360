@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { environment } from '@env/environment';
+import { mensajeAccion } from '@core/api/errores-api';
 import { StepUpCancelado, StepUpService } from './step-up.service';
 
 const api = environment.apiBase;
@@ -60,5 +61,14 @@ describe('StepUpService', () => {
     svc.solicitud()!.resolver(null);
     await expect(p).rejects.toBeInstanceOf(StepUpCancelado);
     http.expectNone(`${api}/permisos/5/aprobar`);
+  });
+
+  it('Cancelar_no_produce_mensaje_de_error_(sin_banner)', async () => {
+    const p = svc.post('/permisos/5/aprobar', {});
+    await modoClave();
+    svc.solicitud()!.resolver(null);
+    const e = await p.catch((x) => x);
+    expect(mensajeAccion(e, 'resolver')).toBe('');
+    expect(mensajeAccion(new Error('x'), 'resolver')).not.toBe('');
   });
 });
