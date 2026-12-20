@@ -99,6 +99,7 @@ describe('Clasificacion', () => {
     expect(el.textContent).toContain('Fila 7');
     recargar();
     await esperar(f);
+    expect((boton(el, 'Importar') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('Sin_catalogos_editar_no_hay_botones_de_escritura', async () => {

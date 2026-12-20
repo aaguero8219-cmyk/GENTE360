@@ -32,7 +32,7 @@
     <div class="card-pad">
       <div class="form-sec" style="margin-top:0">Importar relaci&oacute;n de puestos (CSV)</div>
       <div class="imp">
-        <input type="file" accept=".csv,text/csv" aria-label="Archivo CSV" (change)="elegirArchivo($event)">
+        <input #csv type="file" accept=".csv,text/csv" aria-label="Archivo CSV" (change)="elegirArchivo($event)">
         <button type="button" class="btn" [disabled]="!archivo() || importando()" (click)="importar()"><span>{{ importando() ? 'Importando…' : 'Importar' }}</span></button>
       </div>
       @if (resultado(); as r) {

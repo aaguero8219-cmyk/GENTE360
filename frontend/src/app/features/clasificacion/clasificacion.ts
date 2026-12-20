@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ClasificacionApi, ResultadoImportacion } from '@core/api/clasificacion.api';
 import { mensajeAccion } from '@core/api/errores-api';
@@ -86,6 +86,7 @@ export class ClasificacionComponent implements OnInit {
   protected readonly form = signal<Valores | null>(null);
   protected readonly archivo = signal<File | null>(null);
   protected readonly importando = signal(false);
+  private readonly entrada = viewChild<ElementRef<HTMLInputElement>>('csv');
   protected readonly resultado = signal<ResultadoImportacion | null>(null);
 
   protected puedeEditar(): boolean { return this.auth.tienePermiso('catalogos.editar'); }
@@ -241,6 +242,9 @@ export class ClasificacionComponent implements OnInit {
       const datos = new FormData();
       datos.append('archivo', a);
       this.resultado.set(await this.api.importar(datos));
+      this.archivo.set(null);
+      const inp = this.entrada();
+      if (inp) inp.nativeElement.value = '';
       await this.cargar();
     } catch (e) {
       this.error.set(mensajeAccion(e, 'importar la relaci\u00f3n de puestos'));
