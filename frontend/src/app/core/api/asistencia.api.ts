@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export type TipoMarca = 'Entrada' | 'Salida';
 export type OrigenMarca = 'Web' | 'Movil';
@@ -66,6 +67,7 @@ const A = '/asistencia';
 @Injectable({ providedIn: 'root' })
 export class AsistenciaApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   marcar(tipo: TipoMarca, origen: OrigenMarca = 'Web'): Promise<Marca> { return this.api.post(`${B}/marcas`, { tipo, origen }); }
   miAsistencia(desde: string, hasta: string): Promise<MiAsistencia> { return this.api.get(`${B}?desde=${desde}&hasta=${hasta}`); }
@@ -87,7 +89,7 @@ export class AsistenciaApi {
     return this.api.get(`${A}/solicitudes${estado ? `?estado=${estado}` : ''}`);
   }
   aprobar(id: number, motivoResolucion?: string): Promise<SolicitudAsistencia> {
-    return this.api.post(`${A}/solicitudes/${id}/aprobar`, motivoResolucion ? { motivoResolucion } : {});
+    return this.stepUp.post(`${A}/solicitudes/${id}/aprobar`, motivoResolucion ? { motivoResolucion } : {});
   }
   /** El motivo es obligatorio: el servidor lo exige. */
   rechazar(id: number, motivoResolucion: string): Promise<SolicitudAsistencia> {

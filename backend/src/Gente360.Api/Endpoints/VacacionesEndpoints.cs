@@ -103,9 +103,9 @@ public static class VacacionesEndpoints
         }).RequireAuthorization();
 
         app.MapPost("/vacaciones/{id:long}/aprobar", (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas, IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
+            ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas, IServicioAprobacionJerarquica aprobacion, IVerificadorStepUp stepUp, CancellationToken ct) =>
             Resolver(id, "vacaciones_solicitud_aprobada", conSeparacion: true, null, http, ctx, solicitudes, personas, aprobacion, ct,
-                (s, actor, _) => { s.Estado = EstadoSolicitud.Aprobada; s.AprobadoPor = actor.Id; }, revertir: false))
+                (s, actor, _) => { s.Estado = EstadoSolicitud.Aprobada; s.AprobadoPor = actor.Id; }, revertir: false, stepUp: stepUp))
             .RequireAuthorization();
 
         app.MapPost("/vacaciones/{id:long}/rechazar", (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -143,7 +143,7 @@ public static class VacacionesEndpoints
     // podrian pasar ambas la verificacion y gana la ultima escritura (misma brecha aceptada que en la verificacion de atestados).
     private static async Task<IResult> Resolver(long id, string accion, bool conSeparacion, string? motivo, HttpContext http,
         ContextoInstitucionPeticion ctx, ISolicitudVacacionesRepositorio solicitudes, IPersonaRepositorio personas,
-        IServicioAprobacionJerarquica aprobacion, CancellationToken ct, Action<SolicitudVacaciones, Usuario, string?> mutar, bool revertir, bool motivoObligatorio = false)
+        IServicioAprobacionJerarquica aprobacion, CancellationToken ct, Action<SolicitudVacaciones, Usuario, string?> mutar, bool revertir, bool motivoObligatorio = false, IVerificadorStepUp? stepUp = null)
     {
         if (await ActorVacaciones(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -156,6 +156,7 @@ public static class VacacionesEndpoints
             return Results.Conflict(new { error = "Separaci\u00f3n de deberes: no se puede aprobar la propia solicitud de vacaciones." });
         if (s.Estado != EstadoSolicitud.Solicitada)
             return Results.Conflict(new { error = $"Transici\u00f3n no permitida desde el estado {s.Estado}." });
+        if (stepUp is not null && await stepUp.VerificarAsync(http, actor, inst, "vacaciones", id, ct) is { } errStepUp) return errStepUp;
         string? m = null;
         if (motivoObligatorio)
         {

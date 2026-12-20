@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export interface ItemBandeja {
   tipo: string; id: number; personaId: number; personaNombre: string; titulo: string;
@@ -18,6 +19,7 @@ const PLURAL: Record<string, string> = {
 @Injectable({ providedIn: 'root' })
 export class AtestadosApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   bandeja(pagina: number, tamano: number): Promise<PaginaBandeja> {
     return this.api.get(`/atestados/bandeja?pagina=${pagina}&tamano=${tamano}`);
@@ -32,7 +34,7 @@ export class AtestadosApi {
   }
 
   async verificar(personaId: number, tipo: string, id: number): Promise<void> {
-    await this.api.post(this.ruta(personaId, tipo, id, 'verificar'), null);
+    await this.stepUp.post(this.ruta(personaId, tipo, id, 'verificar'), null);
   }
 
   async rechazar(personaId: number, tipo: string, id: number, motivo: string): Promise<void> {

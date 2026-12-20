@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { proveerStepUpDirecto } from '@shared/step-up/step-up.testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ProponerAccionComponent } from './proponer';
@@ -11,7 +12,7 @@ const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promis
 const el = (f: { nativeElement: unknown }) => f.nativeElement as HTMLElement;
 
 function setup() {
-  TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+  TestBed.configureTestingModule({ providers: [proveerStepUpDirecto(), provideHttpClient(), provideHttpClientTesting()] });
   return TestBed.inject(HttpTestingController);
 }
 

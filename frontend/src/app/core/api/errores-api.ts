@@ -1,5 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
+/** Cancelacion silenciosa: el usuario cerro el dialogo de re-verificacion (step-up). No es un error. */
+export class StepUpCancelado extends Error {
+  constructor() { super('step_up_cancelado'); this.name = 'StepUpCancelado'; }
+}
+
 interface CuerpoError { code?: string; error?: unknown; detail?: unknown; title?: unknown; errors?: unknown }
 
 /** Texto del API (error, errors{}, detail o title) o cadena vacia si no trae ninguno. */
@@ -17,6 +22,8 @@ export function textoDelApi(e: HttpErrorResponse): string {
 
 /** Mensaje claro para una accion de escritura del expediente (400, 403, 404, 409, 413, sin red). */
 export function mensajeAccion(e: unknown, accion: string): string {
+  // Cancelar el step-up aborta en silencio: texto vacio = los banners (@if) no se muestran.
+  if (e instanceof StepUpCancelado) return '';
   if (e instanceof HttpErrorResponse) {
     const t = textoDelApi(e);
     switch (e.status) {

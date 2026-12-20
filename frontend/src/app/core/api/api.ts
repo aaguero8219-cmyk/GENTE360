@@ -12,8 +12,8 @@ export class ApiService {
     return firstValueFrom(this.http.get<T>(environment.apiBase + ruta));
   }
 
-  post<T>(ruta: string, cuerpo: unknown): Promise<T> {
-    return firstValueFrom(this.http.post<T>(environment.apiBase + ruta, cuerpo));
+  post<T>(ruta: string, cuerpo: unknown, headers?: Record<string, string>): Promise<T> {
+    return firstValueFrom(this.http.post<T>(environment.apiBase + ruta, cuerpo, headers ? { headers } : undefined));
   }
 
   put<T>(ruta: string, cuerpo: unknown): Promise<T> {

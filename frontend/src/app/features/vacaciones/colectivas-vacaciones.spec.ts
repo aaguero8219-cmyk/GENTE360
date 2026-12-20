@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { proveerStepUpDirecto } from '@shared/step-up/step-up.testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { ColectivasVacacionesComponent } from './colectivas-vacaciones';
@@ -30,7 +31,7 @@ describe('ColectivasVacaciones', () => {
 
   function montar(modo: 'generar' | 'aprobar') {
     TestBed.configureTestingModule({
-      providers: [
+      providers: [proveerStepUpDirecto(), 
         { provide: VacacionesColectivasApi, useValue: api },
         { provide: PersonasApi, useValue: { listar: async () => ({ items: [persona(10, 'Ana'), persona(11, 'Luis')], total: 2, pagina: 1, tamano: 50 }) } },
         { provide: ActivatedRoute, useValue: { snapshot: { data: { modo } } } },

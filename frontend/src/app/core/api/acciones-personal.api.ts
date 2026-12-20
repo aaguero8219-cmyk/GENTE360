@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export type ClaseMovimiento = 'Traslado' | 'Ascenso' | 'Reasignacion' | 'CambioJornada' | 'CambioCondicion' | 'Prorroga';
 export type EstadoSolicitudAccion = 'Solicitada' | 'EnAprobacion' | 'Aprobada' | 'Rechazada' | 'Cancelada' | 'EnFirma' | 'FirmadaPendienteAplicar';
@@ -54,6 +55,7 @@ const F = '/acciones-personal';
 @Injectable({ providedIn: 'root' })
 export class AccionesPersonalApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   // Configuracion
   tiposAprobacion(): Promise<TipoAprobacion[]> { return this.api.get(`${C}/tipos-aprobacion`); }
@@ -68,7 +70,7 @@ export class AccionesPersonalApi {
   tiposAccionActivos(): Promise<TipoAccionLista[]> { return this.api.get(`${F}/tipos-accion`); }
   proponer(a: AltaAccion): Promise<SolicitudAccion> { return this.api.post(F, a); }
   misBandeja(pagina = 1, tamano = 20): Promise<PaginaBandejaAccion> { return this.api.get(`${F}/bandeja?pagina=${pagina}&tamano=${tamano}`); }
-  aprobar(id: number): Promise<DetalleAccion> { return this.api.post(`${F}/${id}/aprobar`, {}); }
+  aprobar(id: number): Promise<DetalleAccion> { return this.stepUp.post(`${F}/${id}/aprobar`, {}); }
   rechazar(id: number, motivo: string): Promise<DetalleAccion> { return this.api.post(`${F}/${id}/rechazar`, { motivo }); }
   listar(estado?: EstadoSolicitudAccion): Promise<SolicitudAccion[]> { return this.api.get(F + (estado ? `?estado=${estado}` : '')); }
   detalle(id: number): Promise<DetalleAccion> { return this.api.get(`${F}/${id}`); }

@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export type UnidadMedida = 'Dias' | 'Horas';
 export interface AltaTipoPermiso {
@@ -14,6 +15,7 @@ const B = '/permisos/config/tipos';
 @Injectable({ providedIn: 'root' })
 export class PermisosApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   tipos(soloActivos = false): Promise<TipoPermiso[]> { return this.api.get(B + (soloActivos ? '?soloActivos=true' : '')); }
   crearTipo(a: AltaTipoPermiso): Promise<TipoPermiso> { return this.api.post(B, a); }
@@ -44,6 +46,7 @@ export interface PaginaBandejaPermisos { items: ItemBandejaPermiso[]; total: num
 @Injectable({ providedIn: 'root' })
 export class PermisosSolicitudesApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   saldosPersona(id: number, anio?: number): Promise<SaldoTipoPermiso[]> {
     return this.api.get(`/personas/${id}/permisos/saldos` + (anio != null ? `?anio=${anio}` : ''));
@@ -61,6 +64,6 @@ export class PermisosSolicitudesApi {
   bandeja(pagina: number, tamano: number): Promise<PaginaBandejaPermisos> {
     return this.api.get(`/permisos/bandeja?pagina=${pagina}&tamano=${tamano}`);
   }
-  aprobar(id: number): Promise<SolicitudPermiso> { return this.api.post(`/permisos/${id}/aprobar`, {}); }
+  aprobar(id: number): Promise<SolicitudPermiso> { return this.stepUp.post(`/permisos/${id}/aprobar`, {}); }
   rechazar(id: number, motivo: string): Promise<SolicitudPermiso> { return this.api.post(`/permisos/${id}/rechazar`, { motivo }); }
 }

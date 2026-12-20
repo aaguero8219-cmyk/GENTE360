@@ -144,8 +144,8 @@ public static class AsistenciaEndpoints
         });
 
         g.MapPost("/solicitudes/{id:long}/aprobar", (long id, ResolverAlta? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct) =>
-            Resolver(id, aprobar: true, cuerpo?.MotivoResolucion, http, ctx, solicitudes, personas, alcance, ct));
+            ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, IVerificadorStepUp stepUp, CancellationToken ct) =>
+            Resolver(id, aprobar: true, cuerpo?.MotivoResolucion, http, ctx, solicitudes, personas, alcance, ct, stepUp));
 
         g.MapPost("/solicitudes/{id:long}/rechazar", (long id, ResolverAlta? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct) =>
@@ -153,7 +153,7 @@ public static class AsistenciaEndpoints
     }
 
     private static async Task<IResult> Resolver(long id, bool aprobar, string? motivo, HttpContext http, ContextoInstitucionPeticion ctx,
-        ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct)
+        ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct, IVerificadorStepUp? stepUp = null)
     {
         var (inst, actor) = await ActorAsync(http, ctx, ct);
         if (actor is null || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "asistencia", "resolver"))
@@ -178,6 +178,7 @@ public static class AsistenciaEndpoints
         if (s.Estado != EstadoSolicitudAsistencia.Solicitada)
             return Results.Conflict(new { error = $"Transici\u00f3n no permitida desde el estado {s.Estado}." });
 
+        if (aprobar && stepUp is not null && await stepUp.VerificarAsync(http, actor, inst, "asistencia", id, ct) is { } errStepUp) return errStepUp;
         await solicitudes.ResolverAsync(inst, s, aprobar, actor.Id, string.IsNullOrEmpty(m) ? null : m, ct);
         var unidad = (await personas.ObtenerAsync(inst, s.PersonaId, ct))?.UnidadId;
         return Results.Ok(Dto(s, unidad));

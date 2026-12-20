@@ -105,8 +105,8 @@ public static class PermisosEndpoints
 
         app.MapPost("/permisos/{id:long}/aprobar", (long id, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudPermisoRepositorio solicitudes, IPersonaRepositorio personas, ITipoPermisoRepositorio tipos,
-            IServicioAprobacionJerarquica aprobacion, CancellationToken ct) =>
-            Resolver(id, aprobar: true, null, http, ctx, solicitudes, personas, tipos, aprobacion, ct)).RequireAuthorization();
+            IServicioAprobacionJerarquica aprobacion, IVerificadorStepUp stepUp, CancellationToken ct) =>
+            Resolver(id, aprobar: true, null, http, ctx, solicitudes, personas, tipos, aprobacion, ct, stepUp)).RequireAuthorization();
 
         app.MapPost("/permisos/{id:long}/rechazar", (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudPermisoRepositorio solicitudes, IPersonaRepositorio personas, ITipoPermisoRepositorio tipos,
@@ -119,7 +119,7 @@ public static class PermisosEndpoints
     // El efecto en antiguedad (periodo no computable) y la solicitud si se guardan juntos, en una sola transaccion.
     private static async Task<IResult> Resolver(long id, bool aprobar, string? motivo, HttpContext http, ContextoInstitucionPeticion ctx,
         ISolicitudPermisoRepositorio solicitudes, IPersonaRepositorio personas, ITipoPermisoRepositorio tipos,
-        IServicioAprobacionJerarquica aprobacion, CancellationToken ct)
+        IServicioAprobacionJerarquica aprobacion, CancellationToken ct, IVerificadorStepUp? stepUp = null)
     {
         if (await ActorAutenticado(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -131,6 +131,7 @@ public static class PermisosEndpoints
             return Results.Conflict(new { error = "Separaci\u00f3n de deberes: no se puede aprobar la propia solicitud de permiso." });
         if (s.Estado != EstadoSolicitudPermiso.Solicitada)
             return Results.Conflict(new { error = $"Transici\u00f3n no permitida desde el estado {s.Estado}." });
+        if (aprobar && stepUp is not null && await stepUp.VerificarAsync(http, actor, inst, "permiso", id, ct) is { } errStepUp) return errStepUp;
 
         string? m = null;
         if (!aprobar)

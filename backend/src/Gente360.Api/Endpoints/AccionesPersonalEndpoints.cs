@@ -199,7 +199,7 @@ public static class AccionesPersonalEndpoints
         });
 
         g.MapPost("/{id:long}/aprobar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, IOptions<RubricaOpciones> rubricaOpc, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, IOptions<RubricaOpciones> rubricaOpc, IVerificadorStepUp stepUp, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -213,6 +213,7 @@ public static class AccionesPersonalEndpoints
                     urlFirma = UrlFirma(rubricaOpc.Value, firma) });
             }
             if (Elegibilidad(actor, det) is { } err) return err;
+            if (await stepUp.VerificarAsync(http, actor, inst, "accion_personal", id, ct) is { } errStepUp) return errStepUp;
             return await Finalizar(await solicitudes.AprobarAsync(inst, id, actor.PersonaId, actor.Id, ct), inst, id, solicitudes, ct);
         });
 

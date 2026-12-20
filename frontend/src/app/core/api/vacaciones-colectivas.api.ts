@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export interface TramoColectiva { fechaDesde: string; fechaHasta: string }
 export interface AltaColectiva { nombre: string; tramos: TramoColectiva[]; personaIds: number[] }
@@ -24,11 +25,12 @@ const B = '/vacaciones/colectivas';
 @Injectable({ providedIn: 'root' })
 export class VacacionesColectivasApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   listar(): Promise<ResumenColectiva[]> { return this.api.get(B); }
   detalle(id: number): Promise<DetalleColectiva> { return this.api.get(`${B}/${id}`); }
   crear(a: AltaColectiva): Promise<DetalleColectiva> { return this.api.post(B, a); }
   solicitar(id: number): Promise<ResultadoSolicitudColectiva> { return this.api.post(`${B}/${id}/solicitar`, {}); }
-  aprobar(id: number): Promise<DetalleColectiva> { return this.api.post(`${B}/${id}/aprobar`, {}); }
+  aprobar(id: number): Promise<DetalleColectiva> { return this.stepUp.post(`${B}/${id}/aprobar`, {}); }
   rechazar(id: number, motivo?: string): Promise<DetalleColectiva> { return this.api.post(`${B}/${id}/rechazar`, { motivo: motivo ?? null }); }
 }

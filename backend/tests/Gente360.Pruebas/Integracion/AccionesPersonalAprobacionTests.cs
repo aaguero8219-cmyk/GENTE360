@@ -142,7 +142,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         Assert.DoesNotContain(s.Id, await IdsBandeja(m.ClienteJefe)); // proponente, no aprobador
         Assert.Contains(s.Id, await IdsBandeja(m.Admin));        // admin ve todas las EnAprobacion
 
-        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
 
         var det = await Detalle(m.Admin, s.Id);
         Assert.Equal("EnAprobacion", det.Solicitud.Estado);
@@ -163,9 +163,9 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
 
         // aprobador del nivel 2 intentando saltar: en la cadena pero no en el nivel actual -> 403
-        Assert.Equal(HttpStatusCode.Forbidden, (await m.ClienteAp2.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await m.ClienteAp2.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
         // ajeno fuera de la cadena: no debe saber que existe -> 404
-        Assert.Equal(HttpStatusCode.NotFound, (await m.ClienteAjeno.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await m.ClienteAjeno.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
 
         Assert.Equal("EnAprobacion", (await Detalle(m.Admin, s.Id)).Solicitud.Estado);
         Assert.Equal(1, (await Detalle(m.Admin, s.Id)).Solicitud.NivelActual);
@@ -179,7 +179,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         var tipo = await TipoConCadena(m, (1, m.Jefe)); // el proponente es tambien aprobador del nivel 1
         var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
 
-        Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteJefe.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteJefe.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
         Assert.Equal("EnAprobacion", (await Detalle(m.Admin, s.Id)).Solicitud.Estado);
     }
 
@@ -192,8 +192,8 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         var tipo = await TipoConCadena(m, (1, m.Ap1), (2, m.Ap2));
         var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
 
-        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp2.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp2.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
 
         var det = await Detalle(m.Admin, s.Id);
         Assert.Equal("Aprobada", det.Solicitud.Estado);
@@ -235,7 +235,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         var tipo = await TipoConCadena(m, (1, m.Ap1));
         var s = await Proponer(m.ClienteJefe, tipo, choca, m.Otra, m.PlazaDestino);
 
-        var r = await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null);
+        var r = await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar");
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
 
         var det = await Detalle(m.Admin, s.Id);
@@ -269,7 +269,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         var s = (await r.Content.ReadFromJsonAsync<SolDto>())!;
 
-        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
         var det = await Detalle(m.Admin, s.Id);
         await using var db = m.D.Admin();
         var nuevo = await db.Nombramientos.SingleAsync(n => n.Id == det.Solicitud.NombramientoResultanteId);
@@ -306,7 +306,7 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
             solId = sol.Id;
         }
 
-        Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteAp1.PostAsync($"/acciones-personal/{solId}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{solId}/aprobar")).StatusCode);
         var det = await Detalle(m.Admin, solId);
         Assert.Equal("EnAprobacion", det.Solicitud.Estado);
         Assert.Null(det.Solicitud.NombramientoResultanteId);
@@ -334,9 +334,9 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
         Assert.Equal(0, await db.Nombramientos.CountAsync(n => n.PersonaId == m.Sub && n.VigenciaDesde == Efectiva));
 
         // un aprobador de otro nivel ya no la puede tocar (no es el nivel actual) -> 403
-        Assert.Equal(HttpStatusCode.Forbidden, (await m.ClienteAp2.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await m.ClienteAp2.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
         // una resuelta no se vuelve a resolver (el admin pasa el filtro de cadena, pero el estado ya no lo permite) -> 409
-        Assert.Equal(HttpStatusCode.Conflict, (await m.Admin.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await m.Admin.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
     }
 
     // (f'): el motivo de rechazo es obligatorio.
@@ -380,10 +380,25 @@ public class AccionesPersonalAprobacionTests(PostgresFixture pg) : IClassFixture
 
         Assert.DoesNotContain(s.Id, await IdsBandeja(a.ClienteAp1));
         Assert.DoesNotContain(s.Id, await IdsBandeja(a.Admin));
-        Assert.Equal(HttpStatusCode.NotFound, (await a.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await a.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await a.ClienteAp1.PostAsJsonAsync($"/acciones-personal/{s.Id}/rechazar", new { motivo = "x" })).StatusCode);
 
         await using var db = a.D.Admin();
         Assert.Equal(EstadoSolicitudAccion.EnAprobacion, (await db.SolicitudesAccionPersonal.SingleAsync(x => x.Id == s.Id)).Estado);
+    }
+
+    // Inc 22: step-up en el aprobar de acciones (sin cabeceras 400 y sin cambio; con clave correcta aprueba).
+    [Fact]
+    public async Task StepUp_aprobar_sin_cabeceras_400_y_con_clave_correcta_aprueba()
+    {
+        var m = await Preparar("apa-su");
+        var tipo = await TipoConCadena(m, (1, m.Ap1));
+        var s = await Proponer(m.ClienteJefe, tipo, m.Sub, m.Otra, m.PlazaDestino);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await m.ClienteAp1.PostAsync($"/acciones-personal/{s.Id}/aprobar", null)).StatusCode);
+        Assert.Equal("EnAprobacion", (await Detalle(m.Admin, s.Id)).Solicitud.Estado);
+
+        Assert.Equal(HttpStatusCode.OK, (await m.ClienteAp1.PostAprobarAsync($"/acciones-personal/{s.Id}/aprobar")).StatusCode);
+        Assert.Equal("Aprobada", (await Detalle(m.Admin, s.Id)).Solicitud.Estado);
     }
 }

@@ -96,3 +96,19 @@
     </form>
   </div>
 }
+
+@if (pestana() === 'aprob') {
+  <div class="card">
+    <form class="card-pad" (submit)="$event.preventDefault(); guardarStepUp()" novalidate>
+      <div class="form-sec" style="margin-top:0">Verificación del aprobador (step-up)</div>
+      <p class="muted" style="margin-bottom:14px">Cada aprobación exige que el aprobador vuelva a verificar su identidad. Defina qué credencial se acepta.</p>
+      <div class="campo">
+        <label><input type="radio" name="modo-stepup" [checked]="modoStepUp() === 'Clave'" (change)="modoStepUp.set('Clave')"> Solo contraseña</label>
+      </div>
+      <div class="campo">
+        <label><input type="radio" name="modo-stepup" [checked]="modoStepUp() === 'ClaveOTotp'" (change)="modoStepUp.set('ClaveOTotp')"> Contraseña o código TOTP (si el usuario tiene verificación en dos pasos)</label>
+      </div>
+      <button type="submit" class="btn" [disabled]="enviando()"><span>Guardar</span></button>
+    </form>
+  </div>
+}

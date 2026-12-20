@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export type EstadoSolicitudHE = 'EnAprobacion' | 'Aprobada' | 'Rechazada' | 'Cancelada';
 export type EstadoPasoHE = 'Pendiente' | 'Aprobado' | 'Rechazado' | 'Omitido';
@@ -43,6 +44,7 @@ const C = '/horas-extra/config';
 @Injectable({ providedIn: 'root' })
 export class HorasExtraApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   // Flujo
   solicitar(a: AltaSolicitudHE): Promise<DetalleHE> { return this.api.post(H, a); }
@@ -50,7 +52,7 @@ export class HorasExtraApi {
   listar(estado?: EstadoSolicitudHE): Promise<SolicitudHE[]> { return this.api.get(H + (estado ? `?estado=${estado}` : '')); }
   detalle(id: number): Promise<DetalleHE> { return this.api.get(`${H}/${id}`); }
   bandeja(pagina = 1, tamano = 20): Promise<PaginaBandejaHE> { return this.api.get(`${H}/bandeja?pagina=${pagina}&tamano=${tamano}`); }
-  aprobar(id: number): Promise<DetalleHE> { return this.api.post(`${H}/${id}/aprobar`, {}); }
+  aprobar(id: number): Promise<DetalleHE> { return this.stepUp.post(`${H}/${id}/aprobar`, {}); }
   rechazar(id: number, motivo: string): Promise<DetalleHE> { return this.api.post(`${H}/${id}/rechazar`, { motivo }); }
   cancelar(id: number): Promise<void> { return this.api.post(`${H}/${id}/cancelar`, {}); }
 

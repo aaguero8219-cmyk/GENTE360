@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export interface Tramo { desdeMeses: number; diasHabilesPorAnio: number }
 export interface Programa { id: number; nombre: string; activo: boolean; tramos: Tramo[] }
@@ -15,6 +16,7 @@ const B = '/vacaciones/config';
 @Injectable({ providedIn: 'root' })
 export class VacacionesConfigApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   programas(): Promise<Programa[]> { return this.api.get(`${B}/programas`); }
   programa(id: number): Promise<Programa> { return this.api.get(`${B}/programas/${id}`); }
@@ -74,6 +76,7 @@ export interface PaginaBandejaVacaciones { items: ItemBandejaVacaciones[]; total
 @Injectable({ providedIn: 'root' })
 export class VacacionesApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   saldoPersona(id: number, fecha?: string): Promise<SaldoVacaciones> {
     return this.api.get(`/personas/${id}/vacaciones/saldo` + (fecha ? `?fecha=${fecha}` : ''));
@@ -87,7 +90,7 @@ export class VacacionesApi {
   crearReintegroMio(madreId: number, a: AltaReintegro): Promise<SolicitudVacaciones> {
     return this.api.post(`/me/vacaciones/${madreId}/reintegro`, a);
   }
-  aprobar(solicitudId: number): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/aprobar`, {}); }
+  aprobar(solicitudId: number): Promise<SolicitudVacaciones> { return this.stepUp.post(`/vacaciones/${solicitudId}/aprobar`, {}); }
   rechazar(solicitudId: number, motivo: string): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/rechazar`, { motivo }); }
   cancelar(solicitudId: number): Promise<SolicitudVacaciones> { return this.api.post(`/vacaciones/${solicitudId}/cancelar`, {}); }
 
@@ -124,11 +127,12 @@ export interface ResultadoSolicitudColectiva { estado: string; generadas: Boleta
 @Injectable({ providedIn: 'root' })
 export class VacacionesColectivasApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   listar(): Promise<ResumenColectiva[]> { return this.api.get('/vacaciones/colectivas'); }
   detalle(id: number): Promise<DetalleColectiva> { return this.api.get(`/vacaciones/colectivas/${id}`); }
   generar(a: AltaColectiva): Promise<DetalleColectiva> { return this.api.post('/vacaciones/colectivas', a); }
   solicitar(id: number): Promise<ResultadoSolicitudColectiva> { return this.api.post(`/vacaciones/colectivas/${id}/solicitar`, {}); }
-  aprobar(id: number): Promise<DetalleColectiva> { return this.api.post(`/vacaciones/colectivas/${id}/aprobar`, {}); }
+  aprobar(id: number): Promise<DetalleColectiva> { return this.stepUp.post(`/vacaciones/colectivas/${id}/aprobar`, {}); }
   rechazar(id: number, motivo: string): Promise<DetalleColectiva> { return this.api.post(`/vacaciones/colectivas/${id}/rechazar`, { motivo }); }
 }

@@ -132,7 +132,7 @@ public static class VacacionesColectivasEndpoints
         }).RequireAuthorization();
 
         app.MapPost("/vacaciones/colectivas/{id:long}/aprobar", (long id, HttpContext http, ContextoInstitucionPeticion ctx, IProcesoColectivoRepositorio procesos,
-            IPersonaRepositorio personas, CancellationToken ct) => Resolver(id, aprobar: true, null, http, ctx, procesos, personas, ct)).RequireAuthorization();
+            IPersonaRepositorio personas, IVerificadorStepUp stepUp, CancellationToken ct) => Resolver(id, aprobar: true, null, http, ctx, procesos, personas, ct, stepUp)).RequireAuthorization();
 
         app.MapPost("/vacaciones/colectivas/{id:long}/rechazar", (long id, MotivoColectiva? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
             IProcesoColectivoRepositorio procesos, IPersonaRepositorio personas, CancellationToken ct) =>
@@ -140,7 +140,7 @@ public static class VacacionesColectivasEndpoints
     }
 
     private static async Task<IResult> Resolver(long id, bool aprobar, string? motivo, HttpContext http, ContextoInstitucionPeticion ctx,
-        IProcesoColectivoRepositorio procesos, IPersonaRepositorio personas, CancellationToken ct)
+        IProcesoColectivoRepositorio procesos, IPersonaRepositorio personas, CancellationToken ct, IVerificadorStepUp? stepUp = null)
     {
         if (await VacacionesEndpoints.ActorConPermiso(http, ctx, Recurso, AccionAprobar, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -156,6 +156,7 @@ public static class VacacionesColectivasEndpoints
             // SoD: la persona ligada al aprobador no puede estar entre los funcionarios del proceso (incluidos o excluidos).
             if (actor.PersonaId is { } pid && proceso.Participantes.Any(p => p.PersonaId == pid))
                 return Results.Conflict(new { error = "Separaci\u00f3n de deberes: no se puede aprobar un proceso colectivo que incluye a la persona aprobadora." });
+            if (stepUp is not null && await stepUp.VerificarAsync(http, actor, inst, "vacaciones_colectiva", id, ct) is { } errStepUp) return errStepUp;
         }
         if (!await procesos.ResolverEnBloqueAsync(inst, id, aprobar, string.IsNullOrEmpty(obs) ? null : obs, actor.Id, ct))
             return Results.Conflict(new { error = "El proceso ya fue resuelto." });

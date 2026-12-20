@@ -225,7 +225,7 @@ public static class HorasExtraEndpoints
         });
 
         g.MapPost("/{id:long}/aprobar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudHoraExtraRepositorio repo, CancellationToken ct) =>
+            ISolicitudHoraExtraRepositorio repo, IVerificadorStepUp stepUp, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var actor = await ActorHelper.CargarAsync(http, ct);
@@ -233,6 +233,7 @@ public static class HorasExtraEndpoints
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await repo.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
             if (Elegibilidad(actor, det, out var persona) is { } err) return err;
+            if (await stepUp.VerificarAsync(http, actor, inst, "horas_extra", id, ct) is { } errStepUp) return errStepUp;
             return await Finalizar(await repo.AprobarAsync(inst, id, persona, actor.Id, ct), inst, id, repo, ct);
         });
 
