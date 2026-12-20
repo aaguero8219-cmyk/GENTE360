@@ -3688,6 +3688,33 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("bitacora", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Seguridad.ParametrosStepUp", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Modo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("modo");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId")
+                        .IsUnique();
+
+                    b.ToTable("parametros_step_up", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Seguridad.Permiso", b =>
                 {
                     b.Property<long>("Id")
@@ -5266,6 +5293,15 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("UnidadId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Seguridad.ParametrosStepUp", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Seguridad.Rol", b =>

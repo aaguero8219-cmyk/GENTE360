@@ -88,6 +88,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Marca> Marcas => Set<Marca>();
     public DbSet<SolicitudAsistencia> SolicitudesAsistencia => Set<SolicitudAsistencia>();
     public DbSet<ParametrosHoraExtra> ParametrosHoraExtra => Set<ParametrosHoraExtra>();
+    public DbSet<ParametrosStepUp> ParametrosStepUp => Set<ParametrosStepUp>();
     public DbSet<TipoAprobacionHorasExtra> TiposAprobacionHorasExtra => Set<TipoAprobacionHorasExtra>();
     public DbSet<PasoAprobacionHorasExtra> PasosAprobacionHorasExtra => Set<PasoAprobacionHorasExtra>();
     public DbSet<SolicitudHoraExtra> SolicitudesHoraExtra => Set<SolicitudHoraExtra>();
@@ -195,6 +196,17 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.InstitucionId).IsUnique();
             e.HasIndex(x => new { x.TipoAprobacionId, x.InstitucionId });
+        });
+
+        mb.Entity<ParametrosStepUp>(e =>
+        {
+            e.ToTable("parametros_step_up");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Modo).HasColumnName("modo").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasIndex(x => x.InstitucionId).IsUnique();
         });
 
         mb.Entity<SolicitudHoraExtra>(e =>
