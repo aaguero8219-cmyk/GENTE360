@@ -242,8 +242,8 @@ public static class ClasificacionEndpoints
     }
 
     private static IResult? ValidarCodigoCategoria(string? codigo) =>
-        string.IsNullOrWhiteSpace(codigo) || codigo.Trim().Length > 200
-            ? CatalogosEndpoints.Invalido("codigoCategoria", "El c\u00f3digo de categor\u00eda es obligatorio (m\u00e1ximo 200 caracteres).")
+        string.IsNullOrWhiteSpace(codigo) || codigo.Trim().Length > 50
+            ? CatalogosEndpoints.Invalido("codigoCategoria", "El c\u00f3digo de categor\u00eda es obligatorio (m\u00e1ximo 50 caracteres).")
             : null;
 
     private static void MapCategorias(RouteGroupBuilder g)

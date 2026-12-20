@@ -121,4 +121,21 @@ public class ImportadorRelacionPuestosTests(PostgresFixture pg) : IClassFixture<
         Assert.Single(clases);
         Assert.Equal("PRO2", clases[0].Codigo);
     }
+
+    [Fact]
+    public async Task Celda_con_salto_de_linea_inicial_y_formula_se_rechaza()
+    {
+        var (d, inst, c) = await Armar("injnl");
+        var r = await Importar(c, Csv(
+            "PRO1,\"\n=x\",Profesional,ServicioCivil,,,,,,,,,,",
+            "PRO2,Profesional 2,Profesional,ServicioCivil,,,,,,,,,,"));
+        var errores = r.GetProperty("errores").EnumerateArray().ToList();
+        Assert.Single(errores);
+        Assert.DoesNotContain("=x", errores[0].GetProperty("mensaje").GetString());
+
+        await using var db = d.Admin();
+        var clases = await db.ClasesPuesto.AsNoTracking().Where(x => x.InstitucionId == inst).ToListAsync();
+        Assert.Single(clases);
+        Assert.Equal("PRO2", clases[0].Codigo);
+    }
 }

@@ -150,7 +150,6 @@ export class CatalogosComponent implements OnInit {
           await (f.id === null ? this.api.crearUnidad(a) : this.api.actualizarUnidad(f.id, a));
           break;
         }
-          break;
         case 'tipos':
           await (f.id === null ? this.api.crearTipoDocumental(base) : this.api.actualizarTipoDocumental(f.id, base));
           break;

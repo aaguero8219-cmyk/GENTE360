@@ -57,7 +57,7 @@ public sealed class ImportadorRelacionPuestos(Gente360DbContext db, IPlazaReposi
                 for (var j = 0; j < cab.Length && j < celdas.Length; j++)
                 {
                     var c = celdas[j].Trim();
-                    if (c.Length > 0 && "=+-@\t\r".Contains(celdas[j].TrimStart(' ')[0]))
+                    if (c.Length > 0 && "=+-@".Contains(c[0]))
                         throw new ErrorFila($"La columna '{cab[j]}' empieza con un car\u00e1cter de f\u00f3rmula (= + - @) y se rechaz\u00f3.");
                     if (c.Length > 0) valores[cab[j]] = c;
                 }
@@ -80,7 +80,7 @@ public sealed class ImportadorRelacionPuestos(Gente360DbContext db, IPlazaReposi
         var numero = f.Get("numero_plaza");
         if (codClase is null && codEsp is null && codCat is null && numero is null)
             throw new ErrorFila("La fila no define clase, especialidad, categor\u00eda ni plaza.");
-        Largo(codClase, 50, "codigo_clase"); Largo(codEsp, 50, "codigo_especialidad"); Largo(codCat, 200, "codigo_categoria"); Largo(numero, 100, "numero_plaza");
+        Largo(codClase, 50, "codigo_clase"); Largo(codEsp, 50, "codigo_especialidad"); Largo(codCat, 50, "codigo_categoria"); Largo(numero, 100, "numero_plaza");
 
         // Categoria (primero: la clase puede referenciarla).
         CategoriaSalarial? cat = null;

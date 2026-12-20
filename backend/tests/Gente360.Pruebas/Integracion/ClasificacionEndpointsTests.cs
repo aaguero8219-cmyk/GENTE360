@@ -108,6 +108,16 @@ public class ClasificacionEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
     }
 
     [Fact]
+    public async Task Codigo_categoria_limite_50_51_da_400_y_50_da_201()
+    {
+        var (c, _) = await Editor("clas-cod50");
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await c.PostAsJsonAsync("/catalogos/categorias-salariales", new { codigoCategoria = new string('c', 51) })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created,
+            (await c.PostAsJsonAsync("/catalogos/categorias-salariales", new { codigoCategoria = new string('c', 50) })).StatusCode);
+    }
+
+    [Fact]
     public async Task Codigo_y_nombre_obligatorios_dan_400()
     {
         var (c, _) = await Editor("clas-valida");
