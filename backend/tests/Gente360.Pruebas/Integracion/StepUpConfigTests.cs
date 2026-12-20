@@ -32,8 +32,17 @@ public class StepUpConfigTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
         var r = await c.PutAsJsonAsync(Ruta, new Dto("ClaveOTotp"));
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Equal("ClaveOTotp", (await c.GetFromJsonAsync<Dto>(Ruta))!.Modo);
-        Assert.Equal((await c.PutAsJsonAsync(Ruta, new Dto("Clave"))).StatusCode, HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync(Ruta, new Dto("Clave"))).StatusCode);
         Assert.Equal("Clave", (await c.GetFromJsonAsync<Dto>(Ruta))!.Modo);
+    }
+
+    [Fact]
+    public async Task Get_sin_admin_es_200_lectura_autenticada()
+    {
+        var (c, _, _, _) = await Entorno("su-get-na", admin: false);
+        var r = await c.GetAsync(Ruta);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Equal("Clave", (await r.Content.ReadFromJsonAsync<Dto>())!.Modo);
     }
 
     [Fact]

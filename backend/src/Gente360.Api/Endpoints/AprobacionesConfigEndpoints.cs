@@ -4,19 +4,20 @@ using Gente360.Infraestructura.Persistencia;
 
 namespace Gente360.Api.Endpoints;
 
-/// <summary>Configuracion de la reautenticacion (step-up) exigida en las aprobaciones. Solo admin de institucion.</summary>
+/// <summary>Configuracion de la reautenticacion (step-up) exigida en las aprobaciones. GET: lectura autenticada; PUT: solo admin de instituci\u00f3n.</summary>
 public static class AprobacionesConfigEndpoints
 {
     public sealed record StepUpDto(string? Modo);
 
     public static void MapAprobacionesConfig(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/aprobaciones/config").RequireAuthorization().RequiereAdminInstitucion();
+        var lectura = app.MapGroup("/aprobaciones/config").RequireAuthorization();
+        var escritura = app.MapGroup("/aprobaciones/config").RequireAuthorization().RequiereAdminInstitucion();
 
-        g.MapGet("/step-up", async (ContextoInstitucionPeticion ctx, IParametrosStepUpRepositorio repo, CancellationToken ct) =>
+        lectura.MapGet("/step-up", async (ContextoInstitucionPeticion ctx, IParametrosStepUpRepositorio repo, CancellationToken ct) =>
             Results.Ok(new StepUpDto((await repo.ObtenerOEfimeroAsync(ctx.InstitucionId!.Value, ct)).Modo.ToString())));
 
-        g.MapPut("/step-up", async (StepUpDto a, ContextoInstitucionPeticion ctx, IParametrosStepUpRepositorio repo,
+        escritura.MapPut("/step-up", async (StepUpDto a, ContextoInstitucionPeticion ctx, IParametrosStepUpRepositorio repo,
             IContextoUsuario usuario, CancellationToken ct) =>
         {
             var inst = ctx.InstitucionId!.Value;
