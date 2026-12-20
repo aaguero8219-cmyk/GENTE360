@@ -72,6 +72,7 @@ builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.IDocumentoIngresoRepositorio, Gente360.Infraestructura.Expediente.DocumentoIngresoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Actualizaciones.ISolicitudActualizacionRepositorio, Gente360.Infraestructura.Expediente.SolicitudActualizacionRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IDependienteFamiliarRepositorio, Gente360.Infraestructura.Expediente.DependienteFamiliarRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.ICondicionDiscapacidadRepositorio, Gente360.Infraestructura.Expediente.CondicionDiscapacidadRepositorio>();
