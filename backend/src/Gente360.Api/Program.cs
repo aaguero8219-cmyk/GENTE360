@@ -336,6 +336,7 @@ app.MapHorasExtra();
 app.MapAccionesPersonal();
 app.MapPermisos();
 app.MapVacaciones();
+app.MapExpedienteHistorico();
 app.MapVacacionesColectivas();
 app.MapVacacionesBackfill();
 app.MapMiExpediente();
