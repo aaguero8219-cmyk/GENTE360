@@ -28,6 +28,7 @@ public static class OrganigramaEndpoints
         MapArbol(g);
         MapAprobadores(app);
         MapSnapshots(app);
+        MapHuecos(app);
     }
 
 
@@ -85,6 +86,31 @@ public static class OrganigramaEndpoints
                 || await AlcanceHelper.EnAlcanceAsync(actor, inst, solicitante, personas, alcance, ct);
             if (!permitido) return Results.NotFound();
             return Results.Ok(await resolutor.ResolverAsync(inst, tramite, solicitante, fecha ?? reloj.HoyCR(), ct));
+        }).RequireAuthorization();
+
+    public sealed record HuecoOrganigrama(long UnidadId, string Codigo, string Nombre, string Tipo);
+
+    // Huecos: unidades activas sin jefatura vigente a hoy ("SinJefatura") o sin tipo ("SinTipo"); una fila por condicion.
+    // Gate: organigrama.ver o admin de institucion.
+    private static void MapHuecos(IEndpointRouteBuilder app) =>
+        app.MapGet("/organigrama/huecos", async (HttpContext http, ContextoInstitucionPeticion ctx, IAutorizacion autorizacion,
+            Gente360DbContext db, IReloj reloj, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor || actor.InstitucionId != inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!ActorHelper.EsAdminInstitucion(actor) && !autorizacion.Puede(actor, Recurso, "ver")) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var hoy = reloj.HoyCR();
+            var unidades = await db.Unidades.AsNoTracking().Where(u => u.InstitucionId == inst && u.Activo).OrderBy(u => u.Codigo).ToListAsync(ct);
+            var conJefe = (await db.JefaturasUnidad.AsNoTracking()
+                .Where(j => j.InstitucionId == inst && j.VigenciaDesde <= hoy && (j.VigenciaHasta == null || j.VigenciaHasta > hoy))
+                .Select(j => j.UnidadId).Distinct().ToListAsync(ct)).ToHashSet();
+            var huecos = new List<HuecoOrganigrama>();
+            foreach (var u in unidades)
+            {
+                if (!conJefe.Contains(u.Id)) huecos.Add(new HuecoOrganigrama(u.Id, u.Codigo, u.Nombre, "SinJefatura"));
+                if (u.TipoUnidadId is null) huecos.Add(new HuecoOrganigrama(u.Id, u.Codigo, u.Nombre, "SinTipo"));
+            }
+            return Results.Ok(huecos);
         }).RequireAuthorization();
 
     public sealed record SnapshotDto(long Id, string EntidadTipo, long EntidadId, DateOnly FechaResolucion, JsonElement Cadena, long? RegistradoPor, DateTimeOffset FechaCreacion);
