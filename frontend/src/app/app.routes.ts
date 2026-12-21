@@ -11,6 +11,7 @@ import { PersonaFormComponent } from '@features/personas/persona-form';
 import { ExpedienteComponent } from '@features/expediente/expediente';
 import { ParametrizacionComponent } from '@features/parametrizacion/parametrizacion';
 import { CatalogosComponent } from '@features/parametrizacion/catalogos';
+import { OrganigramaComponent } from '@features/organigrama/organigrama';
 import { ClasificacionComponent } from '@features/clasificacion/clasificacion';
 import { ConfiguracionVacacionesComponent } from '@features/vacaciones/configuracion-vacaciones';
 import { MisVacacionesComponent } from '@features/vacaciones/mis-vacaciones';
@@ -86,6 +87,7 @@ export const rutas: Routes = [
       { path: 'personas/:id', component: ExpedienteComponent },
       { path: 'parametrizacion', component: ParametrizacionComponent, canActivate: [adminInstitucionGuard] },
       { path: 'catalogos', component: CatalogosComponent },
+      { path: 'organigrama', component: OrganigramaComponent, canActivate: [permisoGuard('organigrama.ver')] },
       { path: 'clasificacion', component: ClasificacionComponent, canActivate: [permisoGuard('catalogos.editar')] },
       { path: 'mis-vacaciones', component: MisVacacionesComponent },
       { path: 'mi-expediente', component: MiExpedienteComponent },

@@ -1,0 +1,274 @@
+<div class="ph">
+  <div>
+    <h1>Organigrama</h1>
+    <div class="sub">Tipos de unidad, jefaturas con vigencia y delegaciones de aprobación</div>
+  </div>
+  @if (puedeGestionar() && seccion() === 'tipos' && !formTipo()) {
+    <div class="ph-act"><button type="button" class="btn" (click)="nuevoTipo()"><span>Nuevo tipo</span></button></div>
+  }
+  @if (puedeGestionar() && seccion() === 'delegaciones' && !formDelegacion()) {
+    <div class="ph-act"><button type="button" class="btn" (click)="nuevaDelegacion()"><span>Nueva delegación</span></button></div>
+  }
+</div>
+
+<div class="tabs" role="tablist">
+  @for (s of secciones; track s.id) {
+    <button type="button" class="tab" role="tab" [class.on]="seccion() === s.id" [attr.aria-selected]="seccion() === s.id"
+            (click)="elegir(s.id)"><span>{{ s.texto }}</span></button>
+  }
+</div>
+
+@if (!puedeGestionar()) {
+  <div class="nota n-in" style="margin-bottom:14px">Consulta solamente: gestionar el organigrama requiere el permiso «organigrama.gestionar».</div>
+}
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+@if (cargando()) {
+  <div class="muted" role="status">Cargando…</div>
+}
+
+@switch (seccion()) {
+  @case ('tipos') {
+    @if (formTipo(); as f) {
+      <div class="card" style="margin-bottom:16px">
+        <form class="card-pad" (submit)="$event.preventDefault(); guardarTipo()" novalidate>
+          <div class="form-sec" style="margin-top:0">{{ f.id === null ? 'Nuevo tipo de unidad' : 'Editar tipo de unidad' }}</div>
+          <div class="campo">
+            <label for="tipo-codigo">Código</label>
+            <input id="tipo-codigo" class="inp" type="text" maxlength="50" name="tipo-codigo" [ngModel]="f.codigo" (ngModelChange)="cambiarTipo('codigo', $event)">
+          </div>
+          <div class="campo">
+            <label for="tipo-nombre">Nombre</label>
+            <input id="tipo-nombre" class="inp" type="text" maxlength="200" name="tipo-nombre" [ngModel]="f.nombre" (ngModelChange)="cambiarTipo('nombre', $event)">
+          </div>
+          <div class="campo">
+            <label for="tipo-nivel">Nivel sugerido <span class="muted">(0 = cima)</span></label>
+            <input id="tipo-nivel" class="inp" type="number" min="0" max="50" name="tipo-nivel" [ngModel]="f.nivelDefault" (ngModelChange)="cambiarTipo('nivelDefault', $event)">
+          </div>
+          <div class="campo">
+            <label for="tipo-orden">Orden</label>
+            <input id="tipo-orden" class="inp" type="number" min="0" name="tipo-orden" [ngModel]="f.orden" (ngModelChange)="cambiarTipo('orden', $event)">
+          </div>
+          <div class="campo">
+            <label><input type="checkbox" name="tipo-activo" [checked]="f.activo" (change)="cambiarTipo('activo', $any($event.target).checked)"> Activo</label>
+          </div>
+          <div class="row" style="gap:10px">
+            <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar' }}</span></button>
+            <button type="button" class="btn btn-sec" (click)="formTipo.set(null)"><span>Cancelar</span></button>
+          </div>
+        </form>
+      </div>
+    }
+    <div class="card">
+      <table class="tbl">
+        <thead><tr><th>Código</th><th>Nombre</th><th>Nivel</th><th>Orden</th><th>Estado</th>@if (puedeGestionar()) { <th></th> }</tr></thead>
+        <tbody>
+          @for (t of tipos(); track t.id) {
+            <tr>
+              <td class="mono">{{ t.codigo }}</td>
+              <td>{{ t.nombre }}</td>
+              <td>{{ t.nivelDefault }}</td>
+              <td>{{ t.orden }}</td>
+              <td><span class="badge" [class.b-ok]="t.activo" [class.b-gris]="!t.activo">{{ t.activo ? 'Activo' : 'Inactivo' }}</span></td>
+              @if (puedeGestionar()) {
+                <td class="row" style="gap:8px">
+                  <button type="button" class="btn btn-ghost" (click)="editarTipo(t)"><span>Editar</span></button>
+                  @if (t.activo) {
+                    <button type="button" class="btn btn-ghost" (click)="desactivarTipo(t)"><span>Desactivar</span></button>
+                  }
+                </td>
+              }
+            </tr>
+          } @empty {
+            <tr><td colspan="6" class="muted">No hay tipos de unidad registrados.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  @case ('unidades') {
+    <div class="card">
+      <table class="tbl">
+        <thead><tr><th>Código</th><th>Unidad</th><th>Tipo</th><th>Nivel</th>@if (puedeGestionar()) { <th></th> }</tr></thead>
+        <tbody>
+          @for (u of unidadesActivas(); track u.id) {
+            <tr>
+              <td class="mono">{{ u.codigo }}</td>
+              <td>{{ u.nombre }}</td>
+              @if (puedeGestionar()) {
+                <td>
+                  <select class="inp" [attr.aria-label]="'Tipo de ' + u.nombre" [ngModel]="edicion(u).tipo" (ngModelChange)="cambiarUnidad(u, 'tipo', $event)">
+                    <option value="">— Sin tipo —</option>
+                    @for (t of tiposActivos(); track t.id) { <option [value]="'' + t.id">{{ t.nombre }}</option> }
+                  </select>
+                </td>
+                <td><input class="inp" type="number" min="0" max="50" style="width:80px" [attr.aria-label]="'Nivel de ' + u.nombre"
+                           [ngModel]="edicion(u).nivel" (ngModelChange)="cambiarUnidad(u, 'nivel', $event)"></td>
+                <td><button type="button" class="btn btn-ghost" (click)="guardarUnidad(u)"><span>Guardar</span></button></td>
+              } @else {
+                <td>{{ nombreTipo(u.tipoUnidadId) }}</td>
+                <td>{{ u.nivelJerarquico ?? 0 }}</td>
+              }
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="muted">No hay unidades registradas.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  @case ('jefaturas') {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-pad">
+        <div class="campo">
+          <label for="jef-unidad">Unidad</label>
+          <select id="jef-unidad" class="inp" [ngModel]="unidadElegida()" (ngModelChange)="elegirUnidad($event)">
+            <option value="">— Elija una unidad —</option>
+            @for (u of unidadesActivas(); track u.id) { <option [value]="'' + u.id">{{ u.codigo }} · {{ u.nombre }}</option> }
+          </select>
+        </div>
+      </div>
+    </div>
+
+    @if (unidadElegida()) {
+      @if (puedeGestionar()) {
+        <div class="card" style="margin-bottom:16px">
+          <form class="card-pad" (submit)="$event.preventDefault(); asignarJefatura()" novalidate>
+            <div class="form-sec" style="margin-top:0">Asignar jefatura</div>
+            <div class="campo">
+              <label for="jef-persona">Persona</label>
+              <select id="jef-persona" class="inp" name="jef-persona" [ngModel]="formJefatura().personaId" (ngModelChange)="cambiarJefatura('personaId', $event)">
+                <option value="">— Elija una persona —</option>
+                @for (p of personas(); track p.id) { <option [value]="'' + p.id">{{ nombrePersona(p.id) }}</option> }
+              </select>
+            </div>
+            <div class="campo">
+              <label for="jef-desde">Desde</label>
+              <input id="jef-desde" class="inp" type="date" name="jef-desde" [ngModel]="formJefatura().desde" (ngModelChange)="cambiarJefatura('desde', $event)">
+            </div>
+            <div class="campo">
+              <label for="jef-hasta">Hasta <span class="muted">(opcional)</span></label>
+              <input id="jef-hasta" class="inp" type="date" name="jef-hasta" [ngModel]="formJefatura().hasta" (ngModelChange)="cambiarJefatura('hasta', $event)">
+            </div>
+            <div class="campo">
+              <label for="jef-obs">Observación <span class="muted">(opcional)</span></label>
+              <input id="jef-obs" class="inp" type="text" maxlength="300" name="jef-obs" [ngModel]="formJefatura().observacion" (ngModelChange)="cambiarJefatura('observacion', $event)">
+            </div>
+            <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Asignar' }}</span></button>
+          </form>
+        </div>
+      }
+      <div class="card">
+        <table class="tbl">
+          <thead><tr><th>Persona</th><th>Desde</th><th>Hasta</th><th>Observación</th>@if (puedeGestionar()) { <th></th> }</tr></thead>
+          <tbody>
+            @for (j of jefaturas(); track j.id) {
+              <tr>
+                <td>{{ nombrePersona(j.personaId) }}</td>
+                <td>{{ j.vigenciaDesde }}</td>
+                <td>{{ j.vigenciaHasta ?? 'Vigente' }}</td>
+                <td>{{ j.observacion ?? '' }}</td>
+                @if (puedeGestionar()) {
+                  <td>
+                    @if (!j.vigenciaHasta) {
+                      <button type="button" class="btn btn-ghost" (click)="cerrarJefatura(j)"><span>Cerrar</span></button>
+                    }
+                  </td>
+                }
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="muted">La unidad no tiene jefaturas registradas.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+
+  @case ('delegaciones') {
+    @if (formDelegacion(); as f) {
+      <div class="card" style="margin-bottom:16px">
+        <form class="card-pad" (submit)="$event.preventDefault(); guardarDelegacion()" novalidate>
+          <div class="form-sec" style="margin-top:0">Nueva delegación</div>
+          <div class="campo">
+            <label for="del-delegante">Delegante</label>
+            <select id="del-delegante" class="inp" name="del-delegante" [ngModel]="f.delegante" (ngModelChange)="cambiarDelegacion('delegante', $event)">
+              <option value="">— Elija una persona —</option>
+              @for (p of personas(); track p.id) { <option [value]="'' + p.id">{{ nombrePersona(p.id) }}</option> }
+            </select>
+          </div>
+          <div class="campo">
+            <label for="del-suplente">Suplente</label>
+            <select id="del-suplente" class="inp" name="del-suplente" [ngModel]="f.suplente" (ngModelChange)="cambiarDelegacion('suplente', $event)">
+              <option value="">— Elija una persona —</option>
+              @for (p of personas(); track p.id) { <option [value]="'' + p.id">{{ nombrePersona(p.id) }}</option> }
+            </select>
+          </div>
+          <div class="campo">
+            <label for="del-alcance">Alcance</label>
+            <select id="del-alcance" class="inp" name="del-alcance" [ngModel]="f.alcance" (ngModelChange)="cambiarDelegacion('alcance', $event)">
+              <option value="Todos">Todos los trámites</option>
+              <option value="PorTramite">Un trámite</option>
+            </select>
+          </div>
+          @if (f.alcance === 'PorTramite') {
+            <div class="campo">
+              <label for="del-tramite">Trámite <span class="muted">(por ejemplo vacaciones)</span></label>
+              <input id="del-tramite" class="inp" type="text" maxlength="50" name="del-tramite" [ngModel]="f.tipoTramite" (ngModelChange)="cambiarDelegacion('tipoTramite', $event)">
+            </div>
+          }
+          <div class="campo">
+            <label for="del-desde">Desde</label>
+            <input id="del-desde" class="inp" type="date" name="del-desde" [ngModel]="f.desde" (ngModelChange)="cambiarDelegacion('desde', $event)">
+          </div>
+          <div class="campo">
+            <label for="del-hasta">Hasta <span class="muted">(opcional)</span></label>
+            <input id="del-hasta" class="inp" type="date" name="del-hasta" [ngModel]="f.hasta" (ngModelChange)="cambiarDelegacion('hasta', $event)">
+          </div>
+          <div class="campo">
+            <label for="del-motivo">Motivo</label>
+            <select id="del-motivo" class="inp" name="del-motivo" [ngModel]="f.motivo" (ngModelChange)="cambiarDelegacion('motivo', $event)">
+              @for (m of motivos; track m) { <option [value]="m">{{ m }}</option> }
+            </select>
+          </div>
+          <div class="campo">
+            <label for="del-obs">Observación <span class="muted">(opcional)</span></label>
+            <input id="del-obs" class="inp" type="text" maxlength="300" name="del-obs" [ngModel]="f.observacion" (ngModelChange)="cambiarDelegacion('observacion', $event)">
+          </div>
+          <div class="row" style="gap:10px">
+            <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar' }}</span></button>
+            <button type="button" class="btn btn-sec" (click)="formDelegacion.set(null)"><span>Cancelar</span></button>
+          </div>
+        </form>
+      </div>
+    }
+    <div class="card">
+      <table class="tbl">
+        <thead><tr><th>Delegante</th><th>Suplente</th><th>Alcance</th><th>Desde</th><th>Hasta</th><th>Motivo</th>@if (puedeGestionar()) { <th></th> }</tr></thead>
+        <tbody>
+          @for (d of delegaciones(); track d.id) {
+            <tr>
+              <td>{{ nombrePersona(d.personaDeleganteId) }}</td>
+              <td>{{ nombrePersona(d.personaSuplenteId) }}</td>
+              <td>{{ d.alcance === 'PorTramite' ? (d.tipoTramite ?? 'Un trámite') : 'Todos' }}</td>
+              <td>{{ d.vigenciaDesde }}</td>
+              <td>{{ d.vigenciaHasta ?? 'Sin fin' }}</td>
+              <td>{{ d.motivo }}</td>
+              @if (puedeGestionar()) {
+                <td><button type="button" class="btn btn-ghost" (click)="eliminarDelegacion(d)"><span>Eliminar</span></button></td>
+              }
+            </tr>
+          } @empty {
+            <tr><td colspan="7" class="muted">No hay delegaciones registradas.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}

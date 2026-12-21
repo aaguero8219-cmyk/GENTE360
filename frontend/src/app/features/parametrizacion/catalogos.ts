@@ -9,7 +9,11 @@ type Seccion = 'unidades' | 'tipos';
 type Simple = TipoDocumental;
 
 interface FilaUnidad { u: Unidad; nivel: number }
-interface Formulario { id: number | null; codigo: string; nombre: string; padreId: string; activo: boolean }
+interface Formulario {
+  id: number | null; codigo: string; nombre: string; padreId: string; activo: boolean;
+  /** Se conservan al editar una unidad (el PUT reemplaza el tipo); se editan en Organigrama. */
+  tipoUnidadId?: number | null; nivelJerarquico?: number;
+}
 
 const VACIO: Formulario = { id: null, codigo: '', nombre: '', padreId: '', activo: true };
 
@@ -121,6 +125,7 @@ export class CatalogosComponent implements OnInit {
     this.form.set({
       id: x.id, codigo: x.codigo, nombre: x.nombre, activo: x.activo,
       padreId: 'padreId' in x && x.padreId !== null ? String(x.padreId) : '',
+      tipoUnidadId: 'tipoUnidadId' in x ? x.tipoUnidadId : undefined, nivelJerarquico: 'nivelJerarquico' in x ? x.nivelJerarquico : undefined,
     });
   }
 
@@ -146,7 +151,7 @@ export class CatalogosComponent implements OnInit {
       const base = { codigo, nombre, activo: f.activo };
       switch (this.seccion()) {
         case 'unidades': {
-          const a: AltaUnidad = { ...base, padreId: f.padreId ? Number(f.padreId) : null };
+          const a: AltaUnidad = { ...base, padreId: f.padreId ? Number(f.padreId) : null, tipoUnidadId: f.tipoUnidadId ?? null, nivelJerarquico: f.nivelJerarquico ?? null };
           await (f.id === null ? this.api.crearUnidad(a) : this.api.actualizarUnidad(f.id, a));
           break;
         }
