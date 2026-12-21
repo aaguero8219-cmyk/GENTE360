@@ -151,6 +151,7 @@ builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ISolicit
 // Generador del PDF de la resolucion que la cadena firma via RUBRICA (Inc 14, 7.2). Puro (sin RUBRICA): siempre registrado.
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.IGeneradorResolucionAccionPdf, Gente360.Infraestructura.AccionesPersonal.GeneradorResolucionAccionPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IReportesConsulta, Gente360.Infraestructura.Reportes.ReportesConsulta>();
+builder.Services.AddScoped<Gente360.Dominio.Reportes.IExpedienteHistoricoConsulta, Gente360.Infraestructura.Reportes.ExpedienteHistoricoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Equipo.IEquipoConsulta, Gente360.Infraestructura.Equipo.EquipoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
