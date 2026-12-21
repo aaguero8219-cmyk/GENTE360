@@ -10,10 +10,12 @@ const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promis
 
 describe('Organigrama (admin)', () => {
   const permiso = signal(true);
+  const permisoCat = signal(true);
   let api: Record<string, ReturnType<typeof vi.fn>>;
 
   beforeEach(() => {
     permiso.set(true);
+    permisoCat.set(true);
     api = {
       tiposUnidad: vi.fn(async () => [
         { id: 1, codigo: 'DIR', nombre: 'Direcci\u00f3n', nivelDefault: 1, orden: 1, activo: true },
@@ -33,7 +35,7 @@ describe('Organigrama (admin)', () => {
         { provide: OrganigramaApi, useValue: api },
         { provide: CatalogosApi, useValue: { unidades: () => Promise.resolve([{ id: 10, codigo: 'TI', nombre: 'Tecnolog\u00eda', padreId: null, jefaturaPersonaId: null, activo: true }]) } },
         { provide: PersonasApi, useValue: { listar: () => Promise.resolve({ items: [{ id: 7, nombre: 'Ana', primerApellido: 'Mora' }], total: 1, pagina: 1, tamano: 100 }) } },
-        { provide: Autorizacion, useValue: { tienePermiso: (p: string) => permiso() && p === 'organigrama.gestionar' } },
+        { provide: Autorizacion, useValue: { tienePermiso: (p: string) => (permiso() && p === 'organigrama.gestionar') || (permisoCat() && p === 'catalogos.editar') } },
       ],
     });
   });
@@ -95,5 +97,22 @@ describe('Organigrama (admin)', () => {
     expect(txt).not.toContain('Nuevo tipo');
     expect(txt).not.toContain('Editar');
     expect(txt).not.toContain('Desactivar');
+  });
+
+  it('la pestana Unidades se gatea con catalogos.editar, no con organigrama.gestionar', async () => {
+    permisoCat.set(false); // gestiona organigrama pero no catalogos
+    let f = await abrir();
+    let el = f.nativeElement as HTMLElement;
+    boton(el, 'Unidades').click();
+    await tick(f); f.detectChanges();
+    expect(botones(el)).not.toContain('Guardar');
+    f.destroy();
+
+    permisoCat.set(true);
+    f = await abrir();
+    el = f.nativeElement as HTMLElement;
+    boton(el, 'Unidades').click();
+    await tick(f); f.detectChanges();
+    expect(botones(el)).toContain('Guardar');
   });
 });

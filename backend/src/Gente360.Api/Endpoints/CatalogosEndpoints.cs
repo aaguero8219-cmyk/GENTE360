@@ -127,7 +127,7 @@ public static class CatalogosEndpoints
             // La jefatura NO se toca aqui: se gestiona solo por /organigrama/unidades/{id}/jefaturas.
             u.PadreId = a.PadreId; u.Activo = a.Activo ?? u.Activo;
             u.TipoUnidadId = a.TipoUnidadId;
-            if (a.NivelJerarquico is { } nivel) u.NivelJerarquico = nivel;
+            u.NivelJerarquico = a.NivelJerarquico ?? 0; // PUT reemplaza (null = 0)
             return await Guardar(db, ct, () => Results.Ok(Dto(u)));
         });
 
@@ -144,11 +144,11 @@ public static class CatalogosEndpoints
         });
     }
 
-    /// <summary>El tipo, si viene, debe existir en la institucion (null se permite: hueco SinTipo). Nivel no negativo.</summary>
+    /// <summary>El tipo, si viene, debe existir y estar activo en la institucion (null se permite: hueco SinTipo). Nivel no negativo.</summary>
     private static async Task<IResult?> ValidarTipoAsync(Gente360DbContext db, long institucionId, UnidadAlta a, CancellationToken ct)
     {
         if (a.NivelJerarquico is < 0 or > 50) return Invalido("nivelJerarquico", "El nivel jer\u00e1rquico debe estar entre 0 y 50.");
-        if (a.TipoUnidadId is { } t && !await db.TiposUnidad.AsNoTracking().AnyAsync(x => x.Id == t && x.InstitucionId == institucionId, ct))
+        if (a.TipoUnidadId is { } t && !await db.TiposUnidad.AsNoTracking().AnyAsync(x => x.Id == t && x.InstitucionId == institucionId && x.Activo, ct))
             return Invalido("tipoUnidadId", "El tipo de unidad no es v\u00e1lido para esta instituci\u00f3n.");
         return null;
     }

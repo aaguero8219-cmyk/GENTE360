@@ -71,6 +71,9 @@ export class OrganigramaComponent implements OnInit {
   /** Solo oculta controles; la API vuelve a validar el permiso. */
   protected puedeGestionar(): boolean { return this.auth.tienePermiso('organigrama.gestionar'); }
 
+  /** El PUT de unidad cuelga de /catalogos: exige catalogos.editar, no organigrama.gestionar. */
+  protected readonly puedeEditarUnidades = computed(() => this.auth.tienePermiso('catalogos.editar'));
+
   protected readonly unidadesActivas = computed(() => this.unidades().filter((u) => u.activo).sort((a, b) => a.codigo.localeCompare(b.codigo)));
   protected readonly tiposActivos = computed(() => this.tipos().filter((t) => t.activo));
 
@@ -198,7 +201,7 @@ export class OrganigramaComponent implements OnInit {
   }
 
   protected async guardarUnidad(u: Unidad): Promise<void> {
-    if (!this.puedeGestionar()) return;
+    if (!this.puedeEditarUnidades()) return;
     const e = this.edicion(u);
     this.error.set(''); this.exito.set('');
     try {

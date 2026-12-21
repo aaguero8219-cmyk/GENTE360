@@ -94,13 +94,13 @@
   @case ('unidades') {
     <div class="card">
       <table class="tbl">
-        <thead><tr><th>Código</th><th>Unidad</th><th>Tipo</th><th>Nivel</th>@if (puedeGestionar()) { <th></th> }</tr></thead>
+        <thead><tr><th>Código</th><th>Unidad</th><th>Tipo</th><th>Nivel</th>@if (puedeEditarUnidades()) { <th></th> }</tr></thead>
         <tbody>
           @for (u of unidadesActivas(); track u.id) {
             <tr>
               <td class="mono">{{ u.codigo }}</td>
               <td>{{ u.nombre }}</td>
-              @if (puedeGestionar()) {
+              @if (puedeEditarUnidades()) {
                 <td>
                   <select class="inp" [attr.aria-label]="'Tipo de ' + u.nombre" [ngModel]="edicion(u).tipo" (ngModelChange)="cambiarUnidad(u, 'tipo', $event)">
                     <option value="">— Sin tipo —</option>

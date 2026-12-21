@@ -314,4 +314,32 @@ public class CatalogosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.BadRequest, malPut.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, malAlta.StatusCode);
     }
+
+    [Fact]
+    public async Task Unidad_rechaza_tipo_inactivo_y_put_reemplaza_el_nivel()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-tipo-inact");
+        var c = datos.Cliente(await datos.Usuario(inst, "ed@tinact.test", permisos: ("catalogos", "editar")), inst);
+        long tipo;
+        await using (var db = datos.Admin())
+        {
+            var t = new Gente360.Dominio.Organigrama.TipoUnidad { InstitucionId = inst, Codigo = "OLD", Nombre = "Viejo", NivelDefault = 2, Activo = false };
+            db.TiposUnidad.Add(t);
+            await db.SaveChangesAsync();
+            tipo = t.Id;
+        }
+        var alta = await c.PostAsJsonAsync("/catalogos/unidades", new { codigo = "I1", nombre = "I1", tipoUnidadId = tipo });
+        Assert.Equal(HttpStatusCode.BadRequest, alta.StatusCode);
+
+        var ok = await c.PostAsJsonAsync("/catalogos/unidades", new { codigo = "I2", nombre = "I2", nivelJerarquico = 4 });
+        var id = (await ok.Content.ReadFromJsonAsync<UnidadDto>())!.Id;
+        var put = await c.PutAsJsonAsync($"/catalogos/unidades/{id}", new { codigo = "I2", nombre = "I2", tipoUnidadId = tipo });
+        Assert.Equal(HttpStatusCode.BadRequest, put.StatusCode);
+
+        var put2 = await c.PutAsJsonAsync($"/catalogos/unidades/{id}", new { codigo = "I2", nombre = "I2" });
+        Assert.Equal(HttpStatusCode.OK, put2.StatusCode);
+        await using var db2 = datos.Admin();
+        Assert.Equal(0, (await db2.Unidades.AsNoTracking().SingleAsync(x => x.Id == id)).NivelJerarquico);
+    }
 }
