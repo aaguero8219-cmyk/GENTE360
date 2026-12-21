@@ -76,6 +76,7 @@ builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 builder.Services.AddScoped<ITipoUnidadRepositorio, TipoUnidadRepositorio>();
 builder.Services.AddScoped<IJefaturaUnidadRepositorio, JefaturaUnidadRepositorio>();
 builder.Services.AddScoped<IDelegacionRepositorio, DelegacionRepositorio>();
+builder.Services.AddScoped<IResolutorCadenaAprobacion, ResolutorCadenaAprobacion>();
 builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IDocumentoIngresoRepositorio, Gente360.Infraestructura.Expediente.DocumentoIngresoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Actualizaciones.ISolicitudActualizacionRepositorio, Gente360.Infraestructura.Expediente.SolicitudActualizacionRepositorio>();

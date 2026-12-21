@@ -1,5 +1,6 @@
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
+using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
@@ -23,7 +24,66 @@ public static class OrganigramaEndpoints
         MapTiposUnidad(g.MapGroup("/tipos-unidad"));
         MapJefaturas(g);
         MapDelegaciones(g.MapGroup("/delegaciones"));
+        MapArbol(g);
+        MapAprobadores(app);
     }
+
+
+    public sealed record TipoUnidadResumen(string Codigo, string Nombre);
+    public sealed record JefaturaResumen(long PersonaId, string Nombre);
+    public sealed record NodoUnidad(long Id, string Codigo, string Nombre, long? PadreId, TipoUnidadResumen? Tipo, int NivelJerarquico,
+        JefaturaResumen? Jefatura, List<NodoUnidad> Hijos);
+
+
+    // Arbol de unidades con tipo, nivel y la jefatura vigente a hoy. Lectura libre autenticada (dentro de una institucion).
+    private static void MapArbol(RouteGroupBuilder g) =>
+        g.MapGet("/arbol", async (Gente360DbContext db, IReloj reloj, ContextoInstitucionPeticion ctx, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.Ok(Array.Empty<NodoUnidad>());
+            var hoy = reloj.HoyCR();
+            var unidades = await db.Unidades.AsNoTracking().Where(u => u.InstitucionId == inst && u.Activo).OrderBy(u => u.Codigo).ToListAsync(ct);
+            var tipos = await db.TiposUnidad.AsNoTracking().Where(t => t.InstitucionId == inst).ToDictionaryAsync(t => t.Id, ct);
+            var jefes = await db.JefaturasUnidad.AsNoTracking()
+                .Where(j => j.InstitucionId == inst && j.VigenciaDesde <= hoy && (j.VigenciaHasta == null || j.VigenciaHasta > hoy))
+                .ToListAsync(ct);
+            var ids = jefes.Select(j => j.PersonaId).Distinct().ToList();
+            var nombres = await db.Personas.AsNoTracking().Where(p => p.InstitucionId == inst && ids.Contains(p.Id))
+                .Select(p => new { p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido }).ToDictionaryAsync(p => p.Id, ct);
+            var jefePorUnidad = jefes.GroupBy(j => j.UnidadId).ToDictionary(x => x.Key, x => x.First());
+
+            var nodos = unidades.ToDictionary(u => u.Id, u =>
+            {
+                var tipo = u.TipoUnidadId is { } t && tipos.TryGetValue(t, out var tu) ? new TipoUnidadResumen(tu.Codigo, tu.Nombre) : null;
+                JefaturaResumen? jef = null;
+                if (jefePorUnidad.TryGetValue(u.Id, out var j) && nombres.TryGetValue(j.PersonaId, out var n))
+                    jef = new JefaturaResumen(j.PersonaId, string.Join(' ', new[] { n.Nombre, n.PrimerApellido, n.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x))));
+                return new NodoUnidad(u.Id, u.Codigo, u.Nombre, u.PadreId, tipo, u.NivelJerarquico, jef, []);
+            });
+            var raices = new List<NodoUnidad>();
+            foreach (var u in unidades)
+            {
+                if (u.PadreId is { } p && nodos.TryGetValue(p, out var padre)) padre.Hijos.Add(nodos[u.Id]);
+                else raices.Add(nodos[u.Id]);
+            }
+            return Results.Ok(raices);
+        });
+
+    // Cadena de aprobadores resuelta. Gate: permiso organigrama.ver, admin de institucion, o alcance sobre la persona.
+    // Sin acceso (o persona inexistente / de otra institucion) responde 404, sin revelar existencia.
+    private static void MapAprobadores(IEndpointRouteBuilder app) =>
+        app.MapGet("/aprobadores", async (string? tramite, long solicitante, DateOnly? fecha, HttpContext http, ContextoInstitucionPeticion ctx,
+            IReloj reloj, IPersonaRepositorio personas, IAlcancePoblacion alcance, IAutorizacion autorizacion,
+            IResolutorCadenaAprobacion resolutor, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (string.IsNullOrWhiteSpace(tramite) || tramite.Length > 50) return CatalogosEndpoints.Invalido("tramite", "Indique el tr\u00e1mite (por ejemplo vacaciones o permisos).");
+            if (await personas.ObtenerAsync(inst, solicitante, ct) is null) return Results.NotFound();
+            var permitido = ActorHelper.EsAdminInstitucion(actor) || autorizacion.Puede(actor, Recurso, "ver")
+                || await AlcanceHelper.EnAlcanceAsync(actor, inst, solicitante, personas, alcance, ct);
+            if (!permitido) return Results.NotFound();
+            return Results.Ok(await resolutor.ResolverAsync(inst, tramite, solicitante, fecha ?? reloj.HoyCR(), ct));
+        }).RequireAuthorization();
 
     public sealed record DelegacionAlta(long Delegante, long Suplente, AlcanceDelegacion Alcance, string? TipoTramite,
         DateOnly Desde, DateOnly? Hasta, MotivoDelegacion Motivo, decimal? LimiteMonto, string? Observacion);
