@@ -40,10 +40,10 @@ public static class OrganigramaEndpoints
             return await Guardar(db, ct, () => Results.Created($"/organigrama/tipos-unidad/{t.Id}", Dto(t)));
         });
 
-        g.MapPut("/{id:long}", async (long id, TipoUnidadAlta a, Gente360DbContext db, CancellationToken ct) =>
+        g.MapPut("/{id:long}", async (long id, TipoUnidadAlta a, Gente360DbContext db, ContextoInstitucionPeticion ctx, CancellationToken ct) =>
         {
             if (Validar(a) is { } err) return err;
-            var t = await db.TiposUnidad.FirstOrDefaultAsync(x => x.Id == id, ct);
+            var t = await db.TiposUnidad.FirstOrDefaultAsync(x => x.InstitucionId == ctx.InstitucionId!.Value && x.Id == id, ct);
             if (t is null) return Results.NotFound();
             t.Codigo = a.Codigo!.Trim(); t.Nombre = a.Nombre!.Trim();
             t.NivelDefault = a.NivelDefault ?? t.NivelDefault; t.Orden = a.Orden ?? t.Orden; t.Activo = a.Activo ?? t.Activo;
@@ -51,9 +51,9 @@ public static class OrganigramaEndpoints
         });
 
         // Baja logica: las unidades referencian el tipo.
-        g.MapDelete("/{id:long}", async (long id, Gente360DbContext db, CancellationToken ct) =>
+        g.MapDelete("/{id:long}", async (long id, Gente360DbContext db, ContextoInstitucionPeticion ctx, CancellationToken ct) =>
         {
-            var t = await db.TiposUnidad.FirstOrDefaultAsync(x => x.Id == id, ct);
+            var t = await db.TiposUnidad.FirstOrDefaultAsync(x => x.InstitucionId == ctx.InstitucionId!.Value && x.Id == id, ct);
             if (t is null) return Results.NotFound();
             t.Activo = false;
             await db.SaveChangesAsync(ct);

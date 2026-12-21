@@ -274,7 +274,6 @@ public static class Sembrador
         return inst.Id;
     }
 
-    /// <summary>Crea las unidades que falten (padres primero) y devuelve codigo -> id.</summary>
     private static readonly (string Codigo, string Nombre, int Nivel)[] TiposUnidadDemo =
     [
         ("JUNTA", "Junta Directiva", 0), ("DIR", "Direcci\u00f3n", 1), ("DEP", "Departamento", 2),
@@ -294,6 +293,7 @@ public static class Sembrador
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Crea las unidades que falten (padres primero) y devuelve codigo -> id.</summary>
     private static async Task<Dictionary<string, long>> SembrarUnidades(Gente360DbContext db, long institucionId,
         UnidadDemo[] datos, CancellationToken ct)
     {

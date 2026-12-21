@@ -70,4 +70,31 @@ public class OrganigramaTipoUnidadTests(PostgresFixture pg) : IClassFixture<Post
         Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/organigrama/tipos-unidad", new Alta("UNI", "Uno", 3, 1, null))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/organigrama/tipos-unidad", new Alta("UNI", "Dos", 3, 2, null))).StatusCode);
     }
+
+    [Fact]
+    public async Task Put_y_delete_de_otra_institucion_son_404()
+    {
+        var (a, _) = await Clientes("org-ten-a");
+        var (b, _) = await Clientes("org-ten-b");
+        var id = (await (await a.PostAsJsonAsync("/organigrama/tipos-unidad", new Alta("T1", "Uno", 1, 1, null)))
+            .Content.ReadFromJsonAsync<TipoUnidadDto>())!.Id;
+        Assert.Equal(HttpStatusCode.NotFound, (await b.PutAsJsonAsync($"/organigrama/tipos-unidad/{id}", new Alta("T1", "Hack", 1, 1, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.DeleteAsync($"/organigrama/tipos-unidad/{id}")).StatusCode);
+        var lista = await a.GetFromJsonAsync<List<TipoUnidadDto>>("/organigrama/tipos-unidad");
+        var t = lista!.Single(x => x.Id == id);
+        Assert.Equal("Uno", t.Nombre);
+        Assert.True(t.Activo);
+    }
+
+    [Theory]
+    [InlineData("V1", "Nombre", -1)]
+    [InlineData("V2", "Nombre", 21)]
+    [InlineData("", "Nombre", 1)]
+    [InlineData("V4", "", 1)]
+    public async Task Alta_invalida_es_400(string codigo, string nombre, int nivel)
+    {
+        var (c, _) = await Clientes("org-val-" + Guid.NewGuid().ToString("N")[..8]);
+        var r = await c.PostAsJsonAsync("/organigrama/tipos-unidad", new Alta(codigo, nombre, nivel, 0, null));
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
 }
