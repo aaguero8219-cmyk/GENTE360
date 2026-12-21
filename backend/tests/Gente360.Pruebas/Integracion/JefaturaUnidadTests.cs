@@ -129,7 +129,7 @@ public class JefaturaUnidadTests(PostgresFixture pg) : IClassFixture<PostgresFix
         await repo.AsignarAsync(inst, 1, u, p1, new DateOnly(2026, 1, 1), null, null, default);
         var primera = (await repo.HistoriaAsync(inst, u, default)).Single();
 
-        Assert.True(await repo.CerrarAsync(inst, 1, primera.Id, new DateOnly(2026, 6, 1), default));
+        Assert.Equal(ResultadoCierreJefatura.Cerrada, await repo.CerrarAsync(inst, 1, primera.Id, new DateOnly(2026, 6, 1), default));
         Assert.Null(await Cache(d, u)); // cerrada antes de hoy: no hay vigente
         Assert.Equal(ResultadoJefatura.Asignada, await repo.AsignarAsync(inst, 1, u, p2, new DateOnly(2026, 6, 1), null, null, default));
 
@@ -171,7 +171,7 @@ public class JefaturaUnidadTests(PostgresFixture pg) : IClassFixture<PostgresFix
         Assert.Empty(await repo.HistoriaAsync(b, ua, default));
         Assert.Null(await repo.VigenteAsync(b, ua, Hoy, default));
         var jid = (await repo.HistoriaAsync(a, ua, default)).Single().Id;
-        Assert.False(await repo.CerrarAsync(b, 1, jid, new DateOnly(2026, 8, 1), default));
+        Assert.Equal(ResultadoCierreJefatura.NoExiste, await repo.CerrarAsync(b, 1, jid, new DateOnly(2026, 8, 1), default));
     }
 
     private record JefDto(long Id, long UnidadId, long PersonaId, DateOnly VigenciaDesde, DateOnly? VigenciaHasta, string? Observacion);
@@ -195,5 +195,58 @@ public class JefaturaUnidadTests(PostgresFixture pg) : IClassFixture<PostgresFix
         var j = Assert.Single(lista!);
         Assert.Equal(HttpStatusCode.NoContent, (await g.DeleteAsync($"/organigrama/jefaturas/{j.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await g.DeleteAsync("/organigrama/jefaturas/999999")).StatusCode);
+    }
+
+    private async Task<(HttpClient C, long U, long P1, long P2)> Http(string codigo)
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion(codigo);
+        var u = await SembrarUnidad(d, inst, "U1");
+        var p1 = await SembrarPersona(d, inst, "q1");
+        var p2 = await SembrarPersona(d, inst, "q2");
+        var c = d.Cliente(await d.Usuario(inst, $"g@{codigo}.test", permisos: ("organigrama", "gestionar")), inst);
+        return (c, u, p1, p2);
+    }
+
+    [Fact]
+    public async Task Delete_de_jefatura_de_otra_institucion_es_404()
+    {
+        var (a, ua, pa, _) = await Http("jef-del-a");
+        var (b, _, _, _) = await Http("jef-del-b");
+        await a.PostAsJsonAsync($"/organigrama/unidades/{ua}/jefaturas", new Alta(pa, new DateOnly(2020, 1, 1), null, null));
+        var id = (await a.GetFromJsonAsync<List<JefDto>>($"/organigrama/unidades/{ua}/jefaturas"))!.Single().Id;
+        Assert.Equal(HttpStatusCode.NotFound, (await b.DeleteAsync($"/organigrama/jefaturas/{id}")).StatusCode);
+        Assert.Null((await a.GetFromJsonAsync<List<JefDto>>($"/organigrama/unidades/{ua}/jefaturas"))!.Single().VigenciaHasta);
+    }
+
+    [Fact]
+    public async Task Delete_de_jefatura_futura_la_anula_y_desaparece()
+    {
+        var (c, u, p, _) = await Http("jef-anula");
+        await c.PostAsJsonAsync($"/organigrama/unidades/{u}/jefaturas", new Alta(p, new DateOnly(2099, 1, 1), null, null));
+        var id = (await c.GetFromJsonAsync<List<JefDto>>($"/organigrama/unidades/{u}/jefaturas"))!.Single().Id;
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/organigrama/jefaturas/{id}")).StatusCode);
+        Assert.Empty((await c.GetFromJsonAsync<List<JefDto>>($"/organigrama/unidades/{u}/jefaturas"))!);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.DeleteAsync($"/organigrama/jefaturas/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cerrar_con_rango_invalido_una_jefatura_ya_vigente_es_400()
+    {
+        var (c, u, p, _) = await Http("jef-rango");
+        await c.PostAsJsonAsync($"/organigrama/unidades/{u}/jefaturas", new Alta(p, new DateOnly(2020, 1, 1), null, null));
+        var id = (await c.GetFromJsonAsync<List<JefDto>>($"/organigrama/unidades/{u}/jefaturas"))!.Single().Id;
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.DeleteAsync($"/organigrama/jefaturas/{id}?hasta=2019-01-01")).StatusCode);
+        Assert.Null((await c.GetFromJsonAsync<List<JefDto>>($"/organigrama/unidades/{u}/jefaturas"))!.Single().VigenciaHasta);
+    }
+
+    [Fact]
+    public async Task Extender_un_cierre_hasta_chocar_con_la_siguiente_es_409()
+    {
+        var (c, u, p1, p2) = await Http("jef-extiende");
+        await c.PostAsJsonAsync($"/organigrama/unidades/{u}/jefaturas", new Alta(p1, new DateOnly(2020, 1, 1), new DateOnly(2021, 1, 1), null));
+        await c.PostAsJsonAsync($"/organigrama/unidades/{u}/jefaturas", new Alta(p2, new DateOnly(2021, 1, 1), null, null));
+        var primera = (await c.GetFromJsonAsync<List<JefDto>>($"/organigrama/unidades/{u}/jefaturas"))!.First().Id;
+        Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/organigrama/jefaturas/{primera}?hasta=2022-01-01")).StatusCode);
     }
 }

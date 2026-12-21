@@ -43,16 +43,26 @@ public sealed class JefaturaUnidadRepositorio(Gente360DbContext db, IReloj reloj
         }
     }
 
-    public async Task<bool> CerrarAsync(long inst, long usuarioId, long id, DateOnly hasta, CancellationToken ct)
+    public async Task<ResultadoCierreJefatura> CerrarAsync(long inst, long usuarioId, long id, DateOnly hasta, CancellationToken ct)
     {
         var j = await db.JefaturasUnidad.FirstOrDefaultAsync(x => x.Id == id && x.InstitucionId == inst, ct);
-        if (j is null || hasta <= j.VigenciaDesde) return false;
+        if (j is null) return ResultadoCierreJefatura.NoExiste;
+        var anular = hasta <= j.VigenciaDesde;
+        if (anular && j.VigenciaDesde <= reloj.HoyCR()) return ResultadoCierreJefatura.RangoInvalido;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        j.VigenciaHasta = hasta;
-        await db.SaveChangesAsync(ct);
-        await RecalcularCacheAsync(inst, j.UnidadId, ct);
-        await tx.CommitAsync(ct);
-        return true;
+        try
+        {
+            if (anular) db.JefaturasUnidad.Remove(j); else j.VigenciaHasta = hasta;
+            await db.SaveChangesAsync(ct); // el EXCLUDE rechaza aqui una extension que choque con la siguiente
+            await RecalcularCacheAsync(inst, j.UnidadId, ct);
+            await tx.CommitAsync(ct);
+            return anular ? ResultadoCierreJefatura.Anulada : ResultadoCierreJefatura.Cerrada;
+        }
+        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation })
+        {
+            db.ChangeTracker.Clear();
+            return ResultadoCierreJefatura.Solapada;
+        }
     }
 
     /// <summary>Deja Unidad.JefaturaPersonaId = persona vigente a hoy (o null si ninguna).</summary>

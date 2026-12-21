@@ -59,8 +59,13 @@ public static class OrganigramaEndpoints
         // Cerrar/anular: fija el fin de vigencia (hoy por defecto); la historia se conserva.
         g.MapDelete("/jefaturas/{id:long}", async (long id, DateOnly? hasta, IJefaturaUnidadRepositorio repo, IReloj reloj,
             ContextoInstitucionPeticion ctx, IContextoUsuario usuario, CancellationToken ct) =>
-            await repo.CerrarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId ?? 0, id, hasta ?? reloj.HoyCR(), ct)
-                ? Results.NoContent() : Results.NotFound());
+            (await repo.CerrarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId ?? 0, id, hasta ?? reloj.HoyCR(), ct)) switch
+            {
+                ResultadoCierreJefatura.NoExiste => Results.NotFound(),
+                ResultadoCierreJefatura.RangoInvalido => CatalogosEndpoints.Invalido("hasta", "La fecha final debe ser posterior al inicio de la jefatura."),
+                ResultadoCierreJefatura.Solapada => Results.Conflict(new { error = "La nueva fecha final choca con otra jefatura de la unidad." }),
+                _ => Results.NoContent(),
+            });
     }
 
     private static void MapTiposUnidad(RouteGroupBuilder g)
