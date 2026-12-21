@@ -22,6 +22,46 @@ public static class OrganigramaEndpoints
         var g = app.MapGroup("/organigrama").RequireAuthorization().RequierePermisoEscritura(Recurso, AccionGestionar);
         MapTiposUnidad(g.MapGroup("/tipos-unidad"));
         MapJefaturas(g);
+        MapDelegaciones(g.MapGroup("/delegaciones"));
+    }
+
+    public sealed record DelegacionAlta(long Delegante, long Suplente, AlcanceDelegacion Alcance, string? TipoTramite,
+        DateOnly Desde, DateOnly? Hasta, MotivoDelegacion Motivo, decimal? LimiteMonto, string? Observacion);
+    public sealed record DelegacionDto(long Id, long PersonaDeleganteId, long PersonaSuplenteId, AlcanceDelegacion Alcance, string? TipoTramite,
+        DateOnly VigenciaDesde, DateOnly? VigenciaHasta, MotivoDelegacion Motivo, OrigenDelegacion Origen, decimal? LimiteMonto, string? Observacion);
+
+    private static DelegacionDto Dto(DelegacionAprobacion d) => new(d.Id, d.PersonaDeleganteId, d.PersonaSuplenteId, d.Alcance, d.TipoTramite,
+        d.VigenciaDesde, d.VigenciaHasta, d.Motivo, d.Origen, d.LimiteMonto, d.Observacion);
+
+    private static void MapDelegaciones(RouteGroupBuilder g)
+    {
+        g.MapGet("/", async (long? persona, IDelegacionRepositorio repo, ContextoInstitucionPeticion ctx, CancellationToken ct) =>
+            ctx.InstitucionId is { } inst
+                ? Results.Ok((await repo.ListarAsync(inst, persona, ct)).Select(Dto))
+                : Results.Ok(Array.Empty<DelegacionDto>()));
+
+        g.MapPost("/", async (DelegacionAlta a, IDelegacionRepositorio repo, ContextoInstitucionPeticion ctx, IContextoUsuario usuario, CancellationToken ct) =>
+        {
+            if (a.LimiteMonto is < 0) return CatalogosEndpoints.Invalido("limiteMonto", "El l\u00edmite de monto no puede ser negativo.");
+            var d = new DelegacionAprobacion
+            {
+                InstitucionId = ctx.InstitucionId!.Value, PersonaDeleganteId = a.Delegante, PersonaSuplenteId = a.Suplente,
+                Alcance = a.Alcance, TipoTramite = a.TipoTramite, VigenciaDesde = a.Desde, VigenciaHasta = a.Hasta,
+                Motivo = a.Motivo, LimiteMonto = a.LimiteMonto, Observacion = a.Observacion,
+            };
+            return await repo.CrearAsync(d, usuario.UsuarioId ?? 0, ct) switch
+            {
+                ResultadoDelegacion.AutoDelegacion => CatalogosEndpoints.Invalido("suplente", "El suplente no puede ser el mismo delegante."),
+                ResultadoDelegacion.RangoInvalido => CatalogosEndpoints.Invalido("hasta", "La fecha final debe ser posterior a la inicial."),
+                ResultadoDelegacion.TramiteInvalido => CatalogosEndpoints.Invalido("tipoTramite", "Indique el tipo de tr\u00e1mite de la delegaci\u00f3n."),
+                ResultadoDelegacion.PersonaInvalida => CatalogosEndpoints.Invalido("delegante", "El delegante o el suplente no existe."),
+                ResultadoDelegacion.SolapeTotal => Results.Conflict(new { error = "El delegante ya tiene una delegaci\u00f3n del mismo alcance en ese rango de fechas." }),
+                _ => Results.Created($"/organigrama/delegaciones?persona={a.Delegante}", Dto(d)),
+            };
+        });
+
+        g.MapDelete("/{id:long}", async (long id, IDelegacionRepositorio repo, ContextoInstitucionPeticion ctx, IContextoUsuario usuario, CancellationToken ct) =>
+            await repo.EliminarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId ?? 0, id, ct) ? Results.NoContent() : Results.NotFound());
     }
 
     public sealed record JefaturaAlta(long PersonaId, DateOnly Desde, DateOnly? Hasta, string? Observacion);

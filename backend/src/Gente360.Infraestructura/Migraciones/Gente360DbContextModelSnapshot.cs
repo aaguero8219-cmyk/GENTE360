@@ -3261,6 +3261,94 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("suscripcion_push", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Organigrama.DelegacionAprobacion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Alcance")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("alcance");
+
+                    b.Property<DateTimeOffset>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_creacion");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<decimal?>("LimiteMonto")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("limite_monto");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("motivo");
+
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("observacion");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("origen");
+
+                    b.Property<long>("PersonaDeleganteId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_delegante_id");
+
+                    b.Property<long>("PersonaSuplenteId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_suplente_id");
+
+                    b.Property<long?>("RegistradoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("registrado_por");
+
+                    b.Property<string>("TipoTramite")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("tipo_tramite");
+
+                    b.Property<DateOnly>("VigenciaDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigencia_desde");
+
+                    b.Property<DateOnly?>("VigenciaHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigencia_hasta");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PersonaSuplenteId");
+
+                    b.HasIndex("PersonaDeleganteId", "InstitucionId");
+
+                    b.HasIndex("PersonaSuplenteId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PersonaDeleganteId", "VigenciaDesde");
+
+                    b.ToTable("delegacion_aprobacion", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_delegacion_rango", "vigencia_hasta IS NULL OR vigencia_hasta > vigencia_desde");
+                        });
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Organigrama.JefaturaUnidad", b =>
                 {
                     b.Property<long>("Id")
@@ -5336,6 +5424,29 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasOne("Gente360.Dominio.Seguridad.Usuario", null)
                         .WithMany()
                         .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Organigrama.DelegacionAprobacion", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaDeleganteId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaSuplenteId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

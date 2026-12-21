@@ -94,6 +94,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<PasoAprobacionHorasExtra> PasosAprobacionHorasExtra => Set<PasoAprobacionHorasExtra>();
     public DbSet<TipoUnidad> TiposUnidad => Set<TipoUnidad>();
     public DbSet<JefaturaUnidad> JefaturasUnidad => Set<JefaturaUnidad>();
+    public DbSet<DelegacionAprobacion> DelegacionesAprobacion => Set<DelegacionAprobacion>();
     public DbSet<SolicitudHoraExtra> SolicitudesHoraExtra => Set<SolicitudHoraExtra>();
     public DbSet<DetalleHoraExtra> DetallesHoraExtra => Set<DetalleHoraExtra>();
     public DbSet<AprobacionHoraExtra> AprobacionesHoraExtra => Set<AprobacionHoraExtra>();
@@ -1285,6 +1286,38 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.UnidadId, x.VigenciaDesde });
+        });
+        // Delegacion/suplencia de aprobaciones con vigencia. El solape se valida en el servicio (depende del alcance/tipo de tramite).
+        mb.Entity<DelegacionAprobacion>(e =>
+        {
+            e.ToTable("delegacion_aprobacion", t => t.HasCheckConstraint("ck_delegacion_rango", "vigencia_hasta IS NULL OR vigencia_hasta > vigencia_desde"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaDeleganteId).HasColumnName("persona_delegante_id");
+            e.Property(x => x.PersonaSuplenteId).HasColumnName("persona_suplente_id");
+            e.Property(x => x.Alcance).HasColumnName("alcance").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.TipoTramite).HasColumnName("tipo_tramite").HasMaxLength(50);
+            e.Property(x => x.VigenciaDesde).HasColumnName("vigencia_desde");
+            e.Property(x => x.VigenciaHasta).HasColumnName("vigencia_hasta");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Origen).HasColumnName("origen").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.LimiteMonto).HasColumnName("limite_monto").HasPrecision(18, 2);
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(500);
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaDeleganteId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaSuplenteId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaDeleganteId, x.VigenciaDesde });
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaSuplenteId });
         });
     }
 
