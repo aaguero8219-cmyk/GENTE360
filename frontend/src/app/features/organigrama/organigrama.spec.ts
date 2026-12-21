@@ -196,4 +196,20 @@ describe('Organigrama (arbol, huecos, cadena)', () => {
     expect(el.textContent).toContain('Luis Soto');
     expect(el.textContent).toContain('Sin aprobador');
   });
+
+  it('al cambiar de pestana se descarta la cadena previa', async () => {
+    const { f, el } = await abrirEn('Cadena de aprobadores');
+    const sol = el.querySelector<HTMLSelectElement>('#cad-solicitante')!;
+    sol.value = '7'; sol.dispatchEvent(new Event('change'));
+    await tick(f); f.detectChanges();
+    el.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await tick(f); f.detectChanges();
+    expect(el.textContent).toContain('Cadena con huecos');
+
+    [...el.querySelectorAll('button.tab')].find((b) => b.textContent?.trim() === 'Huecos')!.dispatchEvent(new Event('click'));
+    await tick(f); f.detectChanges();
+    [...el.querySelectorAll('button.tab')].find((b) => b.textContent?.trim() === 'Cadena de aprobadores')!.dispatchEvent(new Event('click'));
+    await tick(f); f.detectChanges();
+    expect(el.textContent).not.toContain('Cadena con huecos');
+  });
 });

@@ -168,6 +168,20 @@ public class DelegacionTests(PostgresFixture pg) : IClassFixture<PostgresFixture
     }
 
     [Fact]
+    public async Task Observacion_o_tramite_demasiado_largos_son_400_y_no_se_inserta()
+    {
+        var (g, _, p1, p2) = await Http("dlg-largo");
+        var desde = new DateOnly(2026, 3, 1);
+        Assert.Equal(HttpStatusCode.BadRequest, (await g.PostAsJsonAsync("/organigrama/delegaciones",
+            new Alta(p1, p2, "Todos", null, desde, null, "Permiso", null, new string('x', 501)))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await g.PostAsJsonAsync("/organigrama/delegaciones",
+            new Alta(p1, p2, "PorTramite", new string('t', 51), desde, null, "Permiso", null, null))).StatusCode);
+        Assert.Empty((await g.GetFromJsonAsync<List<DelDto>>("/organigrama/delegaciones"))!);
+        Assert.Equal(HttpStatusCode.Created, (await g.PostAsJsonAsync("/organigrama/delegaciones",
+            new Alta(p1, p2, "Todos", null, desde, null, "Permiso", null, new string('x', 500)))).StatusCode);
+    }
+
+    [Fact]
     public async Task Endpoints_no_filtran_entre_instituciones()
     {
         var (a, _, pa1, pa2) = await Http("dlg-http-a");

@@ -108,6 +108,7 @@ export class OrganigramaComponent implements OnInit {
     this.seccion.set(s);
     this.formTipo.set(null);
     this.formDelegacion.set(null);
+    this.cadena.set(null);
     this.error.set('');
     this.exito.set('');
     void this.cargar();

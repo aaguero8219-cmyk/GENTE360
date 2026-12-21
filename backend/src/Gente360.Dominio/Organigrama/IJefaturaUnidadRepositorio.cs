@@ -1,6 +1,6 @@
 namespace Gente360.Dominio.Organigrama;
 
-public enum ResultadoJefatura { Asignada, Solapada, UnidadInvalida, PersonaInvalida, RangoInvalido }
+public enum ResultadoJefatura { Asignada, Solapada, UnidadInvalida, PersonaInvalida, RangoInvalido, DatosInvalidos }
 
 public enum ResultadoCierreJefatura { Cerrada, Anulada, NoExiste, RangoInvalido, Solapada }
 

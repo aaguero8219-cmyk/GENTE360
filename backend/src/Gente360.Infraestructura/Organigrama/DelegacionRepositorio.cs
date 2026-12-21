@@ -24,6 +24,7 @@ public sealed class DelegacionRepositorio(Gente360DbContext db) : IDelegacionRep
         var inst = d.InstitucionId;
         var tipo = d.Alcance == AlcanceDelegacion.PorTramite ? d.TipoTramite?.Trim() : null;
         if (d.Alcance == AlcanceDelegacion.PorTramite && string.IsNullOrEmpty(tipo)) return ResultadoDelegacion.TramiteInvalido;
+        if (tipo is { Length: > 50 } || d.Observacion?.Trim() is { Length: > 500 }) return ResultadoDelegacion.DatosInvalidos;
         var personas = await db.Personas.Where(p => p.InstitucionId == inst && (p.Id == d.PersonaDeleganteId || p.Id == d.PersonaSuplenteId)).CountAsync(ct);
         if (personas != 2) return ResultadoDelegacion.PersonaInvalida;
 

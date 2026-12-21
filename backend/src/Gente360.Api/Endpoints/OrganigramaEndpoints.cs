@@ -79,7 +79,7 @@ public static class OrganigramaEndpoints
             IResolutorCadenaAprobacion resolutor, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor || actor.InstitucionId != inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (string.IsNullOrWhiteSpace(tramite) || tramite.Length > 50) return CatalogosEndpoints.Invalido("tramite", "Indique el tr\u00e1mite (por ejemplo vacaciones o permisos).");
             if (await personas.ObtenerAsync(inst, solicitante, ct) is null) return Results.NotFound();
             var permitido = ActorHelper.EsAdminInstitucion(actor) || autorizacion.Puede(actor, Recurso, "ver")
@@ -178,6 +178,7 @@ public static class OrganigramaEndpoints
                 ResultadoDelegacion.AutoDelegacion => CatalogosEndpoints.Invalido("suplente", "El suplente no puede ser el mismo delegante."),
                 ResultadoDelegacion.RangoInvalido => CatalogosEndpoints.Invalido("hasta", "La fecha final debe ser posterior a la inicial."),
                 ResultadoDelegacion.TramiteInvalido => CatalogosEndpoints.Invalido("tipoTramite", "Indique el tipo de tr\u00e1mite de la delegaci\u00f3n."),
+                ResultadoDelegacion.DatosInvalidos => CatalogosEndpoints.Invalido("observacion", "La observaci\u00f3n (m\u00e1x. 500) o el tipo de tr\u00e1mite (m\u00e1x. 50) exceden la longitud permitida."),
                 ResultadoDelegacion.PersonaInvalida => CatalogosEndpoints.Invalido("delegante", "El delegante o el suplente no existe."),
                 ResultadoDelegacion.SolapeTotal => Results.Conflict(new { error = "El delegante ya tiene una delegaci\u00f3n del mismo alcance en ese rango de fechas." }),
                 _ => Results.Created($"/organigrama/delegaciones?persona={a.Delegante}", Dto(d)),
@@ -212,6 +213,8 @@ public static class OrganigramaEndpoints
                     return CatalogosEndpoints.Invalido("unidadId", "La unidad no existe.");
                 case ResultadoJefatura.PersonaInvalida:
                     return CatalogosEndpoints.Invalido("personaId", "La persona no existe.");
+                case ResultadoJefatura.DatosInvalidos:
+                    return CatalogosEndpoints.Invalido("observacion", "La observaci\u00f3n no puede exceder 500 caracteres.");
                 case ResultadoJefatura.RangoInvalido:
                     return CatalogosEndpoints.Invalido("hasta", "La fecha final debe ser posterior a la inicial.");
             }

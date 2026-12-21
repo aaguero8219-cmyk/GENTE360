@@ -1,6 +1,6 @@
 namespace Gente360.Dominio.Organigrama;
 
-public enum ResultadoDelegacion { Creada, AutoDelegacion, RangoInvalido, SolapeTotal, PersonaInvalida, TramiteInvalido }
+public enum ResultadoDelegacion { Creada, AutoDelegacion, RangoInvalido, SolapeTotal, PersonaInvalida, TramiteInvalido, DatosInvalidos }
 
 public interface IDelegacionRepositorio
 {

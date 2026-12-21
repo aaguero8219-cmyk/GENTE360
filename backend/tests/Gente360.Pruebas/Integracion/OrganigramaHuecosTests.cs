@@ -28,7 +28,7 @@ public class OrganigramaHuecosTests(PostgresFixture pg) : IClassFixture<Postgres
         return u.Id;
     }
 
-    private static async Task Jefatura(DatosTenant d, long inst, long unidad, string n)
+    private static async Task Jefatura(DatosTenant d, long inst, long unidad, string n, DateOnly? hasta = null)
     {
         await using var db = d.Admin();
         var p = new Persona
@@ -39,7 +39,7 @@ public class OrganigramaHuecosTests(PostgresFixture pg) : IClassFixture<Postgres
         };
         db.Personas.Add(p);
         await db.SaveChangesAsync();
-        db.JefaturasUnidad.Add(new JefaturaUnidad { InstitucionId = inst, UnidadId = unidad, PersonaId = p.Id, VigenciaDesde = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow });
+        db.JefaturasUnidad.Add(new JefaturaUnidad { InstitucionId = inst, UnidadId = unidad, PersonaId = p.Id, VigenciaDesde = new DateOnly(2020, 1, 1), VigenciaHasta = hasta, FechaCreacion = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
     }
 
@@ -72,6 +72,25 @@ public class OrganigramaHuecosTests(PostgresFixture pg) : IClassFixture<Postgres
         Assert.DoesNotContain(h, x => x.Id == a);
         Assert.DoesNotContain(h, x => x.Id == inactiva);
         Assert.DoesNotContain((c, "SinJefatura"), h);
+    }
+
+    [Fact]
+    public async Task Jefatura_cuyo_hasta_es_hoy_ya_no_es_vigente_y_sale_como_hueco()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("huecos-vencida");
+        var tipo = await Tipo(d, inst);
+        var hoy = new Gente360.Infraestructura.Comun.RelojCR(TimeProvider.System).HoyCR();
+        var vencida = await Unidad(d, inst, "V", tipo);
+        await Jefatura(d, inst, vencida, "v", hasta: hoy); // [desde,hasta): hasta == hoy ya no cubre hoy
+        var vigente = await Unidad(d, inst, "W", tipo);
+        await Jefatura(d, inst, vigente, "w", hasta: hoy.AddDays(1));
+
+        var cli = d.Cliente(await d.Usuario(inst, "v@huecos-vencida.test", permisos: ("organigrama", "ver")), inst);
+        var h = await Huecos(cli);
+
+        Assert.Contains((vencida, "SinJefatura"), h);
+        Assert.DoesNotContain((vigente, "SinJefatura"), h);
     }
 
     [Fact]

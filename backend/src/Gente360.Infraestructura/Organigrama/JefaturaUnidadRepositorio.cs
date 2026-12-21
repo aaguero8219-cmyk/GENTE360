@@ -20,6 +20,7 @@ public sealed class JefaturaUnidadRepositorio(Gente360DbContext db, IReloj reloj
         DateOnly desde, DateOnly? hasta, string? obs, CancellationToken ct)
     {
         if (hasta is { } h && h <= desde) return ResultadoJefatura.RangoInvalido;
+        if (obs?.Trim() is { Length: > 500 }) return ResultadoJefatura.DatosInvalidos;
         if (!await db.Unidades.AnyAsync(u => u.Id == unidadId && u.InstitucionId == inst, ct)) return ResultadoJefatura.UnidadInvalida;
         if (!await db.Personas.AnyAsync(p => p.Id == personaId && p.InstitucionId == inst, ct)) return ResultadoJefatura.PersonaInvalida;
 

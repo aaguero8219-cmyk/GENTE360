@@ -209,6 +209,14 @@ public class JefaturaUnidadTests(PostgresFixture pg) : IClassFixture<PostgresFix
     }
 
     [Fact]
+    public async Task Observacion_demasiado_larga_es_400_y_no_se_inserta()
+    {
+        var (c, u, p1, _) = await Http("jef-largo");
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/organigrama/unidades/{u}/jefaturas", new Alta(p1, new DateOnly(2026, 1, 1), null, new string('x', 501)))).StatusCode);
+        Assert.Empty((await c.GetFromJsonAsync<List<JefDto>>($"/organigrama/unidades/{u}/jefaturas"))!);
+    }
+
+    [Fact]
     public async Task Delete_de_jefatura_de_otra_institucion_es_404()
     {
         var (a, ua, pa, _) = await Http("jef-del-a");
