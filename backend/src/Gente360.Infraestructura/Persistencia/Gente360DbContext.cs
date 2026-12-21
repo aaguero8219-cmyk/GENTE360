@@ -95,6 +95,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<TipoUnidad> TiposUnidad => Set<TipoUnidad>();
     public DbSet<JefaturaUnidad> JefaturasUnidad => Set<JefaturaUnidad>();
     public DbSet<DelegacionAprobacion> DelegacionesAprobacion => Set<DelegacionAprobacion>();
+    public DbSet<SnapshotCadenaAprobacion> SnapshotsCadenaAprobacion => Set<SnapshotCadenaAprobacion>();
     public DbSet<SolicitudHoraExtra> SolicitudesHoraExtra => Set<SolicitudHoraExtra>();
     public DbSet<DetalleHoraExtra> DetallesHoraExtra => Set<DetalleHoraExtra>();
     public DbSet<AprobacionHoraExtra> AprobacionesHoraExtra => Set<AprobacionHoraExtra>();
@@ -1318,6 +1319,23 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaDeleganteId, x.VigenciaDesde });
             e.HasIndex(x => new { x.InstitucionId, x.PersonaSuplenteId });
+        });
+        // Snapshot append-only de la cadena resuelta al aprobar (referencia polimorfica EntidadTipo/EntidadId, SIN FK).
+        mb.Entity<SnapshotCadenaAprobacion>(e =>
+        {
+            e.ToTable("snapshot_cadena_aprobacion");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.EntidadTipo).HasColumnName("entidad_tipo").HasMaxLength(50);
+            e.Property(x => x.EntidadId).HasColumnName("entidad_id");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.CadenaJson).HasColumnName("cadena_json");
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.EntidadTipo, x.EntidadId });
         });
     }
 

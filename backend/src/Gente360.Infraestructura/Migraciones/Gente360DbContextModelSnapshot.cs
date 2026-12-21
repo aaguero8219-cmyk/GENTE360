@@ -3407,6 +3407,55 @@ namespace Gente360.Infraestructura.Migraciones
                         });
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Organigrama.SnapshotCadenaAprobacion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("CadenaJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("cadena_json");
+
+                    b.Property<long>("EntidadId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("entidad_id");
+
+                    b.Property<string>("EntidadTipo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("entidad_tipo");
+
+                    b.Property<DateTimeOffset>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_creacion");
+
+                    b.Property<DateOnly>("FechaResolucion")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_resolucion");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<long?>("RegistradoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("registrado_por");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "EntidadTipo", "EntidadId");
+
+                    b.ToTable("snapshot_cadena_aprobacion", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Organigrama.TipoUnidad", b =>
                 {
                     b.Property<long>("Id")
@@ -5471,6 +5520,15 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("UnidadId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Organigrama.SnapshotCadenaAprobacion", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

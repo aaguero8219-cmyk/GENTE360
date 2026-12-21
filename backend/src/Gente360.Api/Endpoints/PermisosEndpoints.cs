@@ -1,3 +1,4 @@
+using Gente360.Dominio.Organigrama;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
@@ -157,6 +158,7 @@ public static class PermisosEndpoints
         if (!aprobar) s.MotivoResolucion = m;
         await solicitudes.ResolverAsync(s, aprobar ? "permiso_solicitud_aprobada" : "permiso_solicitud_rechazada", actor.Id,
             periodo, eliminarPeriodoLigado: !aprobar, ct);
+        if (aprobar) await OrganigramaEndpoints.RegistrarSnapshotAsync(http, inst, actor.Id, EntidadTipoSnapshot.Permisos, s.Id, s.PersonaId, ct);
         return Results.Ok(Dto(s));
     }
 

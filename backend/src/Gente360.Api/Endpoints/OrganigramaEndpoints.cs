@@ -6,6 +6,7 @@ using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Text.Json;
 
 namespace Gente360.Api.Endpoints;
 
@@ -26,6 +27,7 @@ public static class OrganigramaEndpoints
         MapDelegaciones(g.MapGroup("/delegaciones"));
         MapArbol(g);
         MapAprobadores(app);
+        MapSnapshots(app);
     }
 
 
@@ -84,6 +86,42 @@ public static class OrganigramaEndpoints
             if (!permitido) return Results.NotFound();
             return Results.Ok(await resolutor.ResolverAsync(inst, tramite, solicitante, fecha ?? reloj.HoyCR(), ct));
         }).RequireAuthorization();
+
+    public sealed record SnapshotDto(long Id, string EntidadTipo, long EntidadId, DateOnly FechaResolucion, JsonElement Cadena, long? RegistradoPor, DateTimeOffset FechaCreacion);
+
+    // Snapshots de la cadena resuelta al aprobar (append-only). Lectura: organigrama.ver o admin de institucion.
+    private static void MapSnapshots(IEndpointRouteBuilder app) =>
+        app.MapGet("/organigrama/snapshots", async (string? entidadTipo, long? entidadId, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISnapshotCadenaRepositorio repo, IAutorizacion autorizacion, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor || actor.InstitucionId != inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!ActorHelper.EsAdminInstitucion(actor) && !autorizacion.Puede(actor, Recurso, "ver")) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (string.IsNullOrWhiteSpace(entidadTipo) || entidadTipo.Length > 50 || entidadId is null) return CatalogosEndpoints.Invalido("entidadTipo", "Indique entidadTipo y entidadId.");
+            var lista = await repo.ListarAsync(inst, entidadTipo.Trim().ToLowerInvariant(), entidadId.Value, ct);
+            return Results.Ok(lista.Select(s => new SnapshotDto(s.Id, s.EntidadTipo, s.EntidadId, s.FechaResolucion,
+                JsonSerializer.Deserialize<JsonElement>(s.CadenaJson), s.RegistradoPor, s.FechaCreacion)));
+        }).RequireAuthorization();
+
+    /// <summary>
+    /// Persiste la foto de la cadena resuelta tras una aprobacion. Best-effort: la aprobacion ya esta hecha, asi que un fallo
+    /// aqui se registra en bitacora y NUNCA rompe la respuesta.
+    /// </summary>
+    public static async Task RegistrarSnapshotAsync(HttpContext http, long inst, long usuarioId, string tipo, long entidadId, long personaId, CancellationToken ct)
+    {
+        try
+        {
+            var sp = http.RequestServices;
+            var hoy = sp.GetRequiredService<IReloj>().HoyCR();
+            var cadena = await sp.GetRequiredService<IResolutorCadenaAprobacion>().ResolverAsync(inst, tipo, personaId, hoy, ct);
+            await sp.GetRequiredService<ISnapshotCadenaRepositorio>().GuardarAsync(inst, usuarioId, tipo, entidadId, cadena, hoy, ct);
+        }
+        catch (Exception ex)
+        {
+            try { await http.RequestServices.GetRequiredService<IBitacoraServicio>().Registrar("snapshot_cadena_fallido", tipo, entidadId.ToString(), ex.Message.Length > 300 ? ex.Message[..300] : ex.Message, CancellationToken.None); }
+            catch { /* auditoria best-effort */ }
+        }
+    }
 
     public sealed record DelegacionAlta(long Delegante, long Suplente, AlcanceDelegacion Alcance, string? TipoTramite,
         DateOnly Desde, DateOnly? Hasta, MotivoDelegacion Motivo, decimal? LimiteMonto, string? Observacion);
