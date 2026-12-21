@@ -12,6 +12,7 @@ using Gente360.Dominio.Firma;
 using Gente360.Dominio.HorasExtra;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Notificaciones;
+using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
@@ -91,6 +92,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ParametrosStepUp> ParametrosStepUp => Set<ParametrosStepUp>();
     public DbSet<TipoAprobacionHorasExtra> TiposAprobacionHorasExtra => Set<TipoAprobacionHorasExtra>();
     public DbSet<PasoAprobacionHorasExtra> PasosAprobacionHorasExtra => Set<PasoAprobacionHorasExtra>();
+    public DbSet<TipoUnidad> TiposUnidad => Set<TipoUnidad>();
     public DbSet<SolicitudHoraExtra> SolicitudesHoraExtra => Set<SolicitudHoraExtra>();
     public DbSet<DetalleHoraExtra> DetallesHoraExtra => Set<DetalleHoraExtra>();
     public DbSet<AprobacionHoraExtra> AprobacionesHoraExtra => Set<AprobacionHoraExtra>();
@@ -138,6 +140,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarConstanciaOficial(modelBuilder);
         ConfigurarAsistencia(modelBuilder);
         ConfigurarHorasExtra(modelBuilder);
+        ConfigurarOrganigrama(modelBuilder);
     }
 
     private static void ConfigurarHorasExtra(ModelBuilder mb)
@@ -1224,6 +1227,35 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.ProgramaVacacionesId).HasColumnName("programa_vacaciones_id");
             e.HasOne<ProgramaVacaciones>().WithMany()
                 .HasForeignKey(x => new { x.ProgramaVacacionesId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigurarOrganigrama(ModelBuilder mb)
+    {
+        mb.Entity<TipoUnidad>(e =>
+        {
+            e.ToTable("tipo_unidad");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(50);
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.NivelDefault).HasColumnName("nivel_default");
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique();
+        });
+        mb.Entity<Unidad>(e =>
+        {
+            e.Property(x => x.TipoUnidadId).HasColumnName("tipo_unidad_id");
+            e.Property(x => x.NivelJerarquico).HasColumnName("nivel_jerarquico").HasDefaultValue(0);
+            // FK compuesta: el tipo debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<TipoUnidad>().WithMany()
+                .HasForeignKey(x => new { x.TipoUnidadId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
         });

@@ -110,6 +110,7 @@ public static class Sembrador
         List<(string Rol, string Correo, string Clave)> nuevas, string? rutaAlmacen, CancellationToken ct)
     {
         // IFAM: arbol de unidades, personas, nombramientos vigentes y jefatura de TI.
+        await SembrarTiposUnidad(db, ifamId, ct);
         var unidadesIfam = await SembrarUnidades(db, ifamId, UnidadesIfam, ct);
         var personasIfam = await SembrarPersonas(db, ifamId, PersonasIfam, unidadesIfam, ct);
         await SembrarNombramientos(db, ifamId, PersonasIfam, personasIfam, unidadesIfam, ct);
@@ -274,6 +275,25 @@ public static class Sembrador
     }
 
     /// <summary>Crea las unidades que falten (padres primero) y devuelve codigo -> id.</summary>
+    private static readonly (string Codigo, string Nombre, int Nivel)[] TiposUnidadDemo =
+    [
+        ("JUNTA", "Junta Directiva", 0), ("DIR", "Direcci\u00f3n", 1), ("DEP", "Departamento", 2),
+        ("UNI", "Unidad", 3), ("PROC", "Proceso", 4),
+    ];
+
+    /// <summary>Tipos de unidad demo del organigrama funcional (Inc 21), idempotente por institucion y codigo.</summary>
+    private static async Task SembrarTiposUnidad(Gente360DbContext db, long institucionId, CancellationToken ct)
+    {
+        var existentes = await db.TiposUnidad.Where(t => t.InstitucionId == institucionId).Select(t => t.Codigo).ToListAsync(ct);
+        foreach (var (codigo, nombre, nivel) in TiposUnidadDemo)
+        {
+            if (existentes.Contains(codigo)) continue;
+            db.TiposUnidad.Add(new Gente360.Dominio.Organigrama.TipoUnidad
+            { InstitucionId = institucionId, Codigo = codigo, Nombre = nombre, NivelDefault = nivel, Orden = nivel, Activo = true });
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
     private static async Task<Dictionary<string, long>> SembrarUnidades(Gente360DbContext db, long institucionId,
         UnidadDemo[] datos, CancellationToken ct)
     {

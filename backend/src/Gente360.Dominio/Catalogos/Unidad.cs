@@ -11,6 +11,10 @@ public class Unidad
     /// <summary>Persona que ejerce la jefatura. Sin FK hasta que exista la entidad Persona.</summary>
     public long? JefaturaPersonaId { get; set; }
     public bool Activo { get; set; } = true;
+    /// <summary>Tipo organizativo (Direccion, Departamento...). Opcional.</summary>
+    public long? TipoUnidadId { get; set; }
+    /// <summary>Nivel jerarquico (0 = cima).</summary>
+    public int NivelJerarquico { get; set; }
     public Unidad? Padre { get; set; }
     public List<Unidad> Hijos { get; set; } = [];
 
