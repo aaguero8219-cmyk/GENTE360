@@ -19,6 +19,9 @@ public class Documento
     public string Confidencialidad { get; set; } = NivelConfidencialidad.Normal;
     public long? CreadoPor { get; set; }
     public DateTimeOffset Fecha { get; set; }
+    /// <summary>Amarre opcional a una fila del expediente (p. ej. "capacitaciones"); ambos o ninguno.</summary>
+    public string? EntidadTipo { get; set; }
+    public long? EntidadId { get; set; }
 }
 
 public static class NivelConfidencialidad

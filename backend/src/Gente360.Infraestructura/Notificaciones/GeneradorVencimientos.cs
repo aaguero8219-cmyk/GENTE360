@@ -53,6 +53,16 @@ public sealed class GeneradorVencimientos(
             creadas += await ProcesarItemAsync(inst, hoy, "venc_certificacion", "certificacion",
                 c.Id.ToString(), c.Fecha, null, c.PersonaId, ct);
 
+        // Capacitaciones con FechaVencimiento (Inc 23) dentro de la ventana; sin fecha no avisan.
+        var caps = await db.Capacitaciones.AsNoTracking()
+            .Where(c => c.InstitucionId == inst && c.FechaVencimiento != null
+                && c.FechaVencimiento >= hoy && c.FechaVencimiento <= limite)
+            .Select(c => new { c.Id, c.PersonaId, Fecha = c.FechaVencimiento!.Value })
+            .ToListAsync(ct);
+        foreach (var c in caps)
+            creadas += await ProcesarItemAsync(inst, hoy, "venc_capacitacion", "capacitacion",
+                c.Id.ToString(), c.Fecha, null, c.PersonaId, ct);
+
         // Documentos de ingreso registrados (no anulados) que vencen dentro de la ventana.
         var docs = await db.DocumentosIngreso.AsNoTracking()
             .Where(d => d.InstitucionId == inst && d.Estado == EstadoDocumentoIngreso.Registrado
@@ -177,6 +187,10 @@ public sealed class GeneradorVencimientos(
         "venc_certificacion" => (
             "Certificaci\u00f3n por vencer",
             "Una certificaci\u00f3n de tu expediente est\u00e1 por vencer.",
+            "/mi-expediente"),
+        "venc_capacitacion" => (
+            "Capacitaci\u00f3n por vencer",
+            "Una capacitaci\u00f3n de tu expediente est\u00e1 por vencer.",
             "/mi-expediente"),
         "venc_documento_ingreso" => (
             "Documento de ingreso por vencer",

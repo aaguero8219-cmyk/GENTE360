@@ -69,7 +69,7 @@ public static class MiExpedienteEndpoints
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
             if (await consulta.ObtenerResumenAsync(p.Inst, p.PersonaId, ct) is not { } r) return Results.NotFound();
-            var normales = (await repo.ListarAsync(p.Inst, p.PersonaId, ct)).Count(d => d.Confidencialidad == NivelConfidencialidad.Normal);
+            var normales = (await repo.ListarAsync(p.Inst, p.PersonaId, ct: ct)).Count(d => d.Confidencialidad == NivelConfidencialidad.Normal);
             return Results.Ok(r with { Documentos = normales });
         });
 
@@ -77,7 +77,7 @@ public static class MiExpedienteEndpoints
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
-            return Results.Ok((await repo.ListarAsync(p.Inst, p.PersonaId, ct)).Select(NombramientosEndpoints.Dto).ToList());
+            return Results.Ok((await repo.ListarAsync(p.Inst, p.PersonaId, ct: ct)).Select(NombramientosEndpoints.Dto).ToList());
         });
 
         g.MapGet("/antiguedad", async (DateOnly? fecha, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas,
@@ -97,7 +97,7 @@ public static class MiExpedienteEndpoints
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
-            var docs = await repo.ListarAsync(p.Inst, p.PersonaId, ct);
+            var docs = await repo.ListarAsync(p.Inst, p.PersonaId, ct: ct);
             return Results.Ok(docs.Where(d => d.Confidencialidad == NivelConfidencialidad.Normal).Select(DocumentosEndpoints.Dto).ToList());
         });
 

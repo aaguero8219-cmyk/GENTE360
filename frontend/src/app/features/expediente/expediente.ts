@@ -11,7 +11,7 @@ import { AtestadosApi } from '@core/api/atestados.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { DiaAlta, Programa, SaldoVacaciones, SolicitudVacaciones, VacacionesApi, VacacionesConfigApi } from '@core/api/vacaciones.api';
 import {
-  AtestadoBase, Atestados, ChecklistItem, DocumentoIngresoMeta, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, tipoPlural,
+  AtestadoBase, Atestados, ChecklistItem, DocumentoIngresoMeta, DocumentoMeta, EventoLineaTiempo, ExpedienteAcciones, ExpedienteApi, ExpedienteResumen, Nombramiento, TipoAtestado, estaVencido, tipoPlural,
 } from '@core/api/expediente.api';
 import { ESTADOS_CIVILES, SEXOS, textoCatalogo } from '@core/api/personas.api';
 import { ShellService } from '@shared/layout/shell.service';
@@ -23,6 +23,7 @@ import { SaldoPeriodosComponent } from '@shared/vacaciones/saldo-periodos';
 import { ReintegroDiasComponent } from '@shared/vacaciones/reintegro-dias';
 import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
+import { AtestadoRespaldosComponent } from './atestado-respaldos';
 import { DatosFamiliaresComponent } from './datos-familiares';
 import { DocumentosIngresoComponent } from './documentos-ingreso';
 import { FotoPersonaComponent } from './foto-persona';
@@ -44,7 +45,7 @@ interface FilaAtestado {
   valores: Record<string, string | boolean>;
 }
 
-type AccionFila = { clave: string; kind: 'rechazar' | 'subsanar' | 'editar' };
+type AccionFila = { clave: string; kind: 'rechazar' | 'subsanar' | 'editar' | 'respaldos' };
 
 /** Valores del formulario de edicion a partir de la fila del API (las claves coinciden con el DTO). */
 function valoresDe(x: object): Record<string, string | boolean> {
@@ -89,7 +90,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, DocumentosIngresoComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, AtestadoRespaldosComponent, DocumentosIngresoComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
@@ -203,7 +204,7 @@ export class ExpedienteComponent implements OnInit {
     return [
       ...a.grados.map(x => f(x, { clave: 'g' + x.id, titulo: x.titulo, tipoTexto: 'Grado', emisor: x.carrera, fecha: this.fecha(x.fechaObtencion) })),
       ...a.certificaciones.map(x => f(x, { clave: 'c' + x.id, titulo: x.nombre, tipoTexto: 'Certificaci\u00f3n', emisor: x.entidadEmisora, fecha: this.fecha(x.fechaEmision) + (x.fechaVencimiento ? ' \u00b7 vence ' + this.fecha(x.fechaVencimiento) : '') })),
-      ...a.capacitaciones.map(x => f(x, { clave: 'k' + x.id, titulo: x.nombre, tipoTexto: 'Capacitaci\u00f3n', emisor: x.entidadOrganizadora ?? '\u2014', fecha: this.fecha(x.fechaInicio) + ' \u00b7 ' + x.horas + ' h' })),
+      ...a.capacitaciones.map(x => f(x, { clave: 'k' + x.id, titulo: x.nombre, tipoTexto: 'Capacitaci\u00f3n', emisor: x.entidadOrganizadora ?? '\u2014', fecha: this.fecha(x.fechaInicio) + ' \u00b7 ' + x.horas + ' h' + (x.fechaVencimiento ? ' \u00b7 vence ' + this.fecha(x.fechaVencimiento) + (estaVencido(x.fechaVencimiento) ? ' (vencido)' : '') : '') })),
       ...a.experiencias.map(x => f(x, { clave: 'e' + x.id, titulo: x.puesto, tipoTexto: 'Experiencia', emisor: x.empleador, fecha: this.fecha(x.fechaInicio) + ' \u2014 ' + (x.fechaFin ? this.fecha(x.fechaFin) : 'actual') })),
       ...a.idiomas.map(x => f(x, { clave: 'i' + x.id, titulo: x.nombre + ' (' + x.nivel + ')', tipoTexto: 'Idioma', emisor: '\u2014', fecha: '\u2014' })),
     ];

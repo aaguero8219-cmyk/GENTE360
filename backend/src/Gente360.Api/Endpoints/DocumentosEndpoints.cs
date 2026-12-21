@@ -32,7 +32,15 @@ public static class DocumentosEndpoints
             if (!await Puede(http, ctx, "ver", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
             if (await personas.ObtenerAsync(inst, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
-            var docs = await repo.ListarAsync(inst, id, ct);
+            var entTipo = http.Request.Query["entidadTipo"].ToString().Trim();
+            long? entId = null;
+            if (http.Request.Query.ContainsKey("entidadId"))
+            {
+                if (!long.TryParse(http.Request.Query["entidadId"], NumberStyles.None, CultureInfo.InvariantCulture, out var eid))
+                    return Invalido("entidadId", "El identificador de la entidad no es v\u00e1lido.");
+                entId = eid;
+            }
+            var docs = await repo.ListarAsync(inst, id, entTipo.Length == 0 ? null : entTipo, entId, ct);
             var libera = await LiberaNoNormal(http, ct);
             return Results.Ok(docs.Where(x => libera || EsNormal(x)).Select(Dto));
         });
@@ -88,6 +96,20 @@ public static class DocumentosEndpoints
             if (!NivelConfidencialidad.Validos.Contains(conf))
                 return Invalido("confidencialidad", "La confidencialidad no es v\u00e1lida (normal, confidencial, reservado).");
 
+            // Amarre opcional a una fila del expediente: ambos campos o ninguno.
+            var entidadTipo = form["entidadTipo"].ToString().Trim();
+            var entidadIdTxt = form["entidadId"].ToString().Trim();
+            long? entidadId = null;
+            if ((entidadTipo.Length == 0) != (entidadIdTxt.Length == 0))
+                return Invalido("entidadTipo", "Debe indicar entidadTipo y entidadId juntos, o ninguno.");
+            if (entidadTipo.Length > 0)
+            {
+                if (entidadTipo.Length > 60) return Invalido("entidadTipo", "M\u00e1ximo 60 caracteres.");
+                if (!long.TryParse(entidadIdTxt, NumberStyles.None, CultureInfo.InvariantCulture, out var eid))
+                    return Invalido("entidadId", "El identificador de la entidad no es v\u00e1lido.");
+                entidadId = eid;
+            }
+
             // Validar ANTES de escribir en el almacen para no dejar objetos huerfanos por entradas invalidas.
             if (await personas.ObtenerAsync(inst, id, ct) is null) return Results.NotFound();
             if (!await repo.TipoDocumentalValidoAsync(inst, tipoId, ct))
@@ -105,6 +127,7 @@ public static class DocumentosEndpoints
             {
                 PersonaId = id, TipoDocumentalId = tipoId, Nombre = nombre, HuellaSha256 = huella,
                 ReferenciaObjeto = referencia, TamanoBytes = archivo.Length, Confidencialidad = conf,
+                EntidadTipo = entidadTipo.Length == 0 ? null : entidadTipo, EntidadId = entidadId,
             };
             return await repo.AgregarAsync(inst, usuario.UsuarioId, doc, ct) switch
             {
@@ -128,7 +151,7 @@ public static class DocumentosEndpoints
     internal static object Dto(Documento d) => new
     {
         d.Id, d.PersonaId, d.TipoDocumentalId, d.Nombre, huellaSha256 = d.HuellaSha256, d.TamanoBytes,
-        d.Confidencialidad, d.CreadoPor, d.Fecha,
+        d.Confidencialidad, d.CreadoPor, d.Fecha, d.EntidadTipo, d.EntidadId,
     };
 
     private static bool EsNormal(Documento d) => d.Confidencialidad == NivelConfidencialidad.Normal;

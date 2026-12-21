@@ -152,6 +152,9 @@
                         <button type="button" class="btn btn-sec btn-mini" name="rechazar" [disabled]="enviandoAccion()" (click)="abrirAccion(a, 'rechazar')"><span>Rechazar</span></button>
                         <button type="button" class="btn btn-sec btn-mini" name="subsanar" [disabled]="enviandoAccion()" (click)="abrirAccion(a, 'subsanar')"><span>Pedir subsanación</span></button>
                       }
+                      @if (a.tipo === 'capacitacion' || a.tipo === 'capacitaciones' || a.tipo === 'grado' || a.tipo === 'grados' || a.tipo === 'certificacion' || a.tipo === 'certificaciones') {
+                        <button type="button" class="btn btn-sec btn-mini" name="respaldos" (click)="abrirAccion(a, 'respaldos')"><span>Respaldos</span></button>
+                      }
                       @if (puedeEditar(a)) {
                         <button type="button" class="btn btn-sec btn-mini" name="editar" [disabled]="enviandoAccion()" (click)="abrirAccion(a, 'editar')"><span>Editar</span></button>
                       }
@@ -169,6 +172,10 @@
                           @for (k of [a.clave]; track k) {
                             <g360-atestado-form [personaId]="idPersona()" [edicion]="edicionDe(a)"
                                                 (editado)="alHecho('atestado', '', 'Atestado actualizado.')" (cancelado)="accion.set(null)" />
+                          }
+                        } @else if (x.kind === 'respaldos') {
+                          @for (k of [a.clave]; track k) {
+                            <g360-atestado-respaldos [personaId]="idPersona()" [tipo]="a.tipo" [atestadoId]="a.id" />
                           }
                         } @else {
                           @for (k of [a.clave + x.kind]; track k) {

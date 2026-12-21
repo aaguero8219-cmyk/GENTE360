@@ -47,10 +47,16 @@ export interface AtestadoBase {
   fechaVerificacion?: string | null; observacion?: string | null;
 }
 
+/** Vencimiento (hoy) de una fila con fecha de vencimiento; sin fecha no vence nunca. */
+export function estaVencido(fechaVencimiento?: string | null, hoy: Date = new Date()): boolean {
+  if (!fechaVencimiento) return false;
+  return fechaVencimiento.slice(0, 10) < hoy.toISOString().slice(0, 10);
+}
+
 export interface Atestados {
-  grados: (AtestadoBase & { carrera: string; titulo: string; fechaObtencion: string })[];
+  grados: (AtestadoBase & { carrera: string; titulo: string; fechaObtencion: string; fechaReconocimiento?: string | null })[];
   certificaciones: (AtestadoBase & { nombre: string; entidadEmisora: string; fechaEmision?: string | null; fechaVencimiento?: string | null })[];
-  capacitaciones: (AtestadoBase & { nombre: string; entidadOrganizadora?: string | null; modalidad: string; horas: number; fechaInicio: string })[];
+  capacitaciones: (AtestadoBase & { nombre: string; entidadOrganizadora?: string | null; modalidad: string; horas: number; fechaInicio: string; fechaReconocimiento?: string | null; fechaVencimiento?: string | null })[];
   experiencias: (AtestadoBase & { empleador: string; puesto: string; tipoExperiencia: string; fechaInicio: string; fechaFin?: string | null })[];
   idiomas: (AtestadoBase & { nombre: string; nivel: string })[];
 }
@@ -58,6 +64,7 @@ export interface Atestados {
 export interface DocumentoMeta {
   id: number; personaId: number; tipoDocumentalId?: number | null; nombre: string; huellaSha256?: string | null;
   tamanoBytes?: number | null; confidencialidad?: string | null; creadoPor?: string | null; fecha?: string | null;
+  entidadTipo?: string | null; entidadId?: number | null;
 }
 
 export interface AntiguedadDetalle extends Antiguedad { personaId: number; fechaBase: string; fechaCorte: string }
@@ -95,6 +102,10 @@ export class ExpedienteApi {
   nombramientos(id: number): Promise<Nombramiento[]> { return this.api.get(`/personas/${id}/nombramientos`); }
   atestados(id: number): Promise<Atestados> { return this.api.get(`/personas/${id}/atestados`); }
   documentos(id: number): Promise<DocumentoMeta[]> { return this.api.get(`/personas/${id}/documentos`); }
+  /** Respaldos amarrados a una fila de atestado (entidadTipo en plural, p. ej. 'capacitaciones'). */
+  documentosDeEntidad(id: number, entidadTipo: string, entidadId: number): Promise<DocumentoMeta[]> {
+    return this.api.get(`/personas/${id}/documentos?entidadTipo=${encodeURIComponent(entidadTipo)}&entidadId=${entidadId}`);
+  }
   dependientes(id: number): Promise<Dependiente[]> { return this.api.get(`/personas/${id}/dependientes`); }
   /** Null si no hay condicion registrada (404). Requiere discapacidad.ver. */
   async discapacidad(id: number): Promise<CondicionDiscapacidad | null> {

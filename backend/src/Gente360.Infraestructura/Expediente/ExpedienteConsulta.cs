@@ -21,7 +21,7 @@ public sealed class ExpedienteConsulta(
         var vigente = await nombramientos.VigenteEnAsync(institucionId, personaId, hoy, ct);
         var antig = CalculadoraAntiguedad.Calcular(p.FechaBaseAntiguedad, hoy, await periodos.ListarAsync(institucionId, personaId, ct));
         var a = await atestados.ListarAsync(institucionId, personaId, ct);
-        var docs = await documentos.ListarAsync(institucionId, personaId, ct);
+        var docs = await documentos.ListarAsync(institucionId, personaId, ct: ct);
 
         var estados = a.Grados.Select(x => x.EstadoVerificacion)
             .Concat(a.Certificaciones.Select(x => x.EstadoVerificacion))

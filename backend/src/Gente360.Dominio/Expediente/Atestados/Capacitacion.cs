@@ -11,6 +11,10 @@ public class Capacitacion : Atestado
     public decimal Horas { get; set; }
     public DateOnly FechaInicio { get; set; }
     public DateOnly? FechaFin { get; set; }
+    /// <summary>Fecha en que RH reconoce el curso (Inc 23).</summary>
+    public DateOnly? FechaReconocimiento { get; set; }
+    /// <summary>Vencimiento del reconocimiento; alimenta las alertas (Inc 23).</summary>
+    public DateOnly? FechaVencimiento { get; set; }
     public string? AreaTematica { get; set; }
     public bool FinanciamientoInstitucional { get; set; }
     /// <summary>Referencia textual del certificado (el PDF vive en el modulo documental).</summary>

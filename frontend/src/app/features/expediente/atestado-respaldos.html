@@ -1,0 +1,17 @@
+<div class="card card-pad" style="margin-bottom:12px">
+  <div class="row" style="gap:10px; justify-content:space-between; margin-bottom:8px">
+    <b>Respaldos de este atestado</b>
+    <button type="button" class="btn btn-mini" name="adjuntar-respaldo" (click)="adjuntando.set(!adjuntando())"><span>Adjuntar respaldo</span></button>
+  </div>
+  @if (adjuntando()) {
+    <g360-documento-carga [personaId]="personaId()" [entidadTipo]="tipoEntidad()" [entidadId]="atestadoId()"
+                          (subido)="alSubir()" (cancelado)="adjuntando.set(false)" />
+  }
+  @if (cargando()) { <div role="status" class="muted">Cargando…</div> }
+  @else if (error()) { <div class="nota n-er" role="alert">{{ error() }}</div> }
+  @else {
+    <ul>
+      @for (d of docs(); track d.id) { <li>{{ d.nombre }}</li> } @empty { <li class="muted">Sin respaldos adjuntos.</li> }
+    </ul>
+  }
+</div>

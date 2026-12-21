@@ -36,10 +36,13 @@ public sealed class DocumentoRepositorio(Gente360DbContext db) : IDocumentoRepos
         return ResultadoDocumento.Creado;
     }
 
-    public async Task<IReadOnlyList<Documento>> ListarAsync(long institucionId, long personaId, CancellationToken ct = default) =>
-        await db.Documentos.AsNoTracking()
-            .Where(d => d.InstitucionId == institucionId && d.PersonaId == personaId)
-            .OrderBy(d => d.Id).ToListAsync(ct);
+    public async Task<IReadOnlyList<Documento>> ListarAsync(long institucionId, long personaId, string? entidadTipo = null, long? entidadId = null, CancellationToken ct = default)
+    {
+        var q = db.Documentos.AsNoTracking().Where(d => d.InstitucionId == institucionId && d.PersonaId == personaId);
+        if (entidadTipo is not null && entidadId is not null)
+            q = q.Where(d => d.EntidadTipo == entidadTipo && d.EntidadId == entidadId);
+        return await q.OrderBy(d => d.Id).ToListAsync(ct);
+    }
 
     public Task<Documento?> ObtenerAsync(long institucionId, long id, CancellationToken ct = default) =>
         db.Documentos.AsNoTracking().FirstOrDefaultAsync(d => d.InstitucionId == institucionId && d.Id == id, ct);
