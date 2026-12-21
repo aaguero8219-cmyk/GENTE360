@@ -84,6 +84,48 @@ describe('Registrar atestado', () => {
     expect(el.textContent).toContain('La fecha de finalizaci\u00f3n no puede ser anterior a la fecha de inicio');
   });
 
+  it('Capacitacion_envia_fecha_de_reconocimiento_y_vencimiento', async () => {
+    const { f, el } = await abrir();
+    await cargarCatalogos(f);
+    await elegirTipo(f, el, 'capacitaciones');
+    expect(el.querySelector('#f-fechaReconocimiento')).not.toBeNull();
+    expect(el.querySelector('#f-fechaVencimiento')).not.toBeNull();
+    poner(el, 'f-nombre', 'Curso Angular');
+    poner(el, 'f-modalidad', 'Aprovechamiento');
+    poner(el, 'f-horas', '40');
+    poner(el, 'f-fechaInicio', '2026-03-01');
+    poner(el, 'f-fechaReconocimiento', '2026-04-01');
+    poner(el, 'f-fechaVencimiento', '2028-04-01');
+    await f.whenStable();
+    enviar(el);
+    const r = http.expectOne(`${api}/personas/7/atestados/capacitaciones`);
+    expect(r.request.body).toMatchObject({ fechaReconocimiento: '2026-04-01', fechaVencimiento: '2028-04-01' });
+    r.flush({ id: 1, estadoVerificacion: 'Pendiente' }, { status: 201, statusText: 'Created' });
+    await f.whenStable();
+  });
+
+  it('Capacitacion_rechaza_vencimiento_anterior_al_inicio', async () => {
+    const { f, el } = await abrir();
+    await cargarCatalogos(f);
+    await elegirTipo(f, el, 'capacitaciones');
+    poner(el, 'f-nombre', 'Curso');
+    poner(el, 'f-modalidad', 'Aprovechamiento');
+    poner(el, 'f-horas', '8');
+    poner(el, 'f-fechaInicio', '2026-03-10');
+    poner(el, 'f-fechaVencimiento', '2026-03-01');
+    await f.whenStable();
+    enviar(el);
+    await f.whenStable();
+    http.expectNone(`${api}/personas/7/atestados/capacitaciones`);
+    expect(el.textContent).toContain('vencimiento no puede ser anterior');
+  });
+
+  it('Grado_incluye_fecha_de_reconocimiento', async () => {
+    const { f, el } = await abrir();
+    await cargarCatalogos(f);
+    expect(el.querySelector('#f-fechaReconocimiento')).not.toBeNull();
+  });
+
   it('Muestra_el_mensaje_400_del_backend', async () => {
     const { f, el } = await abrir();
     await cargarCatalogos(f);

@@ -20,6 +20,9 @@ export class DocumentoCargaComponent implements OnInit {
   private readonly catalogos = inject(CatalogosApi);
 
   readonly personaId = input.required<number>();
+  /** Amarre opcional a una fila de atestado (ambos o ninguno): p. ej. 'capacitaciones' + id. */
+  readonly entidadTipo = input<string | undefined>(undefined);
+  readonly entidadId = input<number | undefined>(undefined);
   readonly subido = output<void>();
   readonly cancelado = output<void>();
 
@@ -74,6 +77,12 @@ export class DocumentoCargaComponent implements OnInit {
     datos.append('tipoDocumentalId', this.tipoId());
     datos.append('confidencialidad', this.confidencialidad());
     if (this.nombre().trim()) datos.append('nombre', this.nombre().trim());
+    const et = this.entidadTipo();
+    const ei = this.entidadId();
+    if (et && ei !== undefined && ei !== null) {
+      datos.append('entidadTipo', et);
+      datos.append('entidadId', String(ei));
+    }
     this.enviando.set(true);
     try {
       await this.acciones.subirDocumento(this.personaId(), datos);

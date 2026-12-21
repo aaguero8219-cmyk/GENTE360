@@ -93,4 +93,39 @@ describe('Carga de documento', () => {
     await f.whenStable();
     expect(el.textContent).toContain('Tipo de archivo no permitido (pdf).');
   });
+
+  it('Con_entidad_amarra_el_documento_a_la_fila', async () => {
+    const f = TestBed.createComponent(DocumentoCargaComponent);
+    f.componentRef.setInput('personaId', 7);
+    f.componentRef.setInput('entidadTipo', 'capacitaciones');
+    f.componentRef.setInput('entidadId', 12);
+    await f.whenStable();
+    http.expectOne(`${api}/catalogos/tipos-documentales`).flush([{ id: 4, codigo: 'TIT', nombre: 'T', activo: true }]);
+    await tick(f);
+    const el = f.nativeElement as HTMLElement;
+    archivo(el, 'diploma.pdf');
+    tipo(el);
+    await f.whenStable();
+    enviar(el);
+    const r = http.expectOne(`${api}/personas/7/documentos`);
+    const fd = r.request.body as FormData;
+    expect(fd.get('entidadTipo')).toBe('capacitaciones');
+    expect(fd.get('entidadId')).toBe('12');
+    r.flush({ id: 1, nombre: 'diploma.pdf' }, { status: 201, statusText: 'Created' });
+    await f.whenStable();
+  });
+
+  it('Sin_entidad_no_envia_el_amarre', async () => {
+    const { f, el } = await abrir();
+    archivo(el, 'ok.pdf');
+    tipo(el);
+    await f.whenStable();
+    enviar(el);
+    const r = http.expectOne(`${api}/personas/7/documentos`);
+    const fd = r.request.body as FormData;
+    expect(fd.has('entidadTipo')).toBe(false);
+    expect(fd.has('entidadId')).toBe(false);
+    r.flush({ id: 1, nombre: 'ok.pdf' }, { status: 201, statusText: 'Created' });
+    await f.whenStable();
+  });
 });

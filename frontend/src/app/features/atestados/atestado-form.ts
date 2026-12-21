@@ -43,6 +43,7 @@ const CAMPOS: Record<TipoAtestado, DefCampo[]> = {
     { k: 'numeroTituloRegistro', etiqueta: 'N\u00famero de t\u00edtulo o registro', kind: 'text', req: 'El n\u00famero de t\u00edtulo o registro es obligatorio.' },
     { k: 'reconocimientoEquiparacion', etiqueta: 'Reconocimiento o equiparaci\u00f3n', kind: 'text', ayuda: 'Obligatorio para t\u00edtulos de instituciones extranjeras (se adjunta como documento).' },
     { k: 'incorporacionColegio', etiqueta: 'Incorporaci\u00f3n al colegio profesional', kind: 'text' },
+    { k: 'fechaReconocimiento', etiqueta: 'Fecha de reconocimiento', kind: 'date', ayuda: 'Fecha en que la instituci\u00f3n reconoci\u00f3 el grado (opcional).' },
   ],
   certificaciones: [
     { k: 'nombre', etiqueta: 'Nombre', kind: 'text', req: 'El nombre es obligatorio.' },
@@ -59,6 +60,8 @@ const CAMPOS: Record<TipoAtestado, DefCampo[]> = {
     { k: 'horas', etiqueta: 'Horas', kind: 'number', req: 'Las horas son obligatorias.', ayuda: 'Mayores que cero, con un decimal como m\u00e1ximo.' },
     { k: 'fechaInicio', etiqueta: 'Fecha de inicio', kind: 'date', req: 'La fecha de inicio es obligatoria.' },
     { k: 'fechaFin', etiqueta: 'Fecha de finalizaci\u00f3n', kind: 'date' },
+    { k: 'fechaReconocimiento', etiqueta: 'Fecha de reconocimiento', kind: 'date', ayuda: 'Fecha en que la instituci\u00f3n reconoci\u00f3 el curso (opcional).' },
+    { k: 'fechaVencimiento', etiqueta: 'Fecha de vencimiento', kind: 'date', ayuda: 'Solo si el curso pierde vigencia; genera alertas de renovaci\u00f3n.' },
     { k: 'areaTematica', etiqueta: '\u00c1rea tem\u00e1tica', kind: 'text' },
     { k: 'financiamientoInstitucional', etiqueta: 'Financiamiento institucional', kind: 'check' },
     { k: 'certificado', etiqueta: 'Certificado', kind: 'text' },
@@ -167,6 +170,12 @@ export class AtestadoFormComponent implements OnInit {
       const h = Number(this.texto('horas'));
       if (!(h > 0)) msgs.push('Las horas deben ser mayores que cero.');
       else if (Math.round(h * 10) / 10 !== h) msgs.push('Las horas admiten un decimal como m\u00e1ximo.');
+    }
+    if (t === 'capacitaciones') {
+      const v = this.texto('fechaVencimiento');
+      const r = this.texto('fechaReconocimiento');
+      if (v && ini && v < ini) msgs.push('La fecha de vencimiento no puede ser anterior a la de inicio.');
+      else if (v && r && v < r) msgs.push('La fecha de vencimiento no puede ser anterior a la de reconocimiento.');
     }
     if (t === 'certificaciones') {
       const e = this.texto('fechaEmision');
