@@ -116,3 +116,84 @@ describe('Organigrama (admin)', () => {
     expect(botones(el)).toContain('Guardar');
   });
 });
+
+describe('Organigrama (arbol, huecos, cadena)', () => {
+  let api: Record<string, ReturnType<typeof vi.fn>>;
+
+  const arbol = [{
+    id: 1, codigo: 'DE', nombre: 'Direcci\u00f3n Ejecutiva', padreId: null, tipo: { codigo: 'DIR', nombre: 'Direcci\u00f3n' }, nivelJerarquico: 1,
+    jefatura: { personaId: 7, nombre: 'Ana Mora' },
+    hijos: [{ id: 2, codigo: 'TI', nombre: 'Tecnolog\u00eda', padreId: 1, tipo: null, nivelJerarquico: 2, jefatura: null, hijos: [] }],
+  }];
+
+  beforeEach(() => {
+    api = {
+      tiposUnidad: vi.fn(async () => []),
+      arbol: vi.fn(async () => arbol),
+      huecos: vi.fn(async () => [
+        { unidadId: 2, codigo: 'TI', nombre: 'Tecnolog\u00eda', tipo: 'SinJefatura' },
+        { unidadId: 3, codigo: 'RH', nombre: 'Recursos Humanos', tipo: 'SinTipo' },
+      ]),
+      cadenaAprobadores: vi.fn(async () => ({
+        tramite: 'vacaciones', solicitanteId: 7, fecha: '2027-01-15', tieneHuecos: true,
+        pasos: [
+          { orden: 1, unidadId: 10, rol: 'Jefatura', personaTitularId: 7, personaEfectivaId: 8, esSuplente: true, nota: 'Delegaci\u00f3n por vacaciones' },
+          { orden: 2, unidadId: null, rol: 'SinAprobador', personaTitularId: null, personaEfectivaId: null, esSuplente: false, nota: 'Unidad sin jefatura' },
+        ],
+      })),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: OrganigramaApi, useValue: api },
+        { provide: CatalogosApi, useValue: { unidades: () => Promise.resolve([{ id: 10, codigo: 'TI', nombre: 'Tecnolog\u00eda', padreId: null, activo: true }]) } },
+        { provide: PersonasApi, useValue: { listar: () => Promise.resolve({ items: [{ id: 7, nombre: 'Ana', primerApellido: 'Mora' }, { id: 8, nombre: 'Luis', primerApellido: 'Soto' }], total: 2, pagina: 1, tamano: 100 }) } },
+        { provide: Autorizacion, useValue: { tienePermiso: () => false } },
+      ],
+    });
+  });
+
+  async function abrirEn(pestana: string) {
+    const f = TestBed.createComponent(OrganigramaComponent);
+    await f.whenStable(); await tick(f); f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    [...el.querySelectorAll('button.tab')].find((b) => b.textContent?.trim() === pestana)!.dispatchEvent(new Event('click'));
+    await tick(f); f.detectChanges();
+    return { f, el };
+  }
+
+  it('el arbol muestra los nodos y marca la unidad sin jefatura', async () => {
+    const { el } = await abrirEn('Organigrama');
+    expect(el.textContent).toContain('Direcci\u00f3n Ejecutiva');
+    expect(el.textContent).toContain('Ana Mora');
+    expect(el.textContent).toContain('Tecnolog\u00eda');
+    expect(el.textContent).toContain('Sin jefatura');
+  });
+
+  it('huecos lista SinJefatura y SinTipo', async () => {
+    const { el } = await abrirEn('Huecos');
+    expect(el.textContent).toContain('Recursos Humanos');
+    expect(el.textContent).toContain('Sin jefatura');
+    expect(el.textContent).toContain('Sin tipo');
+  });
+
+  it('huecos vacio muestra el estado "Sin huecos"', async () => {
+    api['huecos'].mockResolvedValue([]);
+    const { el } = await abrirEn('Huecos');
+    expect(el.textContent).toContain('Sin huecos');
+  });
+
+  it('la cadena llama a la API y muestra huecos, suplente y paso sin aprobador', async () => {
+    const { f, el } = await abrirEn('Cadena de aprobadores');
+    const sol = el.querySelector<HTMLSelectElement>('#cad-solicitante')!;
+    sol.value = '7'; sol.dispatchEvent(new Event('change'));
+    await tick(f); f.detectChanges();
+    el.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await tick(f); f.detectChanges();
+
+    expect(api['cadenaAprobadores']).toHaveBeenCalledWith('vacaciones', 7, undefined);
+    expect(el.textContent).toContain('Cadena con huecos');
+    expect(el.textContent).toContain('Suplente');
+    expect(el.textContent).toContain('Luis Soto');
+    expect(el.textContent).toContain('Sin aprobador');
+  });
+});

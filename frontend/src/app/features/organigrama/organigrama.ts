@@ -3,13 +3,15 @@ import { FormsModule } from '@angular/forms';
 import { CatalogosApi, Unidad } from '@core/api/catalogos.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import {
-  AlcanceDelegacion, Delegacion, JefaturaUnidad, MotivoDelegacion, OrganigramaApi, TipoUnidad,
+  AlcanceDelegacion, CadenaResuelta, Delegacion, Hueco, JefaturaUnidad, MotivoDelegacion, NodoArbol, OrganigramaApi, TipoUnidad,
 } from '@core/api/organigrama.api';
 import { Persona, PersonasApi } from '@core/api/personas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { ShellService } from '@shared/layout/shell.service';
 
-type Seccion = 'tipos' | 'unidades' | 'jefaturas' | 'delegaciones';
+type Seccion = 'tipos' | 'unidades' | 'jefaturas' | 'delegaciones' | 'arbol' | 'huecos' | 'cadena';
+
+interface FilaArbol { nodo: NodoArbol; nivel: number }
 
 interface FormTipo { id: number | null; codigo: string; nombre: string; nivelDefault: string; orden: string; activo: boolean }
 const TIPO_VACIO: FormTipo = { id: null, codigo: '', nombre: '', nivelDefault: '0', orden: '0', activo: true };
@@ -46,6 +48,9 @@ export class OrganigramaComponent implements OnInit {
     { id: 'unidades', texto: 'Unidades' },
     { id: 'jefaturas', texto: 'Jefaturas' },
     { id: 'delegaciones', texto: 'Delegaciones' },
+    { id: 'arbol', texto: 'Organigrama' },
+    { id: 'huecos', texto: 'Huecos' },
+    { id: 'cadena', texto: 'Cadena de aprobadores' },
   ];
   protected readonly motivos: MotivoDelegacion[] = ['Vacaciones', 'Incapacidad', 'Permiso', 'Recargo', 'Permanente'];
 
@@ -55,6 +60,14 @@ export class OrganigramaComponent implements OnInit {
   protected readonly personas = signal<Persona[]>([]);
   protected readonly jefaturas = signal<JefaturaUnidad[]>([]);
   protected readonly delegaciones = signal<Delegacion[]>([]);
+  protected readonly tramitesSugeridos = ['vacaciones', 'permisos', 'horas-extra', 'acciones'];
+  protected readonly arbol = signal<NodoArbol[]>([]);
+  protected readonly huecos = signal<Hueco[]>([]);
+  protected readonly cadena = signal<CadenaResuelta | null>(null);
+  protected readonly cadenaTramite = signal('vacaciones');
+  protected readonly cadenaSolicitante = signal('');
+  protected readonly cadenaFecha = signal('');
+  protected readonly consultando = signal(false);
   protected readonly unidadElegida = signal('');
   protected readonly ediciones = signal<Record<number, EdicionUnidad>>({});
 
@@ -75,6 +88,15 @@ export class OrganigramaComponent implements OnInit {
   protected readonly puedeEditarUnidades = computed(() => this.auth.tienePermiso('catalogos.editar'));
 
   protected readonly unidadesActivas = computed(() => this.unidades().filter((u) => u.activo).sort((a, b) => a.codigo.localeCompare(b.codigo)));
+  /** Arbol aplanado en preorden con su nivel de sangria. */
+  protected readonly filasArbol = computed(() => {
+    const filas: FilaArbol[] = [];
+    const rec = (ns: NodoArbol[], nivel: number) => { for (const n of ns) { filas.push({ nodo: n, nivel }); rec(n.hijos ?? [], nivel + 1); } };
+    rec(this.arbol(), 0);
+    return filas;
+  });
+  protected readonly huecosSinJefatura = computed(() => this.huecos().filter((h) => h.tipo === 'SinJefatura'));
+  protected readonly huecosSinTipo = computed(() => this.huecos().filter((h) => h.tipo === 'SinTipo'));
   protected readonly tiposActivos = computed(() => this.tipos().filter((t) => t.activo));
 
   ngOnInit(): void {
@@ -123,6 +145,13 @@ export class OrganigramaComponent implements OnInit {
           if (this.unidadElegida()) await this.cargarJefaturas(id);
           break;
         }
+        case 'arbol': { const r = await this.api.arbol(); if (id === this.peticion) this.arbol.set(r); break; }
+        case 'huecos': { const r = await this.api.huecos(); if (id === this.peticion) this.huecos.set(r); break; }
+        case 'cadena': {
+          const [u] = await Promise.all([this.catalogos.unidades(), this.cargarPersonas()]);
+          if (id === this.peticion) this.unidades.set(u);
+          break;
+        }
         case 'delegaciones': {
           const [d] = await Promise.all([this.api.delegaciones(), this.cargarPersonas()]);
           if (id === this.peticion) this.delegaciones.set(d);
@@ -139,6 +168,28 @@ export class OrganigramaComponent implements OnInit {
   private async cargarJefaturas(id = this.peticion): Promise<void> {
     const r = await this.api.jefaturas(Number(this.unidadElegida()));
     if (id === this.peticion) this.jefaturas.set(r);
+  }
+
+  // ---- Visor de cadena ----
+  protected async consultarCadena(): Promise<void> {
+    const tramite = this.cadenaTramite().trim();
+    if (!tramite || !this.cadenaSolicitante()) { this.error.set('Indique el tr\u00e1mite y el solicitante.'); return; }
+    this.error.set(''); this.exito.set('');
+    this.consultando.set(true);
+    try {
+      this.cadena.set(await this.api.cadenaAprobadores(tramite, Number(this.cadenaSolicitante()), this.cadenaFecha() || undefined));
+    } catch (e) {
+      this.cadena.set(null);
+      this.error.set(mensajeAccion(e, 'resolver la cadena de aprobadores'));
+    } finally {
+      this.consultando.set(false);
+    }
+  }
+
+  protected nombreUnidad(id: number | null): string {
+    if (id === null) return '\u2014';
+    const u = this.unidades().find((x) => x.id === id);
+    return u ? `${u.codigo} \u00b7 ${u.nombre}` : `Unidad #${id}`;
   }
 
   // ---- Tipos de unidad ----
