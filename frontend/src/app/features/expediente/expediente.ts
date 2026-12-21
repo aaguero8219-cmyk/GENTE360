@@ -181,6 +181,8 @@ export class ExpedienteComponent implements OnInit {
 
   protected readonly accion = signal<AccionFila | null>(null);
   protected readonly enviandoAccion = signal(false);
+  protected readonly descargando = signal(false);
+  protected readonly errorDescarga = signal('');
   protected readonly errorAccion = signal('');
 
   protected readonly nombreCompleto = computed(() => {
@@ -290,6 +292,18 @@ export class ExpedienteComponent implements OnInit {
   protected recargarIngreso(): void { void this.cargarPestana('documentos-ingreso', true); }
 
   protected vigentes(c: ChecklistItem[]): number { return c.filter(x => x.estado === 'vigente').length; }
+
+  protected async descargarHistorico(formato: 'xls' | 'pdf'): Promise<void> {
+    this.descargando.set(true);
+    this.errorDescarga.set('');
+    try {
+      await (formato === 'xls' ? this.api.descargarHistoricoXls(this.personaId) : this.api.descargarHistoricoPdf(this.personaId));
+    } catch {
+      this.errorDescarga.set('No se pudo descargar la hoja de servicios.');
+    } finally {
+      this.descargando.set(false);
+    }
+  }
 
   protected reintentar(): void {
     if (this.activa() === 'resumen') void this.cargarResumen();

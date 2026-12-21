@@ -101,6 +101,10 @@ export class ExpedienteApi {
   lineaTiempo(id: number): Promise<EventoLineaTiempo[]> { return this.api.get(`/personas/${id}/linea-tiempo`); }
   nombramientos(id: number): Promise<Nombramiento[]> { return this.api.get(`/personas/${id}/nombramientos`); }
   atestados(id: number): Promise<Atestados> { return this.api.get(`/personas/${id}/atestados`); }
+  /** Descarga la hoja de servicios (histórico del expediente) en Excel. */
+  descargarHistoricoXls(id: number): Promise<void> { return this.api.descargar(`/personas/${id}/expediente/historico.xlsx`, `expediente-historico-${id}.xlsx`); }
+  /** Descarga la hoja de servicios (histórico del expediente) en PDF. */
+  descargarHistoricoPdf(id: number): Promise<void> { return this.api.descargar(`/personas/${id}/expediente/historico.pdf`, `expediente-historico-${id}.pdf`); }
   documentos(id: number): Promise<DocumentoMeta[]> { return this.api.get(`/personas/${id}/documentos`); }
   /** Respaldos amarrados a una fila de atestado (entidadTipo en plural, p. ej. 'capacitaciones'). */
   documentosDeEntidad(id: number, entidadTipo: string, entidadId: number): Promise<DocumentoMeta[]> {
