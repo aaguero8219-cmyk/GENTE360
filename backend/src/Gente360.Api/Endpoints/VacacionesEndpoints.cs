@@ -172,7 +172,7 @@ public static class VacacionesEndpoints
         if (!revertir && s.Tipo == TipoBoleta.Hija) await solicitudes.AprobarReintegroAsync(s, accion, actor.Id, ct);
         else if (revertir) await solicitudes.AnularMovimientosAsync(inst, s.Id, accion, actor.Id, ct);
         else await solicitudes.ActualizarEstadoAsync(s, accion, actor.Id, ct);
-        if (!revertir) await OrganigramaEndpoints.RegistrarSnapshotAsync(http, inst, actor.Id, EntidadTipoSnapshot.Vacaciones, s.Id, s.PersonaId, ct);
+        if (!revertir && s.Tipo != TipoBoleta.Hija) await OrganigramaEndpoints.RegistrarSnapshotAsync(http, inst, actor.Id, EntidadTipoSnapshot.Vacaciones, s.Id, s.PersonaId, ct);
         return Results.Ok(await DtoConDiasAsync(solicitudes, inst, s, ct));
     }
 
