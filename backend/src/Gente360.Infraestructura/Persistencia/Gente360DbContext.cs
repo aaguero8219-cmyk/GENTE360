@@ -93,6 +93,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<TipoAprobacionHorasExtra> TiposAprobacionHorasExtra => Set<TipoAprobacionHorasExtra>();
     public DbSet<PasoAprobacionHorasExtra> PasosAprobacionHorasExtra => Set<PasoAprobacionHorasExtra>();
     public DbSet<TipoUnidad> TiposUnidad => Set<TipoUnidad>();
+    public DbSet<JefaturaUnidad> JefaturasUnidad => Set<JefaturaUnidad>();
     public DbSet<SolicitudHoraExtra> SolicitudesHoraExtra => Set<SolicitudHoraExtra>();
     public DbSet<DetalleHoraExtra> DetallesHoraExtra => Set<DetalleHoraExtra>();
     public DbSet<AprobacionHoraExtra> AprobacionesHoraExtra => Set<AprobacionHoraExtra>();
@@ -1258,6 +1259,32 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.TipoUnidadId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+        // Jefatura con vigencia. El no-solapamiento por unidad (EXCLUDE USING gist) se declara en la migracion.
+        mb.Entity<JefaturaUnidad>(e =>
+        {
+            e.ToTable("jefatura_unidad", t => t.HasCheckConstraint("ck_jefatura_unidad_rango", "vigencia_hasta IS NULL OR vigencia_hasta > vigencia_desde"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.UnidadId).HasColumnName("unidad_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.VigenciaDesde).HasColumnName("vigencia_desde");
+            e.Property(x => x.VigenciaHasta).HasColumnName("vigencia_hasta");
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(500);
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Unidad>().WithMany()
+                .HasForeignKey(x => new { x.UnidadId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.UnidadId, x.VigenciaDesde });
         });
     }
 

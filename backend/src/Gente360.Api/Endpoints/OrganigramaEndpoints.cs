@@ -1,5 +1,7 @@
 using Gente360.Api.Seguridad;
+using Gente360.Dominio.Comun;
 using Gente360.Dominio.Organigrama;
+using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -19,6 +21,46 @@ public static class OrganigramaEndpoints
         // Lectura: cualquier usuario autenticado. Escritura: organigrama.gestionar dentro de una institucion.
         var g = app.MapGroup("/organigrama").RequireAuthorization().RequierePermisoEscritura(Recurso, AccionGestionar);
         MapTiposUnidad(g.MapGroup("/tipos-unidad"));
+        MapJefaturas(g);
+    }
+
+    public sealed record JefaturaAlta(long PersonaId, DateOnly Desde, DateOnly? Hasta, string? Observacion);
+    public sealed record JefaturaDto(long Id, long UnidadId, long PersonaId, DateOnly VigenciaDesde, DateOnly? VigenciaHasta, string? Observacion);
+
+    private static JefaturaDto Dto(JefaturaUnidad j) => new(j.Id, j.UnidadId, j.PersonaId, j.VigenciaDesde, j.VigenciaHasta, j.Observacion);
+
+    private static void MapJefaturas(RouteGroupBuilder g)
+    {
+        g.MapGet("/unidades/{id:long}/jefaturas", async (long id, IJefaturaUnidadRepositorio repo, ContextoInstitucionPeticion ctx, CancellationToken ct) =>
+            ctx.InstitucionId is { } inst
+                ? Results.Ok((await repo.HistoriaAsync(inst, id, ct)).Select(Dto))
+                : Results.Ok(Array.Empty<JefaturaDto>()));
+
+        g.MapPost("/unidades/{id:long}/jefaturas", async (long id, JefaturaAlta a, IJefaturaUnidadRepositorio repo,
+            ContextoInstitucionPeticion ctx, IContextoUsuario usuario, CancellationToken ct) =>
+        {
+            var r = await repo.AsignarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId ?? 0, id, a.PersonaId, a.Desde, a.Hasta, a.Observacion, ct);
+            switch (r)
+            {
+                case ResultadoJefatura.Solapada:
+                    return Results.Conflict(new { error = "La unidad ya tiene una jefatura vigente en ese rango de fechas." });
+                case ResultadoJefatura.UnidadInvalida:
+                    return CatalogosEndpoints.Invalido("unidadId", "La unidad no existe.");
+                case ResultadoJefatura.PersonaInvalida:
+                    return CatalogosEndpoints.Invalido("personaId", "La persona no existe.");
+                case ResultadoJefatura.RangoInvalido:
+                    return CatalogosEndpoints.Invalido("hasta", "La fecha final debe ser posterior a la inicial.");
+            }
+            var j = (await repo.HistoriaAsync(ctx.InstitucionId!.Value, id, ct))
+                .Last(x => x.PersonaId == a.PersonaId && x.VigenciaDesde == a.Desde);
+            return Results.Created($"/organigrama/unidades/{id}/jefaturas", Dto(j));
+        });
+
+        // Cerrar/anular: fija el fin de vigencia (hoy por defecto); la historia se conserva.
+        g.MapDelete("/jefaturas/{id:long}", async (long id, DateOnly? hasta, IJefaturaUnidadRepositorio repo, IReloj reloj,
+            ContextoInstitucionPeticion ctx, IContextoUsuario usuario, CancellationToken ct) =>
+            await repo.CerrarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId ?? 0, id, hasta ?? reloj.HoyCR(), ct)
+                ? Results.NoContent() : Results.NotFound());
     }
 
     private static void MapTiposUnidad(RouteGroupBuilder g)
