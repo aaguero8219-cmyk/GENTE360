@@ -197,9 +197,11 @@ builder.Services.AddOptions<Gente360.Dominio.Reclutamiento.ReclutamientoOpciones
     .Bind(builder.Configuration.GetSection(Gente360.Dominio.Reclutamiento.ReclutamientoOpciones.Seccion));
 if (reclutamientoOpc.Habilitado)
 {
-    // Inc25-T2: aqui se registrara AddHttpClient<IClienteReclutamiento,ClienteReclutamiento> solo si Habilitado
+    builder.Services.AddHttpClient<Gente360.Dominio.Reclutamiento.IClienteReclutamiento, Gente360.Infraestructura.Reclutamiento.ClienteReclutamiento>()
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 }
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
+builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.ISincronizadorReclutamiento, Gente360.Infraestructura.Reclutamiento.SincronizadorReclutamiento>();
 builder.Services.AddSingleton<Gente360.Dominio.Documentos.IAlmacenObjetos, Gente360.Infraestructura.Documentos.AlmacenObjetosLocal>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IReloj, RelojCR>();
@@ -376,6 +378,7 @@ app.MapAntiguedad();
 app.MapIncapacidades();
 app.MapReportes();
 app.MapPlazas();
+app.MapReclutamientoIntegracion();
 app.MapEquipo();
 app.MapDocumentos();
 app.MapFotoPersona();
