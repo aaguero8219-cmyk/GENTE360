@@ -182,4 +182,33 @@ public class ProcesadorSeleccionTests(PostgresFixture pg) : IClassFixture<Postgr
         Assert.Equal(0, await chk.Personas.CountAsync(x => x.InstitucionId == inst));
         Assert.Empty(cli.Descargas);
     }
+
+    /// <summary>Simula al perdedor de una carrera: no ve la fila de la otra entrega al leer, asi que intenta INSERT.</summary>
+    private sealed class RepoCiego(ISeleccionReclutamientoRepositorio real) : ISeleccionReclutamientoRepositorio
+    {
+        public Task<SeleccionReclutamiento?> ObtenerAsync(long inst, string concurso, CancellationToken ct) => Task.FromResult<SeleccionReclutamiento?>(null);
+        public Task<IReadOnlyList<SeleccionReclutamiento>> ListarAsync(long inst, EstadoLocalSeleccion? estado, CancellationToken ct) => real.ListarAsync(inst, estado, ct);
+        public Task AgregarAsync(SeleccionReclutamiento s, CancellationToken ct) => real.AgregarAsync(s, ct);
+        public Task ActualizarAsync(SeleccionReclutamiento s, CancellationToken ct) => real.ActualizarAsync(s, ct);
+    }
+
+    [Fact]
+    public async Task Primera_entrega_concurrente_del_mismo_concurso_no_lanza_ni_duplica()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("proc-race");
+        var cli = new ClienteDescargas();
+        await Procesar(inst, cli, Dto("C-R"), "{\"v\":1}"); // el ganador ya inserto
+
+        using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var sp = new ServiceCollection().AddSingleton<IClienteReclutamiento>(cli).BuildServiceProvider();
+        var almacen = new AlmacenObjetosLocal(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Almacen:Ruta"] = Ruta }).Build());
+        var perdedor = new ProcesadorSeleccion(new RepoCiego(new SeleccionReclutamientoRepositorio(db)), TimeProvider.System, db,
+            new PersonaRepositorio(db), new DocumentoRepositorio(db), almacen, sp);
+        await perdedor.ProcesarAsync("C-R", inst, Dto("C-R"), "{\"v\":2}", default); // 23505 tragado: no lanza
+
+        await using var chk = d.Admin();
+        Assert.Equal(1, await chk.SeleccionesReclutamiento.CountAsync(x => x.InstitucionId == inst));
+    }
 }

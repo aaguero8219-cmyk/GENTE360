@@ -133,7 +133,7 @@ public class SincronizadorReclutamientoTests(PostgresFixture pg) : IClassFixture
         var inst = await Sembrar("sync-net");
         var (r, _) = await Ejecutar(inst, new ClienteFalso { FallaEnPlazas = new HttpRequestException("sin ruta") });
         Assert.NotNull(r.Error);
-        Assert.Contains("sin ruta", r.Error);
+        Assert.DoesNotContain("sin ruta", r.Error); // el detalle va al log, no al cliente
         Assert.Equal(1, r.Unidades);
     }
 }

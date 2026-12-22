@@ -3,6 +3,7 @@ using Gente360.Dominio.Comun;
 using Gente360.Dominio.Reclutamiento;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Gente360.Infraestructura.Reclutamiento;
 
@@ -66,14 +67,16 @@ public sealed class SincronizadorReclutamiento(Gente360DbContext db, ContextoIns
         catch (ErrorReclutamientoException ex)
         {
             if (ex.Detalle is { } d) rechazados.AddRange(d);
-            return new ResultadoSync(unidadesEnviadas, plazasEnviadas, rechazados, ex.Message);
+            sp.GetService<ILoggerFactory>()?.CreateLogger("Reclutamiento").LogWarning(ex, "Reclutamiento rechaz\u00f3 la sincronizaci\u00f3n de cat\u00e1logos.");
+            return new ResultadoSync(unidadesEnviadas, plazasEnviadas, rechazados, "Reclutamiento rechaz\u00f3 la solicitud.");
         }
         catch (Exception ex) when (ex is HttpRequestException or TimeoutException
             || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             // Fallo de red/tiempo de espera del cliente; una cancelacion de la propia peticion NO se traga.
+            sp.GetService<ILoggerFactory>()?.CreateLogger("Reclutamiento").LogWarning(ex, "No se pudo contactar a Reclutamiento al sincronizar cat\u00e1logos.");
             return new ResultadoSync(unidadesEnviadas, plazasEnviadas, rechazados,
-                "No se pudo contactar a Reclutamiento: " + ex.Message);
+                "No se pudo contactar a Reclutamiento. Intente de nuevo.");
         }
     }
 }

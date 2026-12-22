@@ -36,7 +36,7 @@ public class ReclutamientoEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
         }
     }
 
-    private sealed class Fabrica(string cadenaApp, ClienteRs? cliente) : WebApplicationFactory<Program>
+    private sealed class Fabrica(string cadenaApp, ClienteRs? cliente, long? instConfigurada = null) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -46,6 +46,9 @@ public class ReclutamientoEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
                 ["ConnectionStrings:Gente360"] = cadenaApp,
                 ["Almacen:Ruta"] = FabricaApi.RutaAlmacen,
                 ["Jwt:Secreto"] = "secreto-de-pruebas-solo-para-tests-0123456789",
+                ["Reclutamiento:Habilitado"] = (instConfigurada is not null).ToString(),
+                ["Reclutamiento:BaseUrl"] = "http://localhost:9",
+                ["Reclutamiento:InstitucionId"] = (instConfigurada ?? 0).ToString(),
             }));
             builder.ConfigureTestServices(s =>
             {
@@ -254,5 +257,48 @@ public class ReclutamientoEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
         Assert.Equal(0, cli.Ingresos);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/reclutamiento/selecciones?estado=99")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/reclutamiento/selecciones?estado=Inventado")).StatusCode);
+    }
+
+    private sealed class ClienteSync : IClienteReclutamiento
+    {
+        public int Llamadas;
+        public Task<EstadoRs> EstadoAsync(CancellationToken ct) { Llamadas++; return Task.FromResult(new EstadoRs(true, "rs", 1, "test", "now")); }
+        public Task<ResultadoPut> PutUnidadesAsync(IReadOnlyList<UnidadRs> u, bool t, CancellationToken ct) { Llamadas++; return Task.FromResult(new ResultadoPut(true, u.Count, 0, [])); }
+        public Task<ResultadoPut> PutPlazasAsync(IReadOnlyList<PlazaRs> p, bool t, CancellationToken ct) { Llamadas++; return Task.FromResult(new ResultadoPut(true, p.Count, 0, [])); }
+        public Task<IReadOnlyList<SeleccionadoRs>> SeleccionadosPendientesAsync(DateOnly? d, CancellationToken ct) => throw new NotSupportedException();
+        public Task<(SeleccionadoRs dto, string jsonCrudo)> SeleccionadoAsync(string concurso, CancellationToken ct) => throw new NotSupportedException();
+        public Task<(byte[] bytes, string contentType)> DescargarDocumentoAsync(string u, CancellationToken ct) => throw new NotSupportedException();
+        public Task ConfirmarIngresoAsync(string c, IngresoRs i, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task Sincronizar_y_estado_solo_para_la_institucion_configurada()
+    {
+        var d = new DatosTenant(pg);
+        var configurada = await d.Institucion("rbe-cfg");
+        var otra = await d.Institucion("rbe-cfg-otra");
+        var admConf = await d.Usuario(configurada, "a@rbe-cfg.test", admin: true, ("reclutamiento", "gestionar"));
+        var admOtra = await d.Usuario(otra, "a@rbe-cfg-otra.test", admin: true, ("reclutamiento", "gestionar"));
+        var cli = new ClienteSync();
+        using var f = new Fabrica(pg.CadenaApp, null, configurada).WithWebHostBuilder(b =>
+            b.ConfigureTestServices(s => { s.RemoveAll<IClienteReclutamiento>(); s.AddSingleton<IClienteReclutamiento>(cli); }));
+
+        HttpClient Cliente(long u, long inst)
+        {
+            var c = f.CreateClient();
+            c.DefaultRequestHeaders.Add("X-Usuario", u.ToString());
+            c.DefaultRequestHeaders.Add("X-Institucion", inst.ToString());
+            return c;
+        }
+
+        var ajena = Cliente(admOtra, otra);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await ajena.PostAsync("/integracion/reclutamiento/sincronizar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await ajena.GetAsync("/integracion/reclutamiento/estado")).StatusCode);
+        Assert.Equal(0, cli.Llamadas);
+
+        var propia = Cliente(admConf, configurada);
+        Assert.Equal(HttpStatusCode.OK, (await propia.PostAsync("/integracion/reclutamiento/sincronizar", null)).StatusCode);
+        Assert.True(cli.Llamadas > 0);
+        Assert.Equal(HttpStatusCode.OK, (await propia.GetAsync("/integracion/reclutamiento/estado")).StatusCode);
     }
 }

@@ -6,6 +6,7 @@ using Gente360.Infraestructura.Expediente;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Gente360.Infraestructura.Reclutamiento;
 
@@ -44,7 +45,17 @@ public sealed class ProcesadorSeleccion(ISeleccionReclutamientoRepositorio repo,
         s.Puntaje = desierto || dto.Puntaje is null ? null : (int)Math.Round(dto.Puntaje.Value, MidpointRounding.AwayFromZero);
         s.Payload = jsonCrudo;
 
-        if (existente is null) await repo.AgregarAsync(s, ct);
+        if (existente is null)
+        {
+            try { await repo.AgregarAsync(s, ct); }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                // Entrega concurrente del mismo concurso: la otra ya inserto la fila (indice unico institucion+concurso).
+                // Entrega at-least-once: se descarta la entidad fallida y se trata como no-op.
+                db.Entry(s).State = EntityState.Detached;
+                return;
+            }
+        }
         else await repo.ActualizarAsync(s, ct);
 
         // Desierto: sin persona ni descargas.

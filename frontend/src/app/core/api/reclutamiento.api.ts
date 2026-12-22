@@ -17,7 +17,7 @@ export interface DetalleSeleccion {
 }
 export interface IngresoSeleccion { estado: EstadoIngreso; fechaIngreso?: string; numeroEmpleado?: string; observacion?: string }
 export interface ResultadoIngreso { yaConfirmado: boolean; seleccion: Seleccion }
-export interface EstadoIntegracion { habilitado: boolean; ok?: boolean; api?: string; version?: string; ambiente?: string; hora?: string }
+export interface EstadoIntegracion { habilitado: boolean; ok?: boolean; api?: string; version?: number; ambiente?: string; hora?: string }
 
 /** Bandeja de Reclutamiento y Seleccion: selecciones, detalle, ingreso y estado de la integracion. */
 @Injectable({ providedIn: 'root' })
