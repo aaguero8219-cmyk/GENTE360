@@ -108,6 +108,8 @@ builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.Canales.Proce
 // Worker transversal (BackgroundService): loop delgado que, por institucion y en un scope con el tenant fijado, corre
 // los generadores + el procesador. Idle en Testing (los tests invocan sus metodos internos directamente).
 builder.Services.AddHostedService<Gente360.Api.Notificaciones.NotificacionesWorker>();
+// Worker de Reclutamiento (poll horario de respaldo + sync nocturna): siempre registrado; se auto-omite si no esta habilitado.
+builder.Services.AddHostedService<Gente360.Api.Reclutamiento.ReclutamientoWorker>();
 // Config de notificaciones. Los secretos (Correo__Password, Vapid__ClavePrivada) van en user-secrets / variables de
 // entorno, NUNCA en el repo. Un canal sin configurar queda "Omitida" al entregar: la ausencia de config NO debe tumbar
 // el arranque. Por eso la validacion (fuera de Development/Testing) es de CONSISTENCIA cuando la seccion esta a medias,
