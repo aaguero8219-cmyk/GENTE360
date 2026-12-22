@@ -19,6 +19,7 @@
 - Webhook y workers fijan el tenant imperativamente en `ContextoInstitucionPeticion` dentro de un scope nuevo ANTES de tocar tablas con RLS (patrón `NotificacionesWorker`).
 - El server autoriza (gate de permiso); el front solo oculta UI.
 - Commits sin tildes, terminan `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
+- **Proyecto de pruebas:** uno solo, `backend/tests/Gente360.Pruebas/`. Pruebas PURAS (sin BD, con dobles/handler falso) van en `Unidad/Reclutamiento/`; pruebas con BD/API (Testcontainers) van en `Integracion/Reclutamiento/`. NO existen proyectos `*.Tests` separados.
 
 ## Review Focus
 
@@ -40,7 +41,7 @@
 - Create: `backend/src/Gente360.Dominio/Reclutamiento/ReclutamientoOpciones.cs`
 - Modify: `backend/src/Gente360.Api/Program.cs` (enlazar opciones siempre; registrar cliente saliente solo si `Habilitado`)
 - Modify: `backend/src/Gente360.Api/appsettings.json` (sección `Reclutamiento` con placeholders)
-- Test: `backend/tests/Gente360.Api.Tests/Reclutamiento/ReclutamientoOpcionesTests.cs`
+- Test: `backend/tests/Gente360.Pruebas/Unidad/Reclutamiento/ReclutamientoOpcionesTests.cs`
 
 **Interfaces — Produces:** `ReclutamientoOpciones` con `const string Seccion = "Reclutamiento"`, `bool Habilitado`, `string BaseUrl`, `string Llave`, `string SecretoWebhook`, `string? CfAccessClientId`, `string? CfAccessClientSecret`.
 
@@ -55,7 +56,7 @@
 **Files:**
 - Create: `backend/src/Gente360.Dominio/Reclutamiento/IClienteReclutamiento.cs` (interfaz + DTOs + excepción)
 - Create: `backend/src/Gente360.Infraestructura/Reclutamiento/ClienteReclutamiento.cs`
-- Test: `backend/tests/Gente360.Infraestructura.Tests/Reclutamiento/ClienteReclutamientoTests.cs` (HttpMessageHandler falso)
+- Test: `backend/tests/Gente360.Pruebas/Unidad/Reclutamiento/ClienteReclutamientoTests.cs` (HttpMessageHandler falso)
 
 **Interfaces — Produces:**
 - DTOs (JSON Web): `UnidadRs(string Codigo, string Nombre)`; `PlazaRs(string Codigo, string Cargo, string Clase, string Unidad, string Estado, string? Ocupante, string? Jornada, string? BandaSalarial, string? Vence)`; `ResultadoPut(bool Ok, int Creados, int Actualizados, IReadOnlyList<RechazoRs> Rechazados)`; `SeleccionadoRs(...)` modelando la §3.5 del contrato con **tolerancia a campos ausentes/nuevos** (propiedades nullable; conservar el JSON crudo para `payload`); `EstadoRs(bool Ok, string Api, int Version, string Ambiente, string Hora)`; `IngresoRs(string Estado, string? FechaIngreso, string? NumeroEmpleado, string? Observacion)`.
@@ -77,7 +78,7 @@
 - Create: `backend/src/Gente360.Infraestructura/Reclutamiento/SeleccionReclutamientoRepositorio.cs`, `EventoReclutamientoRepositorio.cs`
 - Modify: `backend/src/Gente360.Infraestructura/Persistencia/Gente360DbContext.cs` (DbSets + mapeo + seed permiso `reclutamiento.gestionar`)
 - Create (generada): migración `Migraciones/*_Inc25Reclutamiento.cs` vía `dotnet ef migrations add Inc25Reclutamiento` + SQL de RLS/policy/GRANT como Inc21
-- Test: `backend/tests/Gente360.Infraestructura.Tests/Reclutamiento/SeleccionReclutamientoRepositorioTests.cs`
+- Test: `backend/tests/Gente360.Pruebas/Integracion/Reclutamiento/SeleccionReclutamientoRepositorioTests.cs`
 
 **Interfaces — Produces:** entidades y repos de §5 del diseño; `estado_local` y `resultado` como enums mapeados a texto; `payload` jsonb (string).
 
@@ -94,7 +95,7 @@
 - Create: `backend/src/Gente360.Infraestructura/Reclutamiento/SincronizadorReclutamiento.cs`
 - Create: `backend/src/Gente360.Api/Endpoints/ReclutamientoIntegracionEndpoints.cs` (estado + sincronizar)
 - Modify: `Program.cs` (registrar servicios + `app.MapReclutamientoIntegracion()`)
-- Test: `backend/tests/Gente360.Dominio.Tests/Reclutamiento/MapeadorCatalogoReclutamientoTests.cs`
+- Test: `backend/tests/Gente360.Pruebas/Unidad/Reclutamiento/MapeadorCatalogoReclutamientoTests.cs`
 
 **Interfaces — Consumes:** `IClienteReclutamiento` (T2), repos de plaza/nombramiento/unidad existentes. **Produces:** `MapeadorCatalogoReclutamiento.AUnidadRs(Unidad)`, `.APlazaRs(Plaza, nombramientoVigente?, claseNombre?)` con la **regla R-25-1**; `ISincronizadorReclutamiento.SincronizarTodoAsync(ct)` → `ResultadoSync(int unidades, int plazas, IReadOnlyList<RechazoRs> rechazados)`.
 
@@ -110,7 +111,7 @@
 - Create: `backend/src/Gente360.Api/Endpoints/ReclutamientoWebhookEndpoints.cs` (AllowAnonymous, HMAC)
 - Create: `backend/src/Gente360.Dominio/Reclutamiento/IProcesadorSeleccion.cs`; `backend/src/Gente360.Infraestructura/Reclutamiento/ProcesadorSeleccion.cs`
 - Modify: `Program.cs` (`app.MapReclutamientoWebhook()` + registro)
-- Test: `backend/tests/Gente360.Api.Tests/Reclutamiento/ReclutamientoWebhookTests.cs`, `.../ProcesadorSeleccionTests.cs`
+- Test: `backend/tests/Gente360.Pruebas/Integracion/Reclutamiento/ReclutamientoWebhookTests.cs`, `backend/tests/Gente360.Pruebas/Integracion/Reclutamiento/ProcesadorSeleccionTests.cs`
 
 **Interfaces — Consumes:** repos T3, `IClienteReclutamiento`, repos persona/documento/almacén. **Produces:** `IProcesadorSeleccion.ProcesarAsync(string concurso, long institucionId, SeleccionadoRs dto, string jsonCrudo, ct)` → crea/actualiza `seleccion_reclutamiento`, ubica persona por `NumeroIdentificacion` o crea expediente (Nombre/apellidos best-effort desde `persona.nombre`, `Correo`, `Telefono`, `Direccion`←provincia), descarga documentos `tieneArchivo` y adjunta como `Documento` (omite 404); `desierto` → fila `Desierto`+motivo sin persona. Idempotente por `(institucion, concurso)`.
 
@@ -128,7 +129,7 @@
 **Files:**
 - Create: `backend/src/Gente360.Api/Reclutamiento/ReclutamientoWorker.cs` (BackgroundService; patrón `NotificacionesWorker`: por institución, scope con tenant fijado, salta loop en `Testing`, métodos públicos para test)
 - Modify: `Program.cs` (`AddHostedService<ReclutamientoWorker>()` solo si `Habilitado`)
-- Test: `backend/tests/Gente360.Api.Tests/Reclutamiento/ReclutamientoWorkerTests.cs`
+- Test: `backend/tests/Gente360.Pruebas/Integracion/Reclutamiento/ReclutamientoWorkerTests.cs`
 
 **Interfaces — Consumes:** `IClienteReclutamiento`, `IProcesadorSeleccion` (T5), `ISincronizadorReclutamiento` (T4). **Produces:** `ReclutamientoWorker.PasarPendientesAsync(ct)` (hora: `GET /seleccionados?pendientes=true` → procesar cada uno) y `PasarSyncNocturnaAsync(ct)` (una vez al día).
 
@@ -141,7 +142,7 @@
 **Files:**
 - Create: `backend/src/Gente360.Api/Endpoints/ReclutamientoEndpoints.cs`
 - Modify: `Program.cs` (`app.MapReclutamiento()`)
-- Test: `backend/tests/Gente360.Api.Tests/Reclutamiento/ReclutamientoEndpointsTests.cs`
+- Test: `backend/tests/Gente360.Pruebas/Integracion/Reclutamiento/ReclutamientoEndpointsTests.cs`
 
 **Interfaces — Consumes:** repos T3, `IClienteReclutamiento`, `IProcesadorSeleccion`. Rutas de §6 del diseño: `GET /reclutamiento/selecciones[?estado=]`, `GET /reclutamiento/selecciones/{concurso}`, `POST /reclutamiento/selecciones/{concurso}/sincronizar`, `POST /reclutamiento/selecciones/{concurso}/ingreso`. Todas gate `reclutamiento.gestionar`, acotadas por institución.
 
