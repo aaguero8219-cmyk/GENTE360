@@ -21,6 +21,12 @@
         <div class="m"><span class="muted">Ingreso</span><br><b>{{ fecha(r.persona.fechaIngreso) }}</b></div>
         <div class="m"><span class="muted">Antigüedad</span><br><b>{{ antiguedadTexto() }}</b></div>
       </div>
+      <div class="row wrap-f" style="gap:8px;margin-top:12px;align-items:center">
+        <span class="muted">Hoja de servicios</span>
+        <button type="button" class="btn btn-sec btn-mini" name="historico-xls" [disabled]="descargando()" (click)="descargarHistorico('xls')"><span>Descargar XLS</span></button>
+        <button type="button" class="btn btn-sec btn-mini" name="historico-pdf" [disabled]="descargando()" (click)="descargarHistorico('pdf')"><span>Descargar PDF</span></button>
+        @if (errorDescarga()) { <span class="muted" role="alert">{{ errorDescarga() }}</span> }
+      </div>
     </div>
   </div>
 
