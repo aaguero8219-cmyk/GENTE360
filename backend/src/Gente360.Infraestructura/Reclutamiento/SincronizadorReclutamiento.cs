@@ -39,11 +39,11 @@ public sealed class SincronizadorReclutamiento(Gente360DbContext db, ContextoIns
                                   join pe in db.Personas.AsNoTracking() on n.PersonaId equals pe.Id
                                   where n.InstitucionId == inst && n.PlazaId != null && n.VigenciaDesde <= hoy
                                         && (n.VigenciaHasta == null || n.VigenciaHasta > hoy)
-                                  select new { PlazaId = n.PlazaId!.Value, pe.Nombre, pe.PrimerApellido, pe.SegundoApellido })
+                                  select new { PlazaId = n.PlazaId!.Value, n.VigenciaDesde, pe.Nombre, pe.PrimerApellido, pe.SegundoApellido })
                 .ToListAsync(ct);
             var ocupantes = vigentes.GroupBy(v => v.PlazaId).ToDictionary(g => g.Key, g =>
             {
-                var v = g.First();
+                var v = g.OrderByDescending(x => x.VigenciaDesde).First();
                 return string.Join(' ', new[] { v.Nombre, v.PrimerApellido, v.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s)));
             });
 
@@ -67,6 +67,13 @@ public sealed class SincronizadorReclutamiento(Gente360DbContext db, ContextoIns
         {
             if (ex.Detalle is { } d) rechazados.AddRange(d);
             return new ResultadoSync(unidadesEnviadas, plazasEnviadas, rechazados, ex.Message);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException
+            || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            // Fallo de red/tiempo de espera del cliente; una cancelacion de la propia peticion NO se traga.
+            return new ResultadoSync(unidadesEnviadas, plazasEnviadas, rechazados,
+                "No se pudo contactar a Reclutamiento: " + ex.Message);
         }
     }
 }
