@@ -14,8 +14,10 @@ public static class CatalogosEndpoints
     public const string Recurso = "catalogos";
     public const string Accion = "editar";
 
-    public sealed record UnidadAlta(string? Codigo, string? Nombre, long? PadreId, long? JefaturaPersonaId, bool? Activo);
-    public sealed record UnidadDto(long Id, string Codigo, string Nombre, long? PadreId, long? JefaturaPersonaId, bool Activo);
+    public sealed record UnidadAlta(string? Codigo, string? Nombre, long? PadreId, long? JefaturaPersonaId, bool? Activo,
+        long? TipoUnidadId = null, int? NivelJerarquico = null);
+    public sealed record UnidadDto(long Id, string Codigo, string Nombre, long? PadreId, long? JefaturaPersonaId, bool Activo,
+        long? TipoUnidadId = null, int NivelJerarquico = 0);
     public sealed record SimpleAlta(string? Codigo, string? Nombre, bool? Activo);
     public sealed record SimpleDto(long Id, string Codigo, string Nombre, bool Activo);
 
@@ -100,26 +102,32 @@ public static class CatalogosEndpoints
         {
             if (Validar(a.Codigo, a.Nombre) is { } err) return err;
             if (await repo.ValidarPadreAsync(null, a.PadreId, ct) is { } e2) return Invalido("padreId", e2);
+            if (await ValidarTipoAsync(db, ctx.InstitucionId!.Value, a, ct) is { } e3) return e3;
             var u = new Unidad
             {
                 InstitucionId = ctx.InstitucionId!.Value, Codigo = a.Codigo!.Trim(), Nombre = a.Nombre!.Trim(),
                 PadreId = a.PadreId, JefaturaPersonaId = a.JefaturaPersonaId, Activo = a.Activo ?? true,
+                TipoUnidadId = a.TipoUnidadId, NivelJerarquico = a.NivelJerarquico ?? 0,
             };
             db.Unidades.Add(u);
             return await Guardar(db, ct, () => Results.Created($"/catalogos/unidades/{u.Id}", Dto(u)));
         });
 
-        g.MapPut("/{id:long}", async (long id, UnidadAlta a, Gente360DbContext db,
+        g.MapPut("/{id:long}", async (long id, UnidadAlta a, Gente360DbContext db, ContextoInstitucionPeticion ctx,
             ICatalogoRepositorio repo, CancellationToken ct) =>
         {
             if (Validar(a.Codigo, a.Nombre) is { } err) return err;
             var u = await db.Unidades.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (u is null) return Results.NotFound();
             if (await repo.ValidarPadreAsync(id, a.PadreId, ct) is { } e2) return Invalido("padreId", e2);
+            if (await ValidarTipoAsync(db, u.InstitucionId, a, ct) is { } e3) return e3;
             if (a.Activo == false && u.Activo && await TieneHijosActivos(db, id, ct))
                 return Results.Conflict(new { error = "No se puede desactivar una unidad con unidades hijas activas." });
             u.Codigo = a.Codigo!.Trim(); u.Nombre = a.Nombre!.Trim();
-            u.PadreId = a.PadreId; u.JefaturaPersonaId = a.JefaturaPersonaId; u.Activo = a.Activo ?? u.Activo;
+            // La jefatura NO se toca aqui: se gestiona solo por /organigrama/unidades/{id}/jefaturas.
+            u.PadreId = a.PadreId; u.Activo = a.Activo ?? u.Activo;
+            u.TipoUnidadId = a.TipoUnidadId;
+            u.NivelJerarquico = a.NivelJerarquico ?? 0; // PUT reemplaza (null = 0)
             return await Guardar(db, ct, () => Results.Ok(Dto(u)));
         });
 
@@ -134,6 +142,15 @@ public static class CatalogosEndpoints
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
+    }
+
+    /// <summary>El tipo, si viene, debe existir y estar activo en la institucion (null se permite: hueco SinTipo). Nivel no negativo.</summary>
+    private static async Task<IResult?> ValidarTipoAsync(Gente360DbContext db, long institucionId, UnidadAlta a, CancellationToken ct)
+    {
+        if (a.NivelJerarquico is < 0 or > 50) return Invalido("nivelJerarquico", "El nivel jer\u00e1rquico debe estar entre 0 y 50.");
+        if (a.TipoUnidadId is { } t && !await db.TiposUnidad.AsNoTracking().AnyAsync(x => x.Id == t && x.InstitucionId == institucionId && x.Activo, ct))
+            return Invalido("tipoUnidadId", "El tipo de unidad no es v\u00e1lido para esta instituci\u00f3n.");
+        return null;
     }
 
     private static Task<bool> TieneHijosActivos(Gente360DbContext db, long id, CancellationToken ct) =>
@@ -179,7 +196,7 @@ public static class CatalogosEndpoints
         });
     }
 
-    private static UnidadDto Dto(Unidad u) => new(u.Id, u.Codigo, u.Nombre, u.PadreId, u.JefaturaPersonaId, u.Activo);
+    private static UnidadDto Dto(Unidad u) => new(u.Id, u.Codigo, u.Nombre, u.PadreId, u.JefaturaPersonaId, u.Activo, u.TipoUnidadId, u.NivelJerarquico);
     private static SimpleDto Dto(ICatalogoSimple x) => new(x.Id, x.Codigo, x.Nombre, x.Activo);
 
     internal static IResult Invalido(string campo, string mensaje) =>

@@ -246,4 +246,100 @@ public class CatalogosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.BadRequest, reparentar.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, crear.StatusCode);
     }
+
+    [Fact]
+    public async Task Editar_unidad_no_borra_su_jefatura()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-jef-put");
+        var c = datos.Cliente(await datos.Usuario(inst, "ed@jefput.test", permisos: ("catalogos", "editar")), inst);
+        var id = await CrearUnidad(c, "J");
+        long persona;
+        await using (var db = datos.Admin())
+        {
+            var p = new Gente360.Dominio.Expediente.Persona
+            {
+                InstitucionId = inst, TipoIdentificacion = Gente360.Dominio.Expediente.TipoIdentificacion.Cedula, NumeroIdentificacion = "1-1111-1111",
+                Nombre = "N", PrimerApellido = "A", Estado = Gente360.Dominio.Expediente.EstadoPersona.Activo,
+                FechaIngreso = new DateOnly(2020, 1, 1), FechaBaseAntiguedad = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            db.Personas.Add(p);
+            await db.SaveChangesAsync();
+            persona = p.Id;
+            (await db.Unidades.SingleAsync(x => x.Id == id)).JefaturaPersonaId = persona;
+            await db.SaveChangesAsync();
+        }
+
+        var r = await c.PutAsJsonAsync($"/catalogos/unidades/{id}", new Alta("J", "Nuevo nombre", null));
+
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        await using var db2 = datos.Admin();
+        var u = await db2.Unidades.AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal("Nuevo nombre", u.Nombre);
+        Assert.Equal(persona, u.JefaturaPersonaId);
+    }
+
+    [Fact]
+    public async Task Unidad_acepta_tipo_y_nivel_y_rechaza_tipo_inexistente()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-tipo-niv");
+        var c = datos.Cliente(await datos.Usuario(inst, "ed@tipoy.test", permisos: ("catalogos", "editar")), inst);
+        long tipo;
+        await using (var db = datos.Admin())
+        {
+            var t = new Gente360.Dominio.Organigrama.TipoUnidad { InstitucionId = inst, Codigo = "DEP", Nombre = "Departamento", NivelDefault = 3 };
+            db.TiposUnidad.Add(t);
+            await db.SaveChangesAsync();
+            tipo = t.Id;
+        }
+
+        var alta = await c.PostAsJsonAsync("/catalogos/unidades", new { codigo = "T1", nombre = "T1", tipoUnidadId = tipo, nivelJerarquico = 3 });
+        Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
+        var id = (await alta.Content.ReadFromJsonAsync<UnidadDto>())!.Id;
+        await using (var db = datos.Admin())
+        {
+            var u = await db.Unidades.AsNoTracking().SingleAsync(x => x.Id == id);
+            Assert.Equal(tipo, u.TipoUnidadId);
+            Assert.Equal(3, u.NivelJerarquico);
+        }
+
+        var put = await c.PutAsJsonAsync($"/catalogos/unidades/{id}", new { codigo = "T1", nombre = "T1", tipoUnidadId = tipo, nivelJerarquico = 5 });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        await using (var db = datos.Admin())
+            Assert.Equal(5, (await db.Unidades.AsNoTracking().SingleAsync(x => x.Id == id)).NivelJerarquico);
+
+        var malPut = await c.PutAsJsonAsync($"/catalogos/unidades/{id}", new { codigo = "T1", nombre = "T1", tipoUnidadId = 999999 });
+        var malAlta = await c.PostAsJsonAsync("/catalogos/unidades", new { codigo = "T2", nombre = "T2", tipoUnidadId = 999999 });
+        Assert.Equal(HttpStatusCode.BadRequest, malPut.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, malAlta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Unidad_rechaza_tipo_inactivo_y_put_reemplaza_el_nivel()
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion("cat-tipo-inact");
+        var c = datos.Cliente(await datos.Usuario(inst, "ed@tinact.test", permisos: ("catalogos", "editar")), inst);
+        long tipo;
+        await using (var db = datos.Admin())
+        {
+            var t = new Gente360.Dominio.Organigrama.TipoUnidad { InstitucionId = inst, Codigo = "OLD", Nombre = "Viejo", NivelDefault = 2, Activo = false };
+            db.TiposUnidad.Add(t);
+            await db.SaveChangesAsync();
+            tipo = t.Id;
+        }
+        var alta = await c.PostAsJsonAsync("/catalogos/unidades", new { codigo = "I1", nombre = "I1", tipoUnidadId = tipo });
+        Assert.Equal(HttpStatusCode.BadRequest, alta.StatusCode);
+
+        var ok = await c.PostAsJsonAsync("/catalogos/unidades", new { codigo = "I2", nombre = "I2", nivelJerarquico = 4 });
+        var id = (await ok.Content.ReadFromJsonAsync<UnidadDto>())!.Id;
+        var put = await c.PutAsJsonAsync($"/catalogos/unidades/{id}", new { codigo = "I2", nombre = "I2", tipoUnidadId = tipo });
+        Assert.Equal(HttpStatusCode.BadRequest, put.StatusCode);
+
+        var put2 = await c.PutAsJsonAsync($"/catalogos/unidades/{id}", new { codigo = "I2", nombre = "I2" });
+        Assert.Equal(HttpStatusCode.OK, put2.StatusCode);
+        await using var db2 = datos.Admin();
+        Assert.Equal(0, (await db2.Unidades.AsNoTracking().SingleAsync(x => x.Id == id)).NivelJerarquico);
+    }
 }

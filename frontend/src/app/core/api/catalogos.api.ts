@@ -5,9 +5,10 @@ export interface ItemCatalogo { id: number; nombre: string }
 export interface TipoDocumental { id: number; codigo: string; nombre: string; activo: boolean }
 export interface Unidad {
   id: number; codigo: string; nombre: string; padreId: number | null; jefaturaPersonaId: number | null; activo: boolean;
+  tipoUnidadId?: number | null; nivelJerarquico?: number;
 }
 export interface AltaSimple { codigo: string; nombre: string; activo: boolean }
-export interface AltaUnidad extends AltaSimple { padreId: number | null }
+export interface AltaUnidad extends AltaSimple { padreId: number | null; tipoUnidadId?: number | null; nivelJerarquico?: number | null }
 
 /** Catalogos: globales de solo lectura y catalogos de la institucion (escritura con catalogos.editar). */
 @Injectable({ providedIn: 'root' })
