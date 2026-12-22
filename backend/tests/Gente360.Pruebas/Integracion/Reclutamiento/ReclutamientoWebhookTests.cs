@@ -37,13 +37,13 @@ public class ReclutamientoWebhookTests(PostgresFixture pg) : IClassFixture<Postg
         public Task ConfirmarIngresoAsync(string c, IngresoRs i, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private sealed class ProcesadorQueFallaUnaVez(ISeleccionReclutamientoRepositorio repo) : IProcesadorSeleccion
+    private sealed class ProcesadorQueFallaUnaVez(IServiceProvider sp) : IProcesadorSeleccion
     {
         public static int Intentos;
         public Task ProcesarAsync(string concurso, long institucionId, SeleccionadoRs dto, string jsonCrudo, CancellationToken ct)
         {
             if (Interlocked.Increment(ref Intentos) == 1) throw new InvalidOperationException("fallo simulado");
-            return new Gente360.Infraestructura.Reclutamiento.ProcesadorSeleccion(repo, TimeProvider.System)
+            return ActivatorUtilities.CreateInstance<Gente360.Infraestructura.Reclutamiento.ProcesadorSeleccion>(sp)
                 .ProcesarAsync(concurso, institucionId, dto, jsonCrudo, ct);
         }
     }
