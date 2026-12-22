@@ -190,6 +190,15 @@ if (rubricaOpc.Habilitado)
         c.BaseAddress = new Uri(rubricaOpc.BaseUrl.TrimEnd('/') + "/"))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 }
+// Reclutamiento y Seleccion (RS): las opciones se enlazan siempre; el cliente saliente solo si Habilitado.
+var reclutamientoOpc = builder.Configuration.GetSection(Gente360.Dominio.Reclutamiento.ReclutamientoOpciones.Seccion)
+    .Get<Gente360.Dominio.Reclutamiento.ReclutamientoOpciones>() ?? new Gente360.Dominio.Reclutamiento.ReclutamientoOpciones();
+builder.Services.AddOptions<Gente360.Dominio.Reclutamiento.ReclutamientoOpciones>()
+    .Bind(builder.Configuration.GetSection(Gente360.Dominio.Reclutamiento.ReclutamientoOpciones.Seccion));
+if (reclutamientoOpc.Habilitado)
+{
+    // Inc25-T2: aqui se registrara AddHttpClient<IClienteReclutamiento,ClienteReclutamiento> solo si Habilitado
+}
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
 builder.Services.AddSingleton<Gente360.Dominio.Documentos.IAlmacenObjetos, Gente360.Infraestructura.Documentos.AlmacenObjetosLocal>();
 builder.Services.AddSingleton(TimeProvider.System);
