@@ -52,6 +52,10 @@
           <div>{{ d.seleccion.nombreCandidato || '—' }} @if (d.seleccion.identificacion) { <span class="muted">· {{ d.seleccion.identificacion }}</span> }</div>
           <div class="muted">Correo: {{ d.correo || '—' }} · Teléfono: {{ d.telefono || '—' }}</div>
 
+          @if (d.seleccion.personaId) {
+            <div style="margin-top:8px"><a class="btn" [routerLink]="['/personas', d.seleccion.personaId]"><span>Ir al expediente</span></a></div>
+          }
+
           <div class="form-sec">Documentos</div>
           @if (d.documentos.length === 0) {
             <div class="muted">Sin documentos en el expediente.</div>

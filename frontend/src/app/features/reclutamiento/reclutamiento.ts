@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { mensajeAccion as mensajeBase, textoDelApi } from '@core/api/errores-api';
 import {
   DetalleSeleccion, DocumentoSeleccion, EstadoIngreso, EstadoIntegracion, ReclutamientoApi, Seleccion,
@@ -8,10 +9,10 @@ import {
 import { Autorizacion } from '@core/auth/autorizacion';
 import { ShellService } from '@shared/layout/shell.service';
 
-/** Como mensajeAccion, pero 502/503 (fallo de Reclutamiento) muestran el mensaje del servidor. */
+/** Como mensajeAccion, pero 404 y 502/503 (fallo de Reclutamiento) muestran el mensaje del servidor. */
 function mensajeAccion(e: unknown, accion: string): string {
-  if (e instanceof HttpErrorResponse && (e.status === 502 || e.status === 503)) {
-    return textoDelApi(e) || 'No se pudo contactar a Reclutamiento. Intente de nuevo.';
+  if (e instanceof HttpErrorResponse && (e.status === 404 || e.status === 502 || e.status === 503)) {
+    return textoDelApi(e) || (e.status === 404 ? mensajeBase(e, accion) : 'No se pudo contactar a Reclutamiento. Intente de nuevo.');
   }
   return mensajeBase(e, accion);
 }
@@ -20,7 +21,7 @@ function mensajeAccion(e: unknown, accion: string): string {
 @Component({
   selector: 'g360-reclutamiento',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   templateUrl: './reclutamiento.html',
 })
 export class ReclutamientoComponent implements OnInit {

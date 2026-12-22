@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { ReclutamientoComponent } from './reclutamiento';
 import { ReclutamientoApi } from '@core/api/reclutamiento.api';
 import { Autorizacion } from '@core/auth/autorizacion';
@@ -22,13 +23,14 @@ describe('Reclutamiento (bandeja)', () => {
       selecciones: vi.fn(async () => [sel]),
       detalle: vi.fn(async () => ({
         seleccion: sel, correo: 'ana@x.cr', telefono: '8888', documentos: [{ id: 1, nombre: 'cv.pdf', tipoDocumentalId: 1, tamanoBytes: 2048, descargaUrl: '/personas/7/documentos/1' }],
-        nominaElegibles: [{ posicion: 2, puntaje: 85 }],
+        nominaElegibles: [{ posicion: 2, puntaje: 85 }, { posicion: 3, puntaje: 80, nombre: 'Luis Noseleccionado' }],
       })),
       descargarDocumento: vi.fn(async () => {}),
       registrarIngreso: vi.fn(async () => ({ yaConfirmado: false, seleccion: { ...sel, estado: 'Nombrado' } })),
     };
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         { provide: ReclutamientoApi, useValue: api },
         { provide: Autorizacion, useValue: { esAdminInstitucion: () => admin(), tienePermiso: () => true } },
       ],
@@ -58,6 +60,10 @@ describe('Reclutamiento (bandeja)', () => {
     expect(tabla.textContent).not.toContain('Ana');
     expect(tabla.querySelectorAll('th').length).toBe(2);
     expect(texto(f)).toContain('ana@x.cr');
+    expect(texto(f)).not.toContain('Luis Noseleccionado');
+    expect(texto(f)).not.toContain('Noseleccionado');
+    const link = (f.nativeElement as HTMLElement).querySelector('a[href="/personas/7"]');
+    expect(link?.textContent).toContain('Ir al expediente');
   });
 
   it('el administrador ve sincronizar catalogos; otro usuario no', async () => {
@@ -66,6 +72,7 @@ describe('Reclutamiento (bandeja)', () => {
     TestBed.resetTestingModule();
     admin.set(false);
     TestBed.configureTestingModule({ providers: [
+      provideRouter([]),
       { provide: ReclutamientoApi, useValue: api },
       { provide: Autorizacion, useValue: { esAdminInstitucion: () => admin() } },
     ] });
