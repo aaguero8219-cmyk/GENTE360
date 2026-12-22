@@ -20,6 +20,9 @@ public sealed class ReclutamientoOpciones
     /// <summary>Secreto compartido con que RS firma los avisos (webhook) hacia GENTE360.</summary>
     public string SecretoWebhook { get; set; } = "";
 
+    /// <summary>Institucion de esta instalacion de RS. Los avisos no nombran la institucion: el secreto identifica la instalacion, asi que se fija por configuracion (nunca por el cuerpo).</summary>
+    public long InstitucionId { get; set; }
+
     /// <summary>Id de cliente de Cloudflare Access (service token), si RS esta detras de Access.</summary>
     public string? CfAccessClientId { get; set; }
 

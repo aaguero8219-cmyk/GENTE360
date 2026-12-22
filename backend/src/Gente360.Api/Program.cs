@@ -202,6 +202,9 @@ if (reclutamientoOpc.Habilitado)
 }
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
 builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.ISincronizadorReclutamiento, Gente360.Infraestructura.Reclutamiento.SincronizadorReclutamiento>();
+builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.ISeleccionReclutamientoRepositorio, Gente360.Infraestructura.Reclutamiento.SeleccionReclutamientoRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.IEventoReclutamientoRepositorio, Gente360.Infraestructura.Reclutamiento.EventoReclutamientoRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.IProcesadorSeleccion, Gente360.Infraestructura.Reclutamiento.ProcesadorSeleccion>();
 builder.Services.AddSingleton<Gente360.Dominio.Documentos.IAlmacenObjetos, Gente360.Infraestructura.Documentos.AlmacenObjetosLocal>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IReloj, RelojCR>();
@@ -379,6 +382,7 @@ app.MapIncapacidades();
 app.MapReportes();
 app.MapPlazas();
 app.MapReclutamientoIntegracion();
+app.MapReclutamientoWebhook();
 app.MapEquipo();
 app.MapDocumentos();
 app.MapFotoPersona();
