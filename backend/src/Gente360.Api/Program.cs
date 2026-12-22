@@ -388,6 +388,7 @@ app.MapIncapacidades();
 app.MapReportes();
 app.MapPlazas();
 app.MapReclutamientoIntegracion();
+app.MapReclutamiento();
 app.MapReclutamientoWebhook();
 app.MapEquipo();
 app.MapDocumentos();
