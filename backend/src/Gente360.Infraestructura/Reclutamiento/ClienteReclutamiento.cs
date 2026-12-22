@@ -14,6 +14,10 @@ public sealed class ClienteReclutamiento : IClienteReclutamiento
 {
     private const string PrefijoApi = "/api/integracion/v1";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions JsonSinNulos = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
 
     private readonly HttpClient _http;
 
@@ -55,11 +59,26 @@ public sealed class ClienteReclutamiento : IClienteReclutamiento
 
     public async Task<IReadOnlyList<SeleccionadoRs>> SeleccionadosPendientesAsync(DateOnly? desde, CancellationToken ct)
     {
-        var ruta = "seleccionados?pendientes=true" + (desde is { } d ? "&desde=" + d.ToString("yyyy-MM-dd") : "");
+        var ruta = "seleccionados?pendientes=true" + (desde is { } d ? "&desde=" + d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "");
         using var resp = await _http.GetAsync(ruta, ct);
         await AsegurarAsync(resp, ct);
-        var cuerpo = await LeerAsync<ListaSeleccionados>(resp, ct);
-        return cuerpo.Seleccionados ?? cuerpo.Resultados ?? [];
+        var crudo = await resp.Content.ReadAsStringAsync(ct);
+        try
+        {
+            using var doc = JsonDocument.Parse(crudo);
+            var raiz = doc.RootElement;
+            JsonElement lista = default;
+            var hallada = raiz.ValueKind == JsonValueKind.Array
+                          || (raiz.ValueKind == JsonValueKind.Object
+                              && (raiz.TryGetProperty("seleccionados", out lista) || raiz.TryGetProperty("resultados", out lista)));
+            if (raiz.ValueKind == JsonValueKind.Array) lista = raiz;
+            if (!hallada || lista.ValueKind != JsonValueKind.Array) return [];
+            return lista.Deserialize<List<SeleccionadoRs>>(Json) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            throw new ErrorReclutamientoException((int)resp.StatusCode, "Respuesta ilegible de RS: " + ex.Message);
+        }
     }
 
     public async Task<(SeleccionadoRs dto, string jsonCrudo)> SeleccionadoAsync(string concurso, CancellationToken ct)
@@ -67,9 +86,10 @@ public sealed class ClienteReclutamiento : IClienteReclutamiento
         using var resp = await _http.GetAsync($"seleccionados/{Uri.EscapeDataString(concurso)}", ct);
         await AsegurarAsync(resp, ct);
         var crudo = await resp.Content.ReadAsStringAsync(ct);
-        var dto = JsonSerializer.Deserialize<SeleccionadoRs>(crudo, Json)
-                  ?? throw new ErrorReclutamientoException((int)resp.StatusCode, "Respuesta vac\u00eda de Reclutamiento.");
-        return (dto, crudo);
+        SeleccionadoRs? dto;
+        try { dto = JsonSerializer.Deserialize<SeleccionadoRs>(crudo, Json); }
+        catch (JsonException ex) { throw new ErrorReclutamientoException((int)resp.StatusCode, "Respuesta ilegible de RS: " + ex.Message); }
+        return (dto ?? throw new ErrorReclutamientoException((int)resp.StatusCode, "Respuesta vac\u00eda de Reclutamiento."), crudo);
     }
 
     public async Task<(byte[] bytes, string contentType)> DescargarDocumentoAsync(string urlRelativa, CancellationToken ct)
@@ -82,7 +102,7 @@ public sealed class ClienteReclutamiento : IClienteReclutamiento
 
     public async Task ConfirmarIngresoAsync(string concurso, IngresoRs ingreso, CancellationToken ct)
     {
-        using var resp = await _http.PostAsJsonAsync($"seleccionados/{Uri.EscapeDataString(concurso)}/ingreso", ingreso, Json, ct);
+        using var resp = await _http.PostAsJsonAsync($"seleccionados/{Uri.EscapeDataString(concurso)}/ingreso", ingreso, JsonSinNulos, ct);
         await AsegurarAsync(resp, ct);
     }
 
@@ -92,11 +112,23 @@ public sealed class ClienteReclutamiento : IClienteReclutamiento
     /// </summary>
     private Uri ResolverUrl(string urlRelativa)
     {
-        if (!urlRelativa.StartsWith('/')) return new Uri(_http.BaseAddress!, urlRelativa);
-        var ruta = _http.BaseAddress!.AbsolutePath;
-        var i = ruta.IndexOf(PrefijoApi, StringComparison.OrdinalIgnoreCase);
-        var prefijo = i > 0 ? ruta[..i] : "";
-        return new Uri(_http.BaseAddress, prefijo + urlRelativa);
+        var baseUri = _http.BaseAddress!;
+        Uri final;
+        if (urlRelativa.StartsWith('/') && !urlRelativa.StartsWith("//"))
+        {
+            var ruta = baseUri.AbsolutePath;
+            var i = ruta.IndexOf(PrefijoApi, StringComparison.OrdinalIgnoreCase);
+            var prefijo = i > 0 ? ruta[..i] : "";
+            final = new Uri(baseUri, prefijo + urlRelativa);
+        }
+        else final = new Uri(baseUri, urlRelativa);
+
+        // La urlArchivo viene de datos de RS: nunca enviar la llave a otro origen.
+        if (!string.Equals(final.Scheme, baseUri.Scheme, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(final.Host, baseUri.Host, StringComparison.OrdinalIgnoreCase)
+            || final.Port != baseUri.Port)
+            throw new ErrorReclutamientoException(0, "La URL del documento apunta a otro origen; no se descarga.");
+        return final;
     }
 
     private async Task<ResultadoPut> PutAsync<T>(string ruta, T cuerpo, CancellationToken ct)
@@ -107,8 +139,17 @@ public sealed class ClienteReclutamiento : IClienteReclutamiento
     }
 
     private static async Task<T> LeerAsync<T>(HttpResponseMessage resp, CancellationToken ct)
-        => await resp.Content.ReadFromJsonAsync<T>(Json, ct)
-           ?? throw new ErrorReclutamientoException((int)resp.StatusCode, "Respuesta vac\u00eda de Reclutamiento.");
+    {
+        try
+        {
+            return await resp.Content.ReadFromJsonAsync<T>(Json, ct)
+                   ?? throw new ErrorReclutamientoException((int)resp.StatusCode, "Respuesta vac\u00eda de Reclutamiento.");
+        }
+        catch (JsonException ex)
+        {
+            throw new ErrorReclutamientoException((int)resp.StatusCode, "Respuesta ilegible de RS: " + ex.Message);
+        }
+    }
 
     private static async Task AsegurarAsync(HttpResponseMessage resp, CancellationToken ct)
     {
@@ -128,5 +169,4 @@ public sealed class ClienteReclutamiento : IClienteReclutamiento
     }
 
     private sealed record ErrorDto(string? Error, List<RechazoRs>? Detalle);
-    private sealed record ListaSeleccionados(List<SeleccionadoRs>? Seleccionados, List<SeleccionadoRs>? Resultados);
 }

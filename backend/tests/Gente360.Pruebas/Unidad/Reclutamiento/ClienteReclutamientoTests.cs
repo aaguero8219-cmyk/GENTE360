@@ -188,4 +188,38 @@ public class ClienteReclutamientoTests
             c.ConfirmarIngresoAsync("RS-1", new IngresoRs("nombrado", "2027-01-04", null, null), default));
         Assert.Equal(409, ex.Estado);
     }
+
+    [Theory]
+    [InlineData("https://evil.test/x")]
+    [InlineData("//evil.test/x")]
+    [InlineData("http://rs.test/api/integracion/v1/documentos/D1/archivo")]
+    public async Task DescargarDocumento_otro_origen_lanza_y_no_envia(string url)
+    {
+        var (c, h) = Crear(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) });
+        await Assert.ThrowsAsync<ErrorReclutamientoException>(() => c.DescargarDocumentoAsync(url, default));
+        Assert.Empty(h.Peticiones);
+    }
+
+    [Fact]
+    public async Task Seleccionados_acepta_arreglo_de_nivel_superior()
+    {
+        var (c, _) = Crear(_ => Json(HttpStatusCode.OK, """[{"concurso":"A"}]"""));
+        Assert.Single(await c.SeleccionadosPendientesAsync(null, default));
+    }
+
+    [Fact]
+    public async Task Cuerpo_2xx_ilegible_lanza_excepcion_tipada()
+    {
+        var (c, _) = Crear(_ => Json(HttpStatusCode.OK, "no es json"));
+        await Assert.ThrowsAsync<ErrorReclutamientoException>(() => c.EstadoAsync(default));
+    }
+
+    [Fact]
+    public async Task ConfirmarIngreso_no_envia_nulos()
+    {
+        string? cuerpo = null;
+        var (c, _) = Crear(r => { cuerpo = r.Content!.ReadAsStringAsync().Result; return Json(HttpStatusCode.OK, "{}"); });
+        await c.ConfirmarIngresoAsync("RS-1", new IngresoRs("renuncio", null, null, null), default);
+        Assert.DoesNotContain("null", cuerpo);
+    }
 }
