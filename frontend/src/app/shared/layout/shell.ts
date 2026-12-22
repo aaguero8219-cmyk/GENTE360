@@ -85,6 +85,7 @@ export class ShellComponent {
       { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion', solo: 'institucion' },
       { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos', solo: 'institucion' },
       { t: 'Organigrama', i: 'param', ruta: '/organigrama', solo: 'institucion', permiso: 'organigrama.ver' },
+      { t: 'Reclutamiento', i: 'param', ruta: '/reclutamiento', solo: 'institucion', permiso: 'reclutamiento.gestionar' },
       { t: 'Clasificaci\u00f3n de puestos', i: 'param', ruta: '/clasificacion', permiso: 'catalogos.editar' },
       { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
       { t: 'Usuarios', i: 'seg', ruta: '/usuarios', permiso: 'usuarios.ver' },

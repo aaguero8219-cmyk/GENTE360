@@ -1,0 +1,146 @@
+<div class="ph">
+  <div>
+    <h1>Reclutamiento</h1>
+    <div class="sub">Selecciones recibidas de Reclutamiento y Selección y registro del ingreso</div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-pad">
+    <div class="form-sec" style="margin-top:0">Estado de la integración</div>
+    @if (estadoRs(); as e) {
+      <div>
+        <span class="badge" [class.b-ok]="e.habilitado && e.ok !== false" [class.b-gris]="!e.habilitado" [class.b-er]="e.habilitado && e.ok === false">
+          {{ !e.habilitado ? 'Deshabilitada' : e.ok === false ? 'Con fallas' : 'Habilitada' }}
+        </span>
+        @if (e.ambiente) { <span class="muted"> · Ambiente: {{ e.ambiente }}</span> }
+      </div>
+      @if (!e.habilitado) {
+        <div class="muted" style="margin-top:8px">La integración con Reclutamiento no está habilitada en esta institución.</div>
+      }
+      @if (puedeSincronizarCatalogos()) {
+        <div style="margin-top:10px">
+          <button type="button" class="btn" [disabled]="enviando()" (click)="sincronizarCatalogos()"><span>Sincronizar catálogos</span></button>
+        </div>
+      }
+    } @else {
+      <div class="muted" role="status">Consultando…</div>
+    }
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (habilitado()) {
+  @if (detalle(); as d) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-pad">
+        <div class="form-sec" style="margin-top:0">Concurso {{ d.seleccion.concurso }} · {{ d.seleccion.cargo }}</div>
+        <div>Plaza {{ d.seleccion.plazaCodigo }} · Estado:
+          <span class="badge b-gris">{{ textoEstado(d.seleccion.estado) }}</span>
+          · Resultado: {{ d.seleccion.resultado }}
+        </div>
+        @if (d.seleccion.resultado === 'Desierto') {
+          <div class="muted" style="margin-top:8px">Concurso desierto{{ d.seleccion.motivo ? ': ' + d.seleccion.motivo : '' }}.</div>
+        } @else {
+          <div class="form-sec">Persona seleccionada</div>
+          <div>{{ d.seleccion.nombreCandidato || '—' }} @if (d.seleccion.identificacion) { <span class="muted">· {{ d.seleccion.identificacion }}</span> }</div>
+          <div class="muted">Correo: {{ d.correo || '—' }} · Teléfono: {{ d.telefono || '—' }}</div>
+
+          <div class="form-sec">Documentos</div>
+          @if (d.documentos.length === 0) {
+            <div class="muted">Sin documentos en el expediente.</div>
+          } @else {
+            <ul>
+              @for (doc of d.documentos; track doc.id) {
+                <li>
+                  <button type="button" class="btn" (click)="descargar(doc)"><span>Descargar</span></button>
+                  {{ doc.nombre }} <span class="muted">({{ tamano(doc.tamanoBytes) }})</span>
+                </li>
+              }
+            </ul>
+          }
+
+          <div class="form-sec">Nómina de elegibles</div>
+          @if (d.nominaElegibles.length === 0) {
+            <div class="muted">Sin nómina de elegibles.</div>
+          } @else {
+            <table class="tbl" data-testid="elegibles">
+              <thead><tr><th>Posición</th><th>Puntaje</th></tr></thead>
+              <tbody>
+                @for (el of d.nominaElegibles; track $index) {
+                  <tr><td>{{ el.posicion ?? '—' }}</td><td>{{ el.puntaje ?? '—' }}</td></tr>
+                }
+              </tbody>
+            </table>
+          }
+
+          @if (puedeIngreso()) {
+            <div class="form-sec">Registrar ingreso</div>
+            <form (submit)="$event.preventDefault(); registrarIngreso()" novalidate>
+              <div class="campo">
+                <label for="rec-estado">Resultado del ingreso</label>
+                <select id="rec-estado" class="inp" name="rec-estado" [ngModel]="ingresoEstado()" (ngModelChange)="ingresoEstado.set($event)">
+                  @for (o of estadoIngreso; track o.v) { <option [value]="o.v">{{ o.t }}</option> }
+                </select>
+              </div>
+              @if (ingresoEstado() === 'nombrado') {
+                <div class="campo">
+                  <label for="rec-fecha">Fecha de ingreso</label>
+                  <input id="rec-fecha" class="inp" type="date" name="rec-fecha" [ngModel]="fechaIngreso()" (ngModelChange)="fechaIngreso.set($event)" />
+                </div>
+                <div class="campo">
+                  <label for="rec-num">Número de empleado</label>
+                  <input id="rec-num" class="inp" name="rec-num" [ngModel]="numeroEmpleado()" (ngModelChange)="numeroEmpleado.set($event)" />
+                </div>
+              }
+              <div class="campo">
+                <label for="rec-obs">Observación</label>
+                <input id="rec-obs" class="inp" name="rec-obs" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" />
+              </div>
+              <button type="submit" class="btn" [disabled]="enviando()"><span>Registrar ingreso</span></button>
+            </form>
+          }
+        }
+        <div style="margin-top:14px">
+          @if (esAdmin()) {
+            <button type="button" class="btn" [disabled]="enviando()" (click)="resincronizar()"><span>Sincronizar desde Reclutamiento</span></button>
+          }
+          <button type="button" class="btn" (click)="cerrar()"><span>Volver a la lista</span></button>
+        </div>
+      </div>
+    </div>
+  } @else {
+    <div style="margin-bottom:12px">
+      <label for="rec-filtro">Estado</label>
+      <select id="rec-filtro" class="inp" [ngModel]="filtro()" (ngModelChange)="cambiarFiltro($event)">
+        @for (o of estados; track o.v) { <option [value]="o.v">{{ o.t }}</option> }
+      </select>
+    </div>
+    @if (cargando()) {
+      <div class="muted" role="status">Cargando…</div>
+    } @else if (selecciones().length === 0) {
+      <div class="muted">No hay selecciones.</div>
+    } @else {
+      <table class="tbl">
+        <thead><tr><th>Concurso</th><th>Cargo</th><th>Persona</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+          @for (s of selecciones(); track s.concurso) {
+            <tr>
+              <td>{{ s.concurso }}</td>
+              <td>{{ s.cargo }}</td>
+              <td>{{ s.resultado === 'Desierto' ? 'Desierto' : (s.nombreCandidato || '—') }}</td>
+              <td><span class="badge b-gris">{{ textoEstado(s.estado) }}</span></td>
+              <td><button type="button" class="btn" (click)="abrir(s)"><span>Ver detalle</span></button></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  }
+}
