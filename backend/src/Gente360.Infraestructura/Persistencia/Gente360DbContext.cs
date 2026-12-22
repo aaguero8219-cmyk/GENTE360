@@ -15,6 +15,7 @@ using Gente360.Dominio.Notificaciones;
 using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Plazas;
+using Gente360.Dominio.Reclutamiento;
 using Gente360.Dominio.Seguridad;
 using Gente360.Dominio.Vacaciones;
 using Microsoft.EntityFrameworkCore;
@@ -93,6 +94,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<TipoAprobacionHorasExtra> TiposAprobacionHorasExtra => Set<TipoAprobacionHorasExtra>();
     public DbSet<PasoAprobacionHorasExtra> PasosAprobacionHorasExtra => Set<PasoAprobacionHorasExtra>();
     public DbSet<TipoUnidad> TiposUnidad => Set<TipoUnidad>();
+    public DbSet<SeleccionReclutamiento> SeleccionesReclutamiento => Set<SeleccionReclutamiento>();
+    public DbSet<EventoReclutamientoRecibido> EventosReclutamientoRecibidos => Set<EventoReclutamientoRecibido>();
     public DbSet<JefaturaUnidad> JefaturasUnidad => Set<JefaturaUnidad>();
     public DbSet<DelegacionAprobacion> DelegacionesAprobacion => Set<DelegacionAprobacion>();
     public DbSet<SnapshotCadenaAprobacion> SnapshotsCadenaAprobacion => Set<SnapshotCadenaAprobacion>();
@@ -144,6 +147,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarAsistencia(modelBuilder);
         ConfigurarHorasExtra(modelBuilder);
         ConfigurarOrganigrama(modelBuilder);
+        ConfigurarReclutamiento(modelBuilder);
     }
 
     private static void ConfigurarHorasExtra(ModelBuilder mb)
@@ -1232,6 +1236,50 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.ProgramaVacacionesId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigurarReclutamiento(ModelBuilder mb)
+    {
+        mb.Entity<SeleccionReclutamiento>(e =>
+        {
+            e.ToTable("seleccion_reclutamiento");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Concurso).HasColumnName("concurso").HasMaxLength(100);
+            e.Property(x => x.TipoConcurso).HasColumnName("tipo_concurso").HasMaxLength(50);
+            e.Property(x => x.Resultado).HasColumnName("resultado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FechaCierre).HasColumnName("fecha_cierre");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(1000);
+            e.Property(x => x.PlazaCodigo).HasColumnName("plaza_codigo").HasMaxLength(100);
+            e.Property(x => x.Cargo).HasColumnName("cargo").HasMaxLength(300);
+            e.Property(x => x.IdCandidato).HasColumnName("id_candidato").HasMaxLength(100);
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Identificacion).HasColumnName("identificacion").HasMaxLength(50);
+            e.Property(x => x.NombreCandidato).HasColumnName("nombre_candidato").HasMaxLength(300);
+            e.Property(x => x.EstadoLocal).HasColumnName("estado_local").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Puntaje).HasColumnName("puntaje");
+            e.Property(x => x.Payload).HasColumnName("payload").HasColumnType("jsonb");
+            e.Property(x => x.Recibido).HasColumnName("recibido");
+            e.Property(x => x.Procesado).HasColumnName("procesado");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.Concurso }).IsUnique();
+        });
+        mb.Entity<EventoReclutamientoRecibido>(e =>
+        {
+            e.ToTable("evento_reclutamiento_recibido");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.EventoId).HasColumnName("evento_id").HasMaxLength(200);
+            e.Property(x => x.Recibido).HasColumnName("recibido");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasIndex(x => new { x.InstitucionId, x.EventoId }).IsUnique();
         });
     }
 
