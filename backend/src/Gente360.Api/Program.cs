@@ -198,6 +198,8 @@ builder.Services.AddOptions<Gente360.Dominio.Reclutamiento.ReclutamientoOpciones
 if (reclutamientoOpc.Habilitado)
 {
     builder.Services.AddHttpClient<Gente360.Dominio.Reclutamiento.IClienteReclutamiento, Gente360.Infraestructura.Reclutamiento.ClienteReclutamiento>()
+        // El webhook consulta a RS de forma sincrona y debe responder en < 15 s (contrato 4.3).
+        .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(10))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 }
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
@@ -318,6 +320,8 @@ builder.Services.AddAuthorizationBuilder()
         .RequireAssertion(ctx => ctx.User.FindFirst(ResolucionInstitucionMiddleware.Claim) is null));
 
 var app = builder.Build();
+if (reclutamientoOpc.Habilitado && reclutamientoOpc.InstitucionId <= 0)
+    app.Logger.LogWarning("Reclutamiento:Habilitado=true pero Reclutamiento:InstitucionId no esta configurado (<=0): el webhook respondera 503 hasta que se fije.");
 
 if (app.Environment.IsDevelopment())
 {

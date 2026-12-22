@@ -37,7 +37,18 @@ public class ReclutamientoWebhookTests(PostgresFixture pg) : IClassFixture<Postg
         public Task ConfirmarIngresoAsync(string c, IngresoRs i, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private sealed class Fabrica(string cadenaApp, bool habilitado, string secreto, long inst, ClienteRs cliente)
+    private sealed class ProcesadorQueFallaUnaVez(ISeleccionReclutamientoRepositorio repo) : IProcesadorSeleccion
+    {
+        public static int Intentos;
+        public Task ProcesarAsync(string concurso, long institucionId, SeleccionadoRs dto, string jsonCrudo, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref Intentos) == 1) throw new InvalidOperationException("fallo simulado");
+            return new Gente360.Infraestructura.Reclutamiento.ProcesadorSeleccion(repo, TimeProvider.System)
+                .ProcesarAsync(concurso, institucionId, dto, jsonCrudo, ct);
+        }
+    }
+
+    private sealed class Fabrica(string cadenaApp, bool habilitado, string secreto, long inst, ClienteRs cliente, bool procesadorFalla = false)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -57,6 +68,11 @@ public class ReclutamientoWebhookTests(PostgresFixture pg) : IClassFixture<Postg
             {
                 s.RemoveAll<IClienteReclutamiento>();
                 s.AddSingleton<IClienteReclutamiento>(cliente);
+                if (procesadorFalla)
+                {
+                    s.RemoveAll<IProcesadorSeleccion>();
+                    s.AddScoped<IProcesadorSeleccion, ProcesadorQueFallaUnaVez>();
+                }
             });
         }
     }
@@ -186,5 +202,32 @@ public class ReclutamientoWebhookTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal("sin elegibles", s.Motivo);
         Assert.Null(s.Identificacion);
         Assert.Equal(0, cli.Llamadas);
+    }
+
+    [Fact]
+    public async Task Intake_que_falla_no_marca_el_evento_visto_y_la_reentrega_reprocesa()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("rwh-fail");
+        ProcesadorQueFallaUnaVez.Intentos = 0;
+        using var fab = new Fabrica(pg.CadenaApp, true, Secreto, inst, new ClienteRs(), procesadorFalla: true);
+        var c = fab.CreateClient();
+        var cuerpo = Aviso("rwh-fail-e1", "concurso.adjudicado", "C-FAIL");
+
+        HttpStatusCode primero;
+        try { primero = (await c.SendAsync(Valida(cuerpo))).StatusCode; }
+        catch (InvalidOperationException) { primero = HttpStatusCode.InternalServerError; }
+        Assert.NotEqual(HttpStatusCode.OK, primero);
+        await using (var db = d.Admin())
+        {
+            Assert.False(await db.Set<EventoReclutamientoRecibido>().AnyAsync(x => x.InstitucionId == inst));
+            Assert.False(await db.SeleccionesReclutamiento.AnyAsync(x => x.InstitucionId == inst));
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await c.SendAsync(Valida(cuerpo))).StatusCode);
+
+        await using var chk = d.Admin();
+        Assert.Equal(1, await chk.SeleccionesReclutamiento.CountAsync(x => x.InstitucionId == inst));
+        Assert.Equal(1, await chk.Set<EventoReclutamientoRecibido>().CountAsync(x => x.InstitucionId == inst));
     }
 }

@@ -6,6 +6,9 @@ namespace Gente360.Infraestructura.Reclutamiento;
 
 public sealed class EventoReclutamientoRepositorio(Gente360DbContext db) : IEventoReclutamientoRepositorio
 {
+    public Task<bool> YaRegistradoAsync(long inst, string eventoId, CancellationToken ct) =>
+        db.Set<EventoReclutamientoRecibido>().AsNoTracking().AnyAsync(e => e.InstitucionId == inst && e.EventoId == eventoId, ct);
+
     // INSERT ... ON CONFLICT DO NOTHING: atomico ante avisos concurrentes con el mismo id.
     public async Task<bool> RegistrarSiNuevoAsync(long inst, string eventoId, CancellationToken ct)
     {

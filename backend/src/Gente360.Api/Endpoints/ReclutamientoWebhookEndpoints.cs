@@ -16,7 +16,7 @@ namespace Gente360.Api.Endpoints;
 ///  3. HMAC-SHA256(secreto, fecha + "." + cuerpo) en tiempo constante contra X-Reclutamiento-Firma. No cuadra -> 401.
 ///  4. Anti-replay: X-Reclutamiento-Fecha (epoch en segundos) a mas de 5 min del reloj -> 401.
 ///  5. Fijar la institucion IMPERATIVAMENTE (por configuracion: el aviso no la nombra) antes de tocar tablas con RLS.
-///  6. Idempotencia por el id del aviso (firmado): ya visto -> 200 sin efectos.
+///  6. Idempotencia por el id del aviso (firmado): ya visto -> 200 sin efectos; el id se marca visto DESPUES de un intake exitoso.
 ///  7. Intake (IProcesadorSeleccion). Nunca se registra el secreto ni la firma.
 /// </summary>
 public static class ReclutamientoWebhookEndpoints
@@ -114,7 +114,7 @@ public static class ReclutamientoWebhookEndpoints
         var inst = opc.InstitucionId;
         contexto.Establecer(inst);
 
-        if (!await eventos.RegistrarSiNuevoAsync(inst, id, ct))
+        if (await eventos.YaRegistradoAsync(inst, id, ct))
         {
             log.LogInformation("Aviso de Reclutamiento repetido {Id}: sin efectos.", id);
             return Results.Ok();
@@ -128,7 +128,7 @@ public static class ReclutamientoWebhookEndpoints
             if (evento == "concurso.adjudicado" && sp.GetService<IClienteReclutamiento>() is { } cliente)
                 (dto, json) = await cliente.SeleccionadoAsync(concurso, ct);
         }
-        catch (Exception ex) when (ex is ErrorReclutamientoException or HttpRequestException or TimeoutException)
+        catch (Exception ex) when (ex is ErrorReclutamientoException or HttpRequestException or TimeoutException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             // El aviso firmado ya trae el mismo objeto (contrato 4.2): se usa como respaldo si RS no responde.
             log.LogWarning("Aviso {Id}: no se pudo consultar el detalle en RS ({Tipo}); se usa el del aviso.", id, ex.GetType().Name);
@@ -139,6 +139,9 @@ public static class ReclutamientoWebhookEndpoints
             dto ??= datos.Deserialize<SeleccionadoRs>(Json) ?? new SeleccionadoRs(null, null, null, null, null, null, null, null, null, null, null);
             if (evento == "concurso.desierto") dto = dto with { Resultado = "desierto" };
             await procesador.ProcesarAsync(concurso, inst, dto, json, ct);
+            // Se marca como visto SOLO tras un intake exitoso: si fallo, RS reintenta y se reprocesa. El upsert es idempotente
+            // y el INSERT es ON CONFLICT DO NOTHING, asi que dos entregas concurrentes son seguras.
+            await eventos.RegistrarSiNuevoAsync(inst, id, ct);
         }
         catch (JsonException)
         {
