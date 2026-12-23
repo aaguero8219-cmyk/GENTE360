@@ -108,6 +108,8 @@ builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.Canales.Proce
 // Worker transversal (BackgroundService): loop delgado que, por institucion y en un scope con el tenant fijado, corre
 // los generadores + el procesador. Idle en Testing (los tests invocan sus metodos internos directamente).
 builder.Services.AddHostedService<Gente360.Api.Notificaciones.NotificacionesWorker>();
+// Worker de Reclutamiento (poll horario de respaldo + sync nocturna): siempre registrado; se auto-omite si no esta habilitado.
+builder.Services.AddHostedService<Gente360.Api.Reclutamiento.ReclutamientoWorker>();
 // Config de notificaciones. Los secretos (Correo__Password, Vapid__ClavePrivada) van en user-secrets / variables de
 // entorno, NUNCA en el repo. Un canal sin configurar queda "Omitida" al entregar: la ausencia de config NO debe tumbar
 // el arranque. Por eso la validacion (fuera de Development/Testing) es de CONSISTENCIA cuando la seccion esta a medias,
@@ -190,7 +192,23 @@ if (rubricaOpc.Habilitado)
         c.BaseAddress = new Uri(rubricaOpc.BaseUrl.TrimEnd('/') + "/"))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 }
+// Reclutamiento y Seleccion (RS): las opciones se enlazan siempre; el cliente saliente solo si Habilitado.
+var reclutamientoOpc = builder.Configuration.GetSection(Gente360.Dominio.Reclutamiento.ReclutamientoOpciones.Seccion)
+    .Get<Gente360.Dominio.Reclutamiento.ReclutamientoOpciones>() ?? new Gente360.Dominio.Reclutamiento.ReclutamientoOpciones();
+builder.Services.AddOptions<Gente360.Dominio.Reclutamiento.ReclutamientoOpciones>()
+    .Bind(builder.Configuration.GetSection(Gente360.Dominio.Reclutamiento.ReclutamientoOpciones.Seccion));
+if (reclutamientoOpc.Habilitado)
+{
+    builder.Services.AddHttpClient<Gente360.Dominio.Reclutamiento.IClienteReclutamiento, Gente360.Infraestructura.Reclutamiento.ClienteReclutamiento>()
+        // El webhook consulta a RS de forma sincrona y debe responder en < 15 s (contrato 4.3).
+        .ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(10))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+}
 // Almacen de objetos: local solo para desarrollo/pruebas; sustituir por S3/Azure Blob en despliegue.
+builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.ISincronizadorReclutamiento, Gente360.Infraestructura.Reclutamiento.SincronizadorReclutamiento>();
+builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.ISeleccionReclutamientoRepositorio, Gente360.Infraestructura.Reclutamiento.SeleccionReclutamientoRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.IEventoReclutamientoRepositorio, Gente360.Infraestructura.Reclutamiento.EventoReclutamientoRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Reclutamiento.IProcesadorSeleccion, Gente360.Infraestructura.Reclutamiento.ProcesadorSeleccion>();
 builder.Services.AddSingleton<Gente360.Dominio.Documentos.IAlmacenObjetos, Gente360.Infraestructura.Documentos.AlmacenObjetosLocal>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IReloj, RelojCR>();
@@ -304,6 +322,8 @@ builder.Services.AddAuthorizationBuilder()
         .RequireAssertion(ctx => ctx.User.FindFirst(ResolucionInstitucionMiddleware.Claim) is null));
 
 var app = builder.Build();
+if (reclutamientoOpc.Habilitado && reclutamientoOpc.InstitucionId <= 0)
+    app.Logger.LogWarning("Reclutamiento:Habilitado=true pero Reclutamiento:InstitucionId no esta configurado (<=0): el webhook respondera 503 hasta que se fije.");
 
 if (app.Environment.IsDevelopment())
 {
@@ -367,6 +387,9 @@ app.MapAntiguedad();
 app.MapIncapacidades();
 app.MapReportes();
 app.MapPlazas();
+app.MapReclutamientoIntegracion();
+app.MapReclutamiento();
+app.MapReclutamientoWebhook();
 app.MapEquipo();
 app.MapDocumentos();
 app.MapFotoPersona();

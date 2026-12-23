@@ -88,6 +88,7 @@ export const rutas: Routes = [
       { path: 'parametrizacion', component: ParametrizacionComponent, canActivate: [adminInstitucionGuard] },
       { path: 'catalogos', component: CatalogosComponent },
       { path: 'organigrama', component: OrganigramaComponent, canActivate: [permisoGuard('organigrama.ver')] },
+      { path: 'reclutamiento', loadComponent: () => import('@features/reclutamiento/reclutamiento').then((m) => m.ReclutamientoComponent), canActivate: [permisoGuard('reclutamiento.gestionar')] },
       { path: 'clasificacion', component: ClasificacionComponent, canActivate: [permisoGuard('catalogos.editar')] },
       { path: 'mis-vacaciones', component: MisVacacionesComponent },
       { path: 'mi-expediente', component: MiExpedienteComponent },
