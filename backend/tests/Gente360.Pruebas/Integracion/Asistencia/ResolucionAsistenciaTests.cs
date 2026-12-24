@@ -675,24 +675,63 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(HttpStatusCode.Forbidden, (await sinPermiso.GetAsync($"/asistencia/solicitudes/{sid}/contexto")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await sinPermiso.GetAsync($"/asistencia/solicitudes/{sid}/adjuntos/{docId}")).StatusCode);
 
-        // Un documento que NO es adjunto de esa solicitud no se sirve por este camino (404 aunque RH tenga alcance).
-        long docAjeno;
+        // Documentos con OBJETO REAL en el almacen (copian la referencia del adjunto legitimo): sin el filtro de amarre/confidencialidad
+        // del endpoint, cada uno se descargaria con 200. Cada escenario rompe UNA condicion distinta.
+        var otraSolicitud = await Solicitud(d, inst, persona);
+        var otraPersona = await Persona(d, inst, "aut-otra-persona");
+        var (aId, bId, cId, dId) = (0L, 0L, 0L, 0L);
         await using (var db = d.Admin())
         {
-            var tipo = await Gente360.Infraestructura.Expediente.TiposDocumentalesPersona.AsegurarAdjuntoAsistenciaAsync(db, inst);
-            var x = new Gente360.Dominio.Documentos.Documento
+            var legit = await db.Documentos.AsNoTracking().SingleAsync(x => x.Id == docId);
+            async Task<long> Copia(Action<Gente360.Dominio.Documentos.Documento> ajuste)
             {
-                InstitucionId = inst, PersonaId = persona, TipoDocumentalId = tipo, Nombre = "otro.pdf", HuellaSha256 = new string('a', 64),
-                ReferenciaObjeto = "no-existe", TamanoBytes = 1, EntidadTipo = "capacitaciones", EntidadId = sid, Fecha = DateTimeOffset.UtcNow,
-            };
-            db.Documentos.Add(x);
-            await db.SaveChangesAsync();
-            docAjeno = x.Id;
+                var x = new Gente360.Dominio.Documentos.Documento
+                {
+                    InstitucionId = inst, PersonaId = legit.PersonaId, TipoDocumentalId = legit.TipoDocumentalId, Nombre = "copia.pdf",
+                    HuellaSha256 = legit.HuellaSha256, ReferenciaObjeto = legit.ReferenciaObjeto, TamanoBytes = legit.TamanoBytes,
+                    Confidencialidad = legit.Confidencialidad, EntidadTipo = legit.EntidadTipo, EntidadId = legit.EntidadId, Fecha = DateTimeOffset.UtcNow,
+                };
+                ajuste(x);
+                db.Documentos.Add(x);
+                await db.SaveChangesAsync();
+                return x.Id;
+            }
+            aId = await Copia(x => x.EntidadId = otraSolicitud);                 // (a) EntidadId de OTRA solicitud
+            bId = await Copia(x => x.EntidadTipo = "capacitaciones");            // (b) entidad tipo equivocado
+            cId = await Copia(x => x.PersonaId = otraPersona);                   // (c) otra persona, misma entidad e id
+            dId = await Copia(x => x.Confidencialidad = "confidencial");         // (d) adjunto legitimo pero confidencial
         }
         var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-ctx-aut.test", null, Rh), inst);
-        Assert.Equal(HttpStatusCode.NotFound, (await rh.GetAsync($"/asistencia/solicitudes/{sid}/adjuntos/{docAjeno}")).StatusCode);
+        // Control: el adjunto legitimo SI se sirve con esa misma persona RH (el 404 de abajo es por el filtro, no por el almacen).
+        Assert.Equal(HttpStatusCode.OK, (await rh.GetAsync($"/asistencia/solicitudes/{sid}/adjuntos/{docId}")).StatusCode);
+        foreach (var malo in new[] { aId, bId, cId, dId })
+            Assert.Equal(HttpStatusCode.NotFound, (await rh.GetAsync($"/asistencia/solicitudes/{sid}/adjuntos/{malo}")).StatusCode);
         var ctx = (await (await rh.GetAsync($"/asistencia/solicitudes/{sid}/contexto")).Content.ReadFromJsonAsync<ContextoDto>())!;
-        Assert.DoesNotContain(ctx.Adjuntos, a => a.Id == docAjeno);
+        Assert.Equal(docId, Assert.Single(ctx.Adjuntos).Id);
+    }
+
+    [Fact]
+    public async Task Descarga_de_adjunto_delegado_vigente_200_y_delegado_vencido_404()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-ctx-dl");
+        var (jefe, sub, s) = await EscenarioDelegacion(d, inst, "dl");
+        var yo = d.Cliente(await d.UsuarioPoblacion(inst, "sub@res-ctx-dl.test", sub, ("asistencia", "marcar")), inst);
+        var up = await yo.PostAsync($"/me/asistencia/solicitudes/{s}/adjuntos", Archivo());
+        Assert.Equal(HttpStatusCode.Created, up.StatusCode);
+        var docId = (await up.Content.ReadFromJsonAsync<AdjuntoCtxDto>())!.Id;
+
+        var vigente = await Persona(d, inst, "dl-vig");
+        var vencido = await Persona(d, inst, "dl-venc");
+        await Delegar(d, inst, jefe, vigente, new DateOnly(2025, 3, 1), null);
+        await Delegar(d, inst, jefe, vencido, new DateOnly(2025, 1, 1), new DateOnly(2025, 2, 1));
+        var cVig = d.Cliente(await d.UsuarioPoblacion(inst, "vig@res-ctx-dl.test", vigente, VerResolver), inst);
+        var cVen = d.Cliente(await d.UsuarioPoblacion(inst, "ven@res-ctx-dl.test", vencido, VerResolver), inst);
+
+        var ok = await cVig.GetAsync($"/asistencia/solicitudes/{s}/adjuntos/{docId}");
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await ok.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await cVen.GetAsync($"/asistencia/solicitudes/{s}/adjuntos/{docId}")).StatusCode);
     }
 
     [Fact]
