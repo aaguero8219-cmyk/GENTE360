@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
-import { AsistenciaApi, Marca, OrigenMarca, ResultadoDia, TipoMarca } from '@core/api/asistencia.api';
+import { AsistenciaApi, Marca, OrigenMarca, ResultadoDia, TipoMarca, UbicacionMarca } from '@core/api/asistencia.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { claseEstado, etiquetaEstado, hoyCR } from '../asistencia-util';
 
@@ -39,7 +39,7 @@ export class MarcarComponent implements OnInit {
     this.exito.set('');
     this.enviando.set(true);
     try {
-      await this.api.marcar(tipo, this.origen());
+      await this.api.marcar(tipo, this.origen(), await this.ubicacion());
       this.exito.set(`Marca registrada: ${tipo === 'Entrada' ? 'entrada' : 'salida'}.`);
       this.enviando.set(false);
       await this.cargar();
@@ -47,6 +47,17 @@ export class MarcarComponent implements OnInit {
       this.error.set(mensajeAccion(e, 'registrar la marca'));
       this.enviando.set(false);
     }
+  }
+
+  /** Ubicacion opcional: si el usuario la niega o falla, se marca sin ella (sin error). */
+  private ubicacion(): Promise<UbicacionMarca | undefined> {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve(undefined);
+    return new Promise(resolve => {
+      navigator.geolocation.getCurrentPosition(
+        p => resolve({ latitud: p.coords.latitude, longitud: p.coords.longitude, exactitudMetros: Math.round(p.coords.accuracy) }),
+        () => resolve(undefined),
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+    });
   }
 
   private async cargar(): Promise<void> {

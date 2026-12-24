@@ -225,6 +225,14 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(64)")
                         .HasColumnName("creado_por");
 
+                    b.Property<bool?>("DentroDelSitio")
+                        .HasColumnType("boolean")
+                        .HasColumnName("dentro_del_sitio");
+
+                    b.Property<int?>("ExactitudMetros")
+                        .HasColumnType("integer")
+                        .HasColumnName("exactitud_metros");
+
                     b.Property<DateOnly>("Fecha")
                         .HasColumnType("date")
                         .HasColumnName("fecha");
@@ -232,6 +240,14 @@ namespace Gente360.Infraestructura.Migraciones
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
+
+                    b.Property<double?>("Latitud")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latitud");
+
+                    b.Property<double?>("Longitud")
+                        .HasColumnType("double precision")
+                        .HasColumnName("longitud");
 
                     b.Property<DateTimeOffset>("Momento")
                         .HasColumnType("timestamp with time zone")
@@ -247,6 +263,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
 
+                    b.Property<long?>("SitioTrabajoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sitio_trabajo_id");
+
                     b.Property<string>("Tipo")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -256,6 +276,8 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasKey("Id");
 
                     b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.HasIndex("SitioTrabajoId", "InstitucionId");
 
                     b.HasIndex("InstitucionId", "PersonaId", "Fecha");
 
@@ -5001,6 +5023,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Asistencia.SitioTrabajo", null)
+                        .WithMany()
+                        .HasForeignKey("SitioTrabajoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Asistencia.SitioTrabajo", b =>

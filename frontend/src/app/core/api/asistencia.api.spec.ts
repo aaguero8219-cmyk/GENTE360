@@ -16,6 +16,14 @@ describe('AsistenciaApi', () => {
   });
   afterEach(() => http.verify());
 
+  it('Marca_envia_ubicacion_cuando_se_provee', async () => {
+    const p = svc.marcar('Entrada', 'Movil', { latitud: 9.93, longitud: -84.08, exactitudMetros: 10 });
+    const r = http.expectOne(`${api}/me/asistencia/marcas`);
+    expect(r.request.body).toEqual({ tipo: 'Entrada', origen: 'Movil', latitud: 9.93, longitud: -84.08, exactitudMetros: 10 });
+    r.flush({ id: 1 });
+    await p;
+  });
+
   it('Marca_hace_POST_a_marcas_con_tipo_y_origen', async () => {
     const p = svc.marcar('Entrada', 'Web');
     const r = http.expectOne(`${api}/me/asistencia/marcas`);

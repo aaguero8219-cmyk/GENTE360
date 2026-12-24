@@ -4,6 +4,7 @@ import { StepUpService } from '@shared/step-up/step-up.service';
 
 export type TipoMarca = 'Entrada' | 'Salida';
 export type OrigenMarca = 'Web' | 'Movil';
+export interface UbicacionMarca { latitud: number; longitud: number; exactitudMetros?: number }
 export type EstadoDia =
   | 'NoLaborable' | 'Feriado' | 'Completo' | 'Tardia' | 'SalidaTemprana' | 'TardiaYSalidaTemprana'
   | 'MarcaIncompleta' | 'AusenteJustificado' | 'AusenteInjustificado' | 'EnCurso';
@@ -69,7 +70,9 @@ export class AsistenciaApi {
   private readonly api = inject(ApiService);
   private readonly stepUp = inject(StepUpService);
 
-  marcar(tipo: TipoMarca, origen: OrigenMarca = 'Web'): Promise<Marca> { return this.api.post(`${B}/marcas`, { tipo, origen }); }
+  marcar(tipo: TipoMarca, origen: OrigenMarca = 'Web', ubicacion?: UbicacionMarca): Promise<Marca> {
+    return this.api.post(`${B}/marcas`, { tipo, origen, ...(ubicacion ?? {}) });
+  }
   miAsistencia(desde: string, hasta: string): Promise<MiAsistencia> { return this.api.get(`${B}?desde=${desde}&hasta=${hasta}`); }
   crearSolicitud(a: AltaSolicitudAsistencia): Promise<SolicitudAsistencia> { return this.api.post(`${B}/solicitudes`, a); }
   misSolicitudes(): Promise<SolicitudAsistencia[]> { return this.api.get(`${B}/solicitudes`); }

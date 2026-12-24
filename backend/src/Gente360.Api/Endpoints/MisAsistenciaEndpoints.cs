@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Asistencia;
 using Gente360.Dominio.Comun;
@@ -12,7 +13,7 @@ namespace Gente360.Api.Endpoints;
 /// </summary>
 public static class MisAsistenciaEndpoints
 {
-    public sealed record MarcaAlta(TipoMarca Tipo, OrigenMarca Origen);
+    public sealed record MarcaAlta(TipoMarca Tipo, OrigenMarca Origen, double? Latitud = null, double? Longitud = null, int? ExactitudMetros = null);
 
     public sealed record MarcaDto(long Id, long PersonaId, DateOnly Fecha, DateTimeOffset Momento, TipoMarca Tipo, OrigenMarca Origen);
 
@@ -47,7 +48,7 @@ public static class MisAsistenciaEndpoints
         var g = app.MapGroup("/me/asistencia").RequireAuthorization();
 
         g.MapPost("/marcas", async (MarcaAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
-            IMarcaRepositorio marcas, IReloj reloj, CancellationToken ct) =>
+            IMarcaRepositorio marcas, IReloj reloj, IResolutorSitio resolutorSitio, Gente360DbContext db, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var actor = await ActorHelper.CargarAsync(http, ct);
@@ -59,14 +60,35 @@ public static class MisAsistenciaEndpoints
             if (!Enum.IsDefined(a.Tipo) || !Enum.IsDefined(a.Origen))
                 return Results.BadRequest(new { error = "Tipo u origen de marca inv\u00e1lido." });
 
+            // Ubicacion opcional: una coordenada incompleta o fuera de rango se descarta, nunca rechaza la marca.
+            double? lat = null, lng = null;
+            int? exactitud = null;
+            if (a.Latitud is { } la && a.Longitud is { } lo
+                && double.IsFinite(la) && double.IsFinite(lo) && Math.Abs(la) <= 90 && Math.Abs(lo) <= 180)
+            {
+                lat = la;
+                lng = lo;
+                exactitud = a.ExactitudMetros is >= 0 ? a.ExactitudMetros : null;
+            }
+
+            var hoy = reloj.HoyCR();
+            var unidadId = await db.Personas.Where(p => p.Id == personaId && p.InstitucionId == inst)
+                .Select(p => p.UnidadId).FirstOrDefaultAsync(ct);
+            var sitio = await resolutorSitio.SitioEfectivoAsync(inst, personaId, unidadId, hoy, ct);
+
             var m = await marcas.RegistrarAsync(inst, new Marca
             {
                 PersonaId = personaId,
-                Fecha = reloj.HoyCR(),
+                Fecha = hoy,
                 Momento = DateTimeOffset.UtcNow,
                 Tipo = a.Tipo,
                 Origen = a.Origen,
                 CreadoPor = actor.Id.ToString(),
+                Latitud = lat,
+                Longitud = lng,
+                ExactitudMetros = exactitud,
+                SitioTrabajoId = sitio?.Id,
+                DentroDelSitio = EvaluadorGeocerca.DentroDelSitio(lat, lng, sitio),
             }, ct);
             return Results.Ok(new MarcaDto(m.Id, m.PersonaId, m.Fecha, m.Momento, m.Tipo, m.Origen));
         });

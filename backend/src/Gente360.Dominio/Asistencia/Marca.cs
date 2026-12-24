@@ -15,4 +15,12 @@ public class Marca
     public TipoMarca Tipo { get; set; }
     public OrigenMarca Origen { get; set; }
     public string CreadoPor { get; set; } = "";
+    // Ubicacion opcional (geocerca blanda): nunca condiciona el registro de la marca.
+    public double? Latitud { get; set; }
+    public double? Longitud { get; set; }
+    public int? ExactitudMetros { get; set; }
+    /// <summary>Sitio de trabajo efectivo de la persona al marcar (null si no tenia).</summary>
+    public long? SitioTrabajoId { get; set; }
+    /// <summary>true/false segun la geocerca; null si falta ubicacion o sitio.</summary>
+    public bool? DentroDelSitio { get; set; }
 }

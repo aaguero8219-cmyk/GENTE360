@@ -385,9 +385,19 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.Origen).HasColumnName("origen").HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.CreadoPor).HasColumnName("creado_por").HasMaxLength(64);
+            e.Property(x => x.Latitud).HasColumnName("latitud");
+            e.Property(x => x.Longitud).HasColumnName("longitud");
+            e.Property(x => x.ExactitudMetros).HasColumnName("exactitud_metros");
+            e.Property(x => x.SitioTrabajoId).HasColumnName("sitio_trabajo_id");
+            e.Property(x => x.DentroDelSitio).HasColumnName("dentro_del_sitio");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasOne<Persona>().WithMany()
                 .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            // FK compuesta opcional al sitio (MATCH SIMPLE: con sitio null no se valida).
+            e.HasOne<SitioTrabajo>().WithMany()
+                .HasForeignKey(x => new { x.SitioTrabajoId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Fecha });
