@@ -51,6 +51,35 @@ public static class AsistenciaConfigEndpoints
 
     public sealed record SitioAsignar(long? UnidadId, long? PersonaId, DateOnly VigenciaDesde, DateOnly? VigenciaHasta);
 
+    public sealed record MotivoAlta(string? Nombre, List<string>? AplicaA);
+
+    public sealed record MotivoCambio(string? Nombre, List<string>? AplicaA, bool? Activo);
+
+    public sealed record MotivoDto(long Id, string Nombre, IReadOnlyList<string> AplicaA, bool Activo);
+
+    private static readonly TipoSolicitudAsistencia[] TiposJustificacion =
+        [TipoSolicitudAsistencia.JustificacionAusencia, TipoSolicitudAsistencia.JustificacionTardia, TipoSolicitudAsistencia.JustificacionSalidaTemprana];
+
+    private static MotivoDto Dto(MotivoAsistencia m) =>
+        new(m.Id, m.Nombre, m.AplicaA.Split(',', StringSplitOptions.RemoveEmptyEntries), m.Activo);
+
+    /// <summary>Valida nombre y tipos; devuelve el error o null, y el CSV normalizado.</summary>
+    private static string? MotivoInvalido(string? nombre, List<string>? aplicaA, out string csv)
+    {
+        csv = "";
+        var n = nombre?.Trim();
+        if (string.IsNullOrEmpty(n) || n.Length > 200) return "El nombre es obligatorio (m\u00e1x. 200).";
+        if (aplicaA is not { Count: > 0 }) return "Indique al menos un tipo de justificaci\u00f3n.";
+        var tipos = new List<string>();
+        foreach (var t in aplicaA)
+        {
+            if (!Enum.TryParse<TipoSolicitudAsistencia>(t, out var tipo) || !TiposJustificacion.Contains(tipo)) return "Tipo de justificaci\u00f3n inv\u00e1lido.";
+            if (!tipos.Contains(tipo.ToString())) tipos.Add(tipo.ToString());
+        }
+        csv = string.Join(",", tipos);
+        return null;
+    }
+
     public sealed record SitioDto(long Id, string Nombre, double Latitud, double Longitud, int RadioMetros, bool Activo);
 
     public sealed record SitioAsignacionDto(long Id, long SitioTrabajoId, long? UnidadId, long? PersonaId, DateOnly VigenciaDesde, DateOnly? VigenciaHasta);
@@ -171,6 +200,28 @@ public static class AsistenciaConfigEndpoints
                 ResultadoTerminar.NoEncontrada => Results.NotFound(),
                 _ => Results.BadRequest(new { error = "La fecha de fin debe ser posterior al inicio de la asignaci\u00f3n." }),
             };
+        });
+
+        g.MapGet("/motivos", async (HttpContext http, ContextoInstitucionPeticion ctx, IMotivoAsistenciaRepositorio motivos, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            return Results.Ok((await motivos.ListarAsync(inst, ct)).Select(Dto).ToList());
+        });
+
+        g.MapPost("/motivos", async (MotivoAlta cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, IMotivoAsistenciaRepositorio motivos, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            if (MotivoInvalido(cuerpo.Nombre, cuerpo.AplicaA, out var csv) is { } error) return Results.BadRequest(new { error });
+            var m = await motivos.CrearAsync(inst, new MotivoAsistencia { Nombre = cuerpo.Nombre!.Trim(), AplicaA = csv, Activo = true }, ct);
+            return Results.Created($"/asistencia/config/motivos/{m.Id}", Dto(m));
+        });
+
+        g.MapPut("/motivos/{id:long}", async (long id, MotivoCambio cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, IMotivoAsistenciaRepositorio motivos, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            if (MotivoInvalido(cuerpo.Nombre, cuerpo.AplicaA, out var csv) is { } error) return Results.BadRequest(new { error });
+            if (!await motivos.ActualizarAsync(inst, id, cuerpo.Nombre!.Trim(), csv, cuerpo.Activo ?? true, ct)) return Results.NotFound();
+            return Results.Ok(Dto((await motivos.ObtenerAsync(inst, id, ct))!));
         });
 
         g.MapGet("/sitios", async (HttpContext http, ContextoInstitucionPeticion ctx, ISitioTrabajoRepositorio sitios, CancellationToken ct) =>

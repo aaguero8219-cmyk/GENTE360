@@ -89,6 +89,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<AsignacionJornada> AsignacionesJornada => Set<AsignacionJornada>();
     public DbSet<Marca> Marcas => Set<Marca>();
     public DbSet<SitioTrabajo> SitiosTrabajo => Set<SitioTrabajo>();
+    public DbSet<MotivoAsistencia> MotivosAsistencia => Set<MotivoAsistencia>();
     public DbSet<AsignacionSitio> AsignacionesSitio => Set<AsignacionSitio>();
     public DbSet<SolicitudAsistencia> SolicitudesAsistencia => Set<SolicitudAsistencia>();
     public DbSet<ParametrosHoraExtra> ParametrosHoraExtra => Set<ParametrosHoraExtra>();
@@ -421,6 +422,12 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por").HasMaxLength(64);
             e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
             e.Property(x => x.MotivoResolucion).HasColumnName("motivo_resolucion").HasMaxLength(1000);
+            e.Property(x => x.MotivoId).HasColumnName("motivo_id");
+            // FK compuesta opcional al motivo (MATCH SIMPLE: con motivo null no se valida).
+            e.HasOne<MotivoAsistencia>().WithMany()
+                .HasForeignKey(x => new { x.MotivoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasOne<Persona>().WithMany()
                 .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
@@ -428,6 +435,20 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Fecha });
             e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
+
+        mb.Entity<MotivoAsistencia>(e =>
+        {
+            e.ToTable("motivo_asistencia");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.AplicaA).HasColumnName("aplica_a").HasMaxLength(200);
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Nombre });
         });
 
         mb.Entity<SitioTrabajo>(e =>

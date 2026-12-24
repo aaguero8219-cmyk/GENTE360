@@ -6,7 +6,7 @@ public enum TipoMarca { Entrada, Salida }
 
 public enum OrigenMarca { Web, Movil }
 
-public enum TipoSolicitudAsistencia { CorreccionMarca, JustificacionAusencia }
+public enum TipoSolicitudAsistencia { CorreccionMarca, JustificacionAusencia, JustificacionTardia, JustificacionSalidaTemprana }
 
 public enum EstadoSolicitudAsistencia { Solicitada, Aprobada, Rechazada, Cancelada }
 
