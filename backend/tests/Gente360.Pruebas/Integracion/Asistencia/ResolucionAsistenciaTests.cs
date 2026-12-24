@@ -114,7 +114,12 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{sB}/aprobar", new { })).StatusCode);
         Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, sB));
 
-        // Equipo: solo la gente de su unidad, con el estado diario calculado.
+        // Equipo: solo la gente de su unidad, con el estado diario (se sirve del snapshot de los dias cerrados).
+        await using (var dbSnap = d.Admin())
+        {
+            dbSnap.DiasAsistencia.Add(new DiaAsistencia { InstitucionId = inst, PersonaId = enA, Fecha = Fecha, Estado = EstadoDia.AusenteInjustificado, Procesado = DateTimeOffset.UtcNow });
+            await dbSnap.SaveChangesAsync();
+        }
         var eq = await c.GetAsync($"/asistencia/equipo?desde={Fecha:yyyy-MM-dd}&hasta={Fecha:yyyy-MM-dd}");
         Assert.Equal(HttpStatusCode.OK, eq.StatusCode);
         var equipo = (await eq.Content.ReadFromJsonAsync<EquipoPagina>())!;

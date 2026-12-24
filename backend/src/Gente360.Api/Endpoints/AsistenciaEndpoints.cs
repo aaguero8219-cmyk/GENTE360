@@ -26,7 +26,38 @@ public static class AsistenciaEndpoints
         TimeOnly? HoraEntradaPropuesta, TimeOnly? HoraSalidaPropuesta, string Motivo, EstadoSolicitudAsistencia Estado,
         string? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion);
 
-    public sealed record EquipoPersonaAsistenciaDto(long PersonaId, string Nombre, long? UnidadId, IReadOnlyList<ResultadoDia> Dias);
+    /// <summary>Marca del dia para el detalle (drill-down): hora, tipo, origen y ubicacion.</summary>
+    public sealed record MarcaEquipoDto(long Id, TipoMarca Tipo, OrigenMarca Origen, DateTimeOffset Momento,
+        double? Latitud, double? Longitud, int? ExactitudMetros, bool? DentroDelSitio);
+
+    /// <summary>
+    /// Dia de una persona. Ubicacion: "Fuera" si alguna marca cayo fuera del sitio, "Dentro" si todas las marcas con dato
+    /// cayeron dentro, "Sin" si ninguna tiene dato de geocerca. EnVivo: true solo para HOY cuando su snapshot aun no existe.
+    /// </summary>
+    public sealed record DiaEquipoDto(DateOnly Fecha, DiaSemana DiaSemana, EstadoDia Estado, TimeOnly? HoraEntradaEfectiva,
+        TimeOnly? HoraSalidaEfectiva, int? MinutosTarde, int? MinutosSalidaTemprana, string? Cobertura, bool Justificado,
+        string Ubicacion, bool EnVivo, IReadOnlyList<MarcaEquipoDto> Marcas);
+
+    /// <summary>Totales por persona sobre los dias servidos (mismos criterios que el reporte de resumen).</summary>
+    public sealed record TotalesEquipoDto(int Tardias, int SalidasTempranas, int AusenciasJustificadas,
+        int AusenciasInjustificadas, int MarcasIncompletas, int DiasFueraDelSitio);
+
+    public sealed record EquipoPersonaAsistenciaDto(long PersonaId, string Nombre, long? UnidadId,
+        IReadOnlyList<DiaEquipoDto> Dias, TotalesEquipoDto Totales);
+
+    private static DiaSemana ADiaSemana(DateOnly f) => f.DayOfWeek == DayOfWeek.Sunday ? DiaSemana.Domingo : (DiaSemana)(int)f.DayOfWeek;
+
+    private static string UbicacionDia(IReadOnlyList<MarcaEquipoDto> marcas) =>
+        marcas.Any(m => m.DentroDelSitio == false) ? "Fuera"
+        : marcas.Any(m => m.DentroDelSitio == true) ? "Dentro" : "Sin";
+
+    private static TotalesEquipoDto Totales(IReadOnlyList<DiaEquipoDto> dias)
+    {
+        int Cuenta(params EstadoDia[] estados) => dias.Count(d => estados.Contains(d.Estado));
+        return new TotalesEquipoDto(Cuenta(EstadoDia.Tardia, EstadoDia.TardiaYSalidaTemprana),
+            Cuenta(EstadoDia.SalidaTemprana, EstadoDia.TardiaYSalidaTemprana), Cuenta(EstadoDia.AusenteJustificado),
+            Cuenta(EstadoDia.AusenteInjustificado), Cuenta(EstadoDia.MarcaIncompleta), dias.Count(d => d.Ubicacion == "Fuera"));
+    }
 
     /// <summary>Conteo de dias por estado en el rango. Un dia con tardia Y salida temprana suma en ambas columnas.</summary>
     public sealed record ResumenPersonaDto(long PersonaId, string Nombre, long? UnidadId, int Tardias, int SalidasTempranas,
@@ -57,7 +88,8 @@ public static class AsistenciaEndpoints
 
         g.MapGet("/equipo", async (DateOnly desde, DateOnly hasta, long? unidadId, int? pagina, int? tamano,
             HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas, IAlcancePoblacion alcance,
-            CalculadoraAsistencia calculadora, CancellationToken ct) =>
+            CalculadoraAsistencia calculadora, IDiaAsistenciaRepositorio diasRepo, IMarcaRepositorio marcasRepo, IReloj reloj,
+            CancellationToken ct) =>
         {
             var (inst, actor) = await ActorAsync(http, ctx, ct);
             if (actor is null || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, "asistencia", "ver"))
@@ -76,11 +108,39 @@ public static class AsistenciaEndpoints
 
             var r = await personas.BuscarAsync(inst,
                 new FiltroPersonas(null, EstadoPersona.Activo, unidadId, pag, tam, visible.UnidadIds), ct);
+            // Los dias cerrados salen SIEMPRE del snapshot dia_asistencia (los llenan los procesos diario y por evento).
+            // Solo HOY, si su snapshot aun no existe, se calcula en vivo con la calculadora (fuente de verdad).
+            var ids = r.Items.Select(p => p.Id).ToList();
+            var hoy = reloj.HoyCR();
+            var snapshots = await diasRepo.DeRangoAsync(inst, ids, desde, hasta, ct);
+            var marcas = await marcasRepo.DeRangoAsync(inst, ids, desde, hasta, ct);
+            var snapPorPersona = snapshots.Where(s => s.InstitucionId == inst).ToLookup(s => s.PersonaId);
+            var marcasPorPersonaDia = marcas.Where(m => m.InstitucionId == inst)
+                .ToLookup(m => (m.PersonaId, m.Fecha), m => new MarcaEquipoDto(m.Id, m.Tipo, m.Origen, m.Momento,
+                    m.Latitud, m.Longitud, m.ExactitudMetros, m.DentroDelSitio));
+
             var items = new List<EquipoPersonaAsistenciaDto>();
             foreach (var p in r.Items)
             {
                 var nombre = string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x)));
-                items.Add(new EquipoPersonaAsistenciaDto(p.Id, nombre, p.UnidadId, await calculadora.CalcularAsync(inst, p.Id, desde, hasta, ct)));
+                var dias = new List<DiaEquipoDto>();
+                foreach (var s in snapPorPersona[p.Id].OrderBy(x => x.Fecha))
+                {
+                    var m = marcasPorPersonaDia[(p.Id, s.Fecha)].ToList();
+                    dias.Add(new DiaEquipoDto(s.Fecha, ADiaSemana(s.Fecha), s.Estado, s.HoraEntradaEfectiva, s.HoraSalidaEfectiva,
+                        s.MinutosTarde, s.MinutosSalidaTemprana, s.Cobertura, s.Justificado, UbicacionDia(m), false, m));
+                }
+                if (hoy >= desde && hoy <= hasta && dias.All(d => d.Fecha != hoy))
+                {
+                    var vivo = (await calculadora.CalcularAsync(inst, p.Id, hoy, hoy, ct)).FirstOrDefault(x => x.Fecha == hoy);
+                    if (vivo is not null)
+                    {
+                        var m = marcasPorPersonaDia[(p.Id, hoy)].ToList();
+                        dias.Add(new DiaEquipoDto(hoy, ADiaSemana(hoy), vivo.Estado, vivo.HoraEntradaEfectiva, vivo.HoraSalidaEfectiva,
+                            vivo.MinutosTarde, vivo.MinutosSalidaTemprana, vivo.Cobertura, vivo.Justificado, UbicacionDia(m), true, m));
+                    }
+                }
+                items.Add(new EquipoPersonaAsistenciaDto(p.Id, nombre, p.UnidadId, dias, Totales(dias)));
             }
             return Results.Ok(new { items, total = r.Total, pagina = r.Pagina, tamano = r.Tamano });
         });

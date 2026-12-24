@@ -45,7 +45,23 @@ export interface SolicitudBandeja {
   horaEntradaPropuesta: string | null; horaSalidaPropuesta: string | null; motivo: string; estado: EstadoSolicitudAsistencia;
   resueltoPor: string | null; fechaResolucion: string | null; motivoResolucion: string | null;
 }
-export interface EquipoPersonaAsistencia { personaId: number; nombre: string; unidadId: number | null; dias: ResultadoDia[] }
+/** Ubicacion agregada del dia segun la geocerca de sus marcas: Fuera si alguna cayo fuera, Dentro si todas con dato dentro, Sin si no hay dato. */
+export type UbicacionDia = 'Dentro' | 'Fuera' | 'Sin';
+export interface MarcaEquipo {
+  id: number; tipo: TipoMarca; origen: OrigenMarca; momento: string;
+  latitud?: number | null; longitud?: number | null; exactitudMetros?: number | null; dentroDelSitio?: boolean | null;
+}
+/** Dia de una persona servido del snapshot; `enVivo` solo es true para hoy cuando su snapshot aun no existe. */
+export interface DiaEquipo {
+  fecha: string; diaSemana: DiaSemana; estado: EstadoDia; horaEntradaEfectiva?: string | null; horaSalidaEfectiva?: string | null;
+  minutosTarde?: number | null; minutosSalidaTemprana?: number | null; cobertura?: string | null;
+  justificado: boolean; ubicacion: UbicacionDia; enVivo: boolean; marcas: MarcaEquipo[];
+}
+export interface TotalesEquipo {
+  tardias: number; salidasTempranas: number; ausenciasJustificadas: number; ausenciasInjustificadas: number;
+  marcasIncompletas: number; diasFueraDelSitio: number;
+}
+export interface EquipoPersonaAsistencia { personaId: number; nombre: string; unidadId: number | null; dias: DiaEquipo[]; totales: TotalesEquipo }
 export interface EquipoAsistenciaPagina { items: EquipoPersonaAsistencia[]; total: number; pagina: number; tamano: number }
 export interface ResumenPersona {
   personaId: number; nombre: string; unidadId: number | null; tardias: number; salidasTempranas: number;

@@ -18,4 +18,12 @@ public sealed class MarcaRepositorio(Gente360DbContext db) : IMarcaRepositorio
     public async Task<IReadOnlyList<Marca>> DelDiaAsync(long inst, long personaId, DateOnly fecha, CancellationToken ct = default) =>
         await db.Marcas.AsNoTracking().Where(m => m.InstitucionId == inst && m.PersonaId == personaId && m.Fecha == fecha)
             .OrderBy(m => m.Momento).ThenBy(m => m.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Marca>> DeRangoAsync(long inst, IReadOnlyCollection<long> personaIds, DateOnly desde, DateOnly hasta, CancellationToken ct = default)
+    {
+        var ids = personaIds.ToList();
+        return await db.Marcas.AsNoTracking()
+            .Where(m => m.InstitucionId == inst && ids.Contains(m.PersonaId) && m.Fecha >= desde && m.Fecha <= hasta)
+            .OrderBy(m => m.Momento).ThenBy(m => m.Id).ToListAsync(ct);
+    }
 }
