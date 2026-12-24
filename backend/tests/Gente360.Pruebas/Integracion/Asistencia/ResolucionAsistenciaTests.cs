@@ -332,6 +332,118 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal(EstadoSolicitudAsistencia.Aprobada, await EstadoDe(pg, inst, s));
     }
 
+    // ---- Delegacion (aditiva): el delegado vigente de la jefatura inmediata tambien puede resolver ----
+
+    /// <summary>Unidad con jefatura vigente (tabla JefaturaUnidad) y un subordinado con solicitud pendiente.</summary>
+    private static async Task<(long Jefe, long Persona, long Solicitud)> EscenarioDelegacion(DatosTenant d, long inst, string k)
+    {
+        var jefe = await Persona(d, inst, k + "-jefe");
+        var u = await Unidad(d, inst, "D" + k);
+        var persona = await Persona(d, inst, k + "-sub", u);
+        await using (var db = d.Admin())
+        {
+            db.JefaturasUnidad.Add(new Gente360.Dominio.Organigrama.JefaturaUnidad
+            {
+                InstitucionId = inst, UnidadId = u, PersonaId = jefe, VigenciaDesde = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        return (jefe, persona, await Solicitud(d, inst, persona));
+    }
+
+    private static async Task Delegar(DatosTenant d, long inst, long delegante, long suplente, DateOnly desde, DateOnly? hasta,
+        Gente360.Dominio.Organigrama.AlcanceDelegacion alcance = Gente360.Dominio.Organigrama.AlcanceDelegacion.Todos, string? tramite = null)
+    {
+        await using var db = d.Admin();
+        db.DelegacionesAprobacion.Add(new Gente360.Dominio.Organigrama.DelegacionAprobacion
+        {
+            InstitucionId = inst, PersonaDeleganteId = delegante, PersonaSuplenteId = suplente, Alcance = alcance, TipoTramite = tramite,
+            VigenciaDesde = desde, VigenciaHasta = hasta, Motivo = Gente360.Dominio.Organigrama.MotivoDelegacion.Vacaciones,
+            Origen = Gente360.Dominio.Organigrama.OrigenDelegacion.Manual, FechaCreacion = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Delegado_vigente_de_la_jefatura_inmediata_puede_aprobar_y_rechazar()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-deleg-ok");
+        var (jefe, sub, s1) = await EscenarioDelegacion(d, inst, "ok");
+        var s2 = await Solicitud(d, inst, sub);
+        var suplente = await Persona(d, inst, "ok-sup"); // sin unidad: fuera del alcance de poblacion
+        await Delegar(d, inst, jefe, suplente, new DateOnly(2025, 3, 1), new DateOnly(2025, 3, 10));
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "sup@res-deleg-ok.test", suplente, VerResolver), inst);
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s1}/aprobar", new { })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Aprobada, await EstadoDe(pg, inst, s1));
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s2}/rechazar", new { MotivoResolucion = "No procede" })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Rechazada, await EstadoDe(pg, inst, s2));
+    }
+
+    [Fact]
+    public async Task Delegado_de_alcance_PorTramite_asistencia_aprueba_pero_otro_tramite_no()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-deleg-tr");
+        var (jefe, _, s) = await EscenarioDelegacion(d, inst, "tr");
+        var okSup = await Persona(d, inst, "tr-ok");
+        var otroSup = await Persona(d, inst, "tr-otro");
+        await Delegar(d, inst, jefe, okSup, new DateOnly(2025, 1, 1), null, Gente360.Dominio.Organigrama.AlcanceDelegacion.PorTramite, "asistencia");
+        await Delegar(d, inst, jefe, otroSup, new DateOnly(2025, 1, 1), null, Gente360.Dominio.Organigrama.AlcanceDelegacion.PorTramite, "vacaciones");
+        var cOtro = d.Cliente(await d.UsuarioPoblacion(inst, "otro@res-deleg-tr.test", otroSup, VerResolver), inst);
+        var cOk = d.Cliente(await d.UsuarioPoblacion(inst, "ok@res-deleg-tr.test", okSup, VerResolver), inst);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await cOtro.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, s));
+        Assert.Equal(HttpStatusCode.OK, (await cOk.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Delegado_con_vigencia_fuera_de_la_fecha_no_puede_resolver()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-deleg-fuera");
+        var (jefe, _, s) = await EscenarioDelegacion(d, inst, "fu"); // solicitud con Fecha = 2025-03-03
+        var vencida = await Persona(d, inst, "fu-venc");
+        var futura = await Persona(d, inst, "fu-fut");
+        var cierreExacto = await Persona(d, inst, "fu-hasta");
+        await Delegar(d, inst, jefe, vencida, new DateOnly(2025, 1, 1), new DateOnly(2025, 2, 1));
+        await Delegar(d, inst, jefe, futura, new DateOnly(2025, 4, 1), null);
+        await Delegar(d, inst, jefe, cierreExacto, new DateOnly(2025, 1, 1), Fecha); // [desde, hasta): hasta es exclusivo
+
+        foreach (var (sup, mail) in new[] { (vencida, "v"), (futura, "f"), (cierreExacto, "h") })
+        {
+            var c = d.Cliente(await d.UsuarioPoblacion(inst, $"{mail}@res-deleg-fuera.test", sup, VerResolver), inst);
+            Assert.Equal(HttpStatusCode.NotFound, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/rechazar", new { MotivoResolucion = "x" })).StatusCode);
+        }
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, s));
+    }
+
+    [Fact]
+    public async Task Delegado_conserva_separacion_de_deberes_y_no_resuelve_la_solicitud_de_su_delegante()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-deleg-sod");
+        var (jefe, _, _) = await EscenarioDelegacion(d, inst, "sd");
+        var suplente = await Persona(d, inst, "sd-sup");
+        await Delegar(d, inst, jefe, suplente, new DateOnly(2025, 1, 1), null);
+        var usuario = await d.UsuarioPoblacion(inst, "sup@res-deleg-sod.test", suplente, VerResolver);
+        var c = d.Cliente(usuario, inst);
+
+        // La solicitud del propio delegado: 409 aunque sea delegado (separacion de deberes intacta).
+        var propia = await Solicitud(d, inst, suplente, usuario.ToString());
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{propia}/aprobar", new { })).StatusCode);
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, propia));
+
+        // La solicitud de la propia jefatura sigue escalando a RH: el suplente no la resuelve.
+        var deLaJefatura = await Solicitud(d, inst, jefe);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{deLaJefatura}/aprobar", new { })).StatusCode);
+        var rh = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-deleg-sod.test", null, Rh), inst);
+        Assert.Equal(HttpStatusCode.OK, (await rh.PostAprobarJsonAsync($"/asistencia/solicitudes/{deLaJefatura}/aprobar", new { })).StatusCode);
+    }
+
     [Fact]
     public async Task Sin_token_da_401()
     {

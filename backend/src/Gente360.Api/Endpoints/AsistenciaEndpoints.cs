@@ -2,6 +2,7 @@ using Gente360.Api.Seguridad;
 using Gente360.Dominio.Asistencia;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 
@@ -152,6 +153,26 @@ public static class AsistenciaEndpoints
             Resolver(id, aprobar: false, cuerpo?.MotivoResolucion, http, ctx, solicitudes, personas, alcance, ct));
     }
 
+    /// <summary>
+    /// El actor es suplente vigente (a la fecha de la solicitud) de la jefatura inmediata de la unidad del solicitante, con
+    /// delegacion de alcance Todos o PorTramite "asistencia". Solo AMPLIA quien resuelve: no omite separacion de deberes ni
+    /// step-up (ya evaluados/aplicados por el llamador). La solicitud de la propia jefatura no la resuelve su suplente:
+    /// sigue escalando a RH.
+    /// </summary>
+    private static async Task<bool> EsDelegadoVigenteAsync(HttpContext http, Usuario actor, long inst, SolicitudAsistencia s,
+        long? unidadId, CancellationToken ct)
+    {
+        if (actor.PersonaId is not { } actorPersona || unidadId is not { } unidad) return false;
+        var jefaturas = http.RequestServices.GetRequiredService<IJefaturaUnidadRepositorio>();
+        if (await jefaturas.VigenteAsync(inst, unidad, s.Fecha, ct) is not { } jefatura
+            || jefatura.InstitucionId != inst || jefatura.PersonaId == s.PersonaId) return false;
+        var delegaciones = await http.RequestServices.GetRequiredService<IDelegacionRepositorio>()
+            .VigentesDeDeleganteAsync(inst, jefatura.PersonaId, s.Fecha, ct);
+        return delegaciones.Any(x => x.InstitucionId == inst && x.PersonaSuplenteId == actorPersona
+            && (x.Alcance == AlcanceDelegacion.Todos
+                || (x.Alcance == AlcanceDelegacion.PorTramite && x.TipoTramite == "asistencia")));
+    }
+
     private static async Task<IResult> Resolver(long id, bool aprobar, string? motivo, HttpContext http, ContextoInstitucionPeticion ctx,
         ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct, IVerificadorStepUp? stepUp = null)
     {
@@ -172,8 +193,10 @@ public static class AsistenciaEndpoints
         if (EsPropia(actor, s))
             return Results.Conflict(new { error = "Separaci\u00f3n de deberes: no se puede resolver la propia solicitud de asistencia." });
         // Fuera de alcance se indistingue de inexistente (404).
+        // Aditivo: quien no pasa el alcance de poblacion aun puede resolver si es delegado vigente de la jefatura inmediata.
+        if (await personas.ObtenerAsync(inst, s.PersonaId, ct) is not { } solicitante) return Results.NotFound();
         if (!await AlcanceHelper.EnAlcanceAsync(actor, inst, s.PersonaId, personas, alcance, ct)
-            || await personas.ObtenerAsync(inst, s.PersonaId, ct) is null)
+            && !await EsDelegadoVigenteAsync(http, actor, inst, s, solicitante.UnidadId, ct))
             return Results.NotFound();
         if (s.Estado != EstadoSolicitudAsistencia.Solicitada)
             return Results.Conflict(new { error = $"Transici\u00f3n no permitida desde el estado {s.Estado}." });
