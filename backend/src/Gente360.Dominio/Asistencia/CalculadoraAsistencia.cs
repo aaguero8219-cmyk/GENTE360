@@ -96,7 +96,8 @@ public sealed class CalculadoraAsistencia(
                 // Dia en curso: la salida aun puede llegar; se evalua solo la entrada.
                 var tardeEnCurso = Tarde(entrada.Value, entradaEsp, tolEntrada);
                 return tardeEnCurso > 0
-                    ? new ResultadoDia(f, EstadoDia.Tardia, entrada, null, tardeEnCurso)
+                    ? new ResultadoDia(f, EstadoDia.Tardia, entrada, null, tardeEnCurso,
+                        Justificado: aprobadas.Any(s => s.Tipo == TipoSolicitudAsistencia.JustificacionTardia))
                     : new ResultadoDia(f, EstadoDia.Completo, entrada, null);
             }
             return new ResultadoDia(f, EstadoDia.MarcaIncompleta, entrada, salida);
@@ -112,8 +113,19 @@ public sealed class CalculadoraAsistencia(
             (false, true) => EstadoDia.SalidaTemprana,
             (true, true) => EstadoDia.TardiaYSalidaTemprana,
         };
+
+        // Justificado solo si TODA excepcion del dia tiene su justificacion aprobada; el Estado no cambia.
+        var tardiaJustificada = aprobadas.Any(s => s.Tipo == TipoSolicitudAsistencia.JustificacionTardia);
+        var tempranaJustificada = aprobadas.Any(s => s.Tipo == TipoSolicitudAsistencia.JustificacionSalidaTemprana);
+        var justificado = estado switch
+        {
+            EstadoDia.Tardia => tardiaJustificada,
+            EstadoDia.SalidaTemprana => tempranaJustificada,
+            EstadoDia.TardiaYSalidaTemprana => tardiaJustificada && tempranaJustificada,
+            _ => false,
+        };
         return new ResultadoDia(f, estado, entrada, salida,
-            tarde > 0 ? tarde : null, temprano > 0 ? temprano : null);
+            tarde > 0 ? tarde : null, temprano > 0 ? temprano : null, Justificado: justificado);
     }
 
     private async Task<int> ToleranciaEntradaAsync(long inst, long jornadaId, Dictionary<long, Jornada?> cache, CancellationToken ct) =>

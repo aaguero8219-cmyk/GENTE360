@@ -11,4 +11,5 @@ public sealed record ResultadoDia(
     TimeOnly? HoraSalidaEfectiva = null,
     int? MinutosTarde = null,
     int? MinutosSalidaTemprana = null,
-    string? Cobertura = null);
+    string? Cobertura = null,
+    bool Justificado = false);
