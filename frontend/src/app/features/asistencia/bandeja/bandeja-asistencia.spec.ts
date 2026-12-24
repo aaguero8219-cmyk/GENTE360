@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { BandejaAsistenciaComponent } from './bandeja-asistencia';
 import { environment } from '@env/environment';
+import { ApiService } from '@core/api/api';
 
 const api = environment.apiBase;
 const B = `${api}/asistencia/solicitudes`;
@@ -11,6 +12,15 @@ const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promis
 const sol = (id: number, estado = 'Solicitada') => ({
   id, personaId: 7, unidadId: 3, fecha: '2026-12-02', tipo: 'CorreccionMarca', horaEntradaPropuesta: '08:00:00', horaSalidaPropuesta: null,
   motivo: 'Olvid\u00e9 marcar', estado, resueltoPor: null, fechaResolucion: null, motivoResolucion: null,
+});
+
+const ctx = (id: number) => ({
+  solicitud: sol(id), personaNombre: 'Ana P\u00e9rez Mora',
+  dia: { estado: 'Tardia', fuente: 'Snapshot', horaEntradaEfectiva: '07:50:00', horaSalidaEfectiva: null, minutosTarde: 20, minutosSalidaTemprana: null, cobertura: null, justificado: false },
+  jornada: { entradaEsperada: '07:30:00', salidaEsperada: '16:00:00', toleranciaEntradaMinutos: 10, toleranciaSalidaMinutos: 10 },
+  marcas: [{ id: 5, tipo: 'Entrada', origen: 'Movil', momento: '2026-12-02T13:50:00+00:00', latitud: 9.94, longitud: -84.08, exactitudMetros: 20, dentroDelSitio: false, sitioTrabajoId: 1, distanciaMetros: 1112 }],
+  sitio: { id: 1, nombre: 'Sede', latitud: 9.93, longitud: -84.08, radioMetros: 150 }, ubicacion: 'Fuera',
+  adjuntos: [{ id: 9, nombre: 'constancia.pdf', tamanoBytes: 2048 }],
 });
 
 describe('BandejaAsistencia', () => {
@@ -101,5 +111,91 @@ describe('BandejaAsistencia', () => {
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('No tiene permiso');
+  });
+
+  it('Es_la_vista_del_aprobador_y_se_distingue_de_la_del_funcionario', async () => {
+    const f = await abrir();
+    expect(el(f).querySelector('.bandeja-aprobador')).not.toBeNull();
+    expect(el(f).textContent).toContain('Vista de jefatura');
+  });
+
+  it('Historial_pide_historico_y_no_ofrece_aprobar_ni_rechazar', async () => {
+    const f = await abrir();
+    boton(f, 'vista-historico').click();
+    const r = http.expectOne(`${B}?historico=true`);
+    r.flush([{ ...sol(3, 'Aprobada'), resueltoPor: '12', fechaResolucion: '2026-12-03T15:00:00+00:00', motivoResolucion: 'Conforme' }]);
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelectorAll('tbody tr').length).toBe(1);
+    expect(el(f).textContent).toContain('Aprobada');
+    expect(el(f).textContent).toContain('Conforme');
+    expect(boton(f, 'aprobar')).toBeNull();
+    expect(boton(f, 'rechazar')).toBeNull();
+    // Volver a pendientes recarga con el filtro de pendientes.
+    boton(f, 'vista-pendientes').click();
+    http.expectOne(`${B}?estado=Solicitada`).flush([sol(1)]);
+    await tick(f);
+    f.detectChanges();
+    expect(boton(f, 'aprobar')).not.toBeNull();
+  });
+
+  it('Abrir_una_solicitud_muestra_la_tarjeta_de_contexto_real', async () => {
+    const f = await abrir();
+    boton(f, 'abrir').click();
+    const r = http.expectOne(`${B}/1/contexto`);
+    expect(r.request.method).toBe('GET');
+    r.flush(ctx(1));
+    await tick(f);
+    f.detectChanges();
+    const card = el(f).querySelector('.ctx-card')!;
+    expect(card).not.toBeNull();
+    const txt = card.textContent!;
+    expect(txt).toContain('Ana P\u00e9rez Mora');
+    expect(txt).toContain('Tard\u00eda');
+    expect(txt).toContain('07:30');
+    expect(txt).toContain('Tolerancia');
+    expect(txt).toContain('Entrada');
+    expect(txt).toContain('1112 m');
+    expect(txt).toContain('Fuera del sitio');
+    expect(txt).toContain('Sede');
+    expect(txt).toContain('constancia.pdf');
+  });
+
+  it('Descargar_un_adjunto_usa_el_endpoint_de_la_bandeja', async () => {
+    const descargar = vi.spyOn(TestBed.inject(ApiService), 'descargar').mockResolvedValue(undefined);
+    const f = await abrir();
+    boton(f, 'abrir').click();
+    http.expectOne(`${B}/1/contexto`).flush(ctx(1));
+    await tick(f);
+    f.detectChanges();
+    boton(f, 'adjunto').click();
+    expect(descargar).toHaveBeenCalledWith('/asistencia/solicitudes/1/adjuntos/9', 'constancia.pdf');
+  });
+
+  it('Aprobar_desde_el_contexto_envia_POST_y_recarga_cerrando_la_tarjeta', async () => {
+    const f = await abrir();
+    boton(f, 'abrir').click();
+    http.expectOne(`${B}/1/contexto`).flush(ctx(1));
+    await tick(f);
+    f.detectChanges();
+    boton(f, 'aprobar-ctx').click();
+    const r = http.expectOne(`${B}/1/aprobar`);
+    expect(r.request.method).toBe('POST');
+    r.flush(sol(1, 'Aprobada'));
+    await tick(f);
+    http.expectOne(`${B}?estado=Solicitada`).flush([]);
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('.ctx-card')).toBeNull();
+  });
+
+  it('Un_error_al_cargar_el_contexto_se_muestra', async () => {
+    const f = await abrir();
+    boton(f, 'abrir').click();
+    http.expectOne(`${B}/1/contexto`).flush({ error: 'x' }, { status: 404, statusText: 'Not Found' });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('[role="alert"]')).not.toBeNull();
+    expect(el(f).querySelector('.ctx-card')).toBeNull();
   });
 });

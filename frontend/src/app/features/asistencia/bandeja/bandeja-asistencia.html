@@ -1,52 +1,175 @@
-<div class="ph">
-  <div>
-    <h1>Solicitudes de asistencia</h1>
-    <div class="sub">Correcciones de marca y justificaciones de ausencia pendientes de su población · {{ items().length }} {{ items().length === 1 ? 'pendiente' : 'pendientes' }}</div>
-  </div>
-</div>
-
-@if (sinPermiso()) {
-  <div class="nota n-er" role="alert">No tiene permiso para resolver solicitudes de asistencia.</div>
-} @else {
-  @if (error()) {
-    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
-  }
-  @if (errorAccion() && !rechazando()) {
-    <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
-  }
-
-  @for (k of claveMotivo(); track k) {
-    <g360-motivo-form
-      [titulo]="'Rechazar solicitud #' + k"
-      etiquetaAccion="Rechazar"
-      [enviando]="enviando()" [error]="errorAccion()"
-      (confirmado)="confirmarRechazo($event)" (cancelado)="cerrarRechazo()" />
-  }
-
-  <div class="card">
-    <table class="tbl">
-      <thead><tr><th>Fecha</th><th>Persona</th><th>Tipo</th><th>Horas propuestas</th><th>Acciones</th></tr></thead>
-      <tbody>
-        @for (x of items(); track x.id) {
-          <tr>
-            <td class="mono">{{ x.fecha }}</td>
-            <td class="mono">#{{ x.personaId }}</td>
-            <td>{{ nombreTipo(x.tipo) }}<div class="muted">{{ x.motivo }}</div></td>
-            <td class="mono">
-              @if (x.horaEntradaPropuesta) { <div>Entrada {{ hhmm(x.horaEntradaPropuesta) }}</div> }
-              @if (x.horaSalidaPropuesta) { <div>Salida {{ hhmm(x.horaSalidaPropuesta) }}</div> }
-            </td>
-            <td>
-              <span class="row" style="gap:6px">
-                <button type="button" class="btn" name="aprobar" [disabled]="enviando()" (click)="aprobar(x)"><span>Aprobar</span></button>
-                <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirRechazo(x)"><span>Rechazar</span></button>
-              </span>
-            </td>
-          </tr>
-        } @empty {
-          <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'No hay solicitudes pendientes.' }}</td></tr>
+<div class="bandeja-aprobador">
+  <div class="ph">
+    <div>
+      <span class="ba-insignia">Vista de jefatura / RH</span>
+      <h1>Solicitudes de asistencia</h1>
+      <div class="sub">
+        @if (vista() === 'pendientes') {
+          Correcciones de marca y justificaciones pendientes de su población · {{ items().length }} {{ items().length === 1 ? 'pendiente' : 'pendientes' }}
+        } @else {
+          Historial de solicitudes ya resueltas de su población · {{ items().length }} {{ items().length === 1 ? 'resuelta' : 'resueltas' }}
         }
-      </tbody>
-    </table>
+      </div>
+    </div>
   </div>
-}
+
+  @if (sinPermiso()) {
+    <div class="nota n-er" role="alert">No tiene permiso para resolver solicitudes de asistencia.</div>
+  } @else {
+    <div class="ba-vistas" role="tablist" aria-label="Vista de la bandeja">
+      <button type="button" role="tab" name="vista-pendientes" class="ba-tab" [class.ba-activa]="vista() === 'pendientes'"
+        [attr.aria-selected]="vista() === 'pendientes'" (click)="cambiarVista('pendientes')">Pendientes</button>
+      <button type="button" role="tab" name="vista-historico" class="ba-tab" [class.ba-activa]="vista() === 'historico'"
+        [attr.aria-selected]="vista() === 'historico'" (click)="cambiarVista('historico')">Historial</button>
+    </div>
+
+    @if (error()) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+    }
+    @if (errorContexto()) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorContexto() }}</div>
+    }
+    @if (errorAccion() && !rechazando()) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
+    }
+
+    @for (k of claveMotivo(); track k) {
+      <g360-motivo-form
+        [titulo]="'Rechazar solicitud #' + k"
+        etiquetaAccion="Rechazar"
+        [enviando]="enviando()" [error]="errorAccion()"
+        (confirmado)="confirmarRechazo($event)" (cancelado)="cerrarRechazo()" />
+    }
+
+    @if (abierta(); as s) {
+      <section class="card ctx-card" aria-label="Contexto de la solicitud">
+        <header class="ctx-cab">
+          <div>
+            <div class="ctx-tit">Solicitud #{{ s.id }} · {{ nombreTipo(s.tipo) }}</div>
+            <div class="muted">{{ contexto()?.personaNombre || ('Persona #' + s.personaId) }} · Día {{ s.fecha }}</div>
+          </div>
+          <button type="button" class="btn btn-sec" name="cerrar-contexto" (click)="cerrarContexto()"><span>Cerrar</span></button>
+        </header>
+
+        @if (cargandoContexto() && !contexto()) {
+          <div class="muted">Cargando contexto del día…</div>
+        }
+        @if (contexto(); as c) {
+          <div class="ctx-grid">
+            <div class="ctx-bloque">
+              <h3>Lo que solicita</h3>
+              <p>{{ s.motivo }}</p>
+              @if (s.horaEntradaPropuesta) { <div class="mono">Entrada propuesta {{ hhmm(s.horaEntradaPropuesta) }}</div> }
+              @if (s.horaSalidaPropuesta) { <div class="mono">Salida propuesta {{ hhmm(s.horaSalidaPropuesta) }}</div> }
+            </div>
+
+            <div class="ctx-bloque">
+              <h3>Estado del día</h3>
+              <span class="nota {{ claseEstado(c.dia.estado) }}">{{ etiquetaEstado(c.dia.estado) }}</span>
+              <div class="muted">{{ c.dia.fuente === 'Snapshot' ? 'Cálculo cerrado' : 'Calculado en vivo' }}</div>
+              @if (c.dia.horaEntradaEfectiva) { <div class="mono">Entrada efectiva {{ hhmm(c.dia.horaEntradaEfectiva) }}</div> }
+              @if (c.dia.horaSalidaEfectiva) { <div class="mono">Salida efectiva {{ hhmm(c.dia.horaSalidaEfectiva) }}</div> }
+              @if (c.dia.minutosTarde) { <div>{{ c.dia.minutosTarde }} min de tardía</div> }
+              @if (c.dia.minutosSalidaTemprana) { <div>{{ c.dia.minutosSalidaTemprana }} min de salida temprana</div> }
+            </div>
+
+            <div class="ctx-bloque">
+              <h3>Jornada</h3>
+              @if (c.jornada.entradaEsperada) {
+                <div class="mono">Horario esperado {{ hhmm(c.jornada.entradaEsperada) }} – {{ hhmm(c.jornada.salidaEsperada) }}</div>
+                <div class="muted">Tolerancia: entrada {{ c.jornada.toleranciaEntradaMinutos ?? 0 }} min · salida {{ c.jornada.toleranciaSalidaMinutos ?? 0 }} min</div>
+              } @else {
+                <div class="muted">Sin horario esperado para este día. Tolerancia: no aplica.</div>
+              }
+            </div>
+          </div>
+
+          <h3>Marcas reales del día</h3>
+          @if (c.marcas.length === 0) {
+            <div class="muted">La persona no registró marcas ese día.</div>
+          } @else {
+            <table class="tbl ctx-marcas">
+              <thead><tr><th>Hora</th><th>Tipo</th><th>Origen</th><th>Ubicación</th><th>Distancia al sitio</th></tr></thead>
+              <tbody>
+                @for (m of c.marcas; track m.id) {
+                  <tr>
+                    <td class="mono">{{ horaCR(m.momento) }}</td>
+                    <td>{{ m.tipo }}</td>
+                    <td>{{ m.origen }}</td>
+                    <td><span class="ba-ubic" [class.ba-fuera]="m.dentroDelSitio === false" [class.ba-dentro]="m.dentroDelSitio === true">{{ ubicacionMarca(m.dentroDelSitio) }}</span></td>
+                    <td class="mono">{{ m.distanciaMetros !== null && m.distanciaMetros !== undefined ? m.distanciaMetros + ' m' : '—' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+          @if (c.sitio; as st) {
+            <div class="muted">Sitio de trabajo: {{ st.nombre }} (radio {{ st.radioMetros }} m)</div>
+          }
+
+          <h3>Adjuntos</h3>
+          @if (c.adjuntos.length === 0) {
+            <div class="muted">La solicitud no trae adjuntos.</div>
+          } @else {
+            <ul class="ctx-adjuntos">
+              @for (a of c.adjuntos; track a.id) {
+                <li>
+                  <button type="button" class="btn btn-sec" name="adjunto" (click)="descargar(a)"><span>{{ a.nombre }}</span></button>
+                  <span class="muted">{{ kb(a.tamanoBytes) }}</span>
+                </li>
+              }
+            </ul>
+          }
+
+          @if (s.estado === 'Solicitada') {
+            <div class="row ctx-acciones">
+              <button type="button" class="btn" name="aprobar-ctx" [disabled]="enviando()" (click)="aprobar(s)"><span>Aprobar</span></button>
+              <button type="button" class="btn btn-sec" name="rechazar-ctx" [disabled]="enviando()" (click)="abrirRechazo(s)"><span>Rechazar</span></button>
+            </div>
+          } @else {
+            <div class="muted">Resuelta: {{ s.estado }}{{ s.motivoResolucion ? ' · ' + s.motivoResolucion : '' }}</div>
+          }
+        }
+      </section>
+    }
+
+    <div class="card">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>Fecha</th><th>Persona</th><th>Tipo</th><th>Horas propuestas</th>
+            @if (vista() === 'historico') { <th>Resolución</th> }
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (x of items(); track x.id) {
+            <tr [class.ba-fila-abierta]="abierta()?.id === x.id">
+              <td class="mono">{{ x.fecha }}</td>
+              <td class="mono">#{{ x.personaId }}</td>
+              <td>{{ nombreTipo(x.tipo) }}<div class="muted">{{ x.motivo }}</div></td>
+              <td class="mono">
+                @if (x.horaEntradaPropuesta) { <div>Entrada {{ hhmm(x.horaEntradaPropuesta) }}</div> }
+                @if (x.horaSalidaPropuesta) { <div>Salida {{ hhmm(x.horaSalidaPropuesta) }}</div> }
+              </td>
+              @if (vista() === 'historico') {
+                <td>{{ x.estado }}@if (x.motivoResolucion) { <div class="muted">{{ x.motivoResolucion }}</div> }</td>
+              }
+              <td>
+                <span class="row" style="gap:6px">
+                  <button type="button" class="btn btn-sec" name="abrir" (click)="abrir(x)"><span>{{ vista() === 'pendientes' ? 'Revisar' : 'Ver contexto' }}</span></button>
+                  @if (vista() === 'pendientes') {
+                    <button type="button" class="btn" name="aprobar" [disabled]="enviando()" (click)="aprobar(x)"><span>Aprobar</span></button>
+                    <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirRechazo(x)"><span>Rechazar</span></button>
+                  }
+                </span>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td [attr.colspan]="vista() === 'historico' ? 6 : 5" class="muted">{{ cargando() ? 'Cargando…' : (vista() === 'pendientes' ? 'No hay solicitudes pendientes.' : 'No hay solicitudes resueltas.') }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>

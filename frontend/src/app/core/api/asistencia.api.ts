@@ -45,6 +45,28 @@ export interface SolicitudBandeja {
   horaEntradaPropuesta: string | null; horaSalidaPropuesta: string | null; motivo: string; estado: EstadoSolicitudAsistencia;
   resueltoPor: string | null; fechaResolucion: string | null; motivoResolucion: string | null;
 }
+/** Marca real del dia vista por quien resuelve: ubicacion, sitio y distancia en metros al centro del sitio (si hay dato). */
+export interface MarcaContexto {
+  id: number; tipo: TipoMarca; origen: OrigenMarca; momento: string;
+  latitud?: number | null; longitud?: number | null; exactitudMetros?: number | null; dentroDelSitio?: boolean | null;
+  sitioTrabajoId?: number | null; distanciaMetros?: number | null;
+}
+/** Estado calculado del dia; `fuente` indica si sale del snapshot o de la calculadora en vivo. */
+export interface DiaContexto {
+  estado: EstadoDia; fuente: 'Snapshot' | 'EnVivo'; horaEntradaEfectiva?: string | null; horaSalidaEfectiva?: string | null;
+  minutosTarde?: number | null; minutosSalidaTemprana?: number | null; cobertura?: string | null; justificado: boolean;
+}
+export interface JornadaContexto {
+  entradaEsperada?: string | null; salidaEsperada?: string | null;
+  toleranciaEntradaMinutos?: number | null; toleranciaSalidaMinutos?: number | null;
+}
+export interface SitioContexto { id: number; nombre: string; latitud: number; longitud: number; radioMetros: number }
+export interface AdjuntoContexto { id: number; nombre: string; tamanoBytes: number }
+/** Contexto real del dia de una solicitud para quien la resuelve (GET /asistencia/solicitudes/{id}/contexto). */
+export interface ContextoSolicitud {
+  solicitud: SolicitudBandeja; personaNombre: string; dia: DiaContexto; jornada: JornadaContexto;
+  marcas: MarcaContexto[]; sitio: SitioContexto | null; ubicacion: UbicacionDia; adjuntos: AdjuntoContexto[];
+}
 /** Ubicacion agregada del dia segun la geocerca de sus marcas: Fuera si alguna cayo fuera, Dentro si todas con dato dentro, Sin si no hay dato. */
 export type UbicacionDia = 'Dentro' | 'Fuera' | 'Sin';
 export interface MarcaEquipo {
@@ -118,6 +140,14 @@ export class AsistenciaApi {
   }
   bandeja(estado?: EstadoSolicitudAsistencia): Promise<SolicitudBandeja[]> {
     return this.api.get(`${A}/solicitudes${estado ? `?estado=${estado}` : ''}`);
+  }
+  /** Historico: solicitudes ya resueltas (aprobadas y rechazadas) de su alcance, la mas reciente primero. */
+  bandejaHistorico(): Promise<SolicitudBandeja[]> { return this.api.get(`${A}/solicitudes?historico=true`); }
+  /** Contexto real del dia (marcas, estado, jornada, ubicacion y adjuntos) de una solicitud de su alcance. */
+  contexto(id: number): Promise<ContextoSolicitud> { return this.api.get(`${A}/solicitudes/${id}/contexto`); }
+  /** Descarga autenticada de un adjunto de la solicitud (quien la puede resolver; no requiere acceso al expediente). */
+  descargarAdjunto(solicitudId: number, docId: number, nombre: string): Promise<void> {
+    return this.api.descargar(`${A}/solicitudes/${solicitudId}/adjuntos/${docId}`, nombre);
   }
   aprobar(id: number, motivoResolucion?: string): Promise<SolicitudAsistencia> {
     return this.stepUp.post(`${A}/solicitudes/${id}/aprobar`, motivoResolucion ? { motivoResolucion } : {});

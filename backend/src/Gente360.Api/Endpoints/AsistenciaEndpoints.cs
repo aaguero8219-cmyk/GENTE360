@@ -1,6 +1,7 @@
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Asistencia;
 using Gente360.Dominio.Comun;
+using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Seguridad;
@@ -65,6 +66,31 @@ public static class AsistenciaEndpoints
 
     public sealed record ResumenUnidadDto(long? UnidadId, int Personas, int Tardias, int SalidasTempranas,
         int AusenciasJustificadas, int AusenciasInjustificadas, int MarcasIncompletas);
+
+    /// <summary>Marca real del dia para quien resuelve: con ubicacion, sitio y distancia (metros) al centro del sitio.</summary>
+    public sealed record MarcaContextoDto(long Id, TipoMarca Tipo, OrigenMarca Origen, DateTimeOffset Momento,
+        double? Latitud, double? Longitud, int? ExactitudMetros, bool? DentroDelSitio, long? SitioTrabajoId, int? DistanciaMetros);
+
+    /// <summary>Estado calculado del dia. Fuente: "Snapshot" (dia_asistencia) o "EnVivo" (calculadora, si aun no hay snapshot).</summary>
+    public sealed record DiaContextoDto(EstadoDia Estado, string Fuente, TimeOnly? HoraEntradaEfectiva, TimeOnly? HoraSalidaEfectiva,
+        int? MinutosTarde, int? MinutosSalidaTemprana, string? Cobertura, bool Justificado);
+
+    /// <summary>Horario esperado efectivo del dia y tolerancias (null en dias sin horario).</summary>
+    public sealed record JornadaContextoDto(TimeOnly? EntradaEsperada, TimeOnly? SalidaEsperada,
+        int? ToleranciaEntradaMinutos, int? ToleranciaSalidaMinutos);
+
+    public sealed record SitioContextoDto(long Id, string Nombre, double Latitud, double Longitud, int RadioMetros);
+
+    /// <summary>Metadatos de un adjunto de la solicitud; se descarga por /asistencia/solicitudes/{id}/adjuntos/{docId}.</summary>
+    public sealed record AdjuntoContextoDto(long Id, string Nombre, long TamanoBytes);
+
+    /// <summary>Contexto real del dia de una solicitud, para decidir con evidencia: marcas, estado, jornada, ubicacion/distancia y adjuntos.</summary>
+    public sealed record ContextoSolicitudDto(SolicitudBandejaDto Solicitud, string PersonaNombre, DiaContextoDto Dia,
+        JornadaContextoDto Jornada, IReadOnlyList<MarcaContextoDto> Marcas, SitioContextoDto? Sitio, string Ubicacion,
+        IReadOnlyList<AdjuntoContextoDto> Adjuntos);
+
+    private const string EntidadSolicitud = "solicitudasistencia";
+    private const int MaxHistorico = 200;
 
     private static SolicitudBandejaDto Dto(SolicitudAsistencia s, long? unidadId) => new(s.Id, s.PersonaId, unidadId, s.Fecha, s.Tipo,
         s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion);
@@ -188,7 +214,9 @@ public static class AsistenciaEndpoints
             return Results.Ok(new { desde, hasta, personas = filas, unidades });
         });
 
-        g.MapGet("/solicitudes", async (EstadoSolicitudAsistencia? estado, HttpContext http, ContextoInstitucionPeticion ctx,
+        // Pendientes (estado=Solicitada) o HISTORICO (historico=true: aprobadas y rechazadas, la mas reciente primero, tope 200).
+        // Mismo alcance y separacion de deberes en ambas vistas.
+        g.MapGet("/solicitudes", async (EstadoSolicitudAsistencia? estado, bool? historico, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudAsistenciaRepositorio solicitudes, IAlcancePoblacion alcance, CancellationToken ct) =>
         {
             var (inst, actor) = await ActorAsync(http, ctx, ct);
@@ -198,10 +226,71 @@ public static class AsistenciaEndpoints
             if (estado is { } e && !Enum.IsDefined(e)) return Results.BadRequest(new { error = "Estado inv\u00e1lido." });
 
             var visible = await alcance.ResolverAsync(actor, inst, ct);
-            var filas = await solicitudes.BandejaAsync(inst, estado, ct);
-            return Results.Ok(filas
-                .Where(f => visible.Permite(f.UnidadId) && !EsPropia(actor, f.Solicitud))
-                .Select(f => Dto(f.Solicitud, f.UnidadId)).ToList());
+            var filas = await solicitudes.BandejaAsync(inst, historico == true ? null : estado, ct);
+            var visibles = filas.Where(f => f.Solicitud.InstitucionId == inst && visible.Permite(f.UnidadId) && !EsPropia(actor, f.Solicitud));
+            if (historico == true)
+                return Results.Ok(visibles
+                    .Where(f => f.Solicitud.Estado is EstadoSolicitudAsistencia.Aprobada or EstadoSolicitudAsistencia.Rechazada)
+                    .OrderByDescending(f => f.Solicitud.FechaResolucion).ThenByDescending(f => f.Solicitud.Id)
+                    .Take(MaxHistorico).Select(f => Dto(f.Solicitud, f.UnidadId)).ToList());
+            return Results.Ok(visibles.Select(f => Dto(f.Solicitud, f.UnidadId)).ToList());
+        });
+
+        // Contexto del dia para resolver: mismas barreras que resolver (institucion, no propia, alcance o delegado vigente).
+        g.MapGet("/solicitudes/{id:long}/contexto", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance,
+            CalculadoraAsistencia calculadora, IDiaAsistenciaRepositorio diasRepo, IMarcaRepositorio marcasRepo,
+            ISitioTrabajoRepositorio sitios, IDocumentoRepositorio documentos, CancellationToken ct) =>
+        {
+            var acceso = await AccesoSolicitudAsync(id, http, ctx, solicitudes, personas, alcance, ct);
+            if (acceso.Error is not null) return acceso.Error;
+            var (inst, s, solicitante) = (acceso.Inst, acceso.Solicitud!, acceso.Solicitante!);
+
+            var marcas = (await marcasRepo.DelDiaAsync(inst, s.PersonaId, s.Fecha, ct)).Where(m => m.InstitucionId == inst).ToList();
+            var sitiosPorId = new Dictionary<long, SitioTrabajo>();
+            foreach (var sid in marcas.Where(m => m.SitioTrabajoId is not null).Select(m => m.SitioTrabajoId!.Value).Distinct())
+                if (await sitios.ObtenerAsync(inst, sid, ct) is { } st && st.InstitucionId == inst) sitiosPorId[sid] = st;
+            var marcasDto = marcas.OrderBy(m => m.Momento).Select(m =>
+            {
+                int? distancia = null;
+                if (m is { Latitud: { } la, Longitud: { } lo, SitioTrabajoId: { } sid } && sitiosPorId.TryGetValue(sid, out var st))
+                    distancia = (int)Math.Round(EvaluadorGeocerca.DistanciaMetros(la, lo, st.Latitud, st.Longitud));
+                return new MarcaContextoDto(m.Id, m.Tipo, m.Origen, m.Momento, m.Latitud, m.Longitud, m.ExactitudMetros,
+                    m.DentroDelSitio, m.SitioTrabajoId, distancia);
+            }).ToList();
+            var sitio = sitiosPorId.Values.OrderBy(x => x.Id).FirstOrDefault();
+
+            // Estado: el snapshot manda; sin snapshot, la calculadora en vivo. La jornada (horario esperado) siempre sale de la calculadora.
+            var vivo = (await calculadora.CalcularAsync(inst, s.PersonaId, s.Fecha, s.Fecha, ct)).FirstOrDefault(x => x.Fecha == s.Fecha);
+            var snap = await diasRepo.ObtenerAsync(inst, s.PersonaId, s.Fecha, ct);
+            var dia = snap is not null && snap.InstitucionId == inst
+                ? new DiaContextoDto(snap.Estado, "Snapshot", snap.HoraEntradaEfectiva, snap.HoraSalidaEfectiva, snap.MinutosTarde,
+                    snap.MinutosSalidaTemprana, snap.Cobertura, snap.Justificado)
+                : new DiaContextoDto(vivo?.Estado ?? EstadoDia.NoLaborable, "EnVivo", vivo?.HoraEntradaEfectiva, vivo?.HoraSalidaEfectiva,
+                    vivo?.MinutosTarde, vivo?.MinutosSalidaTemprana, vivo?.Cobertura, vivo?.Justificado ?? false);
+            var jornada = new JornadaContextoDto(vivo?.EntradaEsperada, vivo?.SalidaEsperada, vivo?.ToleranciaEntradaMinutos, vivo?.ToleranciaSalidaMinutos);
+
+            var adjuntos = (await documentos.ListarAsync(inst, s.PersonaId, EntidadSolicitud, id, ct))
+                .Where(AdjuntoServible).Select(x => new AdjuntoContextoDto(x.Id, x.Nombre, x.TamanoBytes)).ToList();
+            var nombre = string.Join(' ', new[] { solicitante.Nombre, solicitante.PrimerApellido, solicitante.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            var ubicacion = marcasDto.Any(m => m.DentroDelSitio == false) ? "Fuera" : marcasDto.Any(m => m.DentroDelSitio == true) ? "Dentro" : "Sin";
+            var sitioDto = sitio is null ? null : new SitioContextoDto(sitio.Id, sitio.Nombre, sitio.Latitud, sitio.Longitud, sitio.RadioMetros);
+            return Results.Ok(new ContextoSolicitudDto(Dto(s, solicitante.UnidadId), nombre, dia, jornada, marcasDto, sitioDto, ubicacion, adjuntos));
+        });
+
+        // Descarga de un adjunto de la solicitud por quien la puede resolver (el endpoint de documentos del expediente exige
+        // personas.ver y no sirve a una jefatura). Reusa la entrega de Documentos; solo documentos normales amarrados a ESTA solicitud.
+        g.MapGet("/solicitudes/{id:long}/adjuntos/{docId:long}", async (long id, long docId, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance,
+            IDocumentoRepositorio documentos, IAlmacenObjetos almacen, CancellationToken ct) =>
+        {
+            var acceso = await AccesoSolicitudAsync(id, http, ctx, solicitudes, personas, alcance, ct);
+            if (acceso.Error is not null) return acceso.Error;
+            var s = acceso.Solicitud!;
+            if (await documentos.ObtenerAsync(acceso.Inst, docId, ct) is not { } doc || doc.InstitucionId != acceso.Inst
+                || doc.PersonaId != s.PersonaId || doc.EntidadTipo != EntidadSolicitud || doc.EntidadId != id || !AdjuntoServible(doc))
+                return Results.NotFound();
+            return await DocumentosEndpoints.Descargar(doc, almacen, ct);
         });
 
         g.MapPost("/solicitudes/{id:long}/aprobar", (long id, ResolverAlta? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -234,6 +323,31 @@ public static class AsistenciaEndpoints
             && (x.Alcance == AlcanceDelegacion.Todos
                 || (x.Alcance == AlcanceDelegacion.PorTramite
                     && string.Equals(x.TipoTramite?.Trim(), "asistencia", StringComparison.OrdinalIgnoreCase))));
+    }
+
+    /// <summary>Un adjunto de solicitud solo se muestra si es de confidencialidad normal (los demas niveles exigen clearance propia).</summary>
+    private static bool AdjuntoServible(Documento d) => d.Confidencialidad == NivelConfidencialidad.Normal;
+
+    /// <summary>
+    /// Acceso de LECTURA a una solicitud para quien puede resolverla: permiso ver/resolver, misma institucion, no propia
+    /// (se trata como inexistente) y dentro del alcance o delegado vigente HOY. Todo lo demas: 404 (no revela existencia).
+    /// </summary>
+    private static async Task<(long Inst, SolicitudAsistencia? Solicitud, Persona? Solicitante, IResult? Error)> AccesoSolicitudAsync(
+        long id, HttpContext http, ContextoInstitucionPeticion ctx, ISolicitudAsistenciaRepositorio solicitudes,
+        IPersonaRepositorio personas, IAlcancePoblacion alcance, CancellationToken ct)
+    {
+        var (inst, actor) = await ActorAsync(http, ctx, ct);
+        var aut = http.RequestServices.GetRequiredService<IAutorizacion>();
+        if (actor is null || !(aut.Puede(actor, "asistencia", "ver") || aut.Puede(actor, "asistencia", "resolver")))
+            return (0, null, null, Results.StatusCode(StatusCodes.Status403Forbidden));
+        if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } s || s.InstitucionId != inst || EsPropia(actor, s))
+            return (0, null, null, Results.NotFound());
+        if (await personas.ObtenerAsync(inst, s.PersonaId, ct) is not { } solicitante)
+            return (0, null, null, Results.NotFound());
+        if (!await AlcanceHelper.EnAlcanceAsync(actor, inst, s.PersonaId, personas, alcance, ct)
+            && !await EsDelegadoVigenteAsync(http, actor, inst, s, solicitante.UnidadId, ct))
+            return (0, null, null, Results.NotFound());
+        return (inst, s, solicitante, null);
     }
 
     private static async Task<IResult> Resolver(long id, bool aprobar, string? motivo, HttpContext http, ContextoInstitucionPeticion ctx,
