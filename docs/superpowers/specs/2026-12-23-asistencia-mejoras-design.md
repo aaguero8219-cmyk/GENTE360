@@ -325,3 +325,19 @@ es configuración de negocio por institución (no se fabrica en producción).
 - **Carga del detector:** acotada por institución y por lote, igual que el worker actual;
   el snapshot evita recálculo en lecturas.
 - **Doble notificación:** evitada por `ClaveDedup` + `CrearSiAusenteAsync`.
+
+---
+
+## 9. Desviaciones de implementación
+
+Registradas durante la ejecución del plan (SDD), para trazabilidad:
+
+- **Clave de deduplicación del detector:** la clave usa el sufijo del usuario —
+  `asist:<tipo>:<persona>:<fecha>:<usuarioId>`— y no solo
+  `asist:<tipo>:<persona>:<fecha>`. Razón: `Notificacion` es **por usuario**
+  (`UsuarioId`), y el índice único de deduplicación es `(InstitucionId, ClaveDedup)`,
+  no por usuario. Sin el sufijo, en una persona con **varias cuentas** solo la primera
+  cuenta recibiría el aviso y el resto se descartaría silenciosamente en
+  `CrearSiAusenteAsync`. El sufijo sigue la convención ya existente de otros tipos
+  (`evt:...:{uid}`, `venc:...:{uid}`) y mantiene la idempotencia (probada por el test de
+  deduplicación).
