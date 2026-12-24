@@ -18,6 +18,7 @@ public static class CatalogoTiposNotificacion
 
     private static readonly CanalEntrega[] Ninguno = [];
     private static readonly CanalEntrega[] SoloCorreo = [CanalEntrega.Correo];
+    private static readonly CanalEntrega[] SoloPush = [CanalEntrega.Push];
 
     private static readonly IReadOnlyList<EspecTipo> _todos =
     [
@@ -51,6 +52,12 @@ public static class CatalogoTiposNotificacion
         new("solicitud_hora_extra_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
         // Inc 19: documento de ingreso por vencer; avisa a quienes gestionan el expediente.
         new("venc_documento_ingreso", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("expediente", "editar")], SoloCorreo),
+        // Asistencia (detector casi en tiempo real): avisos al FUNCIONARIO sobre su propio dia (entidad "diaasistencia").
+        new("asistencia_marca_entrada_faltante", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        new("asistencia_marca_salida_faltante", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        new("asistencia_tardia", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        new("asistencia_salida_temprana", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        new("asistencia_ausencia_injustificada", SeveridadNotificacion.Aviso, [Persona], SoloPush),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

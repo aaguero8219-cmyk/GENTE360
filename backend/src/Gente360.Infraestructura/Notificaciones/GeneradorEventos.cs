@@ -206,7 +206,7 @@ public sealed class GeneradorEventos(
         "solicitud_asistencia_creada" => (
             "Solicitud de asistencia pendiente",
             "Un funcionario de tu unidad registr\u00f3 una solicitud de correcci\u00f3n o justificaci\u00f3n de asistencia.",
-            "/asistencia/bandeja"),
+            "/asistencia/solicitudes"),
         "accion_personal_para_firma" => (
             "Acci\u00f3n de personal para firma",
             "Hay una acci\u00f3n de personal lista para tu firma digital.",

@@ -100,12 +100,32 @@ public sealed class NotificacionesWorker(
                 var procesador = scope.ServiceProvider.GetRequiredService<ProcesadorEntregas>();
 
                 await generador.GenerarEventosAsync(inst, ahora, ct);
+                await GenerarAsistenciaAsync(scope, inst, ahora, ct);
                 await procesador.ProcesarEntregasAsync(inst, LoteEntregas, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogError(ex, "Fallo el pase de eventos de la institucion {Inst}.", inst);
             }
+        }
+    }
+
+    /// <summary>
+    /// Detector de asistencia del dia (avisos al funcionario). Aislado en su propio try/catch: si falla NO debe impedir
+    /// el procesamiento de la cola de entrega. El generador es opcional en el contenedor (GetService).
+    /// </summary>
+    private async Task GenerarAsistenciaAsync(IServiceScope scope, long inst, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var generador = scope.ServiceProvider.GetService<GeneradorAsistencia>();
+        if (generador is null) return;
+        try
+        {
+            var hoyCR = DateOnly.FromDateTime(ahora.ToOffset(DesplazamientoCR).DateTime);
+            await generador.GenerarEventosAsync(inst, hoyCR, ahora, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Fallo el detector de asistencia de la institucion {Inst}.", inst);
         }
     }
 

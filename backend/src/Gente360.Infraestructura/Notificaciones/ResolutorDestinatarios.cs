@@ -92,6 +92,10 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db)
             case "solicitudasistencia":
                 return (await db.SolicitudesAsistencia.Where(x => x.Id == id && x.InstitucionId == inst)
                     .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            // Snapshot diario de asistencia: el sujeto es el funcionario dueno del dia.
+            case "diaasistencia":
+                return (await db.DiasAsistencia.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
             case "incapacidad":
                 return (await db.Incapacidades.Where(x => x.Id == id && x.InstitucionId == inst)
                     .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
