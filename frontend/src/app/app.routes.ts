@@ -99,10 +99,10 @@ export const rutas: Routes = [
       { path: 'mis-permisos', component: MisPermisosComponent },
       { path: 'marcar', component: MarcarPaginaComponent },
       { path: 'mi-asistencia', component: MiAsistenciaComponent },
-      { path: 'mis-solicitudes-asistencia', component: MisSolicitudesAsistenciaComponent },
+      { path: 'mis-solicitudes-asistencia', component: MisSolicitudesAsistenciaComponent, canActivate: [permisoGuard('asistencia.marcar')] },
       // Supervision de asistencia: la API filtra por alcance (jefatura = su equipo, RH = institucion) y responde 403/409.
       { path: 'asistencia/equipo', component: EquipoAsistenciaComponent, canActivate: [permisoGuard('asistencia.ver')] },
-      { path: 'asistencia/solicitudes', component: BandejaAsistenciaComponent },
+      { path: 'asistencia/solicitudes', component: BandejaAsistenciaComponent, canActivate: [permisoGuard('asistencia.ver')] },
       { path: 'parametrizacion/jornadas', component: JornadasComponent, canActivate: [permisoGuard('asistencia.configurar')] },
       { path: 'mis-incapacidades', component: MisIncapacidadesComponent },
       { path: 'mis-constancias', component: MisConstanciasComponent },

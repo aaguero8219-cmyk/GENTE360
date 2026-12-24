@@ -134,6 +134,19 @@ describe('ShellComponent menu por rol', () => {
     expect(tiene(t, 'Seguridad y bit\u00e1cora')).toBe(false);
   });
 
+  it('las_dos_bandejas_de_asistencia_tienen_etiquetas_distintas', async () => {
+    const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['asistencia.ver', 'asistencia.marcar'] }));
+    expect(tiene(t, 'Solicitudes del equipo')).toBe(true);
+    expect(t.some((x) => x.trim() === 'Mis solicitudes')).toBe(true);
+    expect(t.some((x) => x.trim() === 'Solicitudes de asistencia')).toBe(false);
+  });
+
+  it('Mis_solicitudes_de_asistencia_requiere_asistencia_marcar', async () => {
+    const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['asistencia.ver'] }));
+    expect(t.some((x) => x.trim() === 'Mis solicitudes')).toBe(false);
+    expect(tiene(t, 'Solicitudes del equipo')).toBe(true);
+  });
+
   it('el admin de plataforma ve Instituciones', async () => {
     const t = await render(jwt({ sub: 'u', role: 'admin_plataforma' }));
     expect(tiene(t, 'Instituciones')).toBe(true);

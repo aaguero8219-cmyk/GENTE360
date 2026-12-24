@@ -30,12 +30,17 @@ describe('Jornadas', () => {
   }
   const enviar = (f: { nativeElement: unknown }, sel: string) => el(f).querySelector<HTMLFormElement>(sel)!.dispatchEvent(new Event('submit'));
 
-  async function abrir(lista: object[] = [jornada(1)]) {
+  const sitio = (id: number, nombre = 'Sede central') => ({ id, nombre, latitud: 9.9341, longitud: -84.0877, radioMetros: 150, activo: true });
+
+  async function abrir(lista: object[] = [jornada(1)], sitios: object[] = []) {
     const f = TestBed.createComponent(JornadasComponent);
     await f.whenStable();
     const r = http.expectOne(`${C}/jornadas`);
     expect(r.request.method).toBe('GET');
     r.flush(lista);
+    const rs = http.expectOne(`${C}/sitios`);
+    expect(rs.request.method).toBe('GET');
+    rs.flush(sitios);
     await tick(f);
     f.detectChanges();
     return f;
@@ -153,8 +158,108 @@ describe('Jornadas', () => {
     const f = TestBed.createComponent(JornadasComponent);
     await f.whenStable();
     http.expectOne(`${C}/jornadas`).flush({}, { status: 403, statusText: 'Forbidden' });
+    http.expectOne(`${C}/sitios`).flush({}, { status: 403, statusText: 'Forbidden' });
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('No tiene permiso');
+  });
+
+  it('Aplicar_a_L_V_copia_el_horario_del_dia_a_los_dias_habiles', async () => {
+    const f = await abrir([]);
+    q(f, '#lab-Lunes').click();
+    poner(f, '#ent-Lunes', '07:30');
+    poner(f, '#sal-Lunes', '16:30');
+    poner(f, '#alm-ini-Lunes', '12:00');
+    poner(f, '#alm-fin-Lunes', '13:00');
+    f.detectChanges();
+    q(f, 'button[name="aplicar-lv-Lunes"]').click();
+    f.detectChanges();
+    await tick(f);
+    f.detectChanges();
+    await tick(f);
+    for (const d of ['Martes', 'Miercoles', 'Jueves', 'Viernes']) {
+      expect(q(f, `#lab-${d}`).checked).toBe(true);
+      expect(q(f, `#ent-${d}`).value).toBe('07:30');
+      expect(q(f, `#sal-${d}`).value).toBe('16:30');
+      expect(q(f, `#alm-ini-${d}`).value).toBe('12:00');
+      expect(q(f, `#alm-fin-${d}`).value).toBe('13:00');
+    }
+    expect(q(f, '#lab-Sabado').checked).toBe(false);
+    expect(q(f, '#lab-Domingo').checked).toBe(false);
+  });
+
+  it('Lista_los_sitios_y_crea_uno_con_nombre_centro_y_radio', async () => {
+    const f = await abrir([], [sitio(1)]);
+    expect(el(f).querySelectorAll('#sitios tbody tr').length).toBe(1);
+    poner(f, '#sitio-nombre', 'Agencia Cartago');
+    poner(f, '#sitio-lat', '9.8644');
+    poner(f, '#sitio-lon', '-83.9194');
+    poner(f, '#sitio-radio', '200');
+    enviar(f, 'form[name="sitio"]');
+    const r = http.expectOne(`${C}/sitios`);
+    expect(r.request.method).toBe('POST');
+    expect(r.request.body).toEqual({ nombre: 'Agencia Cartago', latitud: 9.8644, longitud: -83.9194, radioMetros: 200 });
+    r.flush(sitio(2, 'Agencia Cartago'));
+    await tick(f);
+    http.expectOne(`${C}/sitios`).flush([sitio(1), sitio(2, 'Agencia Cartago')]);
+    await tick(f);
+  });
+
+  it('Un_sitio_con_coordenadas_fuera_de_rango_no_llama_al_API', async () => {
+    const f = await abrir([], []);
+    poner(f, '#sitio-nombre', 'X');
+    poner(f, '#sitio-lat', '95');
+    poner(f, '#sitio-lon', '-83');
+    poner(f, '#sitio-radio', '100');
+    enviar(f, 'form[name="sitio"]');
+    await tick(f);
+    http.expectNone(`${C}/sitios`);
+  });
+
+  it('Edita_un_sitio_con_PUT', async () => {
+    const f = await abrir([], [sitio(1)]);
+    q(f, 'button[name="editar-sitio"]').click();
+    f.detectChanges();
+    await tick(f);
+    f.detectChanges();
+    await tick(f);
+    expect(q(f, '#sitio-nombre').value).toBe('Sede central');
+    poner(f, '#sitio-radio', '300');
+    enviar(f, 'form[name="sitio"]');
+    const r = http.expectOne(`${C}/sitios/1`);
+    expect(r.request.method).toBe('PUT');
+    expect(r.request.body).toEqual({ nombre: 'Sede central', latitud: 9.9341, longitud: -84.0877, radioMetros: 300, activo: true });
+    r.flush(sitio(1));
+    await tick(f);
+    http.expectOne(`${C}/sitios`).flush([sitio(1)]);
+    await tick(f);
+  });
+
+  it('Asigna_un_sitio_a_una_unidad', async () => {
+    const f = await abrir([], [sitio(1)]);
+    poner(f, '#sitio-asig-sitio', '1');
+    poner(f, '#sitio-asig-destino', 'Unidad');
+    poner(f, '#sitio-asig-id', '12');
+    poner(f, '#sitio-asig-desde', '2026-12-01');
+    enviar(f, 'form[name="asignar-sitio"]');
+    const r = http.expectOne(`${C}/sitios/1/asignar`);
+    expect(r.request.method).toBe('POST');
+    expect(r.request.body).toEqual({ unidadId: 12, personaId: null, vigenciaDesde: '2026-12-01', vigenciaHasta: null });
+    r.flush({ id: 1, sitioTrabajoId: 1, unidadId: 12, personaId: null, vigenciaDesde: '2026-12-01', vigenciaHasta: null });
+    await tick(f);
+  });
+
+  it('Asigna_un_sitio_a_una_persona', async () => {
+    const f = await abrir([], [sitio(1)]);
+    poner(f, '#sitio-asig-sitio', '1');
+    poner(f, '#sitio-asig-destino', 'Persona');
+    poner(f, '#sitio-asig-id', '7');
+    poner(f, '#sitio-asig-desde', '2026-12-01');
+    poner(f, '#sitio-asig-hasta', '2026-12-31');
+    enviar(f, 'form[name="asignar-sitio"]');
+    const r = http.expectOne(`${C}/sitios/1/asignar`);
+    expect(r.request.body).toEqual({ unidadId: null, personaId: 7, vigenciaDesde: '2026-12-01', vigenciaHasta: '2026-12-31' });
+    r.flush({ id: 2, sitioTrabajoId: 1, unidadId: null, personaId: 7, vigenciaDesde: '2026-12-01', vigenciaHasta: '2026-12-31' });
+    await tick(f);
   });
 });

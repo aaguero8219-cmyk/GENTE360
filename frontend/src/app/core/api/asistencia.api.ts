@@ -106,6 +106,12 @@ export interface Jornada {
 export interface AltaJornada { nombre: string; codigo: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number; dias: DiaJornada[] }
 export interface CambioJornada { nombre: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number; activo: boolean; dias: DiaJornada[] }
 export interface AsignacionJornada { id: number; personaId: number; jornadaId: number; vigenciaDesde: string; vigenciaHasta: string | null }
+export interface SitioTrabajo { id: number; nombre: string; latitud: number; longitud: number; radioMetros: number; activo: boolean }
+export interface AltaSitio { nombre: string; latitud: number; longitud: number; radioMetros: number }
+export interface CambioSitio extends AltaSitio { activo: boolean }
+/** Asigna el sitio a una unidad o a una persona (exactamente una). */
+export interface AsignarSitio { unidadId: number | null; personaId: number | null; vigenciaDesde: string; vigenciaHasta: string | null }
+export interface AsignacionSitio { id: number; sitioTrabajoId: number; unidadId: number | null; personaId: number | null; vigenciaDesde: string; vigenciaHasta: string | null }
 export interface AltaAsignacionJornada { jornadaId: number; vigenciaDesde: string; vigenciaHasta: string | null }
 
 const B = '/me/asistencia';
@@ -168,4 +174,11 @@ export class AsistenciaApi {
   terminarJornada(personaId: number, hasta: string): Promise<AsignacionJornada> {
     return this.api.post(`${A}/config/personas/${personaId}/jornada/terminar`, { hasta });
   }
+
+  // --- RH: sitios de trabajo (permiso asistencia.configurar) ---
+
+  sitios(): Promise<SitioTrabajo[]> { return this.api.get(`${A}/config/sitios`); }
+  crearSitio(a: AltaSitio): Promise<SitioTrabajo> { return this.api.post(`${A}/config/sitios`, a); }
+  actualizarSitio(id: number, c: CambioSitio): Promise<SitioTrabajo> { return this.api.put(`${A}/config/sitios/${id}`, c); }
+  asignarSitio(id: number, a: AsignarSitio): Promise<AsignacionSitio> { return this.api.post(`${A}/config/sitios/${id}/asignar`, a); }
 }

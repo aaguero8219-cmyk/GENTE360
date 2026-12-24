@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { AsistenciaApi, DiaJornada, DiaSemana, Jornada } from '@core/api/asistencia.api';
+import { AsistenciaApi, DiaJornada, DiaSemana, Jornada, SitioTrabajo } from '@core/api/asistencia.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
 import { hhmm } from '@features/asistencia/asistencia-util';
@@ -51,15 +51,44 @@ export class JornadasComponent implements OnInit {
   protected readonly termPersona = signal('');
   protected readonly termHasta = signal('');
 
+  // Sitios de trabajo (editandoSitioId === null => alta)
+  protected readonly sitios = signal<SitioTrabajo[]>([]);
+  protected readonly editandoSitioId = signal<number | null>(null);
+  protected readonly sitioNombre = signal('');
+  protected readonly sitioLat = signal('');
+  protected readonly sitioLon = signal('');
+  protected readonly sitioRadio = signal('100');
+  protected readonly sitioActivo = signal(true);
+  protected readonly sitioAsigSitio = signal('');
+  protected readonly sitioAsigDestino = signal<'Unidad' | 'Persona'>('Unidad');
+  protected readonly sitioAsigId = signal('');
+  protected readonly sitioAsigDesde = signal('');
+  protected readonly sitioAsigHasta = signal('');
+
   protected readonly hhmm = hhmm;
 
   ngOnInit(): void {
     this.shell.migas.set(['Administraci\u00f3n', 'Jornadas de asistencia']);
     void this.cargar();
+    void this.cargarSitios();
   }
 
   protected actualizarFila(dia: DiaSemana, cambio: Partial<FilaDia>): void {
     this.filas.update(fs => fs.map(f => (f.dia === dia ? { ...f, ...cambio } : f)));
+  }
+
+  /** Copia el horario (laborable, entrada, salida y almuerzo) de un dia a los demas dias habiles (lunes a viernes). */
+  protected aplicarLV(origen: DiaSemana): void {
+    const o = this.filas().find(f => f.dia === origen);
+    if (!o) return;
+    const habiles: DiaSemana[] = ['Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes'];
+    this.filas.update(fs => fs.map(f => habiles.includes(f.dia) && f.dia !== origen
+      ? { ...f, laborable: o.laborable, entrada: o.entrada, salida: o.salida, almIni: o.almIni, almFin: o.almFin } : f));
+  }
+
+  /** Quita el almuerzo de todos los dias (jornada corrida). */
+  protected sinAlmuerzo(): void {
+    this.filas.update(fs => fs.map(f => ({ ...f, almIni: '', almFin: '' })));
   }
 
   protected nueva(): void {
@@ -142,6 +171,71 @@ export class JornadasComponent implements OnInit {
     }
   }
 
+  protected nuevoSitio(): void {
+    this.limpiarMensajes();
+    this.editandoSitioId.set(null);
+    this.sitioNombre.set('');
+    this.sitioLat.set('');
+    this.sitioLon.set('');
+    this.sitioRadio.set('100');
+    this.sitioActivo.set(true);
+  }
+
+  protected editarSitio(s: SitioTrabajo): void {
+    this.limpiarMensajes();
+    this.editandoSitioId.set(s.id);
+    this.sitioNombre.set(s.nombre);
+    this.sitioLat.set(String(s.latitud));
+    this.sitioLon.set(String(s.longitud));
+    this.sitioRadio.set(String(s.radioMetros));
+    this.sitioActivo.set(s.activo);
+  }
+
+  protected async guardarSitio(): Promise<void> {
+    if (this.enviando()) return;
+    this.limpiarMensajes();
+    const lat = String(this.sitioLat()).trim() === '' ? NaN : Number(this.sitioLat());
+    const lon = String(this.sitioLon()).trim() === '' ? NaN : Number(this.sitioLon());
+    const radio = Number(this.sitioRadio());
+    if (!this.sitioNombre().trim()) { this.error.set('El nombre del sitio es obligatorio.'); return; }
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) { this.error.set('La latitud debe estar entre -90 y 90.'); return; }
+    if (!Number.isFinite(lon) || lon < -180 || lon > 180) { this.error.set('La longitud debe estar entre -180 y 180.'); return; }
+    if (!Number.isInteger(radio) || radio <= 0) { this.error.set('El radio debe ser un n\u00famero entero de metros mayor que cero.'); return; }
+    const cuerpo = { nombre: this.sitioNombre().trim(), latitud: lat, longitud: lon, radioMetros: radio };
+    const id = this.editandoSitioId();
+    this.enviando.set(true);
+    try {
+      if (id === null) await this.api.crearSitio(cuerpo);
+      else await this.api.actualizarSitio(id, { ...cuerpo, activo: this.sitioActivo() });
+      this.exito.set(id === null ? 'El sitio fue creado.' : 'El sitio fue actualizado.');
+      this.enviando.set(false);
+      if (id === null) this.nuevoSitio(); else this.editandoSitioId.set(null);
+      await this.cargarSitios();
+    } catch (e) {
+      this.fallo(e, 'guardar el sitio');
+    }
+  }
+
+  protected async asignarSitio(): Promise<void> {
+    if (this.enviando()) return;
+    this.limpiarMensajes();
+    const sitio = Number(this.sitioAsigSitio()), destino = Number(this.sitioAsigId());
+    if (!sitio || !destino || !this.sitioAsigDesde()) { this.error.set('Indique el sitio, la unidad o persona y el inicio de la vigencia.'); return; }
+    if (this.sitioAsigHasta() && this.sitioAsigHasta() <= this.sitioAsigDesde()) { this.error.set('El fin de la vigencia debe ser posterior al inicio.'); return; }
+    const esUnidad = this.sitioAsigDestino() === 'Unidad';
+    this.enviando.set(true);
+    try {
+      await this.api.asignarSitio(sitio, {
+        unidadId: esUnidad ? destino : null, personaId: esUnidad ? null : destino,
+        vigenciaDesde: this.sitioAsigDesde(), vigenciaHasta: this.sitioAsigHasta() || null,
+      });
+      this.exito.set('El sitio fue asignado.');
+      this.enviando.set(false);
+    } catch (e) {
+      this.fallo(e, 'asignar el sitio');
+    }
+  }
+
   /** Validacion de cliente (el servidor revalida): nombre/codigo, al menos un dia laborable y horas coherentes. */
   private validar(): string {
     if (!this.nombre().trim()) return 'El nombre es obligatorio.';
@@ -173,6 +267,14 @@ export class JornadasComponent implements OnInit {
       this.fallo(e, 'consultar las jornadas');
     } finally {
       this.cargando.set(false);
+    }
+  }
+
+  private async cargarSitios(): Promise<void> {
+    try {
+      this.sitios.set(await this.api.sitios());
+    } catch (e) {
+      this.fallo(e, 'consultar los sitios');
     }
   }
 }
