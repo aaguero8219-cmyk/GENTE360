@@ -15,4 +15,6 @@ public sealed record ResultadoDia(
     string? Cobertura = null,
     bool Justificado = false,
     TimeOnly? EntradaEsperada = null,
-    TimeOnly? SalidaEsperada = null);
+    TimeOnly? SalidaEsperada = null,
+    int? ToleranciaEntradaMinutos = null,
+    int? ToleranciaSalidaMinutos = null);

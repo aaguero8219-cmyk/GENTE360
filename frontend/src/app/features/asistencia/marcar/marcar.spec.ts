@@ -90,11 +90,12 @@ describe('Marcar', () => {
   it("Muestra_el_horario_esperado_y_el_estado_del_dia", async () => {
     const f = TestBed.createComponent(MarcarComponent);
     await f.whenStable();
-    hoyReq().flush({ dias: [{ ...dia("EnCurso"), entradaEsperada: "08:00:00", salidaEsperada: "17:00:00" }], marcas: [] });
+    hoyReq().flush({ dias: [{ ...dia("EnCurso"), entradaEsperada: "08:00:00", salidaEsperada: "17:00:00", toleranciaEntradaMinutos: 10, toleranciaSalidaMinutos: 10 }], marcas: [] });
     await tick(f);
     f.detectChanges();
     expect(el(f).querySelector("#horario")!.textContent).toContain("08:00");
     expect(el(f).querySelector("#horario")!.textContent).toContain("17:00");
+    expect(el(f).querySelector("#horario")!.textContent).toContain("Tolerancia: 10 min");
     expect(el(f).querySelector("#estado-dia")!.textContent).toContain("En curso");
     expect(el(f).querySelector("#reloj")!.textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
   });
@@ -138,5 +139,17 @@ describe('Marcar', () => {
     f.detectChanges();
     expect(el(f).textContent).toContain("Marca registrada");
     expect(el(f).querySelector<HTMLButtonElement>("button[name=\"salida\"]")!.disabled).toBe(false);
+  });
+
+  it("Si_la_recarga_falla_tras_marcar_la_entrada_el_boton_sigue_bloqueado", async () => {
+    const f = await abrir();
+    el(f).querySelector<HTMLButtonElement>("button[name=\"entrada\"]")!.click();
+    await tick(f);
+    http.expectOne(`${api}/me/asistencia/marcas`).flush(marca(2, "Entrada"));
+    await tick(f);
+    hoyReq().flush({ error: "falla" }, { status: 500, statusText: "Server Error" });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector<HTMLButtonElement>("button[name=\"entrada\"]")!.disabled).toBe(true);
   });
 });

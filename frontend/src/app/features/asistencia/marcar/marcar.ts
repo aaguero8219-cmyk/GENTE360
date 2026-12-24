@@ -41,8 +41,16 @@ export class MarcarComponent implements OnInit {
     const d = this.dia();
     return d?.entradaEsperada && d.salidaEsperada ? `${hhmm(d.entradaEsperada)} - ${hhmm(d.salidaEsperada)}` : '';
   });
-  protected readonly entradaMarcada = computed(() => this.marcas().some(m => m.tipo === 'Entrada'));
-  protected readonly salidaMarcada = computed(() => this.marcas().some(m => m.tipo === 'Salida'));
+  protected readonly tolerancia = computed(() => {
+    const d = this.dia();
+    const e = d?.toleranciaEntradaMinutos, s = d?.toleranciaSalidaMinutos;
+    if (e == null && s == null) return '';
+    return e === s || s == null ? `${e} min` : e == null ? `${s} min` : `entrada ${e} min, salida ${s} min`;
+  });
+  /** Marcas confirmadas por el servidor en esta sesion: mantienen el boton bloqueado aunque falle la recarga posterior. */
+  private readonly recienMarcadas = signal<TipoMarca[]>([]);
+  protected readonly entradaMarcada = computed(() => this.recienMarcadas().includes('Entrada') || this.marcas().some(m => m.tipo === 'Entrada'));
+  protected readonly salidaMarcada = computed(() => this.recienMarcadas().includes('Salida') || this.marcas().some(m => m.tipo === 'Salida'));
   protected readonly puedeEntrada = computed(() => !this.sinPersona() && !this.enviando() && !this.entradaMarcada());
   protected readonly puedeSalida = computed(() => !this.sinPersona() && !this.enviando() && !this.salidaMarcada());
   /** Resultado de la geocerca de la ultima marca del dia: dentro / fuera / sin ubicacion. */
@@ -71,6 +79,7 @@ export class MarcarComponent implements OnInit {
     try {
       const m = await this.api.marcar(tipo, this.origen(), await this.obtenerUbicacion());
       this.ubicacionMarca.set(m?.dentroDelSitio);
+      this.recienMarcadas.update(l => [...l, tipo]);
       this.exito.set(`Marca registrada: ${tipo === 'Entrada' ? 'entrada' : 'salida'}.`);
       this.enviando.set(false);
       await this.cargar();

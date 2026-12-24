@@ -3,7 +3,7 @@
     <div class="mc-hora mono" id="reloj" aria-live="off">{{ reloj() }}</div>
     <div class="mc-fecha">{{ fechaLarga() }}</div>
     @if (horario()) {
-      <div class="mc-horario" id="horario">Horario esperado: <strong class="mono">{{ horario() }}</strong></div>
+      <div class="mc-horario" id="horario">Horario esperado: <strong class="mono">{{ horario() }}</strong>@if (tolerancia()) { &middot; Tolerancia: <strong>{{ tolerancia() }}</strong>}</div>
     }
   </div>
 

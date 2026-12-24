@@ -16,6 +16,7 @@ export interface ResultadoDia {
   fecha: string; estado: EstadoDia; horaEntradaEfectiva?: string | null; horaSalidaEfectiva?: string | null;
   minutosTarde?: number | null; minutosSalidaTemprana?: number | null; cobertura?: string | null;
   entradaEsperada?: string | null; salidaEsperada?: string | null;
+  toleranciaEntradaMinutos?: number | null; toleranciaSalidaMinutos?: number | null;
 }
 export interface MiAsistencia { dias: ResultadoDia[]; marcas: Marca[] }
 

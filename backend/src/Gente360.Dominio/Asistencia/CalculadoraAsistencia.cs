@@ -76,6 +76,9 @@ public sealed class CalculadoraAsistencia(
         var entrada = correccion?.HoraEntradaPropuesta ?? entradaMarca;
         var salida = correccion?.HoraSalidaPropuesta ?? salidaMarca;
 
+        var tolEntrada = await ToleranciaEntradaAsync(inst, asignacion.JornadaId, cacheJornada, ct);
+        var tolSalida = await ToleranciaSalidaAsync(inst, asignacion.JornadaId, cacheJornada, ct);
+
         // 6. Sin marcas ni cobertura: justificacion aprobada o ausencia injustificada.
         if (entrada is null && salida is null)
         {
@@ -83,11 +86,10 @@ public sealed class CalculadoraAsistencia(
                 return new ResultadoDia(f, EstadoDia.AusenteJustificado, Cobertura: nameof(TipoSolicitudAsistencia.JustificacionAusencia));
             // Hoy aun no termina y un dia futuro aun no llega: sin marcas todavia no es una ausencia.
             return new ResultadoDia(f, f >= hoy ? EstadoDia.EnCurso : EstadoDia.AusenteInjustificado,
-                EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp);
+                EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp,
+                ToleranciaEntradaMinutos: tolEntrada, ToleranciaSalidaMinutos: tolSalida);
         }
 
-        var tolEntrada = await ToleranciaEntradaAsync(inst, asignacion.JornadaId, cacheJornada, ct);
-        var tolSalida = await ToleranciaSalidaAsync(inst, asignacion.JornadaId, cacheJornada, ct);
 
         // 5/4. Marca incompleta (una sin su par), salvo que hoy el dia siga en curso.
         if (entrada is null || salida is null)
@@ -99,10 +101,13 @@ public sealed class CalculadoraAsistencia(
                 return tardeEnCurso > 0
                     ? new ResultadoDia(f, EstadoDia.Tardia, entrada, null, tardeEnCurso,
                         Justificado: aprobadas.Any(s => s.Tipo == TipoSolicitudAsistencia.JustificacionTardia),
-                        EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp)
-                    : new ResultadoDia(f, EstadoDia.Completo, entrada, null, EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp);
+                        EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp,
+                ToleranciaEntradaMinutos: tolEntrada, ToleranciaSalidaMinutos: tolSalida)
+                    : new ResultadoDia(f, EstadoDia.Completo, entrada, null, EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp,
+                ToleranciaEntradaMinutos: tolEntrada, ToleranciaSalidaMinutos: tolSalida);
             }
-            return new ResultadoDia(f, EstadoDia.MarcaIncompleta, entrada, salida, EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp);
+            return new ResultadoDia(f, EstadoDia.MarcaIncompleta, entrada, salida, EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp,
+                ToleranciaEntradaMinutos: tolEntrada, ToleranciaSalidaMinutos: tolSalida);
         }
 
         // 5. Comparacion contra el horario (recortado) + tolerancia.
@@ -128,7 +133,8 @@ public sealed class CalculadoraAsistencia(
         };
         return new ResultadoDia(f, estado, entrada, salida,
             tarde > 0 ? tarde : null, temprano > 0 ? temprano : null, Justificado: justificado,
-            EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp);
+            EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp,
+                ToleranciaEntradaMinutos: tolEntrada, ToleranciaSalidaMinutos: tolSalida);
     }
 
     private async Task<int> ToleranciaEntradaAsync(long inst, long jornadaId, Dictionary<long, Jornada?> cache, CancellationToken ct) =>
