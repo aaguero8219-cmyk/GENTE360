@@ -12,6 +12,9 @@ const marca = (id: number, tipo: string) => ({ id, personaId: 7, fecha: '2026-12
 describe('Marcar', () => {
   let http: HttpTestingController;
   beforeEach(() => {
+    // Geolocalizacion denegada: la marca sigue sin ubicacion (determinista).
+    Object.defineProperty(navigator, 'geolocation', { configurable: true,
+      value: { getCurrentPosition: (_ok: unknown, err: () => void) => err() } });
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController);
   });
@@ -38,6 +41,7 @@ describe('Marcar', () => {
   it('Emite_Entrada_con_origen_Web', async () => {
     const f = await abrir();
     el(f).querySelector<HTMLButtonElement>('button[name="entrada"]')!.click();
+    await tick(f);
     const r = http.expectOne(`${api}/me/asistencia/marcas`);
     expect(r.request.body).toEqual({ tipo: 'Entrada', origen: 'Web' });
     r.flush(marca(2, 'Entrada'));
@@ -51,6 +55,7 @@ describe('Marcar', () => {
   it('Emite_Salida', async () => {
     const f = await abrir('EnCurso', [marca(1, 'Entrada')]);
     el(f).querySelector<HTMLButtonElement>('button[name="salida"]')!.click();
+    await tick(f);
     const r = http.expectOne(`${api}/me/asistencia/marcas`);
     expect(r.request.body).toEqual({ tipo: 'Salida', origen: 'Web' });
     r.flush(marca(3, 'Salida'));
@@ -64,6 +69,7 @@ describe('Marcar', () => {
   it('Muestra_el_error_si_la_marca_falla', async () => {
     const f = await abrir();
     el(f).querySelector<HTMLButtonElement>('button[name="entrada"]')!.click();
+    await tick(f);
     http.expectOne(`${api}/me/asistencia/marcas`).flush({ error: 'Sin funcionario' }, { status: 409, statusText: 'Conflict' });
     await tick(f);
     f.detectChanges();
