@@ -68,7 +68,7 @@ export class JornadasComponent implements OnInit {
   protected readonly hhmm = hhmm;
 
   ngOnInit(): void {
-    this.shell.migas.set(['Administraci\u00f3n', 'Jornadas de asistencia']);
+    this.shell.migas.set(['Administraci\u00f3n', 'Jornadas y sitios']);
     void this.cargar();
     void this.cargarSitios();
   }
@@ -171,8 +171,8 @@ export class JornadasComponent implements OnInit {
     }
   }
 
-  protected nuevoSitio(): void {
-    this.limpiarMensajes();
+  protected nuevoSitio(limpiar = true): void {
+    if (limpiar) this.limpiarMensajes();
     this.editandoSitioId.set(null);
     this.sitioNombre.set('');
     this.sitioLat.set('');
@@ -209,7 +209,7 @@ export class JornadasComponent implements OnInit {
       else await this.api.actualizarSitio(id, { ...cuerpo, activo: this.sitioActivo() });
       this.exito.set(id === null ? 'El sitio fue creado.' : 'El sitio fue actualizado.');
       this.enviando.set(false);
-      if (id === null) this.nuevoSitio(); else this.editandoSitioId.set(null);
+      this.nuevoSitio(false);
       await this.cargarSitios();
     } catch (e) {
       this.fallo(e, 'guardar el sitio');

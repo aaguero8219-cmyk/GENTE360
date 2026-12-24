@@ -262,4 +262,48 @@ describe('Jornadas', () => {
     r.flush({ id: 2, sitioTrabajoId: 1, unidadId: null, personaId: 7, vigenciaDesde: '2026-12-01', vigenciaHasta: '2026-12-31' });
     await tick(f);
   });
+
+  it('Sin_almuerzo_vacia_el_almuerzo_de_todos_los_dias_y_se_guarda_sin_almuerzo', async () => {
+    const f = await abrir([]);
+    poner(f, '#nombre', 'Corrida');
+    poner(f, '#codigo', 'COR');
+    q(f, '#lab-Lunes').click();
+    poner(f, '#alm-ini-Lunes', '12:00');
+    poner(f, '#alm-fin-Lunes', '13:00');
+    f.detectChanges();
+    q(f, 'button[name="sin-almuerzo"]').click();
+    f.detectChanges();
+    await tick(f);
+    f.detectChanges();
+    await tick(f);
+    for (const d of DIAS) {
+      expect(q(f, `#alm-ini-${d}`).value).toBe('');
+      expect(q(f, `#alm-fin-${d}`).value).toBe('');
+    }
+    enviar(f, 'form[name="jornada"]');
+    const r = http.expectOne(`${C}/jornadas`);
+    expect(r.request.method).toBe('POST');
+    expect(r.request.body.dias[0].inicioAlmuerzo).toBeNull();
+    expect(r.request.body.dias[0].finAlmuerzo).toBeNull();
+    r.flush(jornada(5));
+    await tick(f);
+    http.expectOne(`${C}/jornadas`).flush([jornada(5)]);
+    await tick(f);
+  });
+
+  it('Tras_editar_y_guardar_un_sitio_el_formulario_queda_limpio', async () => {
+    const f = await abrir([], [sitio(1)]);
+    q(f, 'button[name="editar-sitio"]').click();
+    f.detectChanges();
+    await tick(f);
+    enviar(f, 'form[name="sitio"]');
+    http.expectOne(`${C}/sitios/1`).flush(sitio(1));
+    await tick(f);
+    http.expectOne(`${C}/sitios`).flush([sitio(1)]);
+    await tick(f);
+    f.detectChanges();
+    await tick(f);
+    expect(q(f, '#sitio-nombre').value).toBe('');
+    expect(el(f).textContent).toContain('Nuevo sitio de trabajo');
+  });
 });
