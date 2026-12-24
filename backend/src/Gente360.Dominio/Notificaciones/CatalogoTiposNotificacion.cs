@@ -58,6 +58,8 @@ public static class CatalogoTiposNotificacion
         new("asistencia_tardia", SeveridadNotificacion.Aviso, [Persona], SoloPush),
         new("asistencia_salida_temprana", SeveridadNotificacion.Aviso, [Persona], SoloPush),
         new("asistencia_ausencia_injustificada", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        // Pase DIARIO: resumen agrupado a la jefatura con las excepciones NO justificadas de su equipo del dia cerrado.
+        new("asistencia_resumen_jefatura", SeveridadNotificacion.Info, [Jefe], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

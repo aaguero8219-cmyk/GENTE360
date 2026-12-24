@@ -81,7 +81,7 @@ public class DetectorAsistenciaTests(PostgresFixture pg) : IClassFixture<Postgre
         var calc = new CalculadoraAsistencia(asign, jorn, new MarcaRepositorio(db), new SolicitudAsistenciaRepositorio(db),
             new CoberturasAsistencia(db), new RelojFijo(relojHoy ?? Lunes));
         var gen = new GeneradorAsistencia(asign, jorn, calc, new DiaAsistenciaRepositorio(db),
-            new NotificacionRepositorio(db), new EntregaRepositorio(db), new ResolutorDestinatarios(db));
+            new NotificacionRepositorio(db), new EntregaRepositorio(db), new ResolutorDestinatarios(db), db);
         return await gen.GenerarEventosAsync(inst, Lunes, ahora);
     }
 

@@ -130,6 +130,21 @@ public sealed class NotificacionesWorker(
     }
 
     /// <summary>
+    /// Pase diario de asistencia: procesa el dia recien cerrado + relleno acotado de dias sin snapshot y emite el resumen
+    /// agrupado a cada jefatura. Aislado en su propio try/catch para no impedir la cola de entrega.
+    /// </summary>
+    private async Task GenerarResumenAsistenciaAsync(IServiceScope scope, long inst, DateOnly hoy, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var generador = scope.ServiceProvider.GetService<GeneradorAsistencia>();
+        if (generador is null) return;
+        try { await generador.GenerarResumenJefaturaAsync(inst, hoy, ahora, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Fallo el resumen diario de asistencia de la institucion {Inst}.", inst);
+        }
+    }
+
+    /// <summary>
     /// Pase DIARIO: por cada institucion activa, scope nuevo + tenant fijado, genera vencimientos + digest y procesa la
     /// cola de entrega. <paramref name="hoy"/> y <paramref name="ahora"/> se reciben (falseables) para poder probarlo.
     /// </summary>
@@ -148,6 +163,7 @@ public sealed class NotificacionesWorker(
 
                 await vencimientos.GenerarVencimientosAsync(inst, hoy, ct);
                 await digest.GenerarDigestAsync(inst, hoy, ahora, ct);
+                await GenerarResumenAsistenciaAsync(scope, inst, hoy, ahora, ct);
                 await procesador.ProcesarEntregasAsync(inst, LoteEntregas, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

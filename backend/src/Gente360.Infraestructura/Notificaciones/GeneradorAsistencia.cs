@@ -1,5 +1,7 @@
 using Gente360.Dominio.Asistencia;
 using Gente360.Dominio.Notificaciones;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Infraestructura.Notificaciones;
 
@@ -18,18 +20,142 @@ public sealed class GeneradorAsistencia(
     IDiaAsistenciaRepositorio dias,
     INotificacionRepositorio notificaciones,
     IEntregaRepositorio entregas,
-    ResolutorDestinatarios resolutor)
+    ResolutorDestinatarios resolutor,
+    Gente360DbContext db)
 {
     // America/Costa_Rica = UTC-6 todo el ano (igual que el worker y la calculadora).
     private static readonly TimeSpan OffsetCR = TimeSpan.FromHours(-6);
 
-    public async Task<int> GenerarEventosAsync(long inst, DateOnly hoy, DateTimeOffset ahora, CancellationToken ct = default)
+    /// <summary>Ventana acotada (dias hacia atras desde hoy) del relleno de dias cerrados sin snapshot.</summary>
+    internal const int DiasRelleno = 7;
+
+    /// <summary>Pase de EVENTOS: procesa el dia en curso (<paramref name="hoy"/>).</summary>
+    public Task<int> GenerarEventosAsync(long inst, DateOnly hoy, DateTimeOffset ahora, CancellationToken ct = default) =>
+        ProcesarDiaAsync(inst, hoy, ahora, cerrado: false, ct);
+
+    /// <summary>
+    /// Pase DIARIO. (1) Procesa el dia recien cerrado (hoy-1, siempre: el snapshot del pase de eventos quedo a media
+    /// jornada) y rellena los dias cerrados de la ventana de <see cref="DiasRelleno"/> dias que aun no tengan snapshot,
+    /// pasandolos por la MISMA logica de eventos del funcionario (la calculadora sigue siendo la unica fuente de verdad;
+    /// la dedup <c>asist:...</c> evita duplicar). (2) Emite UNA notificacion por jefe con el conteo de excepciones NO
+    /// justificadas de su equipo ese dia. Devuelve las notificaciones de jefatura creadas.
+    /// </summary>
+    public async Task<int> GenerarResumenJefaturaAsync(long inst, DateOnly hoy, DateTimeOffset ahora, CancellationToken ct = default)
     {
-        var horaAhora = TimeOnly.FromTimeSpan(ahora.ToOffset(OffsetCR).TimeOfDay);
+        await RellenarDiasCerradosAsync(inst, hoy, ahora, ct);
+        var cerrado = hoy.AddDays(-1);
+
+        // Arbol de unidades en memoria (misma tecnica que GeneradorDigest) para resolver el equipo = unidad + descendientes.
+        var unidades = await db.Unidades.AsNoTracking().Where(u => u.InstitucionId == inst).ToListAsync(ct);
+        var porId = unidades.ToDictionary(u => u.Id);
+        foreach (var u in unidades) { u.Hijos.Clear(); u.Padre = null; }
+        foreach (var u in unidades)
+            if (u.PadreId is long p && porId.TryGetValue(p, out var padre)) { padre.Hijos.Add(u); u.Padre = padre; }
+
+        var personas = await db.Personas.AsNoTracking()
+            .Where(p => p.InstitucionId == inst && p.Estado == Dominio.Expediente.EstadoPersona.Activo && p.UnidadId != null)
+            .Select(p => new { p.Id, UnidadId = p.UnidadId!.Value }).ToListAsync(ct);
+        var personasPorUnidad = personas.GroupBy(p => p.UnidadId).ToDictionary(g => g.Key, g => g.Select(x => x.Id).ToList());
+
+        // Equipo por jefe (persona): personas de sus unidades y descendientes, sin el propio jefe.
+        var equipos = new Dictionary<long, HashSet<long>>();
+        foreach (var u in unidades.Where(u => u.Activo && u.JefaturaPersonaId != null))
+        {
+            var jefe = u.JefaturaPersonaId!.Value;
+            if (!equipos.TryGetValue(jefe, out var set)) equipos[jefe] = set = [];
+            foreach (var unidad in new[] { u }.Concat(u.Descendientes()))
+                if (personasPorUnidad.TryGetValue(unidad.Id, out var ids)) set.UnionWith(ids);
+            set.Remove(jefe);
+        }
+        if (equipos.Count == 0) return 0;
+
+        var todos = equipos.Values.SelectMany(x => x).Distinct().ToList();
+        var snapshots = (await dias.DeRangoAsync(inst, todos, cerrado, cerrado, ct)).ToDictionary(d => d.PersonaId);
+        var fuera = (await db.Marcas.AsNoTracking()
+            .Where(m => m.InstitucionId == inst && m.Fecha == cerrado && m.DentroDelSitio == false && todos.Contains(m.PersonaId))
+            .Select(m => m.PersonaId).ToListAsync(ct))
+            .GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+
+        var espec = CatalogoTiposNotificacion.Para("asistencia_resumen_jefatura");
+        var fecha = cerrado.ToString("yyyy-MM-dd");
+        var creadas = 0;
+        foreach (var (jefe, equipo) in equipos)
+        {
+            int tardias = 0, ausencias = 0, salidas = 0, fueraSitio = 0;
+            foreach (var pid in equipo)
+            {
+                if (snapshots.TryGetValue(pid, out var d) && !d.Justificado)
+                {
+                    if (d.Estado is EstadoDia.Tardia or EstadoDia.TardiaYSalidaTemprana) tardias++;
+                    if (d.Estado is EstadoDia.SalidaTemprana or EstadoDia.TardiaYSalidaTemprana) salidas++;
+                    if (d.Estado == EstadoDia.AusenteInjustificado) ausencias++;
+                }
+                fueraSitio += fuera.GetValueOrDefault(pid);
+            }
+            var total = tardias + ausencias + salidas + fueraSitio;
+            if (total == 0) continue;
+
+            var partes = new List<string>();
+            if (tardias > 0) partes.Add($"{tardias} {(tardias == 1 ? "tard\u00eda" : "tard\u00edas")}");
+            if (ausencias > 0) partes.Add($"{ausencias} {(ausencias == 1 ? "ausencia injustificada" : "ausencias injustificadas")}");
+            if (salidas > 0) partes.Add($"{salidas} {(salidas == 1 ? "salida temprana" : "salidas tempranas")}");
+            if (fueraSitio > 0) partes.Add($"{fueraSitio} {(fueraSitio == 1 ? "marca fuera de sitio" : "marcas fuera de sitio")}");
+            var cuerpo = $"Tu equipo registr\u00f3 {total} {(total == 1 ? "excepci\u00f3n" : "excepciones")} sin justificar el {cerrado:dd/MM/yyyy}: {string.Join(", ", partes)}.";
+
+            var usuarios = await db.Usuarios.AsNoTracking().Where(u => u.PersonaId == jefe && u.InstitucionId == inst)
+                .Select(u => u.Id).ToListAsync(ct);
+            foreach (var uid in usuarios)
+            {
+                var n = new Notificacion
+                {
+                    InstitucionId = inst,
+                    UsuarioId = uid,
+                    Tipo = "asistencia_resumen_jefatura",
+                    Severidad = espec?.Severidad ?? SeveridadNotificacion.Info,
+                    Titulo = "Resumen de asistencia del equipo",
+                    Cuerpo = cuerpo,
+                    Ruta = "/asistencia/equipo",
+                    EntidadTipo = null,
+                    EntidadId = null,
+                    ClaveDedup = $"asistdigest:{uid}:{fecha}",
+                    Leida = false,
+                    FechaCreacion = ahora,
+                };
+                if (await notificaciones.CrearSiAusenteAsync(inst, n, ct))
+                {
+                    creadas++;
+                    if (espec is not null && espec.Canales.Count > 0) await entregas.EncolarAsync(inst, n.Id, espec.Canales, ct);
+                }
+            }
+        }
+        return creadas;
+    }
+
+    /// <summary>
+    /// Procesa los dias CERRADOS de la ventana: el recien cerrado (hoy-1) siempre; los anteriores solo si no tienen
+    /// snapshot para esa persona. Devuelve los avisos al funcionario creados.
+    /// </summary>
+    private async Task<int> RellenarDiasCerradosAsync(long inst, DateOnly hoy, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var creadas = 0;
+        for (var i = 1; i <= DiasRelleno; i++)
+        {
+            var fecha = hoy.AddDays(-i);
+            creadas += await ProcesarDiaAsync(inst, fecha, ahora, cerrado: true, ct, soloSinSnapshot: i > 1);
+        }
+        return creadas;
+    }
+
+    private async Task<int> ProcesarDiaAsync(long inst, DateOnly hoy, DateTimeOffset ahora, bool cerrado, CancellationToken ct,
+        bool soloSinSnapshot = false)
+    {
+        // Dia cerrado: ya paso toda la jornada, asi que la hora "actual" es el fin del dia (la salida faltante vence).
+        var horaAhora = cerrado ? TimeOnly.MaxValue : TimeOnly.FromTimeSpan(ahora.ToOffset(OffsetCR).TimeOfDay);
         var creadas = 0;
 
         foreach (var personaId in await asignaciones.PersonasConJornadaAsync(inst, hoy, ct))
         {
+            if (soloSinSnapshot && await dias.ObtenerAsync(inst, personaId, hoy, ct) is not null) continue;
             var res = (await calculadora.CalcularAsync(inst, personaId, hoy, hoy, ct)).FirstOrDefault();
             if (res is null) continue;
 
@@ -41,7 +167,7 @@ public sealed class GeneradorAsistencia(
                 Justificado = res.Justificado, Cobertura = res.Cobertura, Procesado = ahora,
             }, ct);
 
-            var tipos = await TiposAplicablesAsync(inst, personaId, hoy, horaAhora, res, ct);
+            var tipos = await TiposAplicablesAsync(inst, personaId, hoy, horaAhora, res, cerrado, ct);
             if (tipos.Count == 0) continue;
 
             var snapshot = await dias.ObtenerAsync(inst, personaId, hoy, ct);
@@ -53,7 +179,7 @@ public sealed class GeneradorAsistencia(
     }
 
     private async Task<List<(string Tipo, string Titulo, string Cuerpo)>> TiposAplicablesAsync(
-        long inst, long personaId, DateOnly hoy, TimeOnly horaAhora, ResultadoDia res, CancellationToken ct)
+        long inst, long personaId, DateOnly hoy, TimeOnly horaAhora, ResultadoDia res, bool cerrado, CancellationToken ct)
     {
         var lista = new List<(string, string, string)>();
 
@@ -63,11 +189,11 @@ public sealed class GeneradorAsistencia(
         if (res.Estado is EstadoDia.SalidaTemprana or EstadoDia.TardiaYSalidaTemprana && !res.Justificado)
             lista.Add(("asistencia_salida_temprana", "Salida anticipada",
                 $"Registraste tu salida {res.MinutosSalidaTemprana} minutos antes de lo esperado. Puedes justificarla desde Mi asistencia."));
-        // La ausencia solo se conoce con el dia CERRADO (hoy la calculadora devuelve EnCurso). La emision para dias
-        // cerrados la alimenta el pase DIARIO (Task 10 pasara los dias recien cerrados por esta misma logica).
+        // La ausencia solo se conoce con el dia CERRADO (hoy la calculadora devuelve EnCurso): la emite el pase DIARIO.
+        var diaTxt = cerrado ? $"el {hoy:dd/MM/yyyy}" : "hoy";
         if (res.Estado == EstadoDia.AusenteInjustificado)
             lista.Add(("asistencia_ausencia_injustificada", "Ausencia sin justificar",
-                "No tienes marcas ni justificaci\u00f3n para hoy. Puedes justificar la ausencia desde Mi asistencia."));
+                $"No tienes marcas ni justificaci\u00f3n para {diaTxt}. Puedes justificar la ausencia desde Mi asistencia."));
 
         // Marca faltante: requiere la jornada del dia para saber la hora esperada y la tolerancia.
         var sinEntrada = res.Estado == EstadoDia.EnCurso && res.HoraEntradaEfectiva is null;
@@ -83,10 +209,10 @@ public sealed class GeneradorAsistencia(
                 {
                     if (sinEntrada && res.EntradaEsperada is { } ee && horaAhora > ee.AddMinutes(jornada?.ToleranciaEntradaMinutos ?? 0))
                         lista.Add(("asistencia_marca_entrada_faltante", "Marca de entrada pendiente",
-                            "A\u00fan no registras tu entrada de hoy. Si ya est\u00e1s laborando, m\u00e1rcala o solicita una correcci\u00f3n."));
+                            $"A\u00fan no registras tu entrada de {diaTxt}. Si ya est\u00e1s laborando, m\u00e1rcala o solicita una correcci\u00f3n."));
                     if (sinSalida && res.SalidaEsperada is { } se && horaAhora > se.AddMinutes(jornada?.ToleranciaSalidaMinutos ?? 0))
                         lista.Add(("asistencia_marca_salida_faltante", "Marca de salida pendiente",
-                            "Tu jornada de hoy ya termin\u00f3 y no registras la salida. M\u00e1rcala o solicita una correcci\u00f3n."));
+                            $"Tu jornada de {diaTxt} ya termin\u00f3 y no registras la salida. M\u00e1rcala o solicita una correcci\u00f3n."));
                 }
             }
         }
