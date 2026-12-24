@@ -154,7 +154,7 @@ public static class AsistenciaEndpoints
     }
 
     /// <summary>
-    /// El actor es suplente vigente (a la fecha de la solicitud) de la jefatura inmediata de la unidad del solicitante, con
+    /// El actor es suplente vigente HOY (CR) de la jefatura inmediata de la unidad del solicitante, con
     /// delegacion de alcance Todos o PorTramite "asistencia". Solo AMPLIA quien resuelve: no omite separacion de deberes ni
     /// step-up (ya evaluados/aplicados por el llamador). La solicitud de la propia jefatura no la resuelve su suplente:
     /// sigue escalando a RH.
@@ -164,13 +164,16 @@ public static class AsistenciaEndpoints
     {
         if (actor.PersonaId is not { } actorPersona || unidadId is not { } unidad) return false;
         var jefaturas = http.RequestServices.GetRequiredService<IJefaturaUnidadRepositorio>();
-        if (await jefaturas.VigenteAsync(inst, unidad, s.Fecha, ct) is not { } jefatura
+        // "Hoy" (momento de la resolucion): se exige autorizacion vigente AHORA, no a la fecha de la solicitud.
+        var hoy = http.RequestServices.GetRequiredService<IReloj>().HoyCR();
+        if (await jefaturas.VigenteAsync(inst, unidad, hoy, ct) is not { } jefatura
             || jefatura.InstitucionId != inst || jefatura.PersonaId == s.PersonaId) return false;
         var delegaciones = await http.RequestServices.GetRequiredService<IDelegacionRepositorio>()
-            .VigentesDeDeleganteAsync(inst, jefatura.PersonaId, s.Fecha, ct);
+            .VigentesDeDeleganteAsync(inst, jefatura.PersonaId, hoy, ct);
         return delegaciones.Any(x => x.InstitucionId == inst && x.PersonaSuplenteId == actorPersona
             && (x.Alcance == AlcanceDelegacion.Todos
-                || (x.Alcance == AlcanceDelegacion.PorTramite && x.TipoTramite == "asistencia")));
+                || (x.Alcance == AlcanceDelegacion.PorTramite
+                    && string.Equals(x.TipoTramite?.Trim(), "asistencia", StringComparison.OrdinalIgnoreCase))));
     }
 
     private static async Task<IResult> Resolver(long id, bool aprobar, string? motivo, HttpContext http, ContextoInstitucionPeticion ctx,

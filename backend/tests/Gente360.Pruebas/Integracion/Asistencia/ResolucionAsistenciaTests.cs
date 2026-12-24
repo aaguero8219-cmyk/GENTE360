@@ -372,7 +372,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var (jefe, sub, s1) = await EscenarioDelegacion(d, inst, "ok");
         var s2 = await Solicitud(d, inst, sub);
         var suplente = await Persona(d, inst, "ok-sup"); // sin unidad: fuera del alcance de poblacion
-        await Delegar(d, inst, jefe, suplente, new DateOnly(2025, 3, 1), new DateOnly(2025, 3, 10));
+        await Delegar(d, inst, jefe, suplente, new DateOnly(2025, 3, 1), null); // vigente HOY
         var c = d.Cliente(await d.UsuarioPoblacion(inst, "sup@res-deleg-ok.test", suplente, VerResolver), inst);
 
         Assert.Equal(HttpStatusCode.OK, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s1}/aprobar", new { })).StatusCode);
@@ -409,7 +409,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var futura = await Persona(d, inst, "fu-fut");
         var cierreExacto = await Persona(d, inst, "fu-hasta");
         await Delegar(d, inst, jefe, vencida, new DateOnly(2025, 1, 1), new DateOnly(2025, 2, 1));
-        await Delegar(d, inst, jefe, futura, new DateOnly(2025, 4, 1), null);
+        await Delegar(d, inst, jefe, futura, new DateOnly(2999, 1, 1), null); // aun no inicia
         await Delegar(d, inst, jefe, cierreExacto, new DateOnly(2025, 1, 1), Fecha); // [desde, hasta): hasta es exclusivo
 
         foreach (var (sup, mail) in new[] { (vencida, "v"), (futura, "f"), (cierreExacto, "h") })
@@ -418,6 +418,20 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
             Assert.Equal(HttpStatusCode.NotFound, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync($"/asistencia/solicitudes/{s}/rechazar", new { MotivoResolucion = "x" })).StatusCode);
         }
+        Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, s));
+    }
+
+    [Fact]
+    public async Task Delegacion_vigente_a_la_fecha_de_la_solicitud_pero_vencida_hoy_no_autoriza()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-deleg-hoy");
+        var (jefe, _, s) = await EscenarioDelegacion(d, inst, "hy"); // solicitud con Fecha = 2025-03-03
+        var suplente = await Persona(d, inst, "hy-sup");
+        await Delegar(d, inst, jefe, suplente, new DateOnly(2025, 3, 1), new DateOnly(2025, 3, 10)); // cubre la fecha, no hoy
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "sup@res-deleg-hoy.test", suplente, VerResolver), inst);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAprobarJsonAsync($"/asistencia/solicitudes/{s}/aprobar", new { })).StatusCode);
         Assert.Equal(EstadoSolicitudAsistencia.Solicitada, await EstadoDe(pg, inst, s));
     }
 
