@@ -90,6 +90,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Marca> Marcas => Set<Marca>();
     public DbSet<SitioTrabajo> SitiosTrabajo => Set<SitioTrabajo>();
     public DbSet<MotivoAsistencia> MotivosAsistencia => Set<MotivoAsistencia>();
+    public DbSet<DiaAsistencia> DiasAsistencia => Set<DiaAsistencia>();
     public DbSet<AsignacionSitio> AsignacionesSitio => Set<AsignacionSitio>();
     public DbSet<SolicitudAsistencia> SolicitudesAsistencia => Set<SolicitudAsistencia>();
     public DbSet<ParametrosHoraExtra> ParametrosHoraExtra => Set<ParametrosHoraExtra>();
@@ -449,6 +450,31 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasIndex(x => new { x.InstitucionId, x.Nombre });
+        });
+
+        // Snapshot del dia: hoja (sin AK), upsert (CRUD completo en la migracion). Unico por persona y fecha.
+        mb.Entity<DiaAsistencia>(e =>
+        {
+            e.ToTable("dia_asistencia");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.HoraEntradaEfectiva).HasColumnName("hora_entrada_efectiva");
+            e.Property(x => x.HoraSalidaEfectiva).HasColumnName("hora_salida_efectiva");
+            e.Property(x => x.MinutosTarde).HasColumnName("minutos_tarde");
+            e.Property(x => x.MinutosSalidaTemprana).HasColumnName("minutos_salida_temprana");
+            e.Property(x => x.Justificado).HasColumnName("justificado");
+            e.Property(x => x.Cobertura).HasColumnName("cobertura").HasMaxLength(100);
+            e.Property(x => x.Procesado).HasColumnName("procesado");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Fecha }).IsUnique().HasDatabaseName("ux_dia_asistencia_inst_persona_fecha");
         });
 
         mb.Entity<SitioTrabajo>(e =>
