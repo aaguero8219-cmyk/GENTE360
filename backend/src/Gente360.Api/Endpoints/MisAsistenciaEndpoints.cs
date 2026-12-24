@@ -18,7 +18,7 @@ public static class MisAsistenciaEndpoints
 {
     public sealed record MarcaAlta(TipoMarca Tipo, OrigenMarca Origen, double? Latitud = null, double? Longitud = null, int? ExactitudMetros = null);
 
-    public sealed record MarcaDto(long Id, long PersonaId, DateOnly Fecha, DateTimeOffset Momento, TipoMarca Tipo, OrigenMarca Origen);
+    public sealed record MarcaDto(long Id, long PersonaId, DateOnly Fecha, DateTimeOffset Momento, TipoMarca Tipo, OrigenMarca Origen, bool? DentroDelSitio = null);
 
     public sealed record MiAsistenciaDto(IReadOnlyList<ResultadoDia> Dias, IReadOnlyList<MarcaDto> Marcas);
 
@@ -97,7 +97,7 @@ public static class MisAsistenciaEndpoints
                 SitioTrabajoId = sitio?.Id,
                 DentroDelSitio = EvaluadorGeocerca.DentroDelSitio(lat, lng, sitio),
             }, ct);
-            return Results.Ok(new MarcaDto(m.Id, m.PersonaId, m.Fecha, m.Momento, m.Tipo, m.Origen));
+            return Results.Ok(new MarcaDto(m.Id, m.PersonaId, m.Fecha, m.Momento, m.Tipo, m.Origen, m.DentroDelSitio));
         });
 
         g.MapGet("", async (DateOnly desde, DateOnly hasta, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -112,7 +112,7 @@ public static class MisAsistenciaEndpoints
             var lista = new List<MarcaDto>();
             for (var f = desde; f <= hasta; f = f.AddDays(1))
                 lista.AddRange((await marcas.DelDiaAsync(inst, personaId, f, ct))
-                    .Select(m => new MarcaDto(m.Id, m.PersonaId, m.Fecha, m.Momento, m.Tipo, m.Origen)));
+                    .Select(m => new MarcaDto(m.Id, m.PersonaId, m.Fecha, m.Momento, m.Tipo, m.Origen, m.DentroDelSitio)));
             return Results.Ok(new MiAsistenciaDto(dias, lista));
         });
 

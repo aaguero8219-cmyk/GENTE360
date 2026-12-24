@@ -11,10 +11,11 @@ export type EstadoDia =
 export type TipoSolicitudAsistencia = 'CorreccionMarca' | 'JustificacionAusencia' | 'JustificacionTardia' | 'JustificacionSalidaTemprana';
 export type EstadoSolicitudAsistencia = 'Solicitada' | 'Aprobada' | 'Rechazada' | 'Cancelada';
 
-export interface Marca { id: number; personaId: number; fecha: string; momento: string; tipo: TipoMarca; origen: OrigenMarca }
+export interface Marca { id: number; personaId: number; fecha: string; momento: string; tipo: TipoMarca; origen: OrigenMarca; dentroDelSitio?: boolean | null }
 export interface ResultadoDia {
   fecha: string; estado: EstadoDia; horaEntradaEfectiva?: string | null; horaSalidaEfectiva?: string | null;
   minutosTarde?: number | null; minutosSalidaTemprana?: number | null; cobertura?: string | null;
+  entradaEsperada?: string | null; salidaEsperada?: string | null;
 }
 export interface MiAsistencia { dias: ResultadoDia[]; marcas: Marca[] }
 

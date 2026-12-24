@@ -1,29 +1,50 @@
-<div class="card" style="margin-bottom:16px">
-  <div class="card-pad" style="padding:20px">
-    <div class="form-sec" style="margin-top:0">Marcar asistencia</div>
-    @if (error()) {
-      <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+<div class="marcar">
+  <div class="mc-reloj">
+    <div class="mc-hora mono" id="reloj" aria-live="off">{{ reloj() }}</div>
+    <div class="mc-fecha">{{ fechaLarga() }}</div>
+    @if (horario()) {
+      <div class="mc-horario" id="horario">Horario esperado: <strong class="mono">{{ horario() }}</strong></div>
     }
-    @if (exito()) {
-      <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
-    }
-    @if (cargando() && !dia()) {
-      <p>Cargando&hellip;</p>
-    } @else {
+  </div>
+
+  @if (error()) {
+    <div class="nota n-er" role="alert">{{ error() }}</div>
+  }
+  @if (exito()) {
+    <div class="nota n-ok" role="status">{{ exito() }}</div>
+  }
+  @if (sinPersona()) {
+    <div class="nota n-in" id="sin-persona" role="status">Su usuario no está ligado a un funcionario, por lo que no puede marcar asistencia. Consulte con Gestión Humana.</div>
+  }
+
+  <div class="mc-botones">
+    <button type="button" class="btn" name="entrada" [disabled]="!puedeEntrada()" (click)="marcar('Entrada')">
+      <span>{{ entradaMarcada() ? 'Entrada registrada' : 'Marcar entrada' }}</span>
+    </button>
+    <button type="button" class="btn btn-sec" name="salida" [disabled]="!puedeSalida()" (click)="marcar('Salida')">
+      <span>{{ salidaMarcada() ? 'Salida registrada' : 'Marcar salida' }}</span>
+    </button>
+  </div>
+
+  <div class="mc-ubic mc-{{ ubicacion().clase }}" id="ubicacion">
+    <span class="mc-punto" aria-hidden="true"></span>{{ ubicacion().texto }}
+  </div>
+
+  <div class="mc-dia">
+    <div class="mc-dia-h">
+      <span>Estado de hoy</span>
       @if (dia(); as d) {
-        <p>Estado de hoy: <span class="nota {{ clase() }}" id="estado-dia">{{ estado() }}</span></p>
+        <span class="nota {{ clase() }}" id="estado-dia">{{ estado() }}</span>
+      } @else if (cargando()) {
+        <span class="muted">Cargando&hellip;</span>
       }
-      <div style="display:flex;gap:12px;margin:14px 0">
-        <button type="button" class="btn" name="entrada" [disabled]="enviando()" (click)="marcar('Entrada')"><span>Marcar entrada</span></button>
-        <button type="button" class="btn btn-sec" name="salida" [disabled]="enviando()" (click)="marcar('Salida')"><span>Marcar salida</span></button>
-      </div>
-      <ul style="list-style:none;padding:0;margin:0">
-        @for (m of marcas(); track m.id) {
-          <li class="marca">{{ m.tipo === 'Entrada' ? 'Entrada' : 'Salida' }} &middot; <span class="mono">{{ hora(m) }}</span></li>
-        } @empty {
-          <li class="muted">Aún no hay marcas hoy.</li>
-        }
-      </ul>
-    }
+    </div>
+    <ul class="mc-marcas">
+      @for (m of marcas(); track m.id) {
+        <li class="marca">{{ m.tipo === 'Entrada' ? 'Entrada' : 'Salida' }} &middot; <span class="mono">{{ hora(m) }}</span></li>
+      } @empty {
+        <li class="muted">Aún no hay marcas hoy.</li>
+      }
+    </ul>
   </div>
 </div>
