@@ -271,7 +271,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
 
         // La jefatura registra su PROPIA solicitud por el autoservicio.
         var alta = await cJefe.PostAsJsonAsync("/me/asistencia/solicitudes",
-            new { Tipo = "JustificacionAusencia", Fecha, Motivo = "Cita m\u00e9dica" });
+            new { Tipo = "CorreccionMarca", Fecha, HoraEntradaPropuesta = "07:30:00", Motivo = "Cita m\u00e9dica" });
         Assert.Equal(HttpStatusCode.OK, alta.StatusCode);
         var propia = (await alta.Content.ReadFromJsonAsync<SolicitudDto>())!.Id;
 
@@ -295,7 +295,7 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var usuarioRh = await d.UsuarioPoblacion(inst, "rh2@res-propia.test", personaRh, [("asistencia", "marcar"), .. Rh]);
         var cRh = d.Cliente(usuarioRh, inst);
         var propiaRh = (await (await cRh.PostAsJsonAsync("/me/asistencia/solicitudes",
-            new { Tipo = "JustificacionAusencia", Fecha, Motivo = "Tr\u00e1mite" })).Content.ReadFromJsonAsync<SolicitudDto>())!.Id;
+            new { Tipo = "CorreccionMarca", Fecha, HoraEntradaPropuesta = "07:30:00", Motivo = "Tr\u00e1mite" })).Content.ReadFromJsonAsync<SolicitudDto>())!.Id;
         Assert.Equal(HttpStatusCode.Conflict, (await cRh.PostAprobarJsonAsync($"/asistencia/solicitudes/{propiaRh}/aprobar", new { })).StatusCode);
         Assert.DoesNotContain((await (await cRh.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudDto>>())!, x => x.Id == propiaRh);
     }

@@ -1,7 +1,7 @@
 <div class="ph">
   <div>
     <h1>Mis solicitudes de asistencia</h1>
-    <div class="sub">Corrija una marca o justifique una ausencia, y dé seguimiento a su solicitud</div>
+    <div class="sub">Corrija una marca o justifique una tardía, salida temprana o ausencia, y dé seguimiento a su solicitud</div>
   </div>
 </div>
 
@@ -20,8 +20,10 @@
       <div class="form-sec" style="margin-top:0">Nueva solicitud</div>
       <div class="campo">
         <label for="tipo">Tipo de solicitud</label>
-        <select id="tipo" class="inp" name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+        <select id="tipo" class="inp" name="tipo" [ngModel]="tipo()" (ngModelChange)="cambiarTipo($event)">
           <option value="CorreccionMarca">Corrección de marca</option>
+          <option value="JustificacionTardia">Justificación de tardía</option>
+          <option value="JustificacionSalidaTemprana">Justificación de salida temprana</option>
           <option value="JustificacionAusencia">Justificación de ausencia</option>
         </select>
       </div>
@@ -39,9 +41,24 @@
           <input id="hora-salida" class="inp" type="time" name="horaSalida" [ngModel]="horaSalida()" (ngModelChange)="horaSalida.set($event)">
         </div>
       }
+      @if (!esCorreccion()) {
+        <div class="campo">
+          <label for="motivo-id">Motivo de la justificación</label>
+          <select id="motivo-id" class="inp" name="motivoId" [ngModel]="motivoId()" (ngModelChange)="motivoId.set($event ? +$event : null)">
+            <option value="">Seleccione un motivo…</option>
+            @for (m of motivosDelTipo(); track m.id) {
+              <option [value]="m.id">{{ m.nombre }}</option>
+            }
+          </select>
+        </div>
+      }
       <div class="campo">
-        <label for="motivo">Motivo</label>
+        <label for="motivo">{{ esCorreccion() ? 'Motivo' : 'Detalle (opcional)' }}</label>
         <textarea id="motivo" class="inp" rows="2" name="motivo" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"></textarea>
+      </div>
+      <div class="campo">
+        <label for="adjunto">Adjunto de respaldo (opcional)</label>
+        <input id="adjunto" class="inp" type="file" name="adjunto" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.txt" (change)="elegirArchivo($event)">
       </div>
       <button type="submit" name="solicitar" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando…' : 'Solicitar' }}</span></button>
     </form>

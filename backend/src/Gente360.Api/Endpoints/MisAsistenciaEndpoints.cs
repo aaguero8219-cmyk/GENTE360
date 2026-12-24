@@ -2,7 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Asistencia;
 using Gente360.Dominio.Comun;
+using Gente360.Dominio.Documentos;
+using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Expediente;
 using Gente360.Infraestructura.Persistencia;
 
 namespace Gente360.Api.Endpoints;
@@ -20,14 +23,18 @@ public static class MisAsistenciaEndpoints
     public sealed record MiAsistenciaDto(IReadOnlyList<ResultadoDia> Dias, IReadOnlyList<MarcaDto> Marcas);
 
     public sealed record SolicitudAlta(TipoSolicitudAsistencia Tipo, DateOnly Fecha, TimeOnly? HoraEntradaPropuesta,
-        TimeOnly? HoraSalidaPropuesta, string? Motivo);
+        TimeOnly? HoraSalidaPropuesta, string? Motivo, long? MotivoId = null);
 
     public sealed record SolicitudDto(long Id, long PersonaId, DateOnly Fecha, TipoSolicitudAsistencia Tipo,
         TimeOnly? HoraEntradaPropuesta, TimeOnly? HoraSalidaPropuesta, string Motivo, EstadoSolicitudAsistencia Estado,
-        string? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion);
+        string? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion, long? MotivoId = null);
+
+    public sealed record MotivoFuncionarioDto(long Id, string Nombre, IReadOnlyList<string> AplicaA);
 
     private static SolicitudDto Dto(SolicitudAsistencia s) => new(s.Id, s.PersonaId, s.Fecha, s.Tipo,
-        s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion);
+        s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion, s.MotivoId);
+
+    private const string EntidadSolicitud = "solicitudasistencia";
 
     /// <summary>Actor autenticado de la institucion actual con asistencia.marcar y ligado a una persona; si no, el resultado de rechazo.</summary>
     private static async Task<(long Inst, long ActorId, long PersonaId, IResult? Error)> ActorAsync(
@@ -110,26 +117,42 @@ public static class MisAsistenciaEndpoints
         });
 
         g.MapPost("/solicitudes", async (SolicitudAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAsistenciaRepositorio solicitudes, CancellationToken ct) =>
+            ISolicitudAsistenciaRepositorio solicitudes, IMotivoAsistenciaRepositorio motivos, CancellationToken ct) =>
         {
             var (inst, actorId, personaId, error) = await ActorAsync(http, ctx, ct);
             if (error is not null) return error;
             if (!Enum.IsDefined(a.Tipo)) return Results.BadRequest(new { error = "Tipo de solicitud inv\u00e1lido." });
-            if (string.IsNullOrWhiteSpace(a.Motivo)) return Results.BadRequest(new { error = "El motivo es obligatorio." });
-            if (a.Tipo == TipoSolicitudAsistencia.CorreccionMarca
-                && a.HoraEntradaPropuesta is null && a.HoraSalidaPropuesta is null)
+            var esCorreccion = a.Tipo == TipoSolicitudAsistencia.CorreccionMarca;
+            if (esCorreccion && string.IsNullOrWhiteSpace(a.Motivo)) return Results.BadRequest(new { error = "El motivo es obligatorio." });
+            if (esCorreccion && a.HoraEntradaPropuesta is null && a.HoraSalidaPropuesta is null)
                 return Results.BadRequest(new { error = "Una correcci\u00f3n requiere al menos una hora propuesta (entrada o salida)." });
+            if (!esCorreccion && a.MotivoId is null)
+                return Results.BadRequest(new { error = "Debe seleccionar un motivo de justificaci\u00f3n." });
             if (a.HoraEntradaPropuesta is { } he && a.HoraSalidaPropuesta is { } hs && hs <= he)
                 return Results.BadRequest(new { error = "La hora de salida debe ser posterior a la de entrada." });
+
+            // El motivo del catalogo debe existir en la institucion, estar activo y aplicar al tipo solicitado.
+            MotivoAsistencia? motivo = null;
+            if (a.MotivoId is { } motivoId)
+            {
+                motivo = await motivos.ObtenerAsync(inst, motivoId, ct);
+                if (motivo is null || !motivo.Activo
+                    || !motivo.AplicaA.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                        .Contains(a.Tipo.ToString(), StringComparer.Ordinal))
+                    return Results.BadRequest(new { error = "El motivo no es v\u00e1lido para este tipo de solicitud." });
+            }
+            // Justificacion sin texto libre: el nombre del motivo del catalogo hace de texto.
+            var texto = string.IsNullOrWhiteSpace(a.Motivo) ? motivo!.Nombre : a.Motivo.Trim();
 
             var s = await solicitudes.CrearAsync(inst, new SolicitudAsistencia
             {
                 PersonaId = personaId,
                 Fecha = a.Fecha,
                 Tipo = a.Tipo,
-                HoraEntradaPropuesta = a.HoraEntradaPropuesta,
-                HoraSalidaPropuesta = a.HoraSalidaPropuesta,
-                Motivo = a.Motivo.Trim(),
+                HoraEntradaPropuesta = esCorreccion ? a.HoraEntradaPropuesta : null,
+                HoraSalidaPropuesta = esCorreccion ? a.HoraSalidaPropuesta : null,
+                MotivoId = a.MotivoId,
+                Motivo = texto,
                 Estado = EstadoSolicitudAsistencia.Solicitada,
                 SolicitadoPor = actorId.ToString(),
             }, actorId, ct);
@@ -160,5 +183,82 @@ public static class MisAsistenciaEndpoints
             await solicitudes.GuardarAsync(ct);
             return Results.Ok(Dto(s));
         });
+
+        // Motivos activos del catalogo para armar el formulario del funcionario (el catalogo completo es de RH).
+        g.MapGet("/motivos", async (HttpContext http, ContextoInstitucionPeticion ctx,
+            IMotivoAsistenciaRepositorio motivos, CancellationToken ct) =>
+        {
+            var (inst, _, _, error) = await ActorAsync(http, ctx, ct);
+            if (error is not null) return error;
+            return Results.Ok((await motivos.ListarAsync(inst, ct)).Where(m => m.Activo)
+                .Select(m => new MotivoFuncionarioDto(m.Id, m.Nombre,
+                    m.AplicaA.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))).ToList());
+        });
+
+        g.MapGet("/solicitudes/{id:long}/adjuntos", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAsistenciaRepositorio solicitudes, IDocumentoRepositorio documentos, CancellationToken ct) =>
+        {
+            var (inst, _, personaId, error) = await ActorAsync(http, ctx, ct);
+            if (error is not null) return error;
+            var s = await solicitudes.ObtenerAsync(inst, id, ct);
+            if (s is null || s.PersonaId != personaId) return Results.NotFound();
+            return Results.Ok((await documentos.ListarAsync(inst, personaId, EntidadSolicitud, id, ct)).Select(DocumentosEndpoints.Dto));
+        });
+
+        // Adjunto de respaldo (p. ej. constancia medica): se guarda como Documento de la persona ligado por entidad.
+        g.MapPost("/solicitudes/{id:long}/adjuntos", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
+            IConfiguration config, ISolicitudAsistenciaRepositorio solicitudes, IDocumentoRepositorio documentos,
+            Gente360DbContext db, IAlmacenObjetos almacen, CancellationToken ct) =>
+        {
+            var (inst, actorId, personaId, error) = await ActorAsync(http, ctx, ct);
+            if (error is not null) return error;
+            var s = await solicitudes.ObtenerAsync(inst, id, ct);
+            if (s is null || s.PersonaId != personaId) return Results.NotFound();
+            if (s.Estado != EstadoSolicitudAsistencia.Solicitada)
+                return Results.Conflict(new { error = "Solo se pueden adjuntar archivos a una solicitud pendiente." });
+            if (!http.Request.HasFormContentType) return Invalido("archivo", "La solicitud debe ser multipart/form-data.");
+
+            var maximo = config.GetValue("Documentos:TamanoMaximoBytes", DocumentosEndpoints.TamanoMaximoPorDefecto);
+            var tope = maximo + 1024 * 1024;
+            if (http.Request.ContentLength > tope) return Excedido(maximo);
+            var limite = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (limite is { IsReadOnly: false }) limite.MaxRequestBodySize = tope;
+            IFormCollection form;
+            try { form = await http.Request.ReadFormAsync(ct); }
+            catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge) { return Excedido(maximo); }
+            catch (InvalidDataException) { return Excedido(maximo); }
+
+            var archivo = form.Files.GetFile("archivo");
+            if (archivo is null || archivo.Length == 0) return Invalido("archivo", "El archivo es obligatorio y no puede estar vac\u00edo.");
+            if (archivo.Length > maximo) return Excedido(maximo);
+            var nombre = Path.GetFileName(archivo.FileName);
+            if (string.IsNullOrWhiteSpace(nombre) || nombre.Length > 300 || !DocumentosEndpoints.Extensiones.Contains(Path.GetExtension(nombre)))
+                return Invalido("archivo", "Tipo de archivo no permitido (pdf, png, jpg, jpeg, doc, docx, xls, xlsx, txt).");
+
+            var tipoId = await TiposDocumentalesPersona.AsegurarAdjuntoAsistenciaAsync(db, inst, ct);
+            string huella, referencia;
+            await using (var st = archivo.OpenReadStream())
+            {
+                huella = await CalculadoraHuella.Sha256Async(st, ct);
+                st.Position = 0;
+                referencia = await almacen.GuardarAsync(st, nombre, ct);
+            }
+            var doc = new Documento
+            {
+                PersonaId = personaId, TipoDocumentalId = tipoId, Nombre = nombre, HuellaSha256 = huella,
+                ReferenciaObjeto = referencia, TamanoBytes = archivo.Length, Confidencialidad = NivelConfidencialidad.Normal,
+                EntidadTipo = EntidadSolicitud, EntidadId = id,
+            };
+            return await documentos.AgregarAsync(inst, actorId, doc, ct) == ResultadoDocumento.Creado
+                ? Results.Json(DocumentosEndpoints.Dto(doc), statusCode: StatusCodes.Status201Created)
+                : Results.NotFound();
+        }).DisableAntiforgery();
     }
+
+    private static IResult Excedido(long maximo) =>
+        Results.Problem(statusCode: StatusCodes.Status413PayloadTooLarge, title: "El archivo excede el tama\u00f1o m\u00e1ximo permitido.",
+            detail: $"M\u00e1ximo {maximo} bytes.");
+
+    private static IResult Invalido(string campo, string mensaje) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
 }

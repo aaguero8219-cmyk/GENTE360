@@ -8,7 +8,7 @@ export interface UbicacionMarca { latitud: number; longitud: number; exactitudMe
 export type EstadoDia =
   | 'NoLaborable' | 'Feriado' | 'Completo' | 'Tardia' | 'SalidaTemprana' | 'TardiaYSalidaTemprana'
   | 'MarcaIncompleta' | 'AusenteJustificado' | 'AusenteInjustificado' | 'EnCurso';
-export type TipoSolicitudAsistencia = 'CorreccionMarca' | 'JustificacionAusencia';
+export type TipoSolicitudAsistencia = 'CorreccionMarca' | 'JustificacionAusencia' | 'JustificacionTardia' | 'JustificacionSalidaTemprana';
 export type EstadoSolicitudAsistencia = 'Solicitada' | 'Aprobada' | 'Rechazada' | 'Cancelada';
 
 export interface Marca { id: number; personaId: number; fecha: string; momento: string; tipo: TipoMarca; origen: OrigenMarca }
@@ -19,11 +19,18 @@ export interface ResultadoDia {
 export interface MiAsistencia { dias: ResultadoDia[]; marcas: Marca[] }
 
 export interface AltaSolicitudAsistencia {
-  tipo: TipoSolicitudAsistencia; fecha: string; horaEntradaPropuesta?: string; horaSalidaPropuesta?: string; motivo: string;
+  tipo: TipoSolicitudAsistencia; fecha: string; horaEntradaPropuesta?: string; horaSalidaPropuesta?: string;
+  /** Texto libre: obligatorio en la correccion, opcional (detalle) en las justificaciones. */
+  motivo?: string;
+  /** Motivo del catalogo: obligatorio en las justificaciones. */
+  motivoId?: number;
 }
+/** Motivo del catalogo visible para el funcionario; `aplicaA` lista los tipos de solicitud a los que aplica. */
+export interface MotivoAsistenciaFuncionario { id: number; nombre: string; aplicaA: TipoSolicitudAsistencia[] }
+export interface AdjuntoSolicitud { id: number; nombre: string; tamanoBytes: number; entidadTipo: string | null; entidadId: number | null }
 export interface SolicitudAsistencia {
   id: number; personaId: number; fecha: string; tipo: TipoSolicitudAsistencia;
-  horaEntradaPropuesta: string | null; horaSalidaPropuesta: string | null; motivo: string;
+  horaEntradaPropuesta: string | null; horaSalidaPropuesta: string | null; motivo: string; motivoId?: number | null;
   estado: EstadoSolicitudAsistencia; resueltoPor: string | null; fechaResolucion: string | null; motivoResolucion: string | null;
 }
 
@@ -76,6 +83,9 @@ export class AsistenciaApi {
   miAsistencia(desde: string, hasta: string): Promise<MiAsistencia> { return this.api.get(`${B}?desde=${desde}&hasta=${hasta}`); }
   crearSolicitud(a: AltaSolicitudAsistencia): Promise<SolicitudAsistencia> { return this.api.post(`${B}/solicitudes`, a); }
   misSolicitudes(): Promise<SolicitudAsistencia[]> { return this.api.get(`${B}/solicitudes`); }
+  motivos(): Promise<MotivoAsistenciaFuncionario[]> { return this.api.get(`${B}/motivos`); }
+  /** Adjunta un archivo de respaldo (multipart, campo `archivo`) a una solicitud propia pendiente. */
+  subirAdjunto(solicitudId: number, datos: FormData): Promise<AdjuntoSolicitud> { return this.api.post(`${B}/solicitudes/${solicitudId}/adjuntos`, datos); }
   cancelarSolicitud(id: number): Promise<SolicitudAsistencia> { return this.api.post(`${B}/solicitudes/${id}/cancelar`, {}); }
 
   // --- Jefatura / RH: el alcance (equipo vs institucion) lo resuelve el servidor ---
