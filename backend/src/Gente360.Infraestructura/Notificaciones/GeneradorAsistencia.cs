@@ -63,6 +63,8 @@ public sealed class GeneradorAsistencia(
         if (res.Estado is EstadoDia.SalidaTemprana or EstadoDia.TardiaYSalidaTemprana && !res.Justificado)
             lista.Add(("asistencia_salida_temprana", "Salida anticipada",
                 $"Registraste tu salida {res.MinutosSalidaTemprana} minutos antes de lo esperado. Puedes justificarla desde Mi asistencia."));
+        // La ausencia solo se conoce con el dia CERRADO (hoy la calculadora devuelve EnCurso). La emision para dias
+        // cerrados la alimenta el pase DIARIO (Task 10 pasara los dias recien cerrados por esta misma logica).
         if (res.Estado == EstadoDia.AusenteInjustificado)
             lista.Add(("asistencia_ausencia_injustificada", "Ausencia sin justificar",
                 "No tienes marcas ni justificaci\u00f3n para hoy. Puedes justificar la ausencia desde Mi asistencia."));
@@ -71,19 +73,18 @@ public sealed class GeneradorAsistencia(
         var sinEntrada = res.Estado == EstadoDia.EnCurso && res.HoraEntradaEfectiva is null;
         var sinSalida = res.HoraEntradaEfectiva is not null && res.HoraSalidaEfectiva is null
             && res.Estado is not (EstadoDia.AusenteJustificado or EstadoDia.AusenteInjustificado);
-        if (sinEntrada || sinSalida)
+        // Horas esperadas EFECTIVAS (recortadas por permisos por horas) que expone la calculadora; la tolerancia sale de la jornada.
+        if ((sinEntrada && res.EntradaEsperada is not null) || (sinSalida && res.SalidaEsperada is not null))
         {
             var asignacion = await asignaciones.VigenteAsync(inst, personaId, hoy, ct);
             if (asignacion is not null)
             {
-                var dia = (await jornadas.DiasAsync(inst, asignacion.JornadaId, ct)).FirstOrDefault(d => d.DiaSemana == ADiaSemana(hoy.DayOfWeek));
                 var jornada = await jornadas.ObtenerAsync(inst, asignacion.JornadaId, ct);
-                if (dia is { EsLaborable: true })
                 {
-                    if (sinEntrada && horaAhora > dia.HoraEntrada.AddMinutes(jornada?.ToleranciaEntradaMinutos ?? 0))
+                    if (sinEntrada && res.EntradaEsperada is { } ee && horaAhora > ee.AddMinutes(jornada?.ToleranciaEntradaMinutos ?? 0))
                         lista.Add(("asistencia_marca_entrada_faltante", "Marca de entrada pendiente",
                             "A\u00fan no registras tu entrada de hoy. Si ya est\u00e1s laborando, m\u00e1rcala o solicita una correcci\u00f3n."));
-                    if (sinSalida && horaAhora > dia.HoraSalida.AddMinutes(jornada?.ToleranciaSalidaMinutos ?? 0))
+                    if (sinSalida && res.SalidaEsperada is { } se && horaAhora > se.AddMinutes(jornada?.ToleranciaSalidaMinutos ?? 0))
                         lista.Add(("asistencia_marca_salida_faltante", "Marca de salida pendiente",
                             "Tu jornada de hoy ya termin\u00f3 y no registras la salida. M\u00e1rcala o solicita una correcci\u00f3n."));
                 }
@@ -131,5 +132,4 @@ public sealed class GeneradorAsistencia(
         return creadas;
     }
 
-    private static DiaSemana ADiaSemana(DayOfWeek d) => d == DayOfWeek.Sunday ? DiaSemana.Domingo : (DiaSemana)(int)d;
 }

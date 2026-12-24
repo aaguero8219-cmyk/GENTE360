@@ -1,6 +1,7 @@
 using Gente360.Dominio.Asistencia;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Permisos;
 using Gente360.Infraestructura.Asistencia;
 using Gente360.Infraestructura.Notificaciones;
 using Gente360.Infraestructura.Notificaciones.Canales;
@@ -72,13 +73,13 @@ public class DetectorAsistenciaTests(PostgresFixture pg) : IClassFixture<Postgre
         await db.SaveChangesAsync();
     }
 
-    private async Task<int> Correr(long inst, DateTimeOffset ahora)
+    private async Task<int> Correr(long inst, DateTimeOffset ahora, DateOnly? relojHoy = null)
     {
         await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
         var asign = new AsignacionJornadaRepositorio(db);
         var jorn = new JornadaRepositorio(db);
         var calc = new CalculadoraAsistencia(asign, jorn, new MarcaRepositorio(db), new SolicitudAsistenciaRepositorio(db),
-            new CoberturasAsistencia(db), new RelojFijo(Lunes));
+            new CoberturasAsistencia(db), new RelojFijo(relojHoy ?? Lunes));
         var gen = new GeneradorAsistencia(asign, jorn, calc, new DiaAsistenciaRepositorio(db),
             new NotificacionRepositorio(db), new EntregaRepositorio(db), new ResolutorDestinatarios(db));
         return await gen.GenerarEventosAsync(inst, Lunes, ahora);
@@ -148,6 +149,80 @@ public class DetectorAsistenciaTests(PostgresFixture pg) : IClassFixture<Postgre
         Assert.Equal(0, await Correr(e.Inst, AhoraCR(16, 10)));
         Assert.Equal(1, await Correr(e.Inst, AhoraCR(16, 11)));
         Assert.Equal("asistencia_marca_salida_faltante", Assert.Single(await Notis(e.Inst)).Tipo);
+    }
+
+    private async Task PermisoHoras(long inst, long persona, TimeOnly ini, TimeOnly fin)
+    {
+        await using var db = new DatosTenant(pg).Admin();
+        var t = new TipoPermiso { InstitucionId = inst, Nombre = "T", Codigo = "T" + Guid.NewGuid().ToString("N")[..6], ConGoce = true, UnidadMedida = UnidadMedidaPermiso.Horas };
+        db.TiposPermiso.Add(t);
+        await db.SaveChangesAsync();
+        db.SolicitudesPermiso.Add(new SolicitudPermiso
+        {
+            InstitucionId = inst, PersonaId = persona, TipoPermisoId = t.Id, Fecha = Lunes, HoraInicio = ini, HoraFin = fin,
+            Cantidad = 1, Estado = EstadoSolicitudPermiso.Aprobada, SolicitadoPor = 1, FechaCreacion = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    private async Task JustificacionAprobada(long inst, long persona, TipoSolicitudAsistencia tipo)
+    {
+        await using var db = new DatosTenant(pg).Admin();
+        db.SolicitudesAsistencia.Add(new Gente360.Dominio.Asistencia.SolicitudAsistencia
+        {
+            InstitucionId = inst, PersonaId = persona, Fecha = Lunes, Tipo = tipo,
+            Estado = EstadoSolicitudAsistencia.Aprobada, SolicitadoPor = "1",
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Permiso_por_horas_al_inicio_corre_la_entrada_esperada_y_no_da_falsa_alerta()
+    {
+        var e = await Sembrar("permiso");
+        await PermisoHoras(e.Inst, e.Persona, new TimeOnly(7, 30), new TimeOnly(10, 0));
+
+        // 7:41 y hasta 10:10 (10:00 + tolerancia) NO se alerta; 10:11 si.
+        Assert.Equal(0, await Correr(e.Inst, AhoraCR(7, 41)));
+        Assert.Equal(0, await Correr(e.Inst, AhoraCR(10, 10)));
+        Assert.Empty(await Notis(e.Inst));
+        Assert.Equal(1, await Correr(e.Inst, AhoraCR(10, 11)));
+        Assert.Equal("asistencia_marca_entrada_faltante", Assert.Single(await Notis(e.Inst)).Tipo);
+    }
+
+    [Fact]
+    public async Task Dia_cerrado_sin_marcas_ni_justificacion_emite_ausencia_injustificada()
+    {
+        var e = await Sembrar("ausencia");
+        // Se procesa el lunes cuando "hoy" del reloj ya es martes: el dia esta cerrado.
+        var creadas = await Correr(e.Inst, AhoraCR(18, 0), new DateOnly(2027, 3, 2));
+        Assert.Equal(1, creadas);
+        var n = Assert.Single(await Notis(e.Inst));
+        Assert.Equal("asistencia_ausencia_injustificada", n.Tipo);
+        Assert.Equal(e.Usuario, n.UsuarioId);
+    }
+
+    [Fact]
+    public async Task Tardia_con_justificacion_aprobada_no_alerta()
+    {
+        var e = await Sembrar("tard-just");
+        await Marca(e.Inst, e.Persona, new TimeOnly(8, 0), TipoMarca.Entrada);
+        await JustificacionAprobada(e.Inst, e.Persona, TipoSolicitudAsistencia.JustificacionTardia);
+
+        Assert.Equal(0, await Correr(e.Inst, AhoraCR(9, 0)));
+        Assert.Empty(await Notis(e.Inst));
+    }
+
+    [Fact]
+    public async Task Salida_temprana_con_justificacion_aprobada_no_alerta()
+    {
+        var e = await Sembrar("sal-just");
+        await Marca(e.Inst, e.Persona, new TimeOnly(7, 30), TipoMarca.Entrada);
+        await Marca(e.Inst, e.Persona, new TimeOnly(14, 0), TipoMarca.Salida);
+        await JustificacionAprobada(e.Inst, e.Persona, TipoSolicitudAsistencia.JustificacionSalidaTemprana);
+
+        Assert.Equal(0, await Correr(e.Inst, AhoraCR(15, 0)));
+        Assert.Empty(await Notis(e.Inst));
     }
 
     [Fact]

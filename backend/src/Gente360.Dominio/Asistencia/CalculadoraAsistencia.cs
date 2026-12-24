@@ -82,7 +82,8 @@ public sealed class CalculadoraAsistencia(
             if (aprobadas.Any(s => s.Tipo == TipoSolicitudAsistencia.JustificacionAusencia))
                 return new ResultadoDia(f, EstadoDia.AusenteJustificado, Cobertura: nameof(TipoSolicitudAsistencia.JustificacionAusencia));
             // Hoy aun no termina y un dia futuro aun no llega: sin marcas todavia no es una ausencia.
-            return new ResultadoDia(f, f >= hoy ? EstadoDia.EnCurso : EstadoDia.AusenteInjustificado);
+            return new ResultadoDia(f, f >= hoy ? EstadoDia.EnCurso : EstadoDia.AusenteInjustificado,
+                EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp);
         }
 
         var tolEntrada = await ToleranciaEntradaAsync(inst, asignacion.JornadaId, cacheJornada, ct);
@@ -97,10 +98,11 @@ public sealed class CalculadoraAsistencia(
                 var tardeEnCurso = Tarde(entrada.Value, entradaEsp, tolEntrada);
                 return tardeEnCurso > 0
                     ? new ResultadoDia(f, EstadoDia.Tardia, entrada, null, tardeEnCurso,
-                        Justificado: aprobadas.Any(s => s.Tipo == TipoSolicitudAsistencia.JustificacionTardia))
-                    : new ResultadoDia(f, EstadoDia.Completo, entrada, null);
+                        Justificado: aprobadas.Any(s => s.Tipo == TipoSolicitudAsistencia.JustificacionTardia),
+                        EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp)
+                    : new ResultadoDia(f, EstadoDia.Completo, entrada, null, EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp);
             }
-            return new ResultadoDia(f, EstadoDia.MarcaIncompleta, entrada, salida);
+            return new ResultadoDia(f, EstadoDia.MarcaIncompleta, entrada, salida, EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp);
         }
 
         // 5. Comparacion contra el horario (recortado) + tolerancia.
@@ -125,7 +127,8 @@ public sealed class CalculadoraAsistencia(
             _ => false,
         };
         return new ResultadoDia(f, estado, entrada, salida,
-            tarde > 0 ? tarde : null, temprano > 0 ? temprano : null, Justificado: justificado);
+            tarde > 0 ? tarde : null, temprano > 0 ? temprano : null, Justificado: justificado,
+            EntradaEsperada: entradaEsp, SalidaEsperada: salidaEsp);
     }
 
     private async Task<int> ToleranciaEntradaAsync(long inst, long jornadaId, Dictionary<long, Jornada?> cache, CancellationToken ct) =>
