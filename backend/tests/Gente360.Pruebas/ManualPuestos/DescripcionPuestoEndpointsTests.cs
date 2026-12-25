@@ -119,58 +119,117 @@ public class DescripcionPuestoEndpointsTests(PostgresFixture pg) : IClassFixture
     }
 
     [Fact]
-    public async Task Nueva_version_crea_pendiente_copia_vigente_registra_bitacora_y_el_segundo_da_409()
+    public async Task Enviar_borrador_lo_pasa_a_pendiente_sin_clonar_registra_bitacora_y_el_segundo_envio_da_409()
     {
-        var (c, inst, usuario, d) = await Gestor("dp-nv");
+        var (c, inst, _, d) = await Gestor("dp-nv");
         var clase = await Clase(d, inst, "dp-nv-c");
         var grado = await Grado(d, inst, "Lic", TipoCategoriaGrado.Profesional);
-        long vigenteId;
-        await using (var db = d.Admin())
-        {
-            var v = new DescripcionPuesto
-            {
-                InstitucionId = inst, ClasePuestoId = clase, Version = 1, Estado = EstadoDescripcionPuesto.Vigente, CodigoClase = "dp-nv-c",
-                Proposito = "P1", ResultadosEsperados = "r", ImpactoGestion = "i", RelacionesTrabajo = "rt", ActivosEquipoMateriales = "a",
-                IndependenciaFuncional = "if", MedioAmbiente = "m", PersonalACargo = "pc", CatalogoGradoAcademicoId = grado,
-                Categoria = "Profesional", CreadoPor = usuario, FechaCreacion = DateTimeOffset.UtcNow,
-            };
-            db.DescripcionesPuesto.Add(v);
-            await db.SaveChangesAsync();
-            vigenteId = v.Id;
-            db.ItemsDescripcionPuesto.Add(new ItemDescripcionPuesto { InstitucionId = inst, DescripcionPuestoId = v.Id, Tipo = TipoItemDescripcion.Experiencia, Orden = 1, Texto = "E1" });
-            await db.SaveChangesAsync();
-        }
+        var put = await c.PutAsJsonAsync(Ruta(clase), Cuerpo(grado, proposito: "EDITADO"));
+        var borrador = await put.Content.ReadFromJsonAsync<JsonElement>();
 
         var r = await c.PostAsync(Ruta(clase) + "/nueva-version", null);
-        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         var j = await r.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Pendiente", j.GetProperty("estado").GetString());
-        Assert.Equal(2, j.GetProperty("version").GetInt32());
-        Assert.Equal("P1", j.GetProperty("proposito").GetString());
-        Assert.Equal(1, j.GetProperty("items").GetArrayLength());
+        Assert.Equal(borrador.GetProperty("id").GetInt64(), j.GetProperty("id").GetInt64());
+        Assert.Equal(1, j.GetProperty("version").GetInt32());
+        Assert.Equal("EDITADO", j.GetProperty("proposito").GetString());
+        Assert.Equal(2, j.GetProperty("items").GetArrayLength());
 
-        // No toca la vigente.
         await using (var db = d.Admin())
         {
-            Assert.Equal(EstadoDescripcionPuesto.Vigente, (await db.DescripcionesPuesto.SingleAsync(x => x.Id == vigenteId)).Estado);
+            Assert.Equal(1, await db.DescripcionesPuesto.CountAsync(x => x.ClasePuestoId == clase));
+            Assert.Equal(2, await db.ItemsDescripcionPuesto.CountAsync(x => x.DescripcionPuestoId == j.GetProperty("id").GetInt64()));
             Assert.Equal(1, await db.Bitacora.CountAsync(b => b.InstitucionId == inst && b.Accion == "manual_puesto_nueva_version"));
         }
-
+        // Ya esta en aprobacion.
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync(Ruta(clase) + "/nueva-version", null)).StatusCode);
-
-        // GET devuelve la version en curso (abierta) con items.
-        var g = await c.GetFromJsonAsync<JsonElement>(Ruta(clase));
-        Assert.Equal(2, g.GetProperty("version").GetInt32());
-        Assert.Equal(1, g.GetProperty("items").GetArrayLength());
     }
 
     [Fact]
-    public async Task Nueva_version_sin_ninguna_descripcion_previa_da_409_y_get_sin_nada_404()
+    public async Task Enviar_con_vigente_y_borrador_v2_envia_el_borrador_y_no_toca_la_vigente_ni_clona()
     {
-        var (c, inst, _, d) = await Gestor("dp-vacio");
+        var (c, inst, usuario, d) = await Gestor("dp-nv2");
+        var clase = await Clase(d, inst, "dp-nv2-c");
+        var grado = await Grado(d, inst, "Lic", TipoCategoriaGrado.Profesional);
+        var vigenteId = await Abierta(d, inst, clase, usuario, grado, EstadoDescripcionPuesto.Vigente);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync(Ruta(clase), Cuerpo(grado, proposito: "V2"))).StatusCode);
+        var r = await c.PostAsync(Ruta(clase) + "/nueva-version", null);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var j = await r.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, j.GetProperty("version").GetInt32());
+        Assert.Equal("V2", j.GetProperty("proposito").GetString());
+        await using var db = d.Admin();
+        Assert.Equal(EstadoDescripcionPuesto.Vigente, (await db.DescripcionesPuesto.SingleAsync(x => x.Id == vigenteId)).Estado);
+        Assert.Equal(2, await db.DescripcionesPuesto.CountAsync(x => x.ClasePuestoId == clase));
+    }
+
+    [Fact]
+    public async Task Enviar_una_devuelta_la_pasa_a_pendiente_con_su_misma_version_y_contenido()
+    {
+        var (c, inst, usuario, d) = await Gestor("dp-nvdev");
+        var clase = await Clase(d, inst, "dp-nvdev-c");
+        var grado = await Grado(d, inst, "Lic", TipoCategoriaGrado.Profesional);
+        var id = await Abierta(d, inst, clase, usuario, grado, EstadoDescripcionPuesto.Devuelto);
+        var r = await c.PostAsync(Ruta(clase) + "/nueva-version", null);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var j = await r.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(id, j.GetProperty("id").GetInt64());
+        Assert.Equal("Pendiente", j.GetProperty("estado").GetString());
+        Assert.Equal("ORIG", j.GetProperty("proposito").GetString());
+        await using var db = d.Admin();
+        Assert.Equal(1, await db.DescripcionesPuesto.CountAsync(x => x.ClasePuestoId == clase));
+    }
+
+    [Fact]
+    public async Task Enviar_sin_borrador_abierto_da_409_aunque_exista_vigente_y_get_sin_nada_404()
+    {
+        var (c, inst, usuario, d) = await Gestor("dp-vacio");
         var clase = await Clase(d, inst, "dp-vacio-c");
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync(Ruta(clase))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync(Ruta(clase) + "/nueva-version", null)).StatusCode);
+
+        var clase2 = await Clase(d, inst, "dp-vacio-c2");
+        var grado = await Grado(d, inst, "Lic", TipoCategoriaGrado.Profesional);
+        await Abierta(d, inst, clase2, usuario, grado, EstadoDescripcionPuesto.Vigente);
+        var r = await c.PostAsync(Ruta(clase2) + "/nueva-version", null);
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        Assert.Contains("borrador", await r.Content.ReadAsStringAsync());
+        await using var db = d.Admin();
+        Assert.Equal(1, await db.DescripcionesPuesto.CountAsync(x => x.ClasePuestoId == clase2));
+    }
+
+    [Theory]
+    [InlineData(EstadoDescripcionPuesto.Pendiente)]
+    [InlineData(EstadoDescripcionPuesto.EnFirma)]
+    public async Task Enviar_una_version_ya_en_aprobacion_da_409(EstadoDescripcionPuesto estado)
+    {
+        var (c, inst, usuario, d) = await Gestor("dp-nvap-" + (int)estado);
+        var clase = await Clase(d, inst, "dp-nvap-c");
+        var grado = await Grado(d, inst, "Lic", TipoCategoriaGrado.Profesional);
+        var id = await Abierta(d, inst, clase, usuario, grado, estado);
+        var r = await c.PostAsync(Ruta(clase) + "/nueva-version", null);
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        await using var db = d.Admin();
+        Assert.Equal(estado, (await db.DescripcionesPuesto.SingleAsync(x => x.Id == id)).Estado);
+        Assert.Equal(0, await db.Bitacora.CountAsync(b => b.InstitucionId == inst && b.Accion == "manual_puesto_nueva_version"));
+    }
+
+    [Fact]
+    public async Task Enviar_un_borrador_incompleto_da_400_y_sigue_borrador()
+    {
+        var (c, inst, usuario, d) = await Gestor("dp-nvinc");
+        var clase = await Clase(d, inst, "dp-nvinc-c");
+        var grado = await Grado(d, inst, "Lic", TipoCategoriaGrado.Profesional);
+        var id = await Abierta(d, inst, clase, usuario, grado, EstadoDescripcionPuesto.Borrador);
+        await using (var db = d.Admin())
+        {
+            (await db.DescripcionesPuesto.SingleAsync(x => x.Id == id)).Proposito = "";
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsync(Ruta(clase) + "/nueva-version", null)).StatusCode);
+        await using var db2 = d.Admin();
+        Assert.Equal(EstadoDescripcionPuesto.Borrador, (await db2.DescripcionesPuesto.SingleAsync(x => x.Id == id)).Estado);
     }
 
     [Fact]

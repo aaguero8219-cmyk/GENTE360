@@ -112,49 +112,34 @@ public static class ManualPuestosEndpoints
             return Results.Ok(await Dto(db, x, ct));
         });
 
-        g.MapPost("/nueva-version", async (long claseId, Gente360DbContext db, ContextoInstitucionPeticion ctx,
-            IContextoUsuario usuario, IBitacoraServicio bitacora, CancellationToken ct) =>
+        // ENVIAR A APROBACION (dise\u00f1o 7.2 "Nueva Versi\u00f3n + Guardar"): transiciona la version abierta editable
+        // (Borrador/Devuelto) a Pendiente. No crea filas ni clona: el contenido ya lo guardo el PUT.
+        g.MapPost("/nueva-version", async (long claseId, Gente360DbContext db, IBitacoraServicio bitacora, CancellationToken ct) =>
         {
             var clase = await db.ClasesPuesto.AsNoTracking().FirstOrDefaultAsync(c => c.Id == claseId, ct);
             if (clase is null) return Results.NotFound();
-            if (await db.DescripcionesPuesto.Where(d => d.ClasePuestoId == claseId).AnyAsync(EsAbierta, ct))
-                return Results.Conflict(new { error = MsgConflicto });
-            // Origen: la Vigente; si no hay, la version mas reciente de la clase.
-            var origen = await db.DescripcionesPuesto.AsNoTracking().FirstOrDefaultAsync(d => d.ClasePuestoId == claseId && d.Estado == EstadoDescripcionPuesto.Vigente, ct)
-                ?? await db.DescripcionesPuesto.AsNoTracking().Where(d => d.ClasePuestoId == claseId).OrderByDescending(d => d.Version).FirstOrDefaultAsync(ct);
-            if (origen is null)
-                return Results.Conflict(new { error = "La clase no tiene una descripci\u00f3n previa de la cual crear una nueva versi\u00f3n; guarde primero un borrador." });
-            var max = await db.DescripcionesPuesto.Where(d => d.ClasePuestoId == claseId).MaxAsync(d => d.Version, ct);
-            var inst = ctx.InstitucionId!.Value;
-            var n = new DescripcionPuesto
-            {
-                InstitucionId = inst, ClasePuestoId = claseId, Version = max + 1, Estado = EstadoDescripcionPuesto.Pendiente,
-                CodigoClase = clase.Codigo, Proposito = origen.Proposito, ResultadosEsperados = origen.ResultadosEsperados,
-                ImpactoGestion = origen.ImpactoGestion, RelacionesTrabajo = origen.RelacionesTrabajo,
-                ActivosEquipoMateriales = origen.ActivosEquipoMateriales, IndependenciaFuncional = origen.IndependenciaFuncional,
-                SupervisionEjercida = origen.SupervisionEjercida, MedioAmbiente = origen.MedioAmbiente, ExigenciasFisicas = origen.ExigenciasFisicas,
-                CatalogoGradoAcademicoId = origen.CatalogoGradoAcademicoId, PolizaFidelidad = origen.PolizaFidelidad,
-                PersonalACargo = origen.PersonalACargo, Categoria = origen.Categoria, Observacion = origen.Observacion,
-                CreadoPor = usuario.UsuarioId ?? 0, FechaCreacion = DateTimeOffset.UtcNow,
-            };
-            db.DescripcionesPuesto.Add(n);
-            try
-            {
-                await using var tx = await db.Database.BeginTransactionAsync(ct);
-                await db.SaveChangesAsync(ct);
-                var items = await db.ItemsDescripcionPuesto.AsNoTracking().Where(i => i.DescripcionPuestoId == origen.Id).ToListAsync(ct);
-                db.ItemsDescripcionPuesto.AddRange(items.Select(i => new ItemDescripcionPuesto
-                    { InstitucionId = inst, DescripcionPuestoId = n.Id, Tipo = i.Tipo, Orden = i.Orden, Texto = i.Texto }));
-                await db.SaveChangesAsync(ct);
-                await tx.CommitAsync(ct);
-            }
-            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
-            {
-                return Results.Conflict(new { error = MsgConflicto });
-            }
-            await bitacora.Registrar("manual_puesto_nueva_version", "descripcion_puesto", n.Id.ToString(),
-                $"clase={clase.Codigo}|v{origen.Version}->v{n.Version}|Pendiente", ct);
-            return Results.Created($"/manual-puestos/clases/{claseId}/descripcion", await Dto(db, n, ct));
+            var x = await db.DescripcionesPuesto.AsNoTracking().Where(d => d.ClasePuestoId == claseId).Where(EsAbierta).FirstOrDefaultAsync(ct);
+            if (x is null)
+                return Results.Conflict(new { error = "Guarde primero un borrador antes de enviarlo a aprobaci\u00f3n." });
+            if (x.Estado is not (EstadoDescripcionPuesto.Borrador or EstadoDescripcionPuesto.Devuelto))
+                return Results.Conflict(new { error = "La versi\u00f3n ya est\u00e1 en aprobaci\u00f3n." });
+            // Obligatorios de 08-04 sobre el contenido guardado (mismas reglas que el PUT).
+            var contenido = new DescripcionAlta(x.Proposito, x.ResultadosEsperados, x.ImpactoGestion, x.RelacionesTrabajo, x.ActivosEquipoMateriales,
+                x.IndependenciaFuncional, x.SupervisionEjercida, x.MedioAmbiente, x.ExigenciasFisicas, x.CatalogoGradoAcademicoId, x.PolizaFidelidad,
+                x.PersonalACargo, x.Observacion, null);
+            if (Validar(contenido) is { } err) return err;
+            var grado = await db.CatalogoGradosAcademicos.AsNoTracking().FirstOrDefaultAsync(g2 => g2.Id == x.CatalogoGradoAcademicoId, ct);
+            if (grado is null || !grado.Activo)
+                return CatalogosEndpoints.Invalido("catalogoGradoAcademicoId", "El grado acad\u00e9mico no existe o est\u00e1 inactivo.");
+            var anterior = x.Estado;
+            var filas = await db.DescripcionesPuesto
+                .Where(d => d.Id == x.Id && (d.Estado == EstadoDescripcionPuesto.Borrador || d.Estado == EstadoDescripcionPuesto.Devuelto))
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.Estado, EstadoDescripcionPuesto.Pendiente), ct);
+            if (filas == 0) return Results.Conflict(new { error = "La versi\u00f3n cambi\u00f3 de estado por otra petici\u00f3n; reintente." });
+            await bitacora.Registrar("manual_puesto_nueva_version", "descripcion_puesto", x.Id.ToString(),
+                $"clase={clase.Codigo}|v{x.Version}|{anterior}->Pendiente", ct);
+            var enviada = await db.DescripcionesPuesto.AsNoTracking().FirstAsync(d => d.Id == x.Id, ct);
+            return Results.Ok(await Dto(db, enviada, ct));
         });
     }
 
