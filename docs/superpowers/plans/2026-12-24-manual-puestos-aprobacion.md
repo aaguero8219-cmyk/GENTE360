@@ -32,25 +32,27 @@
 
 ---
 
-## Task 1: Grados académicos — Tipo de Categoría (RQ 08-02)
+## Task 1: Catálogo de Grados Académicos por institución + Tipo de Categoría (RQ 08-02)
+
+**Corrección (2026-12-25):** el "mantenimiento de grados académicos" del RQ es un catálogo **editable por institución** (decisión del usuario), NO el catálogo global de solo lectura `Catalogos.NivelAcademico` ni el atestado por persona `GradoAcademico`. Se crea un catálogo nuevo per-institución. (Una corrección revierte el intento previo que tocó el atestado `GradoAcademico`.)
 
 **Files:**
-- Modify: `backend/src/Gente360.Dominio/Expediente/Atestados/GradoAcademico.cs`
-- Create: `backend/src/Gente360.Dominio/Expediente/Atestados/TipoCategoriaGrado.cs`
-- Modify: `backend/src/Gente360.Api/Endpoints/AtestadosEndpoints.cs`
-- Modify: `backend/src/Gente360.Infraestructura/Persistencia/Gente360DbContext.cs`
-- Create: migración `backend/src/Gente360.Infraestructura/Migraciones/<ts>_Inc26GradoTipoCategoria.cs`
-- Test: `backend/tests/Gente360.Pruebas/.../GradoAcademicoTipoCategoriaTests.cs`
+- Create: `backend/src/Gente360.Dominio/ManualPuestos/CatalogoGradoAcademico.cs`, `TipoCategoriaGrado.cs`
+- Create: `backend/src/Gente360.Api/Endpoints/CatalogoGradoAcademicoEndpoints.cs` (grupo `/manual-puestos/catalogo-grados`)
+- Modify: `Gente360DbContext.cs` (DbSet + config), `Program.cs` (registro), `Sembrador.cs` (sembrar un set inicial SOLO en QA demo, NO en prod CRINNOVASOFT)
+- Revert: los cambios al atestado hechos antes — `Expediente/Atestados/GradoAcademico.cs`, `AtestadosEndpoints.cs`, la columna `tipo_categoria` de `grado_academico` en su migración, y los `tipoCategoria` agregados a los 3 tests de atestados; eliminar el test viejo `GradoAcademicoTipoCategoriaTests`.
+- Create: migración `<ts>_Inc26CatalogoGradoAcademico.cs` (tabla + RLS)
+- Test: `backend/tests/.../ManualPuestos/CatalogoGradoAcademicoTests.cs`
 
 **Interfaces:**
-- Produces: `enum TipoCategoriaGrado { Profesional, NoProfesional }`; `GradoAcademico.TipoCategoria` (propiedad, obligatoria); columna `tipo_categoria` en `grado_academico`.
-- Consumes: patrón CRUD existente de `AtestadosEndpoints` + `TryEnum<T>`.
+- Produces: `enum TipoCategoriaGrado { Profesional, NoProfesional }`; `CatalogoGradoAcademico { Id:long, InstitucionId:long, Nombre:string, TipoCategoria:TipoCategoriaGrado, Activo:bool }`; tabla `catalogo_grado_academico` con RLS; endpoints CRUD `GET/POST/PUT/DELETE /manual-puestos/catalogo-grados` (DELETE = baja lógica `Activo=false`).
+- Consumes: patrón `ClasificacionEndpoints` (ContextoInstitucionPeticion, `TryEnum<T>`, `IBitacoraServicio`, baja lógica); permiso `manual-puestos.gestionar` (o `catalogos.editar`).
 
-- [ ] **Step 1:** Escribir test de integración que crea un `GradoAcademico` con `TipoCategoria=Profesional` vía el endpoint POST/PUT de grados y verifica que persiste y se lee; y que un valor inválido/numérico es rechazado por `TryEnum`.
-- [ ] **Step 2:** Correr el test; debe fallar (propiedad/columna no existen).
-- [ ] **Step 3:** Agregar `enum TipoCategoriaGrado`; propiedad `TipoCategoria` en `GradoAcademico`; mapear en DbContext; crear migración `Inc26GradoTipoCategoria` que agrega la columna (sin tocar RLS: `grado_academico` ya la tiene). Extender el handler POST/PUT de grados para leer/validar `TipoCategoria` con `TryEnum`.
-- [ ] **Step 4:** Correr el test; debe pasar.
-- [ ] **Step 5:** Commit.
+- [ ] **Step 1:** Revertir los cambios al atestado `GradoAcademico` (entidad, endpoint, columna de migración, ediciones a los 3 tests, test viejo) para dejar el atestado como estaba en `main`.
+- [ ] **Step 2:** Escribir tests del catálogo nuevo: crear/listar/editar/baja lógica vía endpoints; `TryEnum` rechaza vacío/numérico/no definido para `TipoCategoria`; RLS: una fila de institución A no es visible con `app.institucion_id` = B.
+- [ ] **Step 3:** Correr; fallan.
+- [ ] **Step 4:** Crear entidad + enum; migración `Inc26CatalogoGradoAcademico` (tabla + plantilla RLS); endpoints CRUD con el patrón de clasificación + bitácora; registrar en `Program.cs`; sembrar set inicial en QA demo.
+- [ ] **Step 5:** Correr; pasan. Commit.
 
 ---
 
@@ -66,7 +68,7 @@
 - Produces:
   - `enum EstadoDescripcionPuesto { Borrador, Pendiente, EnFirma, Aprobado, Rechazado, Devuelto, Vigente, Inhabilitada }`
   - `enum TipoItemDescripcion { CompetenciaTransversal, CompetenciaGrupo, Experiencia, Capacitacion, Legal, Otro }`
-  - `DescripcionPuesto { Id:long, InstitucionId:long, ClasePuestoId:long, Version:int, Estado, CodigoClase, Proposito, ResultadosEsperados, ImpactoGestion, RelacionesTrabajo, ActivosEquipoMateriales, IndependenciaFuncional, SupervisionEjercida?, MedioAmbiente, ExigenciasFisicas?, GradoAcademicoId?:long, PolizaFidelidad:bool, PersonalACargo, Categoria?, Observacion?, CreadoPor:long, FechaCreacion:DateTimeOffset, AprobadoPor?:long, FechaAprobacion?:DateTimeOffset }` (campos de texto `string`; el builder fija longitudes).
+  - `DescripcionPuesto { Id:long, InstitucionId:long, ClasePuestoId:long, Version:int, Estado, CodigoClase, Proposito, ResultadosEsperados, ImpactoGestion, RelacionesTrabajo, ActivosEquipoMateriales, IndependenciaFuncional, SupervisionEjercida?, MedioAmbiente, ExigenciasFisicas?, CatalogoGradoAcademicoId?:long, PolizaFidelidad:bool, PersonalACargo, Categoria?, Observacion?, CreadoPor:long, FechaCreacion:DateTimeOffset, AprobadoPor?:long, FechaAprobacion?:DateTimeOffset }` (campos de texto `string`; el builder fija longitudes).
   - `ItemDescripcionPuesto { Id:long, InstitucionId:long, DescripcionPuestoId:long, Tipo:TipoItemDescripcion, Orden:int, Texto:string }` (FK cascade).
   - Tablas `descripcion_puesto`, `item_descripcion_puesto` con RLS, más índices únicos parciales `ux_descripcion_puesto_vigente` (WHERE estado='Vigente') y `ux_descripcion_puesto_abierta` (WHERE estado IN ('Borrador','Pendiente','Devuelto')), ambos sobre `(institucion_id, clase_puesto_id)`.
 - Consumes: `ClasePuesto` (FK), patrón de versionado de `Nombramiento`.
@@ -117,7 +119,7 @@
 **Interfaces:**
 - Produces:
   - `GET /manual-puestos/clases/{claseId}/descripcion` (vigente o borrador en curso).
-  - `PUT /manual-puestos/clases/{claseId}/descripcion` (guardar borrador; valida campos obligatorios de 08-04; `Categoria` se deriva del `TipoCategoria` del grado seleccionado y es de solo lectura; ítems con `Texto` no vacío).
+  - `PUT /manual-puestos/clases/{claseId}/descripcion` (guardar borrador; valida campos obligatorios de 08-04; `Categoria` se deriva del `TipoCategoria` del `CatalogoGradoAcademico` seleccionado (Task 1) y es de solo lectura; ítems con `Texto` no vacío).
   - `POST /manual-puestos/clases/{claseId}/descripcion/nueva-version` → crea fila `Pendiente` (Version=anterior+1) validando el candado de concurrencia; registra bitácora `manual_puesto_nueva_version` con detalle = resumen; NO consolida historial ni inhabilita la vigente.
 - Consumes: Task 2 (entidades), Task 1 (grado/categoría), Task 3 (parámetros no obligatorio aquí).
 
@@ -281,5 +283,25 @@
 - [ ] **Step 1:** Test: la tabla de históricos filtra y ofrece descargar PDF; el detalle muestra solo campos modificados; el modal de parámetros lista colaboradores activos con las 4 columnas y permite seleccionar uno; al guardar muestra "El aprobador del Manual de Puestos ha sido asignado correctamente."
 - [ ] **Step 2:** Correr; falla.
 - [ ] **Step 3:** Implementar ambos componentes con signals; descarga del PDF; modal de colaborador.
+- [ ] **Step 4:** Correr; pasa.
+- [ ] **Step 5:** Commit.
+
+---
+
+## Task 12: Frontend — mantenimiento del Catálogo de Grados Académicos (RQ 08-02 UI)
+
+**Contexto:** la Task 1 crea el catálogo per-institución `CatalogoGradoAcademico` (Nombre + Tipo de Categoría), editable por RH. Esta tarea es su pantalla de mantenimiento. El manual (Task 9) selecciona de este catálogo.
+
+**Files:**
+- Create: `frontend/src/app/features/manual-puestos/catalogo-grados.component.ts` (+ métodos en el servicio del feature)
+- Modify: rutas + menú ("Recursos Humanos > Mantenimiento > Grados académicos")
+- Test: `*.spec.ts`
+
+**Interfaces:**
+- Consumes: endpoints CRUD de Task 1 (`/manual-puestos/catalogo-grados`), valores `Profesional`/`NoProfesional`.
+
+- [ ] **Step 1:** Test de componente: lista los grados del catálogo; alta/edición con Nombre + selector obligatorio Tipo de Categoría (Profesional / No profesional); baja lógica; signals + `[ngModel]`/`(ngModelChange)`.
+- [ ] **Step 2:** Correr; falla.
+- [ ] **Step 3:** Implementar el componente de mantenimiento con signals; encoding `\uXXXX` en backticks.
 - [ ] **Step 4:** Correr; pasa.
 - [ ] **Step 5:** Commit.

@@ -90,7 +90,7 @@ Una fila por **versión** de la descripción de una clase. Nunca se sobrescribe.
   - Responsabilidades: `ImpactoGestion` (obl.), `RelacionesTrabajo` (obl.), `ActivosEquipoMateriales` (obl.).
   - Contexto funcional: `IndependenciaFuncional` (obl.), `SupervisionEjercida` (opcional).
   - Condiciones de trabajo: `MedioAmbiente` (obl.), `ExigenciasFisicas` (opcional).
-  - Requisitos: `GradoAcademicoId` (FK, uno solo). (Experiencias/Capacitaciones/Legales/Otros son tablas hijas, ver 6.2.)
+  - Requisitos: `CatalogoGradoAcademicoId` (FK al catálogo per-institución de 6.5, uno solo). (Experiencias/Capacitaciones/Legales/Otros son tablas hijas, ver 6.2.)
   - Información adicional: `PolizaFidelidad` (bool/check), `PersonalACargo` (se mantiene — texto/num según lo actual), `Categoria` (derivado **no editable** del `TipoCategoria` del grado académico seleccionado).
   - `Observacion` (texto, opcional).
 - Auditoría: `CreadoPor`, `FechaCreacion`, `AprobadoPor`, `FechaAprobacion`.
@@ -116,9 +116,11 @@ Cabecera + detalle inmutables, generados al aprobarse una "Nueva Versión".
 - `Id`, `InstitucionId` (único por institución), `PersonaAprobadoraId` (FK → persona/colaborador, obligatorio).
 - Resolución del aprobador efectivo: si la persona configurada está **inactiva**, se resuelve su **jefatura directa** vía organigrama (`IResolutorCadenaAprobacion`/repos de jefatura) y a ella van la aprobación y la notificación.
 
-### 6.5 `GradoAcademico` — extensión (08-02)
-- Agregar `TipoCategoria` (enum `TipoCategoriaGrado { Profesional, NoProfesional }`, obligatorio).
-- El campo `Categoria` (no editable) de `DescripcionPuesto` se deriva de este valor del grado seleccionado.
+### 6.5 `CatalogoGradoAcademico` — catálogo nuevo per-institución (08-02)
+Decisión del usuario (2026-12-25): el "mantenimiento de grados académicos" del RQ es un catálogo **editable por institución**, distinto del catálogo global de solo lectura `Catalogos.NivelAcademico` y del atestado por persona `GradoAcademico`.
+- `CatalogoGradoAcademico { Id, InstitucionId, Nombre, TipoCategoria (enum `TipoCategoriaGrado { Profesional, NoProfesional }`), Activo }`; tabla `catalogo_grado_academico` con RLS; CRUD editable por RH.
+- El campo `Categoria` (no editable) de `DescripcionPuesto` se deriva del `TipoCategoria` del `CatalogoGradoAcademico` seleccionado.
+- Semilla inicial solo en QA demo; en prod CRINNOVASOFT lo gestiona RH (no fabricar).
 
 ## 7. Flujo
 
