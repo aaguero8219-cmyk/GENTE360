@@ -39,6 +39,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Unidad> Unidades => Set<Unidad>();
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
     public DbSet<CatalogoGradoAcademico> CatalogoGradosAcademicos => Set<CatalogoGradoAcademico>();
+    public DbSet<ParametrosManualPuestos> ParametrosManualPuestos => Set<ParametrosManualPuestos>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<EspecialidadPuesto> EspecialidadesPuesto => Set<EspecialidadPuesto>();
@@ -1246,6 +1247,18 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
 
     private static void ConfigurarManualPuestos(ModelBuilder mb)
     {
+        mb.Entity<ParametrosManualPuestos>(e =>
+        {
+            e.ToTable("parametros_manual_puestos");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaAprobadoraId).HasColumnName("persona_aprobadora_id");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany().HasForeignKey(x => new { x.PersonaAprobadoraId, x.InstitucionId }).HasPrincipalKey(x => new { x.Id, x.InstitucionId }).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.InstitucionId).IsUnique().HasDatabaseName("ux_parametros_manual_puestos_institucion");
+        });
+
         mb.Entity<CatalogoGradoAcademico>(e =>
         {
             e.ToTable("catalogo_grado_academico");

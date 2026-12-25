@@ -3267,6 +3267,34 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("item_descripcion_puesto", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.ParametrosManualPuestos", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<long>("PersonaAprobadoraId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_aprobadora_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_parametros_manual_puestos_institucion");
+
+                    b.HasIndex("PersonaAprobadoraId", "InstitucionId");
+
+                    b.ToTable("parametros_manual_puestos", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Notificaciones.CursorNotificacion", b =>
                 {
                     b.Property<long>("InstitucionId")
@@ -5829,6 +5857,22 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("DescripcionPuestoId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.ParametrosManualPuestos", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaAprobadoraId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

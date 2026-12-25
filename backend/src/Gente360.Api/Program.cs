@@ -78,6 +78,7 @@ builder.Services.AddScoped<IJefaturaUnidadRepositorio, JefaturaUnidadRepositorio
 builder.Services.AddScoped<IDelegacionRepositorio, DelegacionRepositorio>();
 builder.Services.AddScoped<ISnapshotCadenaRepositorio, SnapshotCadenaRepositorio>();
 builder.Services.AddScoped<IResolutorCadenaAprobacion, ResolutorCadenaAprobacion>();
+builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.IResolutorAprobadorManual, Gente360.Infraestructura.ManualPuestos.ResolutorAprobadorManual>();
 builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IDocumentoIngresoRepositorio, Gente360.Infraestructura.Expediente.DocumentoIngresoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Actualizaciones.ISolicitudActualizacionRepositorio, Gente360.Infraestructura.Expediente.SolicitudActualizacionRepositorio>();
@@ -343,6 +344,7 @@ app.MapAutenticacion();
 app.MapInstituciones();
 app.MapCatalogos();
 app.MapCatalogoGradosAcademicos();
+app.MapManualPuestosParametros();
 app.MapOrganigrama();
 app.MapParametrizacion();
 app.MapInstitucionActual();
