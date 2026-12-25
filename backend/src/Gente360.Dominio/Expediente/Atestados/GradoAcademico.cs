@@ -15,4 +15,6 @@ public class GradoAcademico : Atestado
     /// <summary>Reconocimiento o equiparacion (titulos extranjeros).</summary>
     public string? ReconocimientoEquiparacion { get; set; }
     public string? IncorporacionColegio { get; set; }
+    /// <summary>Profesional o No profesional (RQ 08-02).</summary>
+    public TipoCategoriaGrado TipoCategoria { get; set; }
 }

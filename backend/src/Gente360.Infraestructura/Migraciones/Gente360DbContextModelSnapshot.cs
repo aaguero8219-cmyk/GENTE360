@@ -1809,6 +1809,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(300)")
                         .HasColumnName("reconocimiento_equiparacion");
 
+                    b.Property<string>("TipoCategoria")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo_categoria");
+
                     b.Property<string>("Titulo")
                         .IsRequired()
                         .HasMaxLength(300)

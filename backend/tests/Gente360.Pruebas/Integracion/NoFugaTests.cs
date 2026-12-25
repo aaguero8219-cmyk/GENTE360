@@ -106,7 +106,7 @@ public sealed class DatosDosInstituciones
         {
             nivelAcademicoId = nivel, institucionEducativaId = ieduc, paisId = pais, carrera = "Carrera" + marca, enfasis = "Redes",
             titulo = "Titulo" + marca, fechaObtencion = "2015-12-01", numeroTituloRegistro = "REG-" + marca,
-            reconocimientoEquiparacion = "RE-9", incorporacionColegio = "CPIC",
+            reconocimientoEquiparacion = "RE-9", incorporacionColegio = "CPIC", tipoCategoria = "Profesional",
         });
         await Crear($"/personas/{persona}/atestados/idiomas", new
         {
