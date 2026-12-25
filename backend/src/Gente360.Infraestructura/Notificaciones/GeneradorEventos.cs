@@ -98,6 +98,8 @@ public sealed class GeneradorEventos(
             {
                 var espec = CatalogoTiposNotificacion.Para(tipo);
                 if (espec is null) continue;
+                // Fila anomala del Manual (EntidadId no numerico): sin detalle no hay plantilla util; se salta sin abortar el lote.
+                if (detalle is null && tipo.StartsWith("manual_puesto_", StringComparison.Ordinal) && tipo != "manual_puesto_nueva_version") continue;
 
                 // Union de destinatarios sobre TODAS las reglas del tipo; dedup por usuario.
                 var destinatarios = new HashSet<long>();

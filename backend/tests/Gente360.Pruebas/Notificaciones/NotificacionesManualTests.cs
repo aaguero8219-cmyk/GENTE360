@@ -150,6 +150,24 @@ public class NotificacionesManualTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Contains(notis, n => n.UsuarioId == m.UsuarioRedactor);
     }
 
+    [Theory]
+    [InlineData("manual_puesto_aprobado")]
+    [InlineData("manual_puesto_rechazado")]
+    [InlineData("manual_puesto_devuelto")]
+    public async Task Fila_de_bitacora_anomala_sin_detalle_se_salta_sin_lanzar(string accion)
+    {
+        var (m, _) = await Armar("nm-an-" + accion[14..17]);
+        await using (var db = m.D.Admin())
+        {
+            db.Bitacora.Add(new Bitacora { InstitucionId = m.Inst, UsuarioId = m.UsuarioAprobador, Accion = accion, Entidad = "descripcion_puesto",
+                EntidadId = "no-numerico", ValorAnterior = "clase=c|v2|X", Fecha = Ahora });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(0, await Generar(m.Inst, null));
+        Assert.Empty(await Notis(m));
+    }
+
     [Fact]
     public async Task No_regresion_tipo_existente_conserva_titulo_cuerpo_y_destinatario()
     {
