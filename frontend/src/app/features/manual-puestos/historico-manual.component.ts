@@ -26,7 +26,7 @@ import { DetalleHistorial, ManualPuestosApi, VersionHistorial } from './manual-p
         <tbody>
           @for (v of versiones(); track v.id) {
             <tr>
-              <td class="mono">{{ v.numero }}</td>
+              <td class="mono">v{{ v.numero }}</td>
               <td>{{ v.fecha | date: 'dd/MM/yyyy HH:mm' }}</td>
               <td>{{ v.usuario }}</td>
               <td>{{ v.accion }}</td>
@@ -46,7 +46,7 @@ import { DetalleHistorial, ManualPuestosApi, VersionHistorial } from './manual-p
 
     @if (detalle(); as d) {
       <div class="card" style="margin-top:16px">
-        <div class="card-h"><h3>Cambios de {{ d.numero }}</h3></div>
+        <div class="card-h"><h3>Cambios de v{{ d.numero }}</h3></div>
         <table class="tbl">
           <thead><tr><th>Campo</th><th>Valor anterior</th><th>Valor nuevo</th></tr></thead>
           <tbody>
@@ -64,6 +64,7 @@ import { DetalleHistorial, ManualPuestosApi, VersionHistorial } from './manual-p
 export class HistoricoManualComponent implements OnInit {
   private readonly api = inject(ManualPuestosApi);
   readonly claseId = input.required<number>();
+  readonly codigoClase = input<string>('');
 
   protected readonly versiones = signal<VersionHistorial[]>([]);
   protected readonly detalle = signal<DetalleHistorial | null>(null);
@@ -88,7 +89,7 @@ export class HistoricoManualComponent implements OnInit {
 
   protected async descargar(v: VersionHistorial): Promise<void> {
     this.error.set('');
-    try { await this.api.descargarPdfHistorial(v.numero, this.claseId()); }
+    try { await this.api.descargarPdfHistorial(v.numero, this.claseId(), this.codigoClase()); }
     catch (e) { this.error.set(mensajeAccion(e, 'descargar el PDF de la versi\u00f3n')); }
   }
 }

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ClaseClasificacion, ClasificacionApi } from '@core/api/clasificacion.api';
 import { mensajeAccion } from '@core/api/errores-api';
@@ -42,7 +42,7 @@ interface Pestana { id: string; texto: string; activa: boolean }
 
     @if (claseId()) {
       @if (pestana() === 'estructura') { <g360-estructura-clase [claseId]="+claseId()" /> }
-      @else if (pestana() === 'historicos') { <g360-historico-manual [claseId]="+claseId()" /> }
+      @else if (pestana() === 'historicos') { <g360-historico-manual [claseId]="+claseId()" [codigoClase]="codigoClase()" /> }
     } @else {
       <div class="muted">Seleccione una clase de puesto para ver o editar su descripci&oacute;n.</div>
     }
@@ -63,6 +63,7 @@ export class ManualPuestosContenedorComponent implements OnInit {
   protected readonly clases = signal<ClaseClasificacion[]>([]);
   protected readonly claseId = signal('');
   protected readonly error = signal('');
+  protected readonly codigoClase = computed(() => this.clases().find((c) => String(c.id) === String(this.claseId()))?.codigo ?? '');
 
   ngOnInit(): void {
     this.shell.migas.set(['Talento humano', 'Manual de Puestos']);
