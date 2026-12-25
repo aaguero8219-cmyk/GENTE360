@@ -77,6 +77,8 @@ public static class ManualPuestosEndpoints
             var inst = ctx.InstitucionId!.Value;
             var x = await db.DescripcionesPuesto.Where(d => d.ClasePuestoId == claseId).Where(EsAbierta).FirstOrDefaultAsync(ct);
             string? anterior = null;
+            if (x is { Estado: not (EstadoDescripcionPuesto.Borrador or EstadoDescripcionPuesto.Devuelto) })
+                return Results.Conflict(new { error = "La versi\u00f3n est\u00e1 en aprobaci\u00f3n; dev\u00e9lvala para editarla." });
             if (x is null)
             {
                 var max = await db.DescripcionesPuesto.Where(d => d.ClasePuestoId == claseId).MaxAsync(d => (int?)d.Version, ct) ?? 0;
@@ -95,10 +97,12 @@ public static class ManualPuestosEndpoints
             Aplicar(x, a, clase.Codigo, grado);
             try
             {
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
                 await db.SaveChangesAsync(ct);
                 foreach (var i in items) { i.InstitucionId = inst; i.DescripcionPuestoId = x.Id; }
                 db.ItemsDescripcionPuesto.AddRange(items);
                 await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
             }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
             {
@@ -136,11 +140,13 @@ public static class ManualPuestosEndpoints
             db.DescripcionesPuesto.Add(n);
             try
             {
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
                 await db.SaveChangesAsync(ct);
                 var items = await db.ItemsDescripcionPuesto.AsNoTracking().Where(i => i.DescripcionPuestoId == origen.Id).ToListAsync(ct);
                 db.ItemsDescripcionPuesto.AddRange(items.Select(i => new ItemDescripcionPuesto
                     { InstitucionId = inst, DescripcionPuestoId = n.Id, Tipo = i.Tipo, Orden = i.Orden, Texto = i.Texto }));
                 await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
             }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
             {

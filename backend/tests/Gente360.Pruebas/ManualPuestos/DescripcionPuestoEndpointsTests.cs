@@ -204,4 +204,60 @@ public class DescripcionPuestoEndpointsTests(PostgresFixture pg) : IClassFixture
         // B con grado de A: el grado no existe para B.
         Assert.Equal(HttpStatusCode.BadRequest, (await cb.PutAsJsonAsync(Ruta(claseB), Cuerpo(gradoA))).StatusCode);
     }
+
+    private static async Task<long> Abierta(DatosTenant d, long inst, long clase, long usuario, long grado, EstadoDescripcionPuesto estado)
+    {
+        await using var db = d.Admin();
+        var v = new DescripcionPuesto
+        {
+            InstitucionId = inst, ClasePuestoId = clase, Version = 1, Estado = estado, CodigoClase = "x", Proposito = "ORIG",
+            ResultadosEsperados = "r", ImpactoGestion = "i", RelacionesTrabajo = "rt", ActivosEquipoMateriales = "a",
+            IndependenciaFuncional = "if", MedioAmbiente = "m", PersonalACargo = "pc", CatalogoGradoAcademicoId = grado,
+            Categoria = "Profesional", CreadoPor = usuario, FechaCreacion = DateTimeOffset.UtcNow,
+        };
+        db.DescripcionesPuesto.Add(v);
+        await db.SaveChangesAsync();
+        return v.Id;
+    }
+
+    [Fact]
+    public async Task Put_sobre_version_pendiente_da_409_y_no_cambia_el_contenido()
+    {
+        var (c, inst, usuario, d) = await Gestor("dp-pend");
+        var clase = await Clase(d, inst, "dp-pend-c");
+        var grado = await Grado(d, inst, "Lic", TipoCategoriaGrado.Profesional);
+        var id = await Abierta(d, inst, clase, usuario, grado, EstadoDescripcionPuesto.Pendiente);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PutAsJsonAsync(Ruta(clase), Cuerpo(grado, proposito: "CAMBIADO"))).StatusCode);
+        await using var db = d.Admin();
+        Assert.Equal("ORIG", (await db.DescripcionesPuesto.SingleAsync(x => x.Id == id)).Proposito);
+        Assert.Equal(1, await db.DescripcionesPuesto.CountAsync(x => x.ClasePuestoId == clase));
+    }
+
+    [Fact]
+    public async Task Put_sobre_version_devuelta_si_edita()
+    {
+        var (c, inst, usuario, d) = await Gestor("dp-dev");
+        var clase = await Clase(d, inst, "dp-dev-c");
+        var grado = await Grado(d, inst, "Lic", TipoCategoriaGrado.Profesional);
+        var id = await Abierta(d, inst, clase, usuario, grado, EstadoDescripcionPuesto.Devuelto);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync(Ruta(clase), Cuerpo(grado, proposito: "NUEVO"))).StatusCode);
+        await using var db = d.Admin();
+        var x = await db.DescripcionesPuesto.SingleAsync(v => v.Id == id);
+        Assert.Equal("NUEVO", x.Proposito);
+        Assert.Equal(EstadoDescripcionPuesto.Devuelto, x.Estado);
+    }
+
+    [Fact]
+    public async Task Put_con_grado_inactivo_da_400()
+    {
+        var (c, inst, _, d) = await Gestor("dp-inact");
+        var clase = await Clase(d, inst, "dp-inact-c");
+        var grado = await Grado(d, inst, "Viejo", TipoCategoriaGrado.Profesional);
+        await using (var db = d.Admin())
+        {
+            (await db.CatalogoGradosAcademicos.SingleAsync(g => g.Id == grado)).Activo = false;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync(Ruta(clase), Cuerpo(grado))).StatusCode);
+    }
 }
