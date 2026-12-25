@@ -117,17 +117,34 @@ describe('EstructuraClase', () => {
     expect(el(f).textContent).toContain('vac\u00edo');
   });
 
-  it('Nueva_version_marcada_con_tooltip_llama_al_POST', async () => {
+  it('Nueva_version_marcada_con_tooltip_hace_PUT_con_los_edits_y_luego_POST_nueva_version', async () => {
     const f = await abrir({ ...desc, estado: 'Vigente' });
     const chk = el(f).querySelector<HTMLInputElement>('#md-nueva-version')!;
     expect(chk.closest('label')!.getAttribute('title')).toBe('Se marca si genera una nueva versi\u00f3n.');
     chk.click();
     await esperar(f);
+    escribir(el(f), 'md-proposito', 'Editado');
     boton(el(f), 'Enviar nueva versi\u00f3n')!.click();
+    const put = http.expectOne(`${base}/clases/7/descripcion`);
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body.proposito).toBe('Editado');
+    http.expectNone(`${base}/clases/7/descripcion/nueva-version`);
+    put.flush({ ...desc, version: 3, estado: 'Borrador', proposito: 'Editado' });
+    await esperar(f);
     const r = http.expectOne(`${base}/clases/7/descripcion/nueva-version`);
     expect(r.request.method).toBe('POST');
-    r.flush({ ...desc, version: 3, estado: 'Pendiente' });
+    r.flush({ ...desc, version: 3, estado: 'Pendiente', proposito: 'Editado' });
     await esperar(f);
     expect(el(f).textContent).toContain('Pendiente');
+  });
+
+  it('Nueva_version_no_envia_si_el_PUT_falla', async () => {
+    const f = await abrir();
+    el(f).querySelector<HTMLInputElement>('#md-nueva-version')!.click();
+    await esperar(f);
+    boton(el(f), 'Enviar nueva versi\u00f3n')!.click();
+    http.expectOne(`${base}/clases/7/descripcion`).flush({ error: 'x' }, { status: 500, statusText: 'Err' });
+    await esperar(f);
+    http.expectNone(`${base}/clases/7/descripcion/nueva-version`);
   });
 });

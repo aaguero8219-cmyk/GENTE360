@@ -84,7 +84,7 @@ export class EstructuraClaseComponent {
 
   protected readonly puedeGestionar = computed(() => this.auth.tienePermiso('manual-puestos.gestionar'));
   protected readonly editable = computed(() => this.puedeGestionar() && (this.estado() === null || EDITABLES.includes(this.estado()!)));
-  protected readonly puedeNuevaVersion = computed(() => this.puedeGestionar() && this.estado() === 'Vigente');
+  protected readonly puedeNuevaVersion = computed(() => this.editable());
   /** Categoria derivada del grado elegido (solo lectura). */
   protected readonly categoria = computed(() => {
     const g = this.grados().find((x) => String(x.id) === this.gradoId());
@@ -182,8 +182,10 @@ export class EstructuraClaseComponent {
     this.enviando.set(true);
     try {
       if (this.nuevaVersion() && this.puedeNuevaVersion()) {
+        // 1) guarda los edits en el borrador (PUT); 2) lo env\u00eda a aprobaci\u00f3n (Borrador/Devuelto -> Pendiente).
+        this.aplicar(await this.api.guardar(this.claseId(), this.cuerpo()));
         this.aplicar(await this.api.nuevaVersion(this.claseId()));
-        this.exito.set('Nueva versi\u00f3n creada y enviada a aprobaci\u00f3n.');
+        this.exito.set('Versi\u00f3n guardada y enviada a aprobaci\u00f3n.');
       } else {
         this.aplicar(await this.api.guardar(this.claseId(), this.cuerpo()));
         this.exito.set('Borrador guardado.');
