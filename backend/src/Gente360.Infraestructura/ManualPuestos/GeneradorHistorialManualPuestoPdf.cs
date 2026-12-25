@@ -20,6 +20,9 @@ public sealed class GeneradorHistorialManualPuestoPdf : IGeneradorHistorialManua
         QuestPDF.Settings.License = LicenseType.Community;
     }
 
+    /// <summary>Hora de Costa Rica (UTC-6, sin horario de verano), independiente de la zona del servidor.</summary>
+    public static string FechaHoraCr(DateTimeOffset f) => f.ToOffset(TimeSpan.FromHours(-6)).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+
     public byte[] Generar(HistorialManualPdfDatos d)
     {
         ArgumentNullException.ThrowIfNull(d);
@@ -40,7 +43,7 @@ public sealed class GeneradorHistorialManualPuestoPdf : IGeneradorHistorialManua
                 });
                 col.Item().Text(t =>
                 {
-                    t.Span("Modificado: ").SemiBold(); t.Span(d.Fecha.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture));
+                    t.Span("Modificado: ").SemiBold(); t.Span(FechaHoraCr(d.Fecha));
                     t.Span("    Modificado por: ").SemiBold(); t.Span(d.Usuario);
                     t.Span("    Acci\u00f3n: ").SemiBold(); t.Span(d.Accion);
                 });
