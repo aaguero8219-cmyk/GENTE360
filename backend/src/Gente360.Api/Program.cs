@@ -165,6 +165,8 @@ builder.Services.AddScoped<Gente360.Dominio.Reportes.IExpedienteHistoricoConsult
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoXls, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoXls>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoPdf, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoPdf>();
 builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.IGeneradorHistorialManualPuestoPdf, Gente360.Infraestructura.ManualPuestos.GeneradorHistorialManualPuestoPdf>();
+builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.IGeneradorManualPuestoPdf, Gente360.Infraestructura.ManualPuestos.GeneradorManualPuestoPdf>();
+builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.ICierreAprobacionManual, Gente360.Infraestructura.ManualPuestos.CierreAprobacionManual>();
 builder.Services.AddScoped<Gente360.Dominio.Equipo.IEquipoConsulta, Gente360.Infraestructura.Equipo.EquipoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
@@ -175,6 +177,7 @@ builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gent
 // Efectos de cierre (el callback de RUBRICA despacha por TipoFirma): constancia oficial (T6) y resolucion de accion (T9).
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Constancias.CierreConstanciaOficial>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccion>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.ManualPuestos.CierreManualPuesto>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
