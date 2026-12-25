@@ -51,6 +51,11 @@ public static class CatalogoTiposNotificacion
         new("solicitud_hora_extra_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
         // Inc 19: documento de ingreso por vencer; avisa a quienes gestionan el expediente.
         new("venc_documento_ingreso", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("expediente", "editar")], SoloCorreo),
+        // Inc 26 (Manual de Puestos, RQ 08-01 / 08-09): nueva version pendiente -> aprobador efectivo; resolucion -> redactor + grupo aprobador.
+        new("manual_puesto_nueva_version", SeveridadNotificacion.Aviso, [new ReglaDestino.AprobadorManualPuestos()], SoloCorreo),
+        new("manual_puesto_aprobado", SeveridadNotificacion.Info, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
+        new("manual_puesto_rechazado", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
+        new("manual_puesto_devuelto", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

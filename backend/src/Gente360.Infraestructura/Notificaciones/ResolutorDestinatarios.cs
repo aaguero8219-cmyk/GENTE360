@@ -1,3 +1,4 @@
+using Gente360.Dominio.ManualPuestos;
 using Gente360.Dominio.Notificaciones;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace Gente360.Infraestructura.Notificaciones;
 /// Doble barrera: cada consulta filtra por <c>InstitucionId == inst</c> ademas de la RLS.
 /// NUNCA usa el actor de la bitacora: el sujeto/solicitante sale de la entidad referida.
 /// </summary>
-public sealed class ResolutorDestinatarios(Gente360DbContext db)
+public sealed class ResolutorDestinatarios(Gente360DbContext db, IResolutorAprobadorManual? aprobadorManual = null)
 {
     public async Task<IReadOnlyList<long>> ResolverAsync(
         long inst, ReglaDestino regla, string entidadTipo, string entidadId, CancellationToken ct = default)
@@ -58,6 +59,16 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db)
                 var usuarios = new List<long>();
                 foreach (var p in personas) usuarios.AddRange(await UsuariosDePersonaAsync(inst, p, ct));
                 return usuarios.Distinct().ToList();
+            }
+
+            // Manual de Puestos: la persona aprobadora efectiva (configurada; si inactiva o es el redactor, su jefatura
+            // directa). El redactor es el CreadoPor de la version referida. Sin resolutor registrado o sin aprobador -> vacio.
+            case ReglaDestino.AprobadorManualPuestos:
+            {
+                if (aprobadorManual is null) return [];
+                var (redactorPersona, _) = await SujetoAsync(inst, entidadTipo, entidadId, ct);
+                var aprobador = await aprobadorManual.ResolverAsync(inst, redactorPersona, DateOnly.FromDateTime(DateTime.UtcNow), ct);
+                return aprobador is long ap ? await UsuariosDePersonaAsync(inst, ap, ct) : [];
             }
 
             default:
@@ -107,6 +118,12 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db)
             case "solicitudconstanciaoficial":
                 return (await db.SolicitudesConstanciaOficial.Where(x => x.Id == id && x.InstitucionId == inst)
                     .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
+            // Manual de Puestos: el "solicitante" es el REDACTOR (CreadoPor, usuario) de la version; se resuelve a su persona.
+            case "descripcion_puesto":
+                return (await (from d in db.DescripcionesPuesto
+                               join u in db.Usuarios on d.CreadoPor equals u.Id
+                               where d.Id == id && d.InstitucionId == inst
+                               select u.PersonaId).FirstOrDefaultAsync(ct), null);
             // Atestados: la bitacora registra la entidad como el nombre del subtipo en minusculas.
             case "certificacion":
                 return (await db.Certificaciones.Where(x => x.Id == id && x.InstitucionId == inst)
