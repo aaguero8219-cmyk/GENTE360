@@ -92,6 +92,7 @@ export const rutas: Routes = [
       { path: 'clasificacion', component: ClasificacionComponent, canActivate: [permisoGuard('catalogos.editar')] },
       { path: 'manual-puestos', loadComponent: () => import('@features/manual-puestos/manual-puestos-contenedor.component').then((m) => m.ManualPuestosContenedorComponent) },
       { path: 'manual-puestos/parametros', loadComponent: () => import('@features/manual-puestos/parametros-manual.component').then((m) => m.ParametrosManualComponent) },
+      { path: 'manual-puestos/grados', loadComponent: () => import('@features/manual-puestos/catalogo-grados.component').then((m) => m.CatalogoGradosComponent), canActivate: [permisoGuard('catalogos.editar')] },
       { path: 'manual-puestos/aprobacion', loadComponent: () => import('@features/manual-puestos/aprobacion-manual.component').then((m) => m.AprobacionManualComponent), canActivate: [permisoGuard('manual-puestos.aprobar')] },
       { path: 'mis-vacaciones', component: MisVacacionesComponent },
       { path: 'mi-expediente', component: MiExpedienteComponent },

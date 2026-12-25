@@ -36,6 +36,7 @@ export interface CambioHistorial { campo: string; valorAnterior: string | null; 
 export interface DetalleHistorial { numero: number; cambios: CambioHistorial[] }
 export interface ParametrosManual { personaAprobadoraId: number | null }
 
+export interface GradoAlta { nombre: string; tipoCategoria: string; activo: boolean }
 export interface GradoAcademico { id: number; nombre: string; tipoCategoria: string; activo: boolean }
 
 /** Manual de Puestos: descripcion por clase (RQ 08-03/08-04) y catalogo de grados. */
@@ -48,6 +49,8 @@ export class ManualPuestosApi {
   guardar(claseId: number, a: DescripcionAlta): Promise<DescripcionPuesto> { return this.api.put(`/manual-puestos/clases/${claseId}/descripcion`, a); }
   nuevaVersion(claseId: number): Promise<DescripcionPuesto> { return this.api.post(`/manual-puestos/clases/${claseId}/descripcion/nueva-version`, {}); }
   grados(): Promise<GradoAcademico[]> { return this.api.get('/manual-puestos/catalogo-grados'); }
+  crearGrado(a: GradoAlta): Promise<GradoAcademico> { return this.api.post('/manual-puestos/catalogo-grados', a); }
+  actualizarGrado(id: number, a: GradoAlta): Promise<GradoAcademico> { return this.api.put(`/manual-puestos/catalogo-grados/${id}`, a); }
 
   // Aprobacion (RQ 08-09)
   bandejaAprobacion(): Promise<PaginaBandejaManual> { return this.api.get('/manual-puestos/aprobacion'); }
