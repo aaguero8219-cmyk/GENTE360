@@ -88,6 +88,7 @@ export class ShellComponent {
       { t: 'Reclutamiento', i: 'param', ruta: '/reclutamiento', solo: 'institucion', permiso: 'reclutamiento.gestionar' },
       { t: 'Clasificaci\u00f3n de puestos', i: 'param', ruta: '/clasificacion', permiso: 'catalogos.editar' },
       { t: 'Manual de puestos', i: 'param', ruta: '/manual-puestos' },
+      { t: 'Aprobar manual de puestos', i: 'param', ruta: '/manual-puestos/aprobacion', permiso: 'manual-puestos.aprobar' },
       { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
       { t: 'Usuarios', i: 'seg', ruta: '/usuarios', permiso: 'usuarios.ver' },
       { t: 'Config. vacaciones', i: 'vac', ruta: '/vacaciones/configuracion', permiso: 'vacaciones.configurar' },

@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from '@core/api/api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export type TipoItem = 'CompetenciaTransversal' | 'CompetenciaGrupo' | 'Experiencia' | 'Capacitacion' | 'Legal' | 'Otro';
 
@@ -22,15 +23,33 @@ export interface DescripcionAlta {
   observacion: string; items: { tipo: TipoItem; texto: string }[];
 }
 
+export interface ItemBandejaManual {
+  id: number; clasePuestoId: number; codigoClase: string; nombreCargo: string; version: number; consecutivo: string;
+  estado: string; fechaCreacion: string;
+}
+export interface PaginaBandejaManual { items: ItemBandejaManual[]; total: number }
+/** Respuesta de aprobar; urlFirma solo viene en la rama RUBRICA (y en el 409 de una version EnFirma). */
+export interface ResultadoAprobacionManual { id: number; estado: string; urlFirma?: string | null }
+
 export interface GradoAcademico { id: number; nombre: string; tipoCategoria: string; activo: boolean }
 
 /** Manual de Puestos: descripcion por clase (RQ 08-03/08-04) y catalogo de grados. */
 @Injectable({ providedIn: 'root' })
 export class ManualPuestosApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   descripcion(claseId: number): Promise<DescripcionPuesto> { return this.api.get(`/manual-puestos/clases/${claseId}/descripcion`); }
   guardar(claseId: number, a: DescripcionAlta): Promise<DescripcionPuesto> { return this.api.put(`/manual-puestos/clases/${claseId}/descripcion`, a); }
   nuevaVersion(claseId: number): Promise<DescripcionPuesto> { return this.api.post(`/manual-puestos/clases/${claseId}/descripcion/nueva-version`, {}); }
   grados(): Promise<GradoAcademico[]> { return this.api.get('/manual-puestos/catalogo-grados'); }
+
+  // Aprobacion (RQ 08-09)
+  bandejaAprobacion(): Promise<PaginaBandejaManual> { return this.api.get('/manual-puestos/aprobacion'); }
+  /** Rama step-up: el dialogo de re-verificacion adjunta X-StepUp-Metodo / X-StepUp-Codigo. */
+  aprobarPorClave(id: number): Promise<ResultadoAprobacionManual> { return this.stepUp.post(`/manual-puestos/aprobacion/${id}/aprobar`, { metodo: 'stepup' }); }
+  /** Rama RUBRICA: la version pasa a EnFirma y la respuesta trae urlFirma. */
+  aprobarPorFirma(id: number): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/aprobar`, { metodo: 'firma' }); }
+  rechazar(id: number, justificacion: string): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/rechazar`, { justificacion }); }
+  devolver(id: number, justificacion: string): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/devolver`, { justificacion }); }
 }

@@ -91,6 +91,7 @@ export const rutas: Routes = [
       { path: 'reclutamiento', loadComponent: () => import('@features/reclutamiento/reclutamiento').then((m) => m.ReclutamientoComponent), canActivate: [permisoGuard('reclutamiento.gestionar')] },
       { path: 'clasificacion', component: ClasificacionComponent, canActivate: [permisoGuard('catalogos.editar')] },
       { path: 'manual-puestos', loadComponent: () => import('@features/manual-puestos/manual-puestos-contenedor.component').then((m) => m.ManualPuestosContenedorComponent) },
+      { path: 'manual-puestos/aprobacion', loadComponent: () => import('@features/manual-puestos/aprobacion-manual.component').then((m) => m.AprobacionManualComponent), canActivate: [permisoGuard('manual-puestos.aprobar')] },
       { path: 'mis-vacaciones', component: MisVacacionesComponent },
       { path: 'mi-expediente', component: MiExpedienteComponent },
       { path: 'vacaciones/bandeja', component: BandejaVacacionesComponent },
