@@ -3039,6 +3039,48 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("institucion", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.CambioHistorialManualPuesto", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Campo")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("campo");
+
+                    b.Property<long>("HistorialId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("historial_id");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("ValorAnterior")
+                        .HasColumnType("text")
+                        .HasColumnName("valor_anterior");
+
+                    b.Property<string>("ValorNuevo")
+                        .HasColumnType("text")
+                        .HasColumnName("valor_nuevo");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HistorialId");
+
+                    b.HasIndex("InstitucionId");
+
+                    b.HasIndex("HistorialId", "InstitucionId");
+
+                    b.ToTable("cambio_historial_manual_puesto", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico", b =>
                 {
                     b.Property<long>("Id")
@@ -3221,6 +3263,58 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasFilter("estado = 'Vigente'");
 
                     b.ToTable("descripcion_puesto", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.HistorialManualPuesto", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Accion")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("accion");
+
+                    b.Property<long>("ClasePuestoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("clase_puesto_id");
+
+                    b.Property<long>("DescripcionPuestoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("descripcion_puesto_id");
+
+                    b.Property<DateTimeOffset>("Fecha")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<int>("Numero")
+                        .HasColumnType("integer")
+                        .HasColumnName("numero");
+
+                    b.Property<long>("UsuarioId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("usuario_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClasePuestoId", "InstitucionId");
+
+                    b.HasIndex("DescripcionPuestoId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "ClasePuestoId", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ux_historial_manual_puesto_numero");
+
+                    b.ToTable("historial_manual_puesto", (string)null);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.ManualPuestos.ItemDescripcionPuesto", b =>
@@ -5813,6 +5907,22 @@ namespace Gente360.Infraestructura.Migraciones
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.CambioHistorialManualPuesto", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.ManualPuestos.HistorialManualPuesto", null)
+                        .WithMany("Cambios")
+                        .HasForeignKey("HistorialId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico", b =>
                 {
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
@@ -5839,6 +5949,29 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasOne("Gente360.Dominio.Catalogos.ClasePuesto", null)
                         .WithMany()
                         .HasForeignKey("ClasePuestoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.HistorialManualPuesto", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Catalogos.ClasePuesto", null)
+                        .WithMany()
+                        .HasForeignKey("ClasePuestoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.ManualPuestos.DescripcionPuesto", null)
+                        .WithMany()
+                        .HasForeignKey("DescripcionPuestoId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -6383,6 +6516,11 @@ namespace Gente360.Infraestructura.Migraciones
             modelBuilder.Entity("Gente360.Dominio.Catalogos.Unidad", b =>
                 {
                     b.Navigation("Hijos");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.HistorialManualPuesto", b =>
+                {
+                    b.Navigation("Cambios");
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Seguridad.Rol", b =>

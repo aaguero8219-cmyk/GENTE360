@@ -42,6 +42,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ParametrosManualPuestos> ParametrosManualPuestos => Set<ParametrosManualPuestos>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
+    public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
+    public DbSet<CambioHistorialManualPuesto> CambiosHistorialManualPuesto => Set<CambioHistorialManualPuesto>();
     public DbSet<EspecialidadPuesto> EspecialidadesPuesto => Set<EspecialidadPuesto>();
     public DbSet<CategoriaSalarial> CategoriasSalariales => Set<CategoriaSalarial>();
     public DbSet<TipoDocumental> TiposDocumentales => Set<TipoDocumental>();
@@ -1337,6 +1339,49 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.DescripcionPuestoId, x.Tipo, x.Orden });
+        });
+
+        mb.Entity<HistorialManualPuesto>(e =>
+        {
+            e.ToTable("historial_manual_puesto");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.ClasePuestoId).HasColumnName("clase_puesto_id");
+            e.Property(x => x.Numero).HasColumnName("numero");
+            e.Property(x => x.DescripcionPuestoId).HasColumnName("descripcion_puesto_id");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.UsuarioId).HasColumnName("usuario_id");
+            e.Property(x => x.Accion).HasColumnName("accion").HasMaxLength(30);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<ClasePuesto>().WithMany()
+                .HasForeignKey(x => new { x.ClasePuestoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<DescripcionPuesto>().WithMany()
+                .HasForeignKey(x => new { x.DescripcionPuestoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.ClasePuestoId, x.Numero }).IsUnique().HasDatabaseName("ux_historial_manual_puesto_numero");
+        });
+
+        mb.Entity<CambioHistorialManualPuesto>(e =>
+        {
+            e.ToTable("cambio_historial_manual_puesto");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.HistorialId).HasColumnName("historial_id");
+            e.Property(x => x.Campo).HasColumnName("campo").HasMaxLength(60);
+            e.Property(x => x.ValorAnterior).HasColumnName("valor_anterior");
+            e.Property(x => x.ValorNuevo).HasColumnName("valor_nuevo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<HistorialManualPuesto>().WithMany(h => h.Cambios)
+                .HasForeignKey(x => new { x.HistorialId, x.InstitucionId })
+                .HasPrincipalKey(h => new { h.Id, h.InstitucionId })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.HistorialId);
         });
     }
 
