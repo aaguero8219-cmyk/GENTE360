@@ -163,7 +163,7 @@ public static class ManualPuestosAprobacionEndpoints
         catch (ErrorRubricaException ex)
         {
             var estado = ex.Estado is >= 400 and < 500 ? StatusCodes.Status422UnprocessableEntity : StatusCodes.Status502BadGateway;
-            return Results.Json(new { error = "R\u00daBRICA rechaz\u00f3 la creaci\u00f3n del paquete de firma.", detalle = ex.Message }, statusCode: estado);
+            return Results.Json(new { error = "R\u00daBRICA rechaz\u00f3 la creaci\u00f3n del paquete de firma.", detalle = "No se pudo iniciar la firma digital." }, statusCode: estado);
         }
 
         var firma = new SolicitudFirma
