@@ -28,7 +28,7 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         {
             nivelAcademicoId = nivel ?? c.Nivel, institucionEducativaId = inst ?? c.Institucion, paisId = pais ?? c.Pais,
             carrera = "Inform\u00e1tica", enfasis = "Redes", titulo = "Licenciatura en Inform\u00e1tica", fechaObtencion = "2015-12-01",
-            numeroTituloRegistro = "REG-123", reconocimientoEquiparacion = "RE-9", incorporacionColegio = "CPIC", tipoCategoria = "Profesional",
+            numeroTituloRegistro = "REG-123", reconocimientoEquiparacion = "RE-9", incorporacionColegio = "CPIC",
         };
     }
 

@@ -40,7 +40,7 @@ public class AtestadosFechasTests(PostgresFixture pg) : IClassFixture<PostgresFi
         var r = await c.PostAsJsonAsync($"/personas/{p}/atestados/grados", new
         {
             nivelAcademicoId = nivel, institucionEducativaId = inst, paisId = pais, carrera = "Inform\u00e1tica",
-            titulo = "Licenciatura", fechaObtencion = "2015-12-01", numeroTituloRegistro = "REG-1", fechaReconocimiento = "2016-02-10", tipoCategoria = "Profesional",
+            titulo = "Licenciatura", fechaObtencion = "2015-12-01", numeroTituloRegistro = "REG-1", fechaReconocimiento = "2016-02-10",
         });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         var lista = await c.GetFromJsonAsync<JsonElement>($"/personas/{p}/atestados");
