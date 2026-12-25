@@ -31,6 +31,11 @@ export interface PaginaBandejaManual { items: ItemBandejaManual[]; total: number
 /** Respuesta de aprobar; urlFirma solo viene en la rama RUBRICA (y en el 409 de una version EnFirma). */
 export interface ResultadoAprobacionManual { id: number; estado: string; urlFirma?: string | null }
 
+export interface VersionHistorial { id: number; numero: string; fecha: string; usuario: string; accion: string }
+export interface CambioHistorial { campo: string; valorAnterior: string | null; valorNuevo: string | null }
+export interface DetalleHistorial { numero: string; cambios: CambioHistorial[] }
+export interface ParametrosManual { personaAprobadoraId: number | null }
+
 export interface GradoAcademico { id: number; nombre: string; tipoCategoria: string; activo: boolean }
 
 /** Manual de Puestos: descripcion por clase (RQ 08-03/08-04) y catalogo de grados. */
@@ -52,4 +57,19 @@ export class ManualPuestosApi {
   aprobarPorFirma(id: number): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/aprobar`, { metodo: 'firma' }); }
   rechazar(id: number, justificacion: string): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/rechazar`, { justificacion }); }
   devolver(id: number, justificacion: string): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/devolver`, { justificacion }); }
+
+  // Historicos (RQ 08-08)
+  historial(claseId: number, q?: string): Promise<{ items: VersionHistorial[] }> {
+    return this.api.get(`/manual-puestos/clases/${claseId}/historial${q ? '?q=' + encodeURIComponent(q) : ''}`);
+  }
+  detalleHistorial(numero: string, claseId: number): Promise<DetalleHistorial> {
+    return this.api.get(`/manual-puestos/historial/${encodeURIComponent(numero)}?claseId=${claseId}`);
+  }
+  descargarPdfHistorial(numero: string, claseId: number): Promise<void> {
+    return this.api.descargar(`/manual-puestos/historial/${encodeURIComponent(numero)}/pdf?claseId=${claseId}`, `${numero}.pdf`);
+  }
+
+  // Parametros (RQ 08-01)
+  parametros(): Promise<ParametrosManual> { return this.api.get('/manual-puestos/parametros'); }
+  guardarParametros(personaAprobadoraId: number): Promise<ParametrosManual> { return this.api.put('/manual-puestos/parametros', { personaAprobadoraId }); }
 }

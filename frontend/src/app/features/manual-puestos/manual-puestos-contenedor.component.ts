@@ -4,14 +4,15 @@ import { ClaseClasificacion, ClasificacionApi } from '@core/api/clasificacion.ap
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
 import { EstructuraClaseComponent } from './estructura-clase.component';
+import { HistoricoManualComponent } from './historico-manual.component';
 
 interface Pestana { id: string; texto: string; activa: boolean }
 
-/** Manual de Puestos: contenedor con la clase elegida y 4 pestanas (solo "Estructura de la clase" activa por ahora). */
+/** Manual de Puestos: contenedor con la clase elegida y 4 pestanas ("Estructura de la clase" y "Ver hist\u00f3ricos" activas). */
 @Component({
   selector: 'g360-manual-puestos',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EstructuraClaseComponent],
+  imports: [FormsModule, EstructuraClaseComponent, HistoricoManualComponent],
   template: `
     <div class="ph">
       <div>
@@ -41,6 +42,7 @@ interface Pestana { id: string; texto: string; activa: boolean }
 
     @if (claseId()) {
       @if (pestana() === 'estructura') { <g360-estructura-clase [claseId]="+claseId()" /> }
+      @else if (pestana() === 'historicos') { <g360-historico-manual [claseId]="+claseId()" /> }
     } @else {
       <div class="muted">Seleccione una clase de puesto para ver o editar su descripci&oacute;n.</div>
     }
@@ -55,6 +57,7 @@ export class ManualPuestosContenedorComponent implements OnInit {
     { id: 'organizacional', texto: 'Estructura organizacional', activa: false },
     { id: 'salarial', texto: 'Estructura salarial legal', activa: false },
     { id: 'especificos', texto: 'Puestos espec\u00edficos', activa: false },
+    { id: 'historicos', texto: 'Ver hist\u00f3ricos', activa: true },
   ];
   protected readonly pestana = signal('estructura');
   protected readonly clases = signal<ClaseClasificacion[]>([]);

@@ -30,7 +30,7 @@ describe('ManualPuestosContenedor', () => {
     await f.whenStable();
     const e = f.nativeElement as HTMLElement;
     const tabs = [...e.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    expect(tabs.length).toBe(4);
+    expect(tabs.length).toBe(5);
     expect(tabs.filter((t) => t.disabled).length).toBe(3);
     expect(tabs[0].textContent).toContain('Estructura de la clase');
     expect(e.textContent).toContain('PROF2');
