@@ -32,7 +32,7 @@ namespace Gente360.Infraestructura.Migraciones
                     supervision_ejercida = table.Column<string>(type: "character varying(4000)", maxLength: 4000, nullable: true),
                     medio_ambiente = table.Column<string>(type: "character varying(4000)", maxLength: 4000, nullable: false),
                     exigencias_fisicas = table.Column<string>(type: "character varying(4000)", maxLength: 4000, nullable: true),
-                    grado_academico_id = table.Column<long>(type: "bigint", nullable: true),
+                    catalogo_grado_academico_id = table.Column<long>(type: "bigint", nullable: true),
                     poliza_fidelidad = table.Column<bool>(type: "boolean", nullable: false),
                     personal_a_cargo = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: false),
                     categoria = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
@@ -47,16 +47,16 @@ namespace Gente360.Infraestructura.Migraciones
                     table.PrimaryKey("PK_descripcion_puesto", x => x.id);
                     table.UniqueConstraint("AK_descripcion_puesto_id_institucion_id", x => new { x.id, x.institucion_id });
                     table.ForeignKey(
+                        name: "FK_descripcion_puesto_catalogo_grado_academico_catalogo_grado_~",
+                        columns: x => new { x.catalogo_grado_academico_id, x.institucion_id },
+                        principalTable: "catalogo_grado_academico",
+                        principalColumns: new[] { "id", "institucion_id" },
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
                         name: "FK_descripcion_puesto_clase_puesto_clase_puesto_id_institucion~",
                         columns: x => new { x.clase_puesto_id, x.institucion_id },
                         principalTable: "clase_puesto",
                         principalColumns: new[] { "id", "institucion_id" },
-                        onDelete: ReferentialAction.Restrict);
-                    table.ForeignKey(
-                        name: "FK_descripcion_puesto_grado_academico_grado_academico_id",
-                        column: x => x.grado_academico_id,
-                        principalTable: "grado_academico",
-                        principalColumn: "id",
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_descripcion_puesto_institucion_institucion_id",
@@ -96,14 +96,14 @@ namespace Gente360.Infraestructura.Migraciones
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_descripcion_puesto_catalogo_grado_academico_id_institucion_~",
+                table: "descripcion_puesto",
+                columns: new[] { "catalogo_grado_academico_id", "institucion_id" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_descripcion_puesto_clase_puesto_id_institucion_id",
                 table: "descripcion_puesto",
                 columns: new[] { "clase_puesto_id", "institucion_id" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_descripcion_puesto_grado_academico_id",
-                table: "descripcion_puesto",
-                column: "grado_academico_id");
 
             migrationBuilder.CreateIndex(
                 name: "ux_descripcion_puesto_abierta",
@@ -140,6 +140,7 @@ namespace Gente360.Infraestructura.Migraciones
                 table: "item_descripcion_puesto",
                 column: "institucion_id");
 
+            // --- RLS por institucion (mismo patron que el kernel) y DML para el rol de la app. ---
             foreach (var tabla in new[] { "descripcion_puesto", "item_descripcion_puesto" })
             {
                 migrationBuilder.Sql($"ALTER TABLE {tabla} ENABLE ROW LEVEL SECURITY;");

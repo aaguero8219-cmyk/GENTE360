@@ -342,6 +342,7 @@ app.MapGet("/salud", () => Results.Ok(new { estado = "ok" }));
 app.MapAutenticacion();
 app.MapInstituciones();
 app.MapCatalogos();
+app.MapCatalogoGradosAcademicos();
 app.MapOrganigrama();
 app.MapParametrizacion();
 app.MapInstitucionActual();

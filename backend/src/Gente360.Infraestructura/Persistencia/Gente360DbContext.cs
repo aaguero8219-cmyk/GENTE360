@@ -38,6 +38,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<InstitucionEducativa> InstitucionesEducativas => Set<InstitucionEducativa>();
     public DbSet<Unidad> Unidades => Set<Unidad>();
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
+    public DbSet<CatalogoGradoAcademico> CatalogoGradosAcademicos => Set<CatalogoGradoAcademico>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<EspecialidadPuesto> EspecialidadesPuesto => Set<EspecialidadPuesto>();
@@ -1245,6 +1246,20 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
 
     private static void ConfigurarManualPuestos(ModelBuilder mb)
     {
+        mb.Entity<CatalogoGradoAcademico>(e =>
+        {
+            e.ToTable("catalogo_grado_academico");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200);
+            e.Property(x => x.TipoCategoria).HasColumnName("tipo_categoria").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Activo).HasColumnName("activo");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => new { x.InstitucionId, x.Nombre }).IsUnique().HasDatabaseName("ux_catalogo_grado_academico_nombre");
+        });
+
         mb.Entity<DescripcionPuesto>(e =>
         {
             e.ToTable("descripcion_puesto");
@@ -1264,7 +1279,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.SupervisionEjercida).HasColumnName("supervision_ejercida").HasMaxLength(4000);
             e.Property(x => x.MedioAmbiente).HasColumnName("medio_ambiente").HasMaxLength(4000);
             e.Property(x => x.ExigenciasFisicas).HasColumnName("exigencias_fisicas").HasMaxLength(4000);
-            e.Property(x => x.GradoAcademicoId).HasColumnName("grado_academico_id");
+            e.Property(x => x.CatalogoGradoAcademicoId).HasColumnName("catalogo_grado_academico_id");
             e.Property(x => x.PolizaFidelidad).HasColumnName("poliza_fidelidad");
             e.Property(x => x.PersonalACargo).HasColumnName("personal_a_cargo").HasMaxLength(1000);
             e.Property(x => x.Categoria).HasColumnName("categoria").HasMaxLength(50);
@@ -1280,7 +1295,11 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.ClasePuestoId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<GradoAcademico>().WithMany().HasForeignKey(x => x.GradoAcademicoId).OnDelete(DeleteBehavior.Restrict);
+            // FK compuesta: el grado del catalogo debe ser de la MISMA institucion.
+            e.HasOne<CatalogoGradoAcademico>().WithMany()
+                .HasForeignKey(x => new { x.CatalogoGradoAcademicoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.ClasePuestoId, x.Version }).IsUnique().HasDatabaseName("ux_descripcion_puesto_version");
             // Una sola Vigente y una sola abierta por clase (predicados sobre el texto del enum, que se guarda como string).
             e.HasIndex(new[] { nameof(DescripcionPuesto.InstitucionId), nameof(DescripcionPuesto.ClasePuestoId) }, "ux_descripcion_puesto_vigente").IsUnique()
@@ -1834,7 +1853,6 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.NumeroTituloRegistro).HasColumnName("numero_titulo_registro").HasMaxLength(100);
             e.Property(x => x.ReconocimientoEquiparacion).HasColumnName("reconocimiento_equiparacion").HasMaxLength(300);
             e.Property(x => x.IncorporacionColegio).HasColumnName("incorporacion_colegio").HasMaxLength(300);
-            e.Property(x => x.TipoCategoria).HasColumnName("tipo_categoria").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.FechaReconocimiento).HasColumnName("fecha_reconocimiento").HasColumnType("date");
             // Catalogos GLOBALES (sin RLS): la FK es segura.
             e.HasOne<NivelAcademico>().WithMany().HasForeignKey(x => x.NivelAcademicoId).OnDelete(DeleteBehavior.Restrict);

@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gente360.Infraestructura.Migraciones
 {
     [DbContext(typeof(Gente360DbContext))]
-    [Migration("20261225052249_Inc26GradoTipoCategoria")]
-    partial class Inc26GradoTipoCategoria
+    [Migration("20261225180708_Inc26CatalogoGradoAcademico")]
+    partial class Inc26CatalogoGradoAcademico
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1812,12 +1812,6 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(300)")
                         .HasColumnName("reconocimiento_equiparacion");
 
-                    b.Property<string>("TipoCategoria")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("tipo_categoria");
-
                     b.Property<string>("Titulo")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -3046,6 +3040,46 @@ namespace Gente360.Infraestructura.Migraciones
                         .IsUnique();
 
                     b.ToTable("institucion", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre");
+
+                    b.Property<string>("TipoCategoria")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo_categoria");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "Nombre")
+                        .IsUnique()
+                        .HasDatabaseName("ux_catalogo_grado_academico_nombre");
+
+                    b.ToTable("catalogo_grado_academico", (string)null);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Notificaciones.CursorNotificacion", b =>
@@ -5558,6 +5592,15 @@ namespace Gente360.Infraestructura.Migraciones
                 });
 
             modelBuilder.Entity("Gente360.Dominio.HorasExtra.TipoAprobacionHorasExtra", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico", b =>
                 {
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
                         .WithMany()

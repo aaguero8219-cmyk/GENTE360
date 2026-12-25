@@ -21,7 +21,7 @@ public class DescripcionPuesto
     public string? SupervisionEjercida { get; set; }
     public string MedioAmbiente { get; set; } = "";
     public string? ExigenciasFisicas { get; set; }
-    public long? GradoAcademicoId { get; set; }
+    public long? CatalogoGradoAcademicoId { get; set; }
     public bool PolizaFidelidad { get; set; }
     public string PersonalACargo { get; set; } = "";
     public string? Categoria { get; set; }
