@@ -16,6 +16,7 @@ using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Reclutamiento;
+using Gente360.Dominio.ManualPuestos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Dominio.Vacaciones;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +38,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<InstitucionEducativa> InstitucionesEducativas => Set<InstitucionEducativa>();
     public DbSet<Unidad> Unidades => Set<Unidad>();
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
+    public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
+    public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<EspecialidadPuesto> EspecialidadesPuesto => Set<EspecialidadPuesto>();
     public DbSet<CategoriaSalarial> CategoriasSalariales => Set<CategoriaSalarial>();
     public DbSet<TipoDocumental> TiposDocumentales => Set<TipoDocumental>();
@@ -148,6 +151,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarHorasExtra(modelBuilder);
         ConfigurarOrganigrama(modelBuilder);
         ConfigurarReclutamiento(modelBuilder);
+        ConfigurarManualPuestos(modelBuilder);
     }
 
     private static void ConfigurarHorasExtra(ModelBuilder mb)
@@ -1236,6 +1240,71 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.ProgramaVacacionesId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigurarManualPuestos(ModelBuilder mb)
+    {
+        mb.Entity<DescripcionPuesto>(e =>
+        {
+            e.ToTable("descripcion_puesto");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.ClasePuestoId).HasColumnName("clase_puesto_id");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.CodigoClase).HasColumnName("codigo_clase").HasMaxLength(50);
+            e.Property(x => x.Proposito).HasColumnName("proposito").HasMaxLength(4000);
+            e.Property(x => x.ResultadosEsperados).HasColumnName("resultados_esperados").HasMaxLength(4000);
+            e.Property(x => x.ImpactoGestion).HasColumnName("impacto_gestion").HasMaxLength(4000);
+            e.Property(x => x.RelacionesTrabajo).HasColumnName("relaciones_trabajo").HasMaxLength(4000);
+            e.Property(x => x.ActivosEquipoMateriales).HasColumnName("activos_equipo_materiales").HasMaxLength(4000);
+            e.Property(x => x.IndependenciaFuncional).HasColumnName("independencia_funcional").HasMaxLength(4000);
+            e.Property(x => x.SupervisionEjercida).HasColumnName("supervision_ejercida").HasMaxLength(4000);
+            e.Property(x => x.MedioAmbiente).HasColumnName("medio_ambiente").HasMaxLength(4000);
+            e.Property(x => x.ExigenciasFisicas).HasColumnName("exigencias_fisicas").HasMaxLength(4000);
+            e.Property(x => x.GradoAcademicoId).HasColumnName("grado_academico_id");
+            e.Property(x => x.PolizaFidelidad).HasColumnName("poliza_fidelidad");
+            e.Property(x => x.PersonalACargo).HasColumnName("personal_a_cargo").HasMaxLength(1000);
+            e.Property(x => x.Categoria).HasColumnName("categoria").HasMaxLength(50);
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(2000);
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.AprobadoPor).HasColumnName("aprobado_por");
+            e.Property(x => x.FechaAprobacion).HasColumnName("fecha_aprobacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            // FK compuesta: la clase debe ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<ClasePuesto>().WithMany()
+                .HasForeignKey(x => new { x.ClasePuestoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<GradoAcademico>().WithMany().HasForeignKey(x => x.GradoAcademicoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.ClasePuestoId, x.Version }).IsUnique().HasDatabaseName("ux_descripcion_puesto_version");
+            // Una sola Vigente y una sola abierta por clase (predicados sobre el texto del enum, que se guarda como string).
+            e.HasIndex(new[] { nameof(DescripcionPuesto.InstitucionId), nameof(DescripcionPuesto.ClasePuestoId) }, "ux_descripcion_puesto_vigente").IsUnique()
+                .HasFilter("estado = 'Vigente'");
+            e.HasIndex(new[] { nameof(DescripcionPuesto.InstitucionId), nameof(DescripcionPuesto.ClasePuestoId) }, "ux_descripcion_puesto_abierta").IsUnique()
+                .HasFilter("estado IN ('Borrador','Pendiente','Devuelto')");
+        });
+
+        mb.Entity<ItemDescripcionPuesto>(e =>
+        {
+            e.ToTable("item_descripcion_puesto");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.DescripcionPuestoId).HasColumnName("descripcion_puesto_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.Property(x => x.Texto).HasColumnName("texto").HasMaxLength(2000);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<DescripcionPuesto>().WithMany()
+                .HasForeignKey(x => new { x.DescripcionPuestoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.DescripcionPuestoId, x.Tipo, x.Orden });
         });
     }
 
