@@ -83,6 +83,9 @@ public class SolicitudCarreraTests(PostgresFixture pg) : IClassFixture<PostgresF
         Assert.Equal(HttpStatusCode.Created, (await cli.PostAsJsonAsync("/carrera/solicitudes", new Crear("Ajuste", [new("Capacitacion", bueno)]))).StatusCode);
         await using var db = d.Admin();
         Assert.Equal(1, await db.Solicitudes.CountAsync(s => s.InstitucionId == inst));
+        // T16-R2: los atestados elegidos quedan persistidos en la tabla hija (solo el de la solicitud aceptada; las rechazadas no dejan huerfanos).
+        var hija = Assert.Single(await db.SolicitudesCarreraAtestados.Where(a => a.InstitucionId == inst).ToListAsync());
+        Assert.Equal(("Capacitacion", bueno), (hija.AtestadoTipo, hija.AtestadoId));
     }
 
     [Fact]

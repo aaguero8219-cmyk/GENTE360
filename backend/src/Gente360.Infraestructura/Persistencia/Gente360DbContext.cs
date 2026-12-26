@@ -50,6 +50,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<SolicitudCarrera> Solicitudes => Set<SolicitudCarrera>();
     public DbSet<EvaluacionAnual> EvaluacionesAnuales => Set<EvaluacionAnual>();
     public DbSet<SalarioReferencia> SalariosReferencia => Set<SalarioReferencia>();
+    public DbSet<SolicitudCarreraAtestado> SolicitudesCarreraAtestados => Set<SolicitudCarreraAtestado>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
@@ -1479,6 +1480,24 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.FechaCorte });
+        });
+
+        mb.Entity<SolicitudCarreraAtestado>(e =>
+        {
+            e.ToTable("solicitud_carrera_atestado");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.AtestadoTipo).HasColumnName("atestado_tipo").HasMaxLength(30);
+            e.Property(x => x.AtestadoId).HasColumnName("atestado_id");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudCarrera>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SolicitudId, x.AtestadoTipo, x.AtestadoId }).IsUnique().HasDatabaseName("ux_solicitud_carrera_atestado");
         });
     }
 

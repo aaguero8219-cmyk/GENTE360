@@ -13,7 +13,7 @@ namespace Gente360.Api.Endpoints;
 /// Solicitud de reconocimiento de carrera (Inc 27, Task 13; HU-CAR-10).
 /// POST /carrera/solicitudes: la persona la presenta desde Mi expediente, acotada a lo propio (enlace usuario-persona, sin id externo).
 /// Solo admite atestados PROPIOS, VERIFICADOS (Atestado.EstadoVerificacion = Verificado) y sin reconocimiento Local previo (reconocimiento unico, spec 9;
-/// IReconocimientoRepositorio.ExisteReconocimientoLocalAsync). Nace Recibida (spec 10) con FechaRecibo = ahora en hora de Costa Rica (IReloj.AhoraCR).
+/// IReconocimientoRepositorio.ExisteReconocimientoLocalAsync). Persiste los atestados elegidos en solicitud_carrera_atestado (misma transaccion). Nace Recibida (spec 10) con FechaRecibo = ahora en hora de Costa Rica (IReloj.AhoraCR).
 /// Devuelve numero, fecha/hora de recibo y rige estimado (CalculadoraFechasCarrera: Ajuste por semestre; Ingreso y Traslado el primer dia del mes siguiente).
 /// GET /carrera/solicitudes/bandeja: carrera.gestionar + alcance de poblacion (misma regla de unidad que los reportes y /personas/{id}/carrera).
 /// </summary>
@@ -61,8 +61,16 @@ public static class CarreraSolicitudesEndpoints
 
             var recibo = reloj.AhoraCR();
             var solicitud = new SolicitudCarrera { InstitucionId = inst, PersonaId = personaId, Tipo = tipo, FechaRecibo = recibo.ToUniversalTime(), Estado = EstadoSolicitud.Recibida };
-            db.Solicitudes.Add(solicitud);
-            await db.SaveChangesAsync(ct);
+            // Solicitud y atestados elegidos en la MISMA transaccion (T16-R2): el estudio los lee de la tabla hija.
+            await using (var tx = await db.Database.BeginTransactionAsync(ct))
+            {
+                db.Solicitudes.Add(solicitud);
+                await db.SaveChangesAsync(ct);
+                foreach (var (tipoAt, id) in distintos)
+                    db.SolicitudesCarreraAtestados.Add(new SolicitudCarreraAtestado { InstitucionId = inst, SolicitudId = solicitud.Id, AtestadoTipo = tipoAt, AtestadoId = id });
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            }
             var fecha = DateOnly.FromDateTime(recibo.DateTime);
             var rige = tipo == TipoSolicitud.Ajuste ? CalculadoraFechasCarrera.RigeAjuste(fecha) : CalculadoraFechasCarrera.RigeIngreso(fecha);
             await bitacora.Registrar("carrera_solicitud_creada", "solicitud_carrera", solicitud.Id.ToString(), null, $"tipo={tipo};atestados={distintos.Count}", ct);

@@ -827,8 +827,6 @@ namespace Gente360.Infraestructura.Migraciones
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("Id", "InstitucionId");
-
                     b.HasIndex("InstitucionId", "Estado");
 
                     b.HasIndex("InstitucionId", "PersonaId");
@@ -836,6 +834,48 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasIndex("PersonaId", "InstitucionId");
 
                     b.ToTable("solicitud_carrera", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Carrera.SolicitudCarreraAtestado", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AtestadoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("atestado_id");
+
+                    b.Property<string>("AtestadoTipo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("atestado_tipo");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<long>("SolicitudId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("solicitud_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId");
+
+                    b.HasIndex("SolicitudId", "InstitucionId");
+
+                    b.HasIndex("SolicitudId", "AtestadoTipo", "AtestadoId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_solicitud_carrera_atestado");
+
+                    b.ToTable("solicitud_carrera_atestado", (string)null);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Carrera.ValorPuntoCarrera", b =>
@@ -5979,6 +6019,22 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasOne("Gente360.Dominio.Expediente.Persona", null)
                         .WithMany()
                         .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Carrera.SolicitudCarreraAtestado", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Carrera.SolicitudCarrera", null)
+                        .WithMany()
+                        .HasForeignKey("SolicitudId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
