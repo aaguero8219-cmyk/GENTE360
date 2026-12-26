@@ -28,5 +28,8 @@ public static class PlanillasEndpoints
             bool Puede(string accion) => autorizacion.Puede(actor, RecursosReservados.Planilla, accion);
             return Results.Ok(new EstadoPlanillas(true, Puede("ver"), Puede("calcular"), Puede("configurar"), Puede("revisar")));
         });
+
+        // Configuracion institucional y excepciones: mismos filtros (y en el mismo orden) que el resto del grupo.
+        g.MapPlanillasConfiguracion();
     }
 }

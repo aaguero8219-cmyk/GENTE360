@@ -60,3 +60,20 @@ Se aplica con el mismo comando del paso 2 (`--context PlanillasDbContext`). Crea
 - Avisos: el pase diario notifica `planilla_normativa_publicada` y, desde el 17 de diciembre,
   `planilla_normativa_faltante` (tramos de renta sin aprobar para el 1 de enero) a quien tenga `planilla.configurar` en
   instituciones con planillas activo.
+
+## 6. Configuración institucional y excepciones (`Inc28ConfiguracionPlanilla`, contexto `PlanillasDbContext`)
+
+Se aplica con el mismo comando del paso 2. Crea dos tablas **por institución** (RLS `aislamiento_institucion`, FK a
+`public.institucion`, llave compuesta `(id, institucion_id)`, `GRANT SELECT, INSERT, UPDATE` sin DELETE):
+
+- `planilla.configuracion_planilla`: una fila por institución (índice único). Tipo de institución, mes de inicio del
+  aguinaldo (+ `aguinaldo_validado`), frecuencia de pago y redondeo. El paquete institucional solo **propone** el mes de
+  aguinaldo (Gobierno central: noviembre; los demás: diciembre); queda pendiente hasta que la institución lo envía
+  explícitamente en `PUT /planillas/configuracion`.
+- `planilla.parametro_institucion`: excepciones a los parámetros nacionales con las mismas reglas que
+  `parametro_nacional` (dos personas, resolución, vigencia, norma no vacía, exclusión GiST con `institucion_id WITH =`
+  primero, triggers `proteger_aprobado` y `proteger_parametro_rechazado` reutilizados, único vivo por institución/código/
+  fecha de inicio). Propone `planilla.configurar`; aprueba o rechaza otra persona con `planilla.revisar`.
+- La marca «requiere revisión» de una excepción se **calcula al leer** (aprobación nacional del mismo código posterior a
+  la excepción y con vigencia traslapada); no se guarda, para no tocar filas aprobadas.
+- **No siembra datos** (ni configuración, ni excepciones, ni custodias).

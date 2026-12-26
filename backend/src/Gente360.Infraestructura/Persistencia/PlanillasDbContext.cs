@@ -1,3 +1,4 @@
+using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Parametros;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,6 +15,8 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public const string TablaHistorial = "__ef_migrations_planillas";
 
     public DbSet<ParametroNacional> ParametrosNacionales => Set<ParametroNacional>();
+    public DbSet<ParametroInstitucion> ParametrosInstitucion => Set<ParametroInstitucion>();
+    public DbSet<ConfiguracionPlanilla> Configuraciones => Set<ConfiguracionPlanilla>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -43,6 +46,50 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
                 .HasDatabaseName("ux_parametro_nacional_codigo_desde_vivo")
                 .IsUnique()
                 .HasFilter("estado <> 'Rechazado'");
+        });
+
+        // Por institucion: CHECK/EXCLUDE, triggers, FK a public.institucion, RLS aislamiento_institucion y GRANT van por
+        // SQL en la migracion Inc28ConfiguracionPlanilla. Llave compuesta (id, institucion_id) para referencias futuras.
+        mb.Entity<ParametroInstitucion>(e =>
+        {
+            e.ToTable("parametro_institucion");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(60).IsRequired();
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.ValorJson).HasColumnName("valor").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde").IsRequired();
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.Property(x => x.Norma).HasColumnName("norma").HasMaxLength(500).IsRequired();
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.PropuestoPor).HasColumnName("propuesto_por").IsRequired();
+            e.Property(x => x.PropuestoEn).HasColumnName("propuesto_en").IsRequired();
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.ResueltoEn).HasColumnName("resuelto_en");
+            // Una sola propuesta viva por institucion, codigo y fecha de inicio.
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo, x.VigenteDesde })
+                .HasDatabaseName("ux_parametro_institucion_codigo_desde_vivo")
+                .IsUnique()
+                .HasFilter("estado <> 'Rechazado'");
+        });
+
+        mb.Entity<ConfiguracionPlanilla>(e =>
+        {
+            e.ToTable("configuracion_planilla");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.TipoInstitucion).HasColumnName("tipo_institucion").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.AguinaldoMesInicio).HasColumnName("aguinaldo_mes_inicio");
+            e.Property(x => x.AguinaldoValidado).HasColumnName("aguinaldo_validado").IsRequired();
+            e.Property(x => x.FrecuenciaPago).HasColumnName("frecuencia_pago").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.RedondeoDecimales).HasColumnName("redondeo_decimales");
+            e.Property(x => x.ActualizadoPor).HasColumnName("actualizado_por").IsRequired();
+            e.Property(x => x.ActualizadoEn).HasColumnName("actualizado_en").IsRequired();
+            e.HasIndex(x => x.InstitucionId).HasDatabaseName("ux_configuracion_planilla_institucion").IsUnique();
         });
     }
 }

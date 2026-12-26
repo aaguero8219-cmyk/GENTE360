@@ -252,8 +252,11 @@ public static partial class PlanillasNormativaEndpoints
         return null;
     }
 
-    /// <summary>Valida una propuesta; agrega errores con el prefijo dado y devuelve null si hay alguno.</summary>
-    private static ParametroNacional? Validar(PropuestaParametro c, string prefijo, Dictionary<string, string[]> errores)
+    /// <summary>
+    /// Valida una propuesta; agrega errores con el prefijo dado y devuelve null si hay alguno. Tambien la usan las
+    /// excepciones institucionales (PlanillasConfiguracionEndpoints): mismas reglas de codigo, tipo, valor, norma y vigencia.
+    /// </summary>
+    internal static ParametroNacional? Validar(PropuestaParametro c, string prefijo, Dictionary<string, string[]> errores)
     {
         var antes = errores.Count;
         void Error(string campo, string msg) => errores[prefijo + campo] = [msg];
