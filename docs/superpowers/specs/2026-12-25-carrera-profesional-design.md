@@ -230,7 +230,9 @@ La Entrega 1 depende de "un archivo de puntos vigentes y un formato que acepta p
 - **(a) Formato del CSV de novedades (salida) y del archivo de "puntos pagados" (conciliación, HU-CAR-26):** ¿debe calzar con el esquema de importación/exportación de un **sistema de planilla existente** (entonces necesito ese esquema, y la Entrega 1 no cierra sin él), o **Gente 360 define el CSV** unilateralmente y planilla se adapta? **Propuesta inicial:** Gente 360 define columnas documentadas (persona/cédula, puntos, valor, proporción, monto, fecha efectiva, tipo), y se ajusta si planilla provee su esquema.
 - **(b) Origen de los "puntos vigentes" para la migración (HU-CAR-29):** ¿se parte de los campos ya digitados a mano `FechaReconocimiento`/`FechaVencimiento` en `Capacitacion`/`GradoAcademico` cuando existan (el diseño los vuelve de solo lectura, alimentados desde el reconocimiento), o la migración es **solo por CSV externo**? **Propuesta inicial:** sembrar desde esos campos cuando estén presentes y completar el resto por CSV, evitando dos fuentes de verdad.
 
-Si confirmás las dos propuestas iniciales, el diseño queda cerrado y seguimos al plan.
+**RESUELTO (25-dic-2026, decisión del usuario):**
+- (a) **Gente 360 define el CSV** de novedades y de conciliación (columnas documentadas: persona/cédula, puntos, valor, proporción, monto, fecha efectiva, tipo). Se ajustará si planilla provee luego su esquema; la Entrega 1 no queda bloqueada.
+- (b) La migración **siembra desde los campos existentes** `FechaReconocimiento`/`FechaVencimiento` de `Capacitacion`/`GradoAcademico` cuando existan, y **completa el resto por CSV externo** (una sola fuente de verdad: esos campos pasan a solo lectura, alimentados desde el reconocimiento resuelto).
 
 ## 18. Ejecución
 
