@@ -125,15 +125,13 @@ public sealed class NotificacionesWorker(
                 FijarTenant(scope, inst); // ANTES de resolver cualquier DbContext/servicio del scope
                 var vencimientos = scope.ServiceProvider.GetRequiredService<GeneradorVencimientos>();
                 var digest = scope.ServiceProvider.GetRequiredService<GeneradorDigest>();
-                var normativa = scope.ServiceProvider.GetRequiredService<GeneradorNormativaPlanillas>();
                 var procesador = scope.ServiceProvider.GetRequiredService<ProcesadorEntregas>();
 
                 await vencimientos.GenerarVencimientosAsync(inst, hoy, ct);
                 var venCarrera = scope.ServiceProvider.GetService<GeneradorVencimientosCarrera>();
                 if (venCarrera is not null) await venCarrera.GenerarAsync(inst, hoy, ct);
                 await digest.GenerarDigestAsync(inst, hoy, ahora, ct);
-                // Inc 28: normativa nacional de planillas (solo si la institucion tiene planillas activo; hoy = IReloj).
-                await normativa.GenerarAsync(inst, ct);
+                await GenerarNormativaPlanillasAsync(scope, inst, ct);
                 await procesador.ProcesarEntregasAsync(inst, LoteEntregas, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -142,6 +140,24 @@ public sealed class NotificacionesWorker(
             }
 
             await CerrarVencimientosCarreraAsync(inst, hoy, ct);
+        }
+    }
+
+    /// <summary>
+    /// Inc 28: normativa nacional de planillas (solo si la institucion tiene planillas activo; hoy = IReloj). Va en su
+    /// propio try/catch: si falla (al resolverse o al generar), se registra y el pase sigue, de modo que las entregas de
+    /// la institucion (vencimientos, digest, eventos pendientes) se procesan igual.
+    /// </summary>
+    private async Task GenerarNormativaPlanillasAsync(IServiceScope scope, long inst, CancellationToken ct)
+    {
+        try
+        {
+            var normativa = scope.ServiceProvider.GetRequiredService<GeneradorNormativaPlanillas>();
+            await normativa.GenerarAsync(inst, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Fallo la normativa de planillas de la institucion {Inst}.", inst);
         }
     }
 
