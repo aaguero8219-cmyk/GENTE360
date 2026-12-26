@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Gente360.Dominio.Asistencia;
 using Gente360.Dominio.Carrera;
 using Gente360.Dominio.Catalogos;
@@ -232,13 +233,119 @@ public class RevisionPorMovimientoTests(PostgresFixture pg) : IClassFixture<Post
         Assert.False(await db.Novedades.AnyAsync(n => n.PersonaId == b.PersonaId));
     }
 
+    /// <summary>Repositorio que SIEMPRE lanza al cerrar: fuerza el catch real de ProcesarSeguroAsync.</summary>
+    private sealed class RepoQueLanza : IReconocimientoRepositorio
+    {
+        public Task<ReconocimientoCarrera> CrearAsync(ReconocimientoCarrera r, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ReconocimientoCarrera>> PorPersonaAsync(long personaId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> ExisteReconocimientoLocalAsync(string t, long id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ResultadoRegistroReconocimiento> RegistrarLocalAsync(ReconocimientoCarrera r, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> CerrarAsync(long id, CausaCierre causa, DateOnly? ultimoDiaPago, CancellationToken ct) => throw new InvalidOperationException("fallo simulado");
+    }
+
     [Fact]
-    public async Task Un_fallo_de_la_revision_no_se_propaga()
+    public async Task Un_fallo_real_de_la_revision_no_se_propaga_ni_deshace_el_cese()
     {
         var b = await Preparar("rpm-seguro");
-        await using var db = b.D.Admin();
-        var revision = new RevisionPorMovimiento(db, new ReconocimientoRepositorio(db), new NotificacionRepositorio(db), new ResolutorDestinatarios(db), new RelojFijo());
-        // Nombramiento inexistente + jornada: no debe lanzar de ninguna forma por el camino seguro.
-        await revision.ProcesarSeguroAsync(new MovimientoPersonal(b.Inst, b.PersonaId, TipoMovimientoPersonal.Aplicacion, new(2027, 2, 1), 999999, 999998), default);
+        await using (var db0 = b.D.Admin())
+        {
+            db0.Nombramientos.Add(new Nombramiento
+            {
+                InstitucionId = b.Inst, PersonaId = b.PersonaId, Puesto = "P", Clase = "PROF1", Jornada = "J", JornadaId = b.JornadaCompleta, Condicion = Condicion.Propiedad,
+                VigenciaDesde = new(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await db0.SaveChangesAsync();
+        }
+        var fecha = new DateOnly(2027, 2, 15);
+        await using (var db = b.D.Admin())
+        {
+            var revision = new RevisionPorMovimiento(db, new RepoQueLanza(), new NotificacionRepositorio(db), new ResolutorDestinatarios(db), new RelojFijo());
+            // (a) el servicio realmente lanza por el camino directo...
+            await Assert.ThrowsAsync<InvalidOperationException>(() => revision.ProcesarAsync(
+                new MovimientoPersonal(b.Inst, b.PersonaId, TipoMovimientoPersonal.Cese, fecha, null, null), default));
+            // ...y por el camino real del cese NO se propaga.
+            var (res, cese) = await new NombramientoRepositorio(db, revision).CesarAsync(b.Inst, null, b.PersonaId, "Renuncia", fecha, null);
+            Assert.Equal(ResultadoCese.Cesada, res);
+            Assert.NotNull(cese);
+        }
+
+        // (b) el cese ya committeado sigue intacto; los reconocimientos quedan sin tocar (la tx de la revision se revirtio).
+        await using var chk = b.D.Admin();
+        Assert.Equal(EstadoPersona.Pasivo, (await chk.Personas.AsNoTracking().SingleAsync(p => p.Id == b.PersonaId)).Estado);
+        Assert.Equal(fecha, (await chk.Nombramientos.AsNoTracking().SingleAsync(n => n.PersonaId == b.PersonaId)).VigenciaHasta);
+        Assert.Single(await chk.Ceses.AsNoTracking().Where(c => c.PersonaId == b.PersonaId).ToListAsync());
+        Assert.Equal(2, await chk.Reconocimientos.CountAsync(r => r.PersonaId == b.PersonaId && r.Estado == EstadoReconocimiento.Vigente));
+    }
+
+    private sealed record IdDto(long Id);
+    private sealed record PasoAlta(int Orden, long AprobadorPersonaId);
+    private sealed record AccionAlta(long PersonaId, long TipoAccionPersonalId, string Puesto, string Clase, long? UnidadId, string Jornada,
+        string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal = null, DateOnly? VigenciaHastaDestino = null, long? PlazaIdDestino = null);
+
+    /// <summary>
+    /// E2E por el contenedor DI REAL (Program): propuesta + aprobacion del ultimo nivel por HTTP. Verifica a la vez el registro DI de
+    /// IRevisionPorMovimiento (si faltara, el hook seria un no-op silencioso): se cierra el titulo requisito, nace la tarea y el cambio de
+    /// jornada (proporcion tomada de la plaza destino) genera la novedad Cambio para el reconocimiento que sigue vigente.
+    /// </summary>
+    [Fact]
+    public async Task E2E_AprobarAsync_real_dispara_la_revision_de_carrera()
+    {
+        var b = await Preparar("rpm-e2e");
+        await ClaseConManual(b, "P2", "Licenciatura");
+        long unidad, plaza, aprobadora;
+        await using (var db = b.D.Admin())
+        {
+            var u = new Gente360.Dominio.Catalogos.Unidad { InstitucionId = b.Inst, Codigo = "U-E2E", Nombre = "U" };
+            db.Unidades.Add(u);
+            var ap = new Persona
+            {
+                InstitucionId = b.Inst, TipoIdentificacion = TipoIdentificacion.Cedula, NumeroIdentificacion = "6-6666-e2e", Nombre = "Ap", PrimerApellido = "A",
+                Estado = EstadoPersona.Activo, FechaIngreso = new DateOnly(2020, 1, 1), FechaBaseAntiguedad = new DateOnly(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            db.Personas.Add(ap);
+            await db.SaveChangesAsync();
+            unidad = u.Id;
+            aprobadora = ap.Id;
+            var pl = new Gente360.Dominio.Plazas.Plaza
+            {
+                InstitucionId = b.Inst, Numero = "P-E2E", Clase = "P2", Jornada = "Medio tiempo", UnidadId = unidad, JornadaId = b.JornadaMitad,
+                Condicion = Condicion.Propiedad, Estado = Gente360.Dominio.Plazas.EstadoPlaza.Activa, FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            db.Plazas.Add(pl);
+            db.Nombramientos.Add(new Nombramiento
+            {
+                InstitucionId = b.Inst, PersonaId = b.PersonaId, Puesto = "P", Clase = "P1", Jornada = "Tiempo completo", JornadaId = b.JornadaCompleta, UnidadId = unidad,
+                Condicion = Condicion.Propiedad, VigenciaDesde = new(2020, 1, 1), FechaCreacion = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+            plaza = pl.Id;
+        }
+        var admin = b.D.Cliente(await b.D.Usuario(b.Inst, "adm@rpm-e2e.test", admin: true), b.Inst);
+        var sufijo = Guid.NewGuid().ToString("N")[..8];
+        var ar = await admin.PostAsJsonAsync("/acciones-personal/config/tipos-aprobacion", new { nombre = "Cadena " + sufijo });
+        Assert.Equal(System.Net.HttpStatusCode.Created, ar.StatusCode);
+        var aprob = (await ar.Content.ReadFromJsonAsync<IdDto>())!.Id;
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/acciones-personal/config/tipos-aprobacion/{aprob}/pasos", new[] { new PasoAlta(1, aprobadora) })).StatusCode);
+        var tr = await admin.PostAsJsonAsync("/acciones-personal/config/tipos-accion", new { nombre = "Traslado " + sufijo, codigo = "TRA-" + sufijo, clase = "Ascenso", tipoAprobacionId = aprob });
+        Assert.Equal(System.Net.HttpStatusCode.Created, tr.StatusCode);
+        var tipo = (await tr.Content.ReadFromJsonAsync<IdDto>())!.Id;
+
+        var efectiva = new DateOnly(2027, 1, 1);
+        var proponente = b.D.Cliente(await b.D.Usuario(b.Inst, "prop@rpm-e2e.test", admin: true), b.Inst); // separacion de deberes: otro actor propone
+        var prop = await proponente.PostAsJsonAsync("/acciones-personal",
+            new AccionAlta(b.PersonaId, tipo, "Analista", "P2", unidad, "Medio tiempo", "Propiedad", efectiva, "AP-E2E-1", null, plaza));
+        Assert.Equal(System.Net.HttpStatusCode.Created, prop.StatusCode);
+        var solId = (await prop.Content.ReadFromJsonAsync<IdDto>())!.Id;
+        var ra = await admin.PostAprobarAsync($"/acciones-personal/{solId}/aprobar");
+        Assert.True(ra.StatusCode == System.Net.HttpStatusCode.OK, await ra.Content.ReadAsStringAsync());
+
+        await using var chk = b.D.Admin();
+        var lic = await chk.Reconocimientos.AsNoTracking().SingleAsync(r => r.Id == b.RecLicenciatura);
+        Assert.Equal(CausaCierre.TituloRequisito, lic.CausaCierre);
+        Assert.Equal(efectiva.AddDays(-1), lic.UltimoDiaPago);
+        Assert.Single(await chk.Notificaciones.AsNoTracking().Where(n => n.InstitucionId == b.Inst && n.Tipo == RevisionPorMovimiento.TipoRevision).ToListAsync());
+        var cambio = await chk.Novedades.AsNoTracking().SingleAsync(n => n.PersonaId == b.PersonaId && n.Tipo == TipoNovedad.Cambio);
+        Assert.Equal(b.RecMaestria, cambio.ReconocimientoId);
+        Assert.Equal(0.5m, cambio.Proporcion);
     }
 }

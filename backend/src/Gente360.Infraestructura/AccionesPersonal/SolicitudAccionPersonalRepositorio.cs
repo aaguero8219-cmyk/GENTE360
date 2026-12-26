@@ -17,15 +17,22 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
     /// <summary>EntidadTipo con que la SolicitudFirma (Inc 14) liga a una accion de personal (ver RubricaCallbackEndpoints).</summary>
     public const string EntidadFirma = "accion_personal";
 
-    // Movimiento aplicado por AplicarAsync, pendiente de revision de carrera: se dispara DESPUES del commit (T20), fail-safe.
+    // AplicarAsync deja aqui el movimiento SOLO hasta que el llamador lo toma (TomarMovimiento, mismo flujo sincrono); la revision de carrera
+    // se dispara con ese valor local DESPUES del commit (T20), fail-safe. Asi nada queda en la instancia scoped si el commit falla.
     private Carrera.MovimientoPersonal? _movimientoAplicado;
 
-    private async Task RevisarCarreraAsync(CancellationToken ct)
+    private Carrera.MovimientoPersonal? TomarMovimiento()
     {
         var m = _movimientoAplicado;
         _movimientoAplicado = null;
-        if (m is not null && revisionCarrera is not null) await revisionCarrera.ProcesarSeguroAsync(m, ct);
+        return m;
     }
+
+    private async Task RevisarCarreraAsync(Carrera.MovimientoPersonal? movimiento, CancellationToken ct)
+    {
+        if (movimiento is not null && revisionCarrera is not null) await revisionCarrera.ProcesarSeguroAsync(movimiento, ct);
+    }
+
 
     public async Task<long> CrearAsync(SolicitudAccionPersonal solicitud, long usuarioId, CancellationToken ct = default)
     {
@@ -140,6 +147,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
 
         // ultimo nivel: auto-aplicar. Si falla (sin vigente / rango vacio / carrera / solape) la tx se revierte al disponer.
         var aplicacion = await AplicarAsync(inst, sol, usuarioId, ct);
+        var movimiento = TomarMovimiento();
         if (aplicacion != ResultadoResolucionAccion.Resuelta) return aplicacion;
 
         paso.Estado = EstadoPasoAprobacion.Aprobado;
@@ -150,7 +158,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         sol.FechaResolucion = ahora;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        await RevisarCarreraAsync(ct);
+        await RevisarCarreraAsync(movimiento, ct);
         return ResultadoResolucionAccion.Resuelta;
     }
 
@@ -442,6 +450,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             if (sol.Estado != estadoEsperado) return ResultadoResolucionAccion.EstadoInvalido;
 
             resultado = await AplicarAsync(inst, sol, usuarioId, ct);
+            var movimiento = TomarMovimiento();
             if (resultado == ResultadoResolucionAccion.Resuelta)
             {
                 if (documentoFirmadoId is { } doc) sol.ResolucionDocumentoId = doc;
@@ -451,7 +460,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
                 sol.MotivoRechazo = null; // se resolvio: limpia un conflicto previo
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
-                await RevisarCarreraAsync(ct);
+                await RevisarCarreraAsync(movimiento, ct);
                 return ResultadoResolucionAccion.Resuelta;
             }
             await tx.RollbackAsync(ct); // el intento fallido no deja rastro (el vigente sigue abierto)
