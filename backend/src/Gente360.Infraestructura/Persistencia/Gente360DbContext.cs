@@ -1338,6 +1338,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.CausaCierre).HasColumnName("causa_cierre").HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.NormaSustento).HasColumnName("norma_sustento").HasMaxLength(300);
             e.Property(x => x.DocumentoSustentoId).HasColumnName("documento_sustento_id");
+            e.Property(x => x.SinVencimientoEnRevision).HasColumnName("sin_vencimiento_en_revision").HasDefaultValue(false);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasOne<Persona>().WithMany()

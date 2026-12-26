@@ -25,4 +25,9 @@ public class ReconocimientoCarrera
     public CausaCierre? CausaCierre { get; set; }
     public string? NormaSustento { get; set; }
     public long? DocumentoSustentoId { get; set; }
+    /// <summary>
+    /// Marca "sin vencimiento" pendiente de revision manual por una interrupcion local de la relacion de empleo: no se aplica
+    /// sola (SinVencimiento sigue en false). Es un indicador aparte para no ampliar EstadoReconocimiento.
+    /// </summary>
+    public bool SinVencimientoEnRevision { get; set; }
 }

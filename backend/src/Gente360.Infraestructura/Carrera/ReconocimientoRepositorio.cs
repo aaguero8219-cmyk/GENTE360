@@ -11,9 +11,14 @@ public interface IReconocimientoRepositorio
     Task<IReadOnlyList<ReconocimientoCarrera>> PorPersonaAsync(long personaId, CancellationToken ct);
     /// <summary>Reconocimiento unico: true si ya existe uno de origen Local para ese atestado (en cualquier estado).</summary>
     Task<bool> ExisteReconocimientoLocalAsync(string atestadoTipo, long atestadoId, CancellationToken ct);
+    /// <summary>Registra un reconocimiento Local respetando la regla de reconocimiento unico: si el atestado ya fue reconocido no crea nada y devuelve el id del original.</summary>
+    Task<ResultadoRegistroReconocimiento> RegistrarLocalAsync(ReconocimientoCarrera reconocimiento, CancellationToken ct);
     /// <summary>Cierra un reconocimiento Vigente (Historico, o Anulado si la causa es Anulacion). No toca puntos, rige, regla ni valor. False si no estaba vigente.</summary>
     Task<bool> CerrarAsync(long id, CausaCierre causa, DateOnly? ultimoDiaPago, CancellationToken ct);
 }
+
+/// <summary>Creado=true trae el reconocimiento nuevo; Creado=false trae ReconocimientoOriginalId (el que ya reconocia ese atestado).</summary>
+public sealed record ResultadoRegistroReconocimiento(bool Creado, ReconocimientoCarrera? Reconocimiento, long? ReconocimientoOriginalId);
 
 public sealed class ReconocimientoRepositorio(Gente360DbContext db) : IReconocimientoRepositorio
 {
@@ -33,6 +38,31 @@ public sealed class ReconocimientoRepositorio(Gente360DbContext db) : IReconocim
     public Task<bool> ExisteReconocimientoLocalAsync(string atestadoTipo, long atestadoId, CancellationToken ct) =>
         db.Reconocimientos.AsNoTracking().AnyAsync(r =>
             r.Origen == OrigenReconocimiento.Local && r.AtestadoTipo == atestadoTipo && r.AtestadoId == atestadoId, ct);
+
+    public async Task<ResultadoRegistroReconocimiento> RegistrarLocalAsync(ReconocimientoCarrera reconocimiento, CancellationToken ct)
+    {
+        if (reconocimiento.Origen != OrigenReconocimiento.Local || reconocimiento.AtestadoTipo is null || reconocimiento.AtestadoId is null)
+            throw new ArgumentException("El reconocimiento \u00fanico aplica a reconocimientos locales con atestado.", nameof(reconocimiento));
+        var original = await OriginalAsync(reconocimiento, ct);
+        if (original is not null) return new(false, null, original);
+        try
+        {
+            db.Reconocimientos.Add(reconocimiento);
+            await db.SaveChangesAsync(ct);
+            return new(true, reconocimiento, null);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            // Carrera: otro proceso lo reconocio entre la consulta y el insert; el indice parcial es la barrera final.
+            db.Entry(reconocimiento).State = EntityState.Detached;
+            return new(false, null, await OriginalAsync(reconocimiento, ct));
+        }
+    }
+
+    private Task<long?> OriginalAsync(ReconocimientoCarrera r, CancellationToken ct) =>
+        db.Reconocimientos.AsNoTracking()
+            .Where(x => x.InstitucionId == r.InstitucionId && x.Origen == OrigenReconocimiento.Local && x.AtestadoTipo == r.AtestadoTipo && x.AtestadoId == r.AtestadoId)
+            .Select(x => (long?)x.Id).FirstOrDefaultAsync(ct);
 
     public async Task<bool> CerrarAsync(long id, CausaCierre causa, DateOnly? ultimoDiaPago, CancellationToken ct)
     {

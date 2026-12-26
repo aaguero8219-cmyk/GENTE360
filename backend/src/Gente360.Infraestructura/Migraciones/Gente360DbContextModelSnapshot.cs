@@ -503,6 +503,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("boolean")
                         .HasColumnName("sin_vencimiento");
 
+                    b.Property<bool>("SinVencimientoEnRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("sin_vencimiento_en_revision");
+
                     b.Property<long?>("SolicitudId")
                         .HasColumnType("bigint")
                         .HasColumnName("solicitud_id");
