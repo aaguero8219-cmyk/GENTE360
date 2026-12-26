@@ -57,8 +57,13 @@ public class SinVencimientoTests(PostgresFixture pg) : IClassFixture<PostgresFix
 
     private static Task<RespuestaMarcaSinVencimiento> Marcar(Base b, long id, string? norma, long? doc)
     {
-        var db = b.D.Admin();
-        return new MarcadorSinVencimientoCarrera(db).MarcarAsync(b.Inst, id, norma, doc, Hoy, default);
+        return MarcarAsync(b, id, norma, doc);
+    }
+
+    private static async Task<RespuestaMarcaSinVencimiento> MarcarAsync(Base b, long id, string? norma, long? doc)
+    {
+        await using var db = b.D.Admin();
+        return await new MarcadorSinVencimientoCarrera(db).MarcarAsync(b.Inst, id, norma, doc, Hoy, default);
     }
 
     private async Task<ReconocimientoCarrera> Leer(Base b, long id)
@@ -117,6 +122,43 @@ public class SinVencimientoTests(PostgresFixture pg) : IClassFixture<PostgresFix
         }
         var id = await Reconocimiento(b, new(2012, 5, 1));
         Assert.Equal(ResultadoMarcaSinVencimiento.Marcado, (await Marcar(b, id, "Resoluci\u00f3n DG-3", 5)).Resultado);
+    }
+
+    [Fact]
+    public async Task Nombramientos_consecutivos_no_son_hueco()
+    {
+        // VigenciaHasta es exclusivo ([desde, hasta)): el siguiente empieza el mismo dia en que termina el anterior.
+        var b = await Preparar("sv-consecutivos", conNombramientoContinuo: false);
+        await using (var db = b.D.Admin())
+        {
+            await Nombrar(db, b.Inst, b.PersonaId, new(2010, 1, 1), new(2011, 1, 1));
+            await Nombrar(db, b.Inst, b.PersonaId, new(2011, 1, 1), null);
+        }
+        var id = await Reconocimiento(b, new(2010, 6, 1));
+        Assert.Equal(ResultadoMarcaSinVencimiento.Marcado, (await Marcar(b, id, "R", 3)).Resultado);
+    }
+
+    [Fact]
+    public async Task Re_marcar_no_revoca_una_marca_aplicada()
+    {
+        var b = await Preparar("sv-idem", conNombramientoContinuo: false);
+        await using (var db = b.D.Admin()) await Nombrar(db, b.Inst, b.PersonaId, new(2010, 1, 1), null);
+        var id = await Reconocimiento(b, new(2015, 1, 1));
+        Assert.Equal(ResultadoMarcaSinVencimiento.Marcado, (await Marcar(b, id, "R1", 3)).Resultado);
+
+        // Aparece un hueco despues; re-marcar (incluso con otro sustento) no la revoca ni la manda a revision.
+        await using (var db = b.D.Admin())
+        {
+            var n = await db.Nombramientos.SingleAsync(x => x.PersonaId == b.PersonaId);
+            n.VigenciaHasta = new(2016, 1, 1);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(ResultadoMarcaSinVencimiento.Marcado, (await Marcar(b, id, "R2", 4)).Resultado);
+        var f = await Leer(b, id);
+        Assert.True(f.SinVencimiento);
+        Assert.False(f.SinVencimientoEnRevision);
+        Assert.Equal("R1", f.NormaSustento);
+        Assert.Equal(3, f.DocumentoSustentoId);
     }
 
     [Fact]

@@ -23,6 +23,8 @@ public sealed class MarcadorSinVencimientoCarrera(Gente360DbContext db)
         var r = await db.Reconocimientos.FirstOrDefaultAsync(x => x.Id == reconocimientoId && x.InstitucionId == institucionId, ct);
         if (r is null) return new(ResultadoMarcaSinVencimiento.NoEncontrado);
         if (r.Estado != EstadoReconocimiento.Vigente) return new(ResultadoMarcaSinVencimiento.NoVigente);
+        // Idempotente: una marca ya aplicada es permanente; no se re-evalua ni se toca (evita revocarla o mandarla a revision).
+        if (r.SinVencimiento) return new(ResultadoMarcaSinVencimiento.Marcado);
         if (string.IsNullOrWhiteSpace(norma)) return new(ResultadoMarcaSinVencimiento.FaltaResolucion);
         if (documentoId is null or <= 0) return new(ResultadoMarcaSinVencimiento.FaltaContinuidad);
 

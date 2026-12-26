@@ -55,7 +55,9 @@ public sealed class ReconocimientoRepositorio(Gente360DbContext db) : IReconocim
         {
             // Carrera: otro proceso lo reconocio entre la consulta y el insert; el indice parcial es la barrera final.
             db.Entry(reconocimiento).State = EntityState.Detached;
-            return new(false, null, await OriginalAsync(reconocimiento, ct));
+            var existente = await OriginalAsync(reconocimiento, ct);
+            if (existente is null) throw; // otro indice unico (no el del atestado): no es un duplicado de atestado
+            return new(false, null, existente);
         }
     }
 
