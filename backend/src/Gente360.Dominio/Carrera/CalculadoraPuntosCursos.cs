@@ -9,17 +9,23 @@ public sealed record ResultadoPuntos(decimal Puntos, decimal HorasUsadas, decima
 /// <summary>
 /// Motor de puntos por cursos (Inc 27, spec §8). Puro: sin I/O ni reloj. Cada modalidad se calcula por
 /// separado: <c>saldoPrevio</c> y <c>regla</c> son siempre de la misma modalidad, nunca se mezclan.
+/// <c>TopeTotalCapacitacion</c> se usa aqui solo como INTERRUPTOR de regimen (null = desactivado, no-null = activo);
+/// el tope acumulativo de 40 puntos vive en la orquestacion, no en esta funcion.
 /// </summary>
 public static class CalculadoraPuntosCursos
 {
     public static ResultadoPuntos Calcular(ModalidadCurso modalidad, decimal horas, decimal saldoPrevio, ReglaCarrera regla)
     {
-        _ = modalidad; // la regla recibida corresponde a esta modalidad; el saldo tambien (sin mezcla).
+        if (!string.Equals(regla.TipoAtestado, modalidad.ToString(), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(
+                $"La regla ('{regla.TipoAtestado}') no corresponde a la modalidad {modalidad}: las modalidades nunca se mezclan.", nameof(regla));
         var horasPorPunto = regla.HorasPorPunto ?? 0m;
         if (horasPorPunto <= 0m)
             throw new ArgumentException("La regla no define horas por punto.", nameof(regla));
-        if (horas < 0m || saldoPrevio < 0m)
+        if (horas < 0m)
             throw new ArgumentOutOfRangeException(nameof(horas), "Las horas no pueden ser negativas.");
+        if (saldoPrevio < 0m)
+            throw new ArgumentOutOfRangeException(nameof(saldoPrevio), "El saldo previo no puede ser negativo.");
 
         var total = horas + saldoPrevio;
         var puntos = Math.Floor(total / horasPorPunto);

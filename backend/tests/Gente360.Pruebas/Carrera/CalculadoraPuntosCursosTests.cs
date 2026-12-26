@@ -48,12 +48,37 @@ public class CalculadoraPuntosCursosTests
     }
 
     [Fact]
-    public void Modalidades_no_se_mezclan_el_saldo_de_una_no_cuenta_en_la_otra()
+    public void Participacion_con_regla_de_aprovechamiento_lanza_para_no_mezclar_modalidades()
+        => Assert.Throws<ArgumentException>(() =>
+            CalculadoraPuntosCursos.Calcular(ModalidadCurso.Participacion, 100m, 0m, Aprov()));
+
+    [Fact]
+    public void Aprovechamiento_con_regla_de_participacion_tambien_lanza()
+        => Assert.Throws<ArgumentException>(() =>
+            CalculadoraPuntosCursos.Calcular(ModalidadCurso.Aprovechamiento, 100m, 0m, Partic()));
+
+    [Fact]
+    public void Borde_205h_con_tope_activo_da_5_puntos_y_elimina_el_sobrante()
     {
-        // 60h de participacion con saldo de participacion 0: 0 puntos (80h/punto), aunque exista saldo de aprovechamiento.
-        var r = CalculadoraPuntosCursos.Calcular(ModalidadCurso.Participacion, 60m, 0m, Partic());
-        Assert.Equal(0m, r.Puntos);
-        Assert.Equal(60m, r.HorasSobrantes);
+        var r = CalculadoraPuntosCursos.Calcular(ModalidadCurso.Aprovechamiento, 205m, 0m, Aprov(tope: 40m));
+        Assert.Equal(5m, r.Puntos);
+        Assert.Equal(0m, r.HorasSobrantes);
+    }
+
+    [Fact]
+    public void Borde_205h_sin_tope_da_5_puntos_y_conserva_5h()
+    {
+        var r = CalculadoraPuntosCursos.Calcular(ModalidadCurso.Aprovechamiento, 205m, 0m, Aprov());
+        Assert.Equal(5m, r.Puntos);
+        Assert.Equal(5m, r.HorasSobrantes);
+    }
+
+    [Fact]
+    public void Saldo_previo_negativo_reporta_el_parametro_saldoPrevio()
+    {
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            CalculadoraPuntosCursos.Calcular(ModalidadCurso.Aprovechamiento, 10m, -1m, Aprov()));
+        Assert.Equal("saldoPrevio", ex.ParamName);
     }
 
     [Fact]
