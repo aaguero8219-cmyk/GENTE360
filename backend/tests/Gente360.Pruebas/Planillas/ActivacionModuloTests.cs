@@ -153,6 +153,24 @@ public class ActivacionModuloTests(PostgresFixture pg) : IClassFixture<PostgresF
     }
 
     [Fact]
+    public async Task Candidato_con_rol_planilla_no_puede_ser_custodia()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("act-rolpl");
+        await d.Usuario(inst, "c1@act-rolpl.test");
+        await d.Usuario(inst, "pla@act-rolpl.test", permisos: ("planilla", "ver"));
+
+        var r = await Activar(inst, true, "c1@act-rolpl.test", "pla@act-rolpl.test");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+        var f = (await r.Content.ReadFromJsonAsync<Fallo>())!;
+        Assert.Equal("pla@act-rolpl.test", f.Correo);
+        Assert.Equal("Tiene un rol con acceso a planilla: quien custodia no puede recibir ese acceso.", f.Motivo);
+        Assert.Empty(await Custodias(d, inst));
+        Assert.False(ModulosInstitucion.Activo(await ModulosDe(d, inst), "planillas"));
+    }
+
+    [Fact]
     public async Task Activar_no_otorga_permisos_a_nadie()
     {
         var d = new DatosTenant(pg);

@@ -33,6 +33,10 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
                 (p.Permiso.Recurso == "roles" && p.Permiso.Accion == "editar")
                 || (p.Permiso.Recurso == "usuarios" && p.Permiso.Accion == "editar")), ct))
             return "Puede editar roles o usuarios: quien asigna accesos no puede confirmarlos.";
+        // Quien custodia un recurso reservado nunca lo recibe: ni ella misma ni la otra custodia podrian confirmarlo sin conflicto.
+        var reservados = RecursosReservados.Todos();
+        if (await roles.AnyAsync(ur => ur.Rol.Permisos.Any(p => reservados.Contains(p.Permiso.Recurso)), ct))
+            return "Tiene un rol con acceso a planilla: quien custodia no puede recibir ese acceso.";
         return null;
     }
 
@@ -53,8 +57,14 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
                 .ToListAsync(ct))
             .Select(a => (a.UsuarioId, a.Accion)).ToHashSet();
 
+        // Quien custodia el recurso no puede recibirlo: no aparece como "por confirmar".
+        var custodios = (await db.CustodiosAcceso.AsNoTracking()
+                .Where(c => c.InstitucionId == inst && c.Recurso == recurso && c.RetiradoEn == null)
+                .Select(c => c.UsuarioId).ToListAsync(ct))
+            .ToHashSet();
+
         return otorgados
-            .Where(o => !confirmados.Contains((o.UsuarioId, o.Accion)))
+            .Where(o => !confirmados.Contains((o.UsuarioId, o.Accion)) && !custodios.Contains(o.UsuarioId))
             .GroupBy(o => (o.UsuarioId, o.Accion))
             .Select(g => new AccesoPorConfirmar(g.Key.UsuarioId, g.First().Nombre, g.First().Correo, recurso, g.Key.Accion,
                 string.Join(", ", g.Select(x => x.Rol).Distinct().Order(StringComparer.Ordinal))))
@@ -87,6 +97,10 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
         // Usuario de OTRA institucion: mismo resultado que inexistente (no revela su existencia).
         if (!await db.Usuarios.AsNoTracking().AnyAsync(u => u.Id == usuarioId && u.InstitucionId == inst && u.Activo, ct))
             return ResultadoConfirmacion.UsuarioInactivo;
+        // La persona destino custodia este mismo recurso: nunca lo recibe (no se crea ni se reactiva la fila).
+        if (await db.CustodiosAcceso.AsNoTracking().AnyAsync(c => c.InstitucionId == inst && c.UsuarioId == usuarioId
+                && c.Recurso == recurso && c.RetiradoEn == null, ct))
+            return ResultadoConfirmacion.DestinoEsCustodio;
         if (!await OtorgadoPorRolAsync(inst, usuarioId, recurso, accion, ct))
             return ResultadoConfirmacion.SinPermisoEnRol;
 

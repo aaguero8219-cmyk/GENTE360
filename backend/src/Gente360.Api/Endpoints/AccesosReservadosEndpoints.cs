@@ -44,6 +44,8 @@ public static class AccesosReservadosEndpoints
                 ResultadoConfirmacion.Confirmado => Results.NoContent(),
                 ResultadoConfirmacion.UsuarioInactivo => Results.NotFound(),
                 ResultadoConfirmacion.SinPermisoEnRol => Results.Conflict(new { error = "Ning\u00fan rol activo del usuario otorga ese permiso." }),
+                ResultadoConfirmacion.DestinoEsCustodio => Results.Conflict(new { error =
+                    "La persona es custodia de este recurso: quien custodia no puede recibir ese acceso." }),
                 ResultadoConfirmacion.EsPropio => Results.Json(new { error = "Nadie confirma su propio acceso." }, statusCode: StatusCodes.Status403Forbidden),
                 _ => Results.StatusCode(StatusCodes.Status403Forbidden),
             };

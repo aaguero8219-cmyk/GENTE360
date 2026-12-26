@@ -253,6 +253,38 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
     }
 
     [Fact]
+    public async Task Custodio_con_rol_planilla_no_recibe_ese_acceso_ni_confirma()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-rolpl");
+        var admin = await d.Usuario(inst, "adm@cust-rolpl.test", admin: true);
+        var analista = await d.Usuario(inst, "ana@cust-rolpl.test", permisos: ("planilla", "ver"));
+        var custodioA = await d.Custodio(inst, "cusa@cust-rolpl.test");
+        var custodioB = await d.Custodio(inst, "cusb@cust-rolpl.test");
+        var c = d.Cliente(admin, inst);
+
+        // Despues de designada, a la custodia B se le asigna un rol con planilla.ver.
+        var rolPlanilla = await CrearRolApi(c, "Planilla", false, "planilla.ver");
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await c.PutAsJsonAsync($"/usuarios/{custodioB}/roles", new AsignarRoles([.. await RolesDe(d, custodioB), rolPlanilla]))).StatusCode);
+
+        // La otra custodia no la ve como "por confirmar" y confirmarla da 409 sin crear fila.
+        var cA = d.Cliente(custodioA, inst);
+        var lista = (await cA.GetFromJsonAsync<Lista>("/accesos-reservados/planilla"))!;
+        Assert.DoesNotContain(lista.Pendientes, p => p.UsuarioId == custodioB);
+        Assert.Contains(lista.Pendientes, p => p.UsuarioId == analista);
+        var r = await Confirmar(cA, custodioB);
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        Assert.Contains("custodia", await r.Content.ReadAsStringAsync());
+        Assert.Null(await Fila(d, custodioB));
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, custodioB));
+
+        // Y la custodia B, con ese rol, deja de ser apta: no puede confirmar a otros.
+        Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(d.Cliente(custodioB, inst), analista)).StatusCode);
+        Assert.Null(await Fila(d, analista));
+    }
+
+    [Fact]
     public async Task Quitar_y_devolver_el_rol_exige_nueva_confirmacion()
     {
         var d = new DatosTenant(pg);

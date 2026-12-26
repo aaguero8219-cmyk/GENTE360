@@ -10,7 +10,7 @@ public interface ICustodiaAccesos
     /// <summary>Custodia vigente (retirado_en null) del recurso en la institucion, con usuario activo de esa institucion.</summary>
     Task<bool> EsCustodioAsync(long inst, long usuarioId, string recurso, CancellationToken ct);
 
-    /// <summary>null = apto para ser custodia; si no, el motivo. No apto: sin rol EsAdmin ni roles.editar/usuarios.editar.</summary>
+    /// <summary>null = apto para ser custodia; si no, el motivo. No apto: rol EsAdmin, roles.editar/usuarios.editar o un permiso de recurso reservado.</summary>
     Task<string?> ValidarCandidatoAsync(long inst, long usuarioId, CancellationToken ct); // null = apto
 
     /// <summary>Permisos del recurso que algun rol activo otorga y que no tienen confirmacion vigente.</summary>
@@ -39,4 +39,4 @@ public sealed record AccesoPorConfirmar(long UsuarioId, string Nombre, string Co
 public sealed record AccesoRegistrado(long UsuarioId, string Nombre, string Correo, string Recurso, string Accion,
     EstadoAccesoReservado Estado, long ConfirmadoPor, DateTimeOffset ConfirmadoEn, string? MotivoSuspension);
 
-public enum ResultadoConfirmacion { Confirmado, NoEsCustodio, EsPropio, SinPermisoEnRol, UsuarioInactivo }
+public enum ResultadoConfirmacion { Confirmado, NoEsCustodio, EsPropio, SinPermisoEnRol, UsuarioInactivo, DestinoEsCustodio }
