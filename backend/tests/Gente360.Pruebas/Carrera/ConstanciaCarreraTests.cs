@@ -96,9 +96,11 @@ public class ConstanciaCarreraTests(PostgresFixture pg) : IClassFixture<Postgres
         // Ningun campo ni valor monetario: ni montos, ni salario, ni valor del punto (1500 x puntos = 9000/21000/...).
         foreach (var p in json.RootElement.EnumerateObject())
             Assert.DoesNotContain(p.Name, new[] { "monto", "salario", "valor", "valorPunto", "salarioBase" }, StringComparer.OrdinalIgnoreCase);
-        Assert.DoesNotContain("1500", cuerpo);
-        Assert.DoesNotContain("9000", cuerpo);
-        Assert.DoesNotContain("21000", cuerpo);
+        // La huella (SHA-256 hex) puede contener esos digitos por azar: el barrido se hace sin el campo huella.
+        var sinHuella = string.Join("|", json.RootElement.EnumerateObject().Where(p => !p.NameEquals("huella")).Select(p => p.Value.ToString()));
+        Assert.DoesNotContain("1500", sinHuella);
+        Assert.DoesNotContain("9000", sinHuella);
+        Assert.DoesNotContain("21000", sinHuella);
         Assert.DoesNotContain("snapshot", cuerpo, StringComparison.OrdinalIgnoreCase);
 
         // Y el snapshot persistido tampoco guarda montos (ni el valor del punto).
