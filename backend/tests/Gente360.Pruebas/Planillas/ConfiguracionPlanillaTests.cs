@@ -30,6 +30,8 @@ public class ConfiguracionPlanillaTests(PostgresFixture pg) : IClassFixture<Post
     private sealed record PendienteDto(string Codigo, string Mensaje, string? Referencia);
     private sealed record ExcepcionDto(long Id, string Codigo, string Tipo, JsonElement Valor, DateOnly VigenteDesde,
         DateOnly? VigenteHasta, string Norma, string Estado, long PropuestoPor, long? ResueltoPor, bool RequiereRevision);
+    private sealed record VigenteDto(string Codigo, string Tipo, JsonElement Valor, string Origen, DateOnly VigenteDesde,
+        DateOnly? VigenteHasta, string Norma, bool RequiereRevision);
     private sealed class RelojFijo(DateOnly hoy) : IReloj { public DateOnly HoyCR() => hoy; }
 
     private static string Codigo(string prefijo) => (prefijo + "_" + Guid.NewGuid().ToString("N")[..8]).ToUpperInvariant();
@@ -359,5 +361,59 @@ public class ConfiguracionPlanillaTests(PostgresFixture pg) : IClassFixture<Post
         Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync($"/planillas/parametros/{otra.Id}/rechazar", null)).StatusCode);
         var estados = (await Listar(conf, codigo)).ToDictionary(x => x.Id, x => x.Estado);
         Assert.Equal(("Aprobado", "Rechazado"), (estados[e.Id], estados[otra.Id]));
+    }
+
+    private static async Task<VigenteDto?> VigenteEn(HttpClient c, string codigo, string fecha) =>
+        (await c.GetFromJsonAsync<List<VigenteDto>>($"/planillas/parametros/vigentes?fecha={fecha}"))!.SingleOrDefault(x => x.Codigo == codigo);
+
+    [Fact]
+    public async Task Vigentes_da_valor_y_origen_por_codigo_con_la_excepcion_sobre_el_nacional()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await InstitucionActiva(d, "cfg-vig");
+        var otra = await InstitucionActiva(d, "cfg-vig-otra");
+        var codigo = Codigo("VIG");
+        var tasa = Codigo("VGT");
+        await NacionalAprobado(Monto(codigo, "100.00", "2045-01-01", norma: "Decreto nacional"));
+        await NacionalAprobado(new { codigo = tasa, tipo = "Tasa", valor = new { tasa = "0.0433" }, vigenteDesde = "2045-01-01", vigenteHasta = (string?)null, norma = "Ley IVM" });
+
+        var c = Cliente(await d.UsuarioPlanilla(inst, "prop@cfg-vig.test", "ver", "configurar"), inst);
+        var rev = Cliente(await d.UsuarioPlanilla(inst, "rev@cfg-vig.test", "ver", "revisar"), inst);
+        var ajeno = Cliente(await d.UsuarioPlanilla(otra, "ver@cfg-vig-otra.test", "ver"), otra);
+
+        // Solo el nacional: origen Nacional, valor como texto exacto.
+        var v = (await VigenteEn(c, codigo, "2045-04-01"))!;
+        Assert.Equal(("Nacional", "Monto", "100.00", "Decreto nacional", false),
+            (v.Origen, v.Tipo, v.Valor.GetProperty("monto").GetString(), v.Norma, v.RequiereRevision));
+        Assert.Equal("0.0433", (await VigenteEn(c, tasa, "2045-04-01"))!.Valor.GetProperty("tasa").GetString());
+
+        // Excepcion propuesta (pendiente): no cuenta.
+        var e = await Proponer(c, Monto(codigo, "150.00", "2045-03-01", "2045-07-01"));
+        Assert.Equal("Nacional", (await VigenteEn(c, codigo, "2045-04-01"))!.Origen);
+
+        // Aprobada: prevalece mientras rige; al vencer vuelve el nacional.
+        Assert.Equal(HttpStatusCode.OK, (await rev.PostAsync($"/planillas/parametros/{e.Id}/aprobar", null)).StatusCode);
+        v = (await VigenteEn(c, codigo, "2045-04-01"))!;
+        Assert.Equal(("Institucion", "150.00", (DateOnly?)new DateOnly(2045, 7, 1), "Convencion colectiva art. 10"),
+            (v.Origen, v.Valor.GetProperty("monto").GetString(), v.VigenteHasta, v.Norma));
+        Assert.Equal(("Nacional", "100.00"), ((await VigenteEn(c, codigo, "2045-07-01"))!.Origen,
+            (await VigenteEn(c, codigo, "2045-07-01"))!.Valor.GetProperty("monto").GetString()));
+        Assert.Equal("Nacional", (await VigenteEn(c, codigo, "2045-02-28"))!.Origen);
+        Assert.Null(await VigenteEn(c, codigo, "2044-12-31"));
+
+        // Otra institucion nunca ve la excepcion de esta.
+        v = (await VigenteEn(ajeno, codigo, "2045-04-01"))!;
+        Assert.Equal(("Nacional", "100.00"), (v.Origen, v.Valor.GetProperty("monto").GetString()));
+    }
+
+    [Fact]
+    public async Task Vigentes_requiere_planilla_ver_confirmado_sin_bypass_de_administracion()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await InstitucionActiva(d, "cfg-vig-perm");
+        var admin = Cliente(await d.Usuario(inst, "adm@cfg-vig-perm.test", admin: true), inst);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/planillas/parametros/vigentes")).StatusCode);
+        var ver = Cliente(await d.UsuarioPlanilla(inst, "ver@cfg-vig-perm.test", "ver"), inst);
+        Assert.Equal(HttpStatusCode.OK, (await ver.GetAsync("/planillas/parametros/vigentes")).StatusCode);
     }
 }

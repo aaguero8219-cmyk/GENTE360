@@ -19,6 +19,12 @@ export interface Parametro {
 /** Excepcion institucional: requiereRevision = cambio el nacional del mismo codigo despues de aprobarla. */
 export interface ParametroInstitucion extends Parametro { requiereRevision: boolean }
 
+/** Valor que rige en una fecha para la institucion: su excepcion aprobada o, si no hay, el nacional aprobado. */
+export interface ParametroVigente {
+  codigo: string; tipo: TipoParametro; valor: ValorParametro; origen: 'Nacional' | 'Institucion'; vigenteDesde: string;
+  vigenteHasta: string | null; norma: string; requiereRevision: boolean;
+}
+
 export interface ResultadoImportacion { creados: number; omitidos: number }
 
 export type TipoInstitucionPublica = 'GobiernoCentral' | 'Autonoma' | 'Semiautonoma' | 'Municipalidad';
@@ -88,6 +94,10 @@ export class PlanillasApi {
   pendientes(): Promise<PendientePlanilla[]> { return this.api.get('/planillas/configuracion/pendientes'); }
 
   // Excepciones institucionales a los parametros nacionales.
+  /** fecha YYYY-MM-DD; sin fecha, la API usa hoy en Costa Rica. */
+  vigentes(fecha?: string): Promise<ParametroVigente[]> {
+    return this.api.get(`/planillas/parametros/vigentes${fecha ? `?fecha=${encodeURIComponent(fecha)}` : ''}`);
+  }
   excepciones(): Promise<ParametroInstitucion[]> { return this.api.get('/planillas/parametros'); }
   proponerExcepcion(p: PropuestaParametro): Promise<ParametroInstitucion> { return this.api.post('/planillas/parametros', p); }
   aprobarExcepcion(id: number): Promise<ParametroInstitucion> { return this.api.post(`/planillas/parametros/${id}/aprobar`, null); }

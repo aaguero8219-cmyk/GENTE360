@@ -129,8 +129,14 @@ export class InstitucionesComponent implements OnInit {
         // El correo vuelve normalizado (minusculas): se ubica el campo comparando sin mayusculas.
         const correo = String(c.correo ?? '').toLowerCase();
         const k = correos.findIndex((x) => x.toLowerCase() === correo);
-        this.errCustodio.set({ [k >= 0 ? k + 1 : 1]: c.motivo });
-        this.errPlanillas.set('Revise la persona custodia indicada.');
+        if (k >= 0) {
+          this.errCustodio.set({ [k + 1]: c.motivo });
+          this.errPlanillas.set('Revise la persona custodia indicada.');
+        } else {
+          // El correo no coincide con ningun campo: se informa en general para no senalar a la persona equivocada.
+          this.errCustodio.set({});
+          this.errPlanillas.set(c.motivo);
+        }
       } else {
         this.errPlanillas.set(mensajeAccion(e, 'activar m\u00f3dulos'));
       }

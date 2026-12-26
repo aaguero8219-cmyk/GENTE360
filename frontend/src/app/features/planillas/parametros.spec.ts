@@ -16,6 +16,13 @@ const propia = { ...base, id: 1, codigo: 'ASOC_SOLIDARISTA', tipo: 'Tasa', valor
 const ajena = { ...base, id: 2, codigo: 'POLIZA_RT', tipo: 'Monto', valor: { monto: '1720.00' }, estado: 'Propuesto', propuestoPor: 8 };
 const revisar = { ...base, id: 3, codigo: 'CCSS_SEM_OBRERO', tipo: 'Tasa', valor: { tasa: '0.0550' }, estado: 'Aprobado', propuestoPor: 8, requiereRevision: true };
 
+const vigentesHoy = [
+  { codigo: 'CCSS_IVM_OBRERO', tipo: 'Tasa', valor: { tasa: '0.0433' }, origen: 'Nacional', vigenteDesde: '2026-01-01', vigenteHasta: null,
+    norma: 'Reglamento IVM', requiereRevision: false },
+  { codigo: 'CCSS_SEM_OBRERO', tipo: 'Tasa', valor: { tasa: '0.0550' }, origen: 'Institucion', vigenteDesde: '2026-01-01', vigenteHasta: '2027-01-01',
+    norma: 'Acuerdo de Junta', requiereRevision: true },
+];
+
 const todo = ['planilla.ver', 'planilla.configurar', 'planilla.revisar'];
 
 describe('Parametros de planilla de la institucion', () => {
@@ -28,11 +35,17 @@ describe('Parametros de planilla de la institucion', () => {
   });
   afterEach(() => { http.verify(); localStorage.clear(); });
 
+  /** Responde la carga (en paralelo): excepciones y valores vigentes. */
+  function responder(lista: unknown[], vigentes: unknown[] = vigentesHoy) {
+    http.expectOne((r) => r.method === 'GET' && r.urlWithParams === url).flush(lista);
+    http.expectOne(`${url}/vigentes`).flush(vigentes);
+  }
+
   async function abrir(permisos = todo, lista: unknown[] = [propia, ajena, revisar]) {
     TestBed.inject(SesionStore).entrar(jwt({ sub: '7', institucion_id: '1', role: 'th', permisos }));
     const f = TestBed.createComponent(ParametrosComponent);
     await f.whenStable();
-    http.expectOne(url).flush(lista);
+    responder(lista);
     await esperar(f);
     return f;
   }
@@ -79,7 +92,7 @@ describe('Parametros de planilla de la institucion', () => {
     expect(r.request.body.valor).toEqual({ monto: '1720.50' });
     r.flush({ ...ajena });
     await esperar(f);
-    http.expectOne(url).flush([]);
+    responder([]);
     await esperar(f);
   });
 
@@ -90,5 +103,31 @@ describe('Parametros de planilla de la institucion', () => {
     http.expectOne(`${url}/2/aprobar`).flush({ mensaje: 'La propuesta ya fue resuelta.' }, { status: 409, statusText: 'Conflict' });
     await esperar(f);
     expect(el.querySelector('[role="alert"]')?.textContent).toContain('La propuesta ya fue resuelta.');
+  });
+
+  it('muestra_el_valor_vigente_con_su_origen_en_texto', async () => {
+    const f = await abrir();
+    const filas = [...(f.nativeElement as HTMLElement).querySelectorAll('tr.vig')].map((tr) => tr.textContent ?? '');
+    expect(filas.length).toBe(2);
+    expect(filas[0]).toContain('CCSS_IVM_OBRERO');
+    expect(filas[0]).toContain('4.33 %');
+    expect(filas[0]).toContain('Nacional');
+    expect(filas[0]).toContain('Reglamento IVM');
+    expect(filas[0]).toContain('Al d\u00eda');
+    expect(filas[1]).toContain('5.5 %');
+    expect(filas[1]).toContain('Instituci\u00f3n');
+    expect(filas[1]).toContain('2026-01-01 \u2013 2027-01-01');
+    expect(filas[1]).toContain('Requiere revisi\u00f3n');
+  });
+
+  it('consultar_otra_fecha_pide_los_vigentes_de_esa_fecha', async () => {
+    const f = await abrir();
+    const el = f.nativeElement as HTMLElement;
+    llenar(el, 'pa-fecha', '2025-06-30');
+    pulsar(el, 'Consultar');
+    http.expectOne(`${url}/vigentes?fecha=2025-06-30`).flush([]);
+    await esperar(f);
+    expect(el.querySelectorAll('tr.vig').length).toBe(0);
+    expect(el.textContent).toContain('No hay par\u00e1metros vigentes en esa fecha.');
   });
 });

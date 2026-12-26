@@ -37,6 +37,11 @@ public static class PlanillasConfiguracionEndpoints
         string Estado, long PropuestoPor, DateTimeOffset PropuestoEn, long? ResueltoPor, DateTimeOffset? ResueltoEn,
         bool RequiereRevision);
 
+    /// <summary>Valor que rige en una fecha para la institucion: su excepcion aprobada o, si no hay, el nacional aprobado.</summary>
+    public sealed record VigenteDto(
+        string Codigo, string Tipo, JsonElement Valor, string Origen, DateOnly VigenteDesde, DateOnly? VigenteHasta, string Norma,
+        bool RequiereRevision);
+
     private const string EntidadConfig = "configuracion_planilla";
     private const string EntidadExcepcion = "parametro_institucion";
 
@@ -51,6 +56,8 @@ public static class PlanillasConfiguracionEndpoints
         planillas.MapGet("/configuracion", ObtenerAsync);
         planillas.MapGet("/configuracion/pendientes", PendientesAsync);
         planillas.MapGet("/parametros", ListarAsync);
+        // Lectura con planilla.ver (filtro del grupo /planillas, sin bypass de administracion).
+        planillas.MapGet("/parametros/vigentes", VigentesAsync);
 
         var configurar = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "configurar");
         configurar.MapPut("/configuracion", ActualizarAsync);
@@ -219,6 +226,47 @@ public static class PlanillasConfiguracionEndpoints
             lista.Add(new("custodios", $"Se requieren al menos {CustodiosMinimos} personas custodias vigentes."));
 
         return Results.Ok(lista);
+    }
+
+    // ---------------------------------------------------------------- valores vigentes
+
+    /// <summary>
+    /// Valor que rige en <c>fecha</c> (por omision hoy en CR) para cada codigo con un nacional aprobado que la cubre o una
+    /// excepcion APROBADA de esta institucion que la cubre. Equivale a IParametrosLegales.VigenteParaAsync por codigo,
+    /// resuelto en lote: la excepcion prevalece sobre el nacional; las propuestas pendientes o rechazadas no cuentan.
+    /// Son parametros legales (no datos salariales) y es solo lectura: sin bitacora. Consultas secuenciales sobre el mismo
+    /// contexto, sin transaccion (una conexion a la vez).
+    /// </summary>
+    private static async Task<IResult> VigentesAsync(DateOnly? fecha, IContextoInstitucion ctx, PlanillasDbContext db, IReloj reloj,
+        CancellationToken ct)
+    {
+        var inst = ctx.InstitucionId!.Value;
+        var dia = fecha ?? reloj.HoyCR();
+        // [desde, hasta): el dia hasta ya pertenece a la vigencia siguiente.
+        var nacionales = await db.ParametrosNacionales.AsNoTracking()
+            .Where(x => x.Estado == EstadoPropuesta.Aprobado && x.VigenteDesde <= dia && (x.VigenteHasta == null || dia < x.VigenteHasta))
+            .ToListAsync(ct);
+        var excepciones = await db.ParametrosInstitucion.AsNoTracking()
+            .Where(x => x.InstitucionId == inst && x.Estado == EstadoPropuesta.Aprobado
+                && x.VigenteDesde <= dia && (x.VigenteHasta == null || dia < x.VigenteHasta))
+            .ToListAsync(ct);
+        var historia = await ParametrosLegales.NacionalesAprobadosAsync(db,
+            excepciones.Select(x => x.Codigo).Distinct(StringComparer.Ordinal).ToList(), ct);
+
+        var porCodigo = new SortedDictionary<string, VigenteDto>(StringComparer.Ordinal);
+        foreach (var n in nacionales.OrderBy(x => x.VigenteDesde))
+            porCodigo[n.Codigo] = Vigente(n.Codigo, n.Tipo, n.ValorJson, OrigenParametro.Nacional, n.VigenteDesde, n.VigenteHasta, n.Norma, false);
+        foreach (var e in excepciones.OrderBy(x => x.VigenteDesde))
+            porCodigo[e.Codigo] = Vigente(e.Codigo, e.Tipo, e.ValorJson, OrigenParametro.Institucion, e.VigenteDesde, e.VigenteHasta, e.Norma,
+                e.RequiereRevision(historia.GetValueOrDefault(e.Codigo, [])));
+        return Results.Ok(porCodigo.Values);
+    }
+
+    private static VigenteDto Vigente(string codigo, TipoParametro tipo, string valorJson, OrigenParametro origen, DateOnly desde,
+        DateOnly? hasta, string norma, bool revision)
+    {
+        using var doc = JsonDocument.Parse(valorJson);
+        return new VigenteDto(codigo, tipo.ToString(), doc.RootElement.Clone(), origen.ToString(), desde, hasta, norma, revision);
     }
 
     // ---------------------------------------------------------------- excepciones

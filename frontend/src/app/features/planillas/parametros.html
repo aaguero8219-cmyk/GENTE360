@@ -1,12 +1,45 @@
 <div class="ph">
   <div>
     <h1>Par&aacute;metros de planilla</h1>
-    <div class="sub">Excepciones de la instituci&oacute;n a los par&aacute;metros nacionales. Donde no hay una excepci&oacute;n aprobada y vigente, rige el valor nacional.</div>
+    <div class="sub">Valor que rige para la instituci&oacute;n en cada c&oacute;digo, con su origen, y las excepciones a los par&aacute;metros nacionales. Donde no hay una excepci&oacute;n aprobada y vigente, rige el valor nacional.</div>
   </div>
 </div>
 
 @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
 @if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-h"><h3>Valores vigentes</h3></div>
+  <form class="card-pad" style="padding-bottom:0;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap" (submit)="$event.preventDefault(); cargarVigentes()" novalidate>
+    <div class="campo" style="margin-bottom:12px">
+      <label for="pa-fecha">Fecha de consulta</label>
+      <input id="pa-fecha" name="pa-fecha" class="inp" type="date" aria-describedby="pa-fecha-ayuda"
+             [ngModel]="fecha()" (ngModelChange)="fecha.set($event)">
+      <div id="pa-fecha-ayuda" class="hint">Vac&iacute;a: hoy.</div>
+    </div>
+    <button type="submit" class="btn btn-sec" style="margin-bottom:30px"><span>Consultar</span></button>
+  </form>
+  @if (errorVigentes()) { <div class="nota n-er" role="alert" style="margin:0 16px 12px">{{ errorVigentes() }}</div> }
+  <table class="tbl" aria-label="Valores vigentes por c&oacute;digo">
+    <thead>
+      <tr><th scope="col">C&oacute;digo</th><th scope="col">Valor</th><th scope="col">Origen</th><th scope="col">Vigencia</th><th scope="col">Norma</th><th scope="col">Revisi&oacute;n</th></tr>
+    </thead>
+    <tbody>
+      @for (v of vigentes(); track v.codigo) {
+        <tr class="vig">
+          <td class="mono">{{ v.codigo }}</td>
+          <td class="mono">{{ valor(v.tipo, v.valor) }}</td>
+          <td>{{ origen(v.origen) }}</td>
+          <td>{{ v.vigenteDesde }} &ndash; {{ v.vigenteHasta ?? 'sin fin' }}</td>
+          <td>{{ v.norma }}</td>
+          <td>{{ v.requiereRevision ? 'Requiere revisión: el valor nacional cambió' : 'Al día' }}</td>
+        </tr>
+      } @empty {
+        <tr><td colspan="6" class="muted">No hay par&aacute;metros vigentes en esa fecha.</td></tr>
+      }
+    </tbody>
+  </table>
+</div>
 
 <div class="card" style="margin-bottom:16px">
   <table class="tbl">

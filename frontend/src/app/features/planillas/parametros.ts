@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { ParametroInstitucion, PlanillasApi, PropuestaParametro } from '@core/api/planillas.api';
+import { FormsModule } from '@angular/forms';
+import { ParametroInstitucion, ParametroVigente, PlanillasApi, PropuestaParametro } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { SesionStore } from '@core/auth/sesion.store';
 import { ShellService } from '@shared/layout/shell.service';
@@ -14,7 +15,7 @@ import { PropuestaParametroComponent } from './propuesta-parametro';
 @Component({
   selector: 'g360-planillas-parametros',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PropuestaParametroComponent],
+  imports: [FormsModule, PropuestaParametroComponent],
   templateUrl: './parametros.html',
 })
 export class ParametrosComponent implements OnInit {
@@ -24,6 +25,10 @@ export class ParametrosComponent implements OnInit {
   private readonly shell = inject(ShellService);
 
   protected readonly items = signal<ParametroInstitucion[]>([]);
+  /** Valores que rigen en la fecha consultada (vacia = hoy), con su origen. */
+  protected readonly vigentes = signal<ParametroVigente[]>([]);
+  protected readonly fecha = signal('');
+  protected readonly errorVigentes = signal('');
   protected readonly cargando = signal(true);
   protected readonly error = signal('');
   protected readonly exito = signal('');
@@ -47,13 +52,30 @@ export class ParametrosComponent implements OnInit {
   protected puedeRevisar(): boolean { return this.auth.tienePermiso('planilla.revisar'); }
   protected propia(p: ParametroInstitucion): boolean { return esPropia(p.propuestoPor, this.sesion.usuario()?.sub); }
 
+  protected origen(o: string): string { return o === 'Institucion' ? 'Instituci\u00f3n' : 'Nacional'; }
+
+  /** Excepciones y valores vigentes en paralelo; cada lista informa su propio error. */
   private async cargar(): Promise<void> {
+    await Promise.all([this.cargarExcepciones(), this.cargarVigentes()]);
+  }
+
+  private async cargarExcepciones(): Promise<void> {
     try {
       this.items.set(await this.api.excepciones());
     } catch (e) {
       this.error.set(mensajePlanillas(e, 'ver los par\u00e1metros de planilla'));
     } finally {
       this.cargando.set(false);
+    }
+  }
+
+  /** Relee los valores vigentes en la fecha elegida (sin fecha: hoy). */
+  protected async cargarVigentes(): Promise<void> {
+    this.errorVigentes.set('');
+    try {
+      this.vigentes.set(await this.api.vigentes(this.fecha() || undefined));
+    } catch (e) {
+      this.errorVigentes.set(mensajePlanillas(e, 'ver los valores vigentes'));
     }
   }
 

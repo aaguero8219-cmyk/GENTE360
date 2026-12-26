@@ -154,6 +154,24 @@ describe('Instituciones (plataforma)', () => {
       expect(segundo.value).toBe('luis@ifam.go.cr');
     });
 
+    it('un_422_con_un_correo_que_no_coincide_se_muestra_como_error_general', async () => {
+      const f = await abrir([ifam]);
+      const el = f.nativeElement as HTMLElement;
+      btn(el, 'Gestionar planillas de IFAM').click();
+      await esperar(f);
+      llenar(el, 'pl-custodio-1', 'ana@ifam.go.cr');
+      llenar(el, 'pl-custodio-2', 'luis@ifam.go.cr');
+      btn(el, 'Activar planillas').click();
+      http.expectOne(`${url}/4/modulos/planillas`).flush(
+        { correo: 'otra@ifam.go.cr', motivo: 'La persona ya no cumple la aptitud de custodia.' },
+        { status: 422, statusText: 'Unprocessable Entity' });
+      await esperar(f);
+      expect(el.querySelector('[role="alert"]')!.textContent).toContain('ya no cumple la aptitud');
+      for (const id of ['pl-custodio-1', 'pl-custodio-2']) {
+        expect(el.querySelector<HTMLInputElement>('#' + id)!.getAttribute('aria-invalid')).not.toBe('true');
+      }
+    });
+
     it('activar_sin_dos_correos_distintos_no_llama_al_api', async () => {
       const f = await abrir([ifam]);
       const el = f.nativeElement as HTMLElement;
