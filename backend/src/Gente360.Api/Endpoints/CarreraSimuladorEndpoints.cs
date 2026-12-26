@@ -96,55 +96,23 @@ public static class CarreraSimuladorEndpoints
             var hoy = reloj.HoyCR();
             var recibo = dto?.FechaRecibo ?? hoy;
             var rige = tipo == TipoSolicitud.Ajuste ? CalculadoraFechasCarrera.RigeAjuste(recibo) : CalculadoraFechasCarrera.RigeIngreso(recibo);
-            var lineas = new List<LineaSimDto>();
-            var saldoPorModalidad = new Dictionary<ModalidadCurso, decimal>();
-
+            // Misma logica de puntaje que el estudio real (PuntuacionCarrera, compartida). Los cursos se puntuan en el ORDEN de entrada (el estudio real
+            // ordena por FechaInicio y luego Id): ese orden afecta el saldo de horas encadenado y el tope total de capacitacion.
+            var calculadas = new List<LineaCalculo>();
             foreach (var g in grados)
+                calculadas.Add(await PuntuacionCarrera.GradoAsync(reglas, hoy, 0, g.Nombre, g.Nivel, g.Origen, g.Requisito, ct));
+            Dictionary<ModalidadCurso, decimal> saldos;
+            try
             {
-                var regla = await reglas.VigenteParaAsync(CalculadoraPuntosGrados.TipoAtestadoPara(g.Nivel, g.Origen), hoy, ct);
-                if (g.Requisito)
-                {
-                    var ex = CalculadoraPuntosGrados.Calcular(g.Nivel, g.Origen, true, new ReglaCarrera());
-                    lineas.Add(new("GradoAcademico", g.Nombre, ex.Puntos, 0m, ex.Causa, null, null, null));
-                    continue;
-                }
-                if (regla is null) { lineas.Add(new("GradoAcademico", g.Nombre, 0m, 0m, "No hay una regla de puntaje vigente para este nivel.", null, null, null)); continue; }
-                try
-                {
-                    var r = CalculadoraPuntosGrados.Calcular(g.Nivel, g.Origen, false, regla);
-                    lineas.Add(new("GradoAcademico", g.Nombre, r.Puntos, 0m, r.Causa, rige, Vence(rige, regla), regla.Norma));
-                }
-                catch (ArgumentException ex) { lineas.Add(new("GradoAcademico", g.Nombre, 0m, 0m, ex.Message, null, null, null)); }
+                var (lc, sd) = await PuntuacionCarrera.CursosAsync(db, reglas, inst, personaId, hoy, cursos.Select((c, i) => new CursoPuntuable(i, c.Nombre, c.Mod, c.Horas)), ct);
+                calculadas.AddRange(lc);
+                saldos = sd;
             }
-
-            // Cursos: saldo de horas persistido encadenado por modalidad y tope total de capacitacion, igual que EstudioCarrera.
-            var saldos = (await db.SaldosHorasCarrera.AsNoTracking().Where(s => s.InstitucionId == inst && s.PersonaId == personaId).ToListAsync(ct))
-                .GroupBy(s => s.Modalidad).ToDictionary(x => x.Key, x => x.Sum(s => s.HorasDisponibles));
-            var existenteCap = await db.Reconocimientos.AsNoTracking()
-                .Where(r => r.InstitucionId == inst && r.PersonaId == personaId && r.Estado == EstadoReconocimiento.Vigente && r.AtestadoTipo == "Capacitacion")
-                .SumAsync(r => (decimal?)r.Puntos, ct) ?? 0m;
-            var acumuladoCap = 0m;
-            foreach (var c in cursos)
-            {
-                var regla = await reglas.VigenteParaAsync(c.Mod.ToString(), hoy, ct);
-                if (regla is null) { lineas.Add(new("Capacitacion", c.Nombre, 0m, 0m, "No hay una regla de puntaje vigente para esta modalidad.", null, null, null)); continue; }
-                try
-                {
-                    var r = CalculadoraPuntosCursos.Calcular(c.Mod, c.Horas, saldos.GetValueOrDefault(c.Mod), regla);
-                    var puntos = r.Puntos;
-                    string? causa = null;
-                    if (regla.TopeTotalCapacitacion is { } tope)
-                    {
-                        var disponible = Math.Max(0m, tope - existenteCap - acumuladoCap);
-                        if (puntos > disponible) { puntos = disponible; causa = $"Se aplic\u00f3 el tope total de capacitaci\u00f3n ({tope} puntos)."; }
-                    }
-                    acumuladoCap += puntos;
-                    saldos[c.Mod] = r.HorasSobrantes;
-                    saldoPorModalidad[c.Mod] = r.HorasSobrantes;
-                    lineas.Add(new("Capacitacion", c.Nombre, puntos, r.HorasSobrantes, causa, puntos > 0m ? rige : null, puntos > 0m ? Vence(rige, regla) : null, regla.Norma));
-                }
-                catch (ArgumentException ex) { lineas.Add(new("Capacitacion", c.Nombre, 0m, 0m, ex.Message, null, null, null)); }
-            }
+            catch (ArgumentException ex) { return Results.Conflict(new { error = "La regla de puntaje vigente est\u00e1 incompleta: " + ex.Message }); }
+            // Rige y vencimiento solo de lineas que puntuan (regla con a\u00f1os de vigencia).
+            var lineas = calculadas.Select(l => new LineaSimDto(l.AtestadoTipo, l.Nombre, l.Puntos, l.HorasSobrantes, l.Causa,
+                l.Puntos > 0m ? rige : null, l.Puntos > 0m && l.AniosVigencia > 0 ? CalculadoraFechasCarrera.UltimoDiaPago(rige, l.AniosVigencia) : null, l.Norma)).ToList();
+            var saldoPorModalidad = cursos.Select(c => c.Mod).Distinct().ToDictionary(m => m, m => saldos.GetValueOrDefault(m));
 
             var valor = (await reglas.ValorPuntoVigenteAsync(hoy, ct))?.Monto ?? 0m;
             decimal proporcion = 1m;
@@ -161,7 +129,4 @@ public static class CarreraSimuladorEndpoints
                 saldoPorModalidad.Select(kv => new SaldoSimDto(kv.Key.ToString(), kv.Value)).ToList(), lineas));
         }).RequireAuthorization();
     }
-
-    private static DateOnly? Vence(DateOnly rige, ReglaCarrera regla) =>
-        regla.AniosVigencia > 0 ? CalculadoraFechasCarrera.UltimoDiaPago(rige, regla.AniosVigencia) : null;
 }

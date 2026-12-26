@@ -154,57 +154,26 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
         List<(long Id, string Titulo, string NivelNombre, OrigenLicenciatura? Origen)> grados, List<Capacitacion> cursos, CancellationToken ct)
     {
         var lineas = new List<LineaCalculo>();
-        // Grados (spec 8): cada uno conserva su propio plazo; el puntaje sale de ReglaCarrera.
+        // Grados (spec 8): cada uno conserva su propio plazo; el puntaje sale de ReglaCarrera (logica compartida con el simulador: PuntuacionCarrera).
         foreach (var g in grados.OrderBy(g => g.Id))
         {
             if (previo.Items.Any(i => i.AtestadoTipo == "GradoAcademico" && i.AtestadoId == g.Id && i.Codigo == "TituloRequisito" && i.Resultado == ResultadoRequisito.NoCumple)
                 && EvaluadorRequisitos.NivelGradoDesdeNombre(g.NivelNombre) is { } nivelReq)
             {
                 // Titulo requisito del puesto: la calculadora de grados lo excluye con su causa (0 puntos).
-                var excluido = CalculadoraPuntosGrados.Calcular(nivelReq, g.Origen, true, new ReglaCarrera());
-                lineas.Add(new("GradoAcademico", g.Id, g.Titulo, excluido.Puntos, 0m, excluido.Causa));
+                lineas.Add(await PuntuacionCarrera.GradoAsync(reglas, hoy, g.Id, g.Titulo, nivelReq, g.Origen, true, ct));
                 continue;
             }
             if (previo.MotivoNoElegible("GradoAcademico", g.Id) is { } motivo) { lineas.Add(new("GradoAcademico", g.Id, g.Titulo, 0m, 0m, motivo)); continue; }
             var nivel = EvaluadorRequisitos.NivelGradoDesdeNombre(g.NivelNombre)!.Value;
-            try
-            {
-                var regla = await reglas.VigenteParaAsync(CalculadoraPuntosGrados.TipoAtestadoPara(nivel, g.Origen), hoy, ct);
-                if (regla is null) { lineas.Add(new("GradoAcademico", g.Id, g.Titulo, 0m, 0m, "No hay una regla de puntaje vigente para este nivel.")); continue; }
-                var r = CalculadoraPuntosGrados.Calcular(nivel, g.Origen, false, regla);
-                lineas.Add(new("GradoAcademico", g.Id, g.Titulo, r.Puntos, 0m, r.Causa, regla.Id, regla.Norma, regla.AniosVigencia));
-            }
-            catch (ArgumentException ex)
-            {
-                lineas.Add(new("GradoAcademico", g.Id, g.Titulo, 0m, 0m, ex.Message));
-            }
+            lineas.Add(await PuntuacionCarrera.GradoAsync(reglas, hoy, g.Id, g.Titulo, nivel, g.Origen, false, ct));
         }
 
-        // Cursos: por modalidad con saldo de horas encadenado; el tope total de capacitacion (si el regimen lo activa) vive aqui.
-        var saldos = (await db.SaldosHorasCarrera.AsNoTracking().Where(s => s.InstitucionId == inst && s.PersonaId == personaId).ToListAsync(ct))
-            .GroupBy(s => s.Modalidad).ToDictionary(x => x.Key, x => x.Sum(s => s.HorasDisponibles));
-        var existenteCap = await db.Reconocimientos.AsNoTracking()
-            .Where(r => r.InstitucionId == inst && r.PersonaId == personaId && r.Estado == EstadoReconocimiento.Vigente && r.AtestadoTipo == "Capacitacion")
-            .SumAsync(r => (decimal?)r.Puntos, ct) ?? 0m;
-        var acumuladoCap = 0m;
-        foreach (var c in cursos.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id))
-        {
-            if (previo.MotivoNoElegible("Capacitacion", c.Id) is { } motivo) { lineas.Add(new("Capacitacion", c.Id, c.Nombre, 0m, 0m, motivo)); continue; }
-            var modalidad = c.Modalidad == ModalidadCapacitacion.Aprovechamiento ? ModalidadCurso.Aprovechamiento : ModalidadCurso.Participacion;
-            var regla = await reglas.VigenteParaAsync(modalidad.ToString(), hoy, ct);
-            if (regla is null) { lineas.Add(new("Capacitacion", c.Id, c.Nombre, 0m, 0m, "No hay una regla de puntaje vigente para esta modalidad.")); continue; }
-            var r = CalculadoraPuntosCursos.Calcular(modalidad, c.Horas, saldos.GetValueOrDefault(modalidad), regla);
-            var puntos = r.Puntos;
-            string? causa = null;
-            if (regla.TopeTotalCapacitacion is { } tope)
-            {
-                var disponible = Math.Max(0m, tope - existenteCap - acumuladoCap);
-                if (puntos > disponible) { puntos = disponible; causa = $"Se aplic\u00f3 el tope total de capacitaci\u00f3n ({tope} puntos)."; }
-            }
-            acumuladoCap += puntos;
-            saldos[modalidad] = r.HorasSobrantes;
-            lineas.Add(new("Capacitacion", c.Id, c.Nombre, puntos, r.HorasSobrantes, causa, regla.Id, regla.Norma, regla.AniosVigencia, modalidad, c.Horas, puntos * (regla.HorasPorPunto ?? 0m)));
-        }
+        // Cursos: por modalidad con saldo de horas encadenado; el tope total de capacitacion (si el regimen lo activa) vive en PuntuacionCarrera.
+        var entrada = cursos.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id).Select(c => new CursoPuntuable(c.Id, c.Nombre,
+            c.Modalidad == ModalidadCapacitacion.Aprovechamiento ? ModalidadCurso.Aprovechamiento : ModalidadCurso.Participacion, c.Horas,
+            previo.MotivoNoElegible("Capacitacion", c.Id)));
+        lineas.AddRange((await PuntuacionCarrera.CursosAsync(db, reglas, inst, personaId, hoy, entrada, ct)).Lineas);
         return lineas;
     }
 

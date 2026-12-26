@@ -87,18 +87,72 @@ public class SimuladorTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     }
 
     [Fact]
+    public async Task Simular_encadena_el_saldo_de_horas_entre_cursos_de_la_misma_modalidad()
+    {
+        var (d, inst, persona) = await Preparar(pg, "saldo");
+        var cli = d.Cliente(await d.UsuarioPoblacion(inst, "u@sim-saldo.test", persona), inst);
+
+        var s = (await (await cli.PostAsJsonAsync("/carrera/simular", new SimularIn(null, null, null,
+            [new CursoIn("Aprovechamiento", 50m, "A"), new CursoIn("Aprovechamiento", 70m, "B")], null))).Content.ReadFromJsonAsync<SimOut>())!;
+
+        Assert.Equal(1m, s.Lineas.Single(l => l.Nombre == "A").Puntos);   // 50 h -> 1 punto, quedan 10 h
+        Assert.Equal(10m, s.Lineas.Single(l => l.Nombre == "A").HorasSobrantes);
+        Assert.Equal(2m, s.Lineas.Single(l => l.Nombre == "B").Puntos);   // 70 + 10 = 80 h -> 2 puntos
+        Assert.Equal(0m, Assert.Single(s.Saldo).HorasSobrantes);
+        Assert.Equal(3m, s.Puntos);
+    }
+
+    [Fact]
+    public async Task Simular_aplica_el_tope_total_de_capacitacion_y_no_da_rige_a_lineas_sin_puntos()
+    {
+        var (d, inst, persona) = await Preparar(pg, "tope");
+        await using (var db = d.Admin())
+        {
+            await db.ReglasCarrera.Where(r => r.InstitucionId == inst && r.TipoAtestado == "Aprovechamiento").ExecuteUpdateAsync(u => u.SetProperty(r => r.TopeTotalCapacitacion, 3m));
+        }
+        var cli = d.Cliente(await d.UsuarioPoblacion(inst, "u@sim-tope.test", persona), inst);
+
+        var s = (await (await cli.PostAsJsonAsync("/carrera/simular", new SimularIn(null, null, new DateOnly(2026, 4, 10),
+            [new CursoIn("Aprovechamiento", 130m, "A"), new CursoIn("Aprovechamiento", 80m, "B")], [new GradoIn("Maestr\u00eda", null, true, "Req")]))).Content.ReadFromJsonAsync<SimOut>())!;
+
+        Assert.Equal(3m, s.Lineas.Single(l => l.Nombre == "A").Puntos);
+        var b = s.Lineas.Single(l => l.Nombre == "B");
+        Assert.Equal(0m, b.Puntos);                       // tope agotado
+        Assert.Contains("tope total", b.Causa);
+        Assert.Null(b.Rige); Assert.Null(b.UltimoDiaPago);
+        var g = s.Lineas.Single(l => l.Nombre == "Req");  // titulo requisito del puesto: 0 puntos, sin rige ni vencimiento
+        Assert.Equal(0m, g.Puntos); Assert.Null(g.Rige); Assert.Null(g.UltimoDiaPago);
+        Assert.Equal(3m, s.Puntos);
+    }
+
+    [Fact]
     public async Task Simular_de_otra_persona_exige_permiso_y_alcance_y_valida_la_entrada()
     {
         var (d, inst, persona) = await Preparar(pg, "perm");
-        var otra = await Preparar(pg, "perm2");
+        long otra;
+        await using (var db = d.Admin())
+        {
+            var p = new Persona { InstitucionId = inst, TipoIdentificacion = TipoIdentificacion.Cedula, NumeroIdentificacion = "sim-perm-otra", Nombre = "O", PrimerApellido = "A",
+                Estado = EstadoPersona.Activo, FechaIngreso = new(2010, 1, 1), FechaBaseAntiguedad = new(2010, 1, 1), FechaCreacion = DateTimeOffset.UtcNow };
+            db.Personas.Add(p);
+            await db.SaveChangesAsync();
+            otra = p.Id;
+        }
         var cli = d.Cliente(await d.UsuarioPoblacion(inst, "u@sim-perm.test", persona), inst);
+        var cursos = new List<CursoIn> { new("Participacion", 80m) };
 
         // Otra persona sin carrera.ver: 403.
-        Assert.Equal(HttpStatusCode.Forbidden, (await cli.PostAsJsonAsync("/carrera/simular", new SimularIn(persona + 9999, null, null, [new CursoIn("Participacion", 80m)], null))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cli.PostAsJsonAsync("/carrera/simular", new SimularIn(otra, null, null, cursos, null))).StatusCode);
+        // Con carrera.ver y alcance total (sin unidad restringida) simula a la otra persona.
+        var admin = d.Cliente(await d.Usuario(inst, "adm@sim-perm.test", true), inst);
+        var ok = await admin.PostAsJsonAsync("/carrera/simular", new SimularIn(otra, null, null, cursos, null));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal(otra, (await ok.Content.ReadFromJsonAsync<SimOut>())!.PersonaId);
+        // Persona inexistente: 404.
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync("/carrera/simular", new SimularIn(otra + 99999, null, null, cursos, null))).StatusCode);
         // Entrada invalida: 400 sin atestados, modalidad desconocida, licenciatura sin origen.
         Assert.Equal(HttpStatusCode.BadRequest, (await cli.PostAsJsonAsync("/carrera/simular", new SimularIn(null, null, null, null, null))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await cli.PostAsJsonAsync("/carrera/simular", new SimularIn(null, null, null, [new CursoIn("Otra", 10m)], null))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await cli.PostAsJsonAsync("/carrera/simular", new SimularIn(null, null, null, null, [new GradoIn("Licenciatura")]))).StatusCode);
-        Assert.NotEqual(0, otra.Persona);
     }
 }

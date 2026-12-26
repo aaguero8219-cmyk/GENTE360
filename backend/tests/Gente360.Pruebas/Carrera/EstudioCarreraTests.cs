@@ -31,6 +31,12 @@ public class EstudioCarreraTests(PostgresFixture pg) : IClassFixture<PostgresFix
     private record RequisitoManoIn(string? GradoRequerido, List<string>? Capacitaciones, string? Fuente);
     private record CalcularIn(List<JuicioIn>? Juicios, RequisitoManoIn? RequisitoAMano);
 
+    private record SimCurso(string Modalidad, decimal Horas, string? Nombre = null);
+    private record SimGrado(string Nivel, string? Origen = null, bool? EsRequisitoDelPuesto = null, string? Nombre = null);
+    private record SimIn(long? PersonaId, string? Tipo, DateOnly? FechaRecibo, List<SimCurso>? Cursos, List<SimGrado>? Grados);
+    private record SimOut(decimal Puntos, List<SimLinea> Lineas);
+    private record SimLinea(string AtestadoTipo, string Nombre, decimal Puntos, decimal HorasSobrantes);
+
     private static AtestadoRef At(string tipo, long id) => new(tipo, id);
 
     private sealed record Base(DatosTenant D, long Inst, long PersonaId, long ClaseId, long NivelMaestria, long NivelLicenciatura);
@@ -364,5 +370,28 @@ public class EstudioCarreraTests(PostgresFixture pg) : IClassFixture<PostgresFix
 
         // El gestor de A no accede al estudio de la solicitud de B.
         Assert.Equal(HttpStatusCode.NotFound, (await (await Gestor(a)).GetAsync($"/carrera/solicitudes/{idB}/estudio")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Simulador_da_los_mismos_puntos_que_el_estudio_real_para_los_mismos_atestados()
+    {
+        // Guarda anti-deriva (T24): el simulador y el estudio comparten PuntuacionCarrera; cursos encadenados + maestria.
+        var b = await Preparar(pg, "paridad");
+        await Bachillerato(b, new(2012, 1, 1));
+        await ManualVigente(b, "Licenciatura en Administraci\u00f3n");
+        var mae = await Grado(b, b.NivelMaestria, "Maestria en Finanzas");
+        var c1 = await Curso(b, 50, ModalidadCapacitacion.Aprovechamiento, nombre: "C1", inicio: new(2025, 1, 1));
+        var c2 = await Curso(b, 70, ModalidadCapacitacion.Aprovechamiento, nombre: "C2", inicio: new(2025, 2, 1));
+        var id = await Solicitar(b, At("GradoAcademico", mae), At("Capacitacion", c1), At("Capacitacion", c2));
+        var juicios = new List<JuicioIn> { new("GradoAcademico", mae, true, "Af\u00edn al puesto."), new("Capacitacion", c1, true, "Af\u00edn al puesto."), new("Capacitacion", c2, true, "Af\u00edn al puesto.") };
+        var real = (await (await (await Gestor(b)).PostAsJsonAsync($"/carrera/solicitudes/{id}/estudio/calcular", new CalcularIn(juicios, null))).Content.ReadFromJsonAsync<EstudioDto>())!;
+
+        var cli = b.D.Cliente(await b.D.UsuarioPoblacion(b.Inst, $"p{Guid.NewGuid():N}@est.test", b.PersonaId), b.Inst);
+        var sim = (await (await cli.PostAsJsonAsync("/carrera/simular", new SimIn(null, null, null,
+            [new SimCurso("Aprovechamiento", 50, "C1"), new SimCurso("Aprovechamiento", 70, "C2")], [new SimGrado("Maestr\u00eda", null, null, "Maestria en Finanzas")]))).Content.ReadFromJsonAsync<SimOut>())!;
+
+        Assert.Equal(13m, real.Calculo!.PuntosNuevos); // 10 + 1 + 2
+        Assert.Equal(real.Calculo.PuntosNuevos, sim.Puntos);
+        Assert.Equal(real.Calculo.Lineas.Select(l => (l.Nombre, l.Puntos, l.HorasSobrantes)), sim.Lineas.Select(l => (l.Nombre, l.Puntos, l.HorasSobrantes)).OrderBy(x => real.Calculo.Lineas.FindIndex(l => l.Nombre == x.Nombre)));
     }
 }
