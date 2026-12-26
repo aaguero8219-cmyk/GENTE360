@@ -8,3 +8,15 @@ public enum ModoActivacionCarrera { Inactivo, SoloHistorico, Completo }
 
 /// <summary>Origen del financiamiento de un curso (Inc 27). SinDeclarar es el valor de las filas historicas (bool false).</summary>
 public enum OrigenFinanciamiento { SinDeclarar, Propio, InstitucionPublica, ActividadGratuita }
+
+/// <summary>Procedencia de un reconocimiento de carrera: aprobado en el sistema, migrado del historico o de otra institucion.</summary>
+public enum OrigenReconocimiento { Local, Migrado, OtraInstitucion }
+
+/// <summary>Estado del reconocimiento: Vigente paga puntos; Historico ya no; Anulado nunca debio existir.</summary>
+public enum EstadoReconocimiento { Vigente, Historico, Anulado }
+
+/// <summary>Causa por la que un reconocimiento deja de estar vigente.</summary>
+public enum CausaCierre { Vencimiento, TituloRequisito, PerdidaAfinidad, SalarioGlobal, FinRelacion, Anulacion }
+
+/// <summary>Modalidad del curso que genera horas para el saldo de la persona.</summary>
+public enum ModalidadCurso { Aprovechamiento, Participacion }
