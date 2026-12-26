@@ -24,4 +24,9 @@ public class Usuario
     /// <summary>Ultimo time-step TOTP aceptado: un codigo con step menor o igual se rechaza (anti-replay).</summary>
     public long? TotpUltimoStep { get; set; }
     public List<UsuarioRol> Roles { get; set; } = [];
+    /// <summary>
+    /// Confirmaciones de custodia para recursos reservados (RecursosReservados). Debe cargarse (Include) donde se autoriza;
+    /// si no se carga queda vacia y los reservados se deniegan (falla cerrada).
+    /// </summary>
+    public List<AccesoReservado> AccesosReservados { get; set; } = [];
 }

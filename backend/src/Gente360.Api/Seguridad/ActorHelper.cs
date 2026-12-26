@@ -17,6 +17,7 @@ public static class ActorHelper
         var db = http.RequestServices.GetRequiredService<Gente360DbContext>();
         return await db.Usuarios.AsNoTracking()
             .Include(u => u.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
+                .Include(u => u.AccesosReservados)
             .FirstOrDefaultAsync(u => u.Id == uid, ct);
     }
 

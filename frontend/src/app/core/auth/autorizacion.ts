@@ -1,6 +1,9 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { SesionStore } from './sesion.store';
 
+/** Recursos sin bypass de administracion: el marcador * no los cubre; deben venir explicitos en el claim (igual que la API). */
+const RECURSOS_RESERVADOS = ['planilla'];
+
 /** Permisos para la UI (solo ocultan controles; la API es quien autoriza). */
 @Injectable({ providedIn: 'root' })
 export class Autorizacion {
@@ -24,11 +27,13 @@ export class Autorizacion {
 
   /**
    * Gating fino de la UI por permiso (recurso.accion). Con el claim "permisos": lo contiene o trae el marcador "*" (admin).
-   * Sin claim (token antiguo): cae al rol admin de la institucion. La API sigue siendo la autoridad.
+   * Sin claim (token antiguo): cae al rol admin de la institucion. Los recursos reservados solo se conceden si el claim los
+   * trae explicitos (ni * ni un token antiguo los cubren). La API sigue siendo la autoridad.
    */
   tienePermiso(permiso: string): boolean {
     const u = this.sesion.usuario();
     if (!u || u.institucionId === null) return false;
+    if (RECURSOS_RESERVADOS.includes(permiso.split('.')[0])) return u.permisos?.includes(permiso) ?? false;
     if (u.permisos) return u.permisos.includes('*') || u.permisos.includes(permiso);
     return this.esAdminInstitucion();
   }

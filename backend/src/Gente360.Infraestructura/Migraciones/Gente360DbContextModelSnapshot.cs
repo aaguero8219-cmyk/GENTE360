@@ -4395,6 +4395,69 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("seleccion_reclutamiento", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Seguridad.AccesoReservado", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Accion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("accion");
+
+                    b.Property<DateTimeOffset>("ConfirmadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmado_en");
+
+                    b.Property<long>("ConfirmadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("confirmado_por");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoSuspension")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo_suspension");
+
+                    b.Property<string>("Recurso")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("recurso");
+
+                    b.Property<long>("UsuarioId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("usuario_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("InstitucionId", "UsuarioId", "Recurso", "Accion")
+                        .IsUnique();
+
+                    b.ToTable("acceso_reservado", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_acceso_reservado_estado", "estado IN ('Confirmado','Suspendido')");
+
+                            t.HasCheckConstraint("ck_acceso_reservado_no_autoconfirmado", "confirmado_por <> usuario_id");
+                        });
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Seguridad.Bitacora", b =>
                 {
                     b.Property<long>("Id")
@@ -4446,6 +4509,53 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasIndex("InstitucionId");
 
                     b.ToTable("bitacora", (string)null);
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Seguridad.CustodioAcceso", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("DesignadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("designado_en");
+
+                    b.Property<long>("DesignadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("designado_por");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Recurso")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("recurso");
+
+                    b.Property<DateTimeOffset?>("RetiradoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retirado_en");
+
+                    b.Property<long>("UsuarioId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("usuario_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("InstitucionId", "UsuarioId", "Recurso")
+                        .IsUnique()
+                        .HasDatabaseName("ux_custodio_acceso_vigente")
+                        .HasFilter("retirado_en IS NULL");
+
+                    b.ToTable("custodio_acceso", (string)null);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Seguridad.ParametrosStepUp", b =>
@@ -6251,6 +6361,36 @@ namespace Gente360.Infraestructura.Migraciones
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Seguridad.AccesoReservado", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Seguridad.Usuario", null)
+                        .WithMany("AccesosReservados")
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Seguridad.CustodioAcceso", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Seguridad.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Seguridad.ParametrosStepUp", b =>
                 {
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
@@ -6530,6 +6670,8 @@ namespace Gente360.Infraestructura.Migraciones
 
             modelBuilder.Entity("Gente360.Dominio.Seguridad.Usuario", b =>
                 {
+                    b.Navigation("AccesosReservados");
+
                     b.Navigation("Roles");
                 });
 
