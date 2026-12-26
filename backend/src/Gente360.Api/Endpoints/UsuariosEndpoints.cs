@@ -147,6 +147,11 @@ public static class UsuariosEndpoints
                 && await QuedariaSinAdminAsync(db, inst, id, activoNuevo: false, rolIdsNuevos: null, ct))
                 return Results.Conflict(new { error = "La instituci\u00f3n no puede quedar sin un administrador activo." });
 
+            // ANTES de desactivar: se suspenden sus accesos reservados y se retira su custodia (si falla, no se desactiva).
+            // Reactivar no restaura nada: el acceso exige nueva confirmacion y la custodia una nueva designacion.
+            if (!cuerpo.Activo && usuario.Activo)
+                await custodia.SuspenderAsync(inst, id, "Desactivaci\u00f3n del usuario", ct);
+
             var anterior = $"{{\"nombre\":\"{Escapar(usuario.Nombre)}\",\"activo\":{(usuario.Activo ? "true" : "false")}}}";
             usuario.Nombre = nombre;
             usuario.Activo = cuerpo.Activo;

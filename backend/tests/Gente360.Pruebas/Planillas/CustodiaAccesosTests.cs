@@ -201,6 +201,57 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(d.Cliente(custodio, inst), analista, "calcular")).StatusCode);
     }
 
+    private record EditarUsuario(string Nombre, bool Activo);
+
+    private sealed class BitacoraNula : IBitacoraServicio
+    {
+        public Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior = null, CancellationToken ct = default) =>
+            Task.CompletedTask;
+        public Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior, string? valorNuevo, CancellationToken ct = default) =>
+            Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Desactivar_usuario_suspende_sus_accesos_y_retira_su_custodia_y_reactivar_no_restaura()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-desact");
+        var admin = await d.Usuario(inst, "adm@cust-desact.test", admin: true);
+        var analista = await d.UsuarioPlanilla(inst, "ana@cust-desact.test", "ver");
+        var custodio = await d.Custodio(inst, "cus@cust-desact.test");
+        var c = d.Cliente(admin, inst);
+        Assert.Equal(HttpStatusCode.OK, await AccesoPlanilla(inst, analista));
+
+        // Desactivar a quien tiene acceso confirmado: la fila queda Suspendida con motivo y bitacora.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{analista}", new EditarUsuario("Ana", false))).StatusCode);
+        var fila = (await Fila(d, analista))!;
+        Assert.Equal(EstadoAccesoReservado.Suspendido, fila.Estado);
+        Assert.Equal("Desactivaci\u00f3n del usuario", fila.MotivoSuspension);
+        await using (var db = d.Admin())
+            Assert.True(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.Accion == "acceso_reservado_suspendido" && b.EntidadId == analista.ToString()));
+
+        // Desactivar a la persona custodia: su custodia queda retirada, con bitacora.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{custodio}", new EditarUsuario("Cus", false))).StatusCode);
+        await using (var db = d.Admin())
+        {
+            var custodia = await db.CustodiosAcceso.AsNoTracking().SingleAsync(x => x.InstitucionId == inst && x.UsuarioId == custodio);
+            Assert.NotNull(custodia.RetiradoEn);
+            Assert.True(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.Accion == "acceso_reservado_custodia_retirada" && b.EntidadId == custodio.ToString()));
+        }
+
+        // Reactivar no restaura nada: el acceso exige nueva confirmacion y la ex-custodia no puede confirmar.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{analista}", new EditarUsuario("Ana", true))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{custodio}", new EditarUsuario("Cus", true))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(d.Cliente(custodio, inst), analista)).StatusCode);
+        Assert.Equal(EstadoAccesoReservado.Suspendido, (await Fila(d, analista))!.Estado);
+        await using (var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst }))
+        {
+            var servicio = new CustodiaAccesos(db, new BitacoraNula());
+            Assert.Equal(ResultadoConfirmacion.NoEsCustodio, await servicio.ConfirmarAsync(inst, custodio, analista, "planilla", "ver", default));
+        }
+    }
+
     [Fact]
     public async Task Quitar_y_devolver_el_rol_exige_nueva_confirmacion()
     {
