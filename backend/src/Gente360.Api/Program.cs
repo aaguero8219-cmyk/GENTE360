@@ -413,6 +413,7 @@ app.MapBitacora();
 app.MapUsuarios();
 app.MapRoles();
 app.MapAccesosReservados();
+app.MapPlanillas();
 
 app.Run();
 

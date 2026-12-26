@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, HostListener, computed, inject, sig
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TemaService, Marca, Modo, Radio, Densidad } from '@core/tema/tema.service';
 import { Autorizacion } from '@core/auth/autorizacion';
+import { InstitucionActualService } from '@core/institucion/institucion-actual.service';
 import { Notificacion, SeveridadNotificacion } from '@core/api/notificaciones.api';
 import { NotificacionesStore } from '@core/notificaciones/notificaciones.store';
 import { IconoComponent } from './icono';
@@ -9,7 +10,8 @@ import { ShellService } from './shell.service';
 import { StepUpDialogComponent } from '@shared/step-up/step-up-dialog.component';
 
 interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; solo?: 'institucion' | 'plataforma' }
-interface GrupoNav { g: string; items: ItemNav[] }
+/** modulo: el grupo solo se muestra si la institucion tiene ese modulo activo (hoy solo planillas; la API lo exige igual). */
+interface GrupoNav { g: string; items: ItemNav[]; modulo?: string }
 
 /** Cascaron de las rutas protegidas: sidebar + topbar + pie + panel de tema. */
 @Component({
@@ -25,6 +27,7 @@ export class ShellComponent {
   protected readonly panelAbierto = signal(false);
   protected readonly menuAbierto = signal(false);
   private readonly auth = inject(Autorizacion);
+  private readonly institucion = inject(InstitucionActualService);
   private readonly router = inject(Router);
   /** Inyectarlo arranca el poll de notificaciones (solo mientras hay sesion). */
   protected readonly notif = inject(NotificacionesStore);
@@ -65,6 +68,9 @@ export class ShellComponent {
       { t: 'Asistencia del equipo', i: 'vac', ruta: '/asistencia/equipo', permiso: 'asistencia.ver' },
       { t: 'Solicitudes de asistencia', i: 'vac', ruta: '/asistencia/solicitudes', permiso: 'asistencia.ver' },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
+    ] },
+    { g: 'Planillas', modulo: 'planillas', items: [
+      { t: 'Planillas', i: 'rep', ruta: '/planillas', permiso: 'planilla.ver' },
     ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
@@ -109,7 +115,9 @@ export class ShellComponent {
   protected readonly navVisible = computed<GrupoNav[]>(() => {
     const inst = this.auth.esAdminInstitucion();
     const plat = this.auth.esAdminPlataforma();
+    const modulos = this.institucion.modulos();
     return this.nav
+      .filter((g) => !g.modulo || modulos.includes(g.modulo))
       .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.permiso || this.auth.tienePermiso(it.permiso))) }))
       .filter((g) => g.items.length > 0);
   });

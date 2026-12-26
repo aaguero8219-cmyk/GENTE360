@@ -97,4 +97,18 @@ describe('InstitucionActualService', () => {
     TestBed.tick();
     expect(document.body.style.getPropertyValue('--color-primario')).toBe('');
   });
+
+  it('listo espera la lectura en curso y expone los modulos', async () => {
+    const inst = TestBed.inject(InstitucionActualService);
+    sesion.entrar(jwt({ sub: '1', institucion_id: '7' }));
+    // Antes de que corra el efecto (recarga de pagina): listo() inicia la lectura y la espera.
+    let resuelto = false;
+    const p = inst.listo().then(() => { resuelto = true; });
+    TestBed.tick();
+    http.expectOne(URL).flush({ ...cuerpo, modulosJson: '["expediente","planillas"]' });
+    await p;
+    expect(resuelto).toBe(true);
+    expect(inst.modulos()).toEqual(['expediente', 'planillas']);
+    await inst.listo(); // con datos ya no consulta
+  });
 });

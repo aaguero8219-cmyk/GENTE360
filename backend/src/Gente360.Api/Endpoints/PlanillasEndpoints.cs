@@ -1,0 +1,32 @@
+using Gente360.Api.Seguridad;
+using Gente360.Dominio.Instituciones;
+using Gente360.Dominio.Seguridad;
+
+namespace Gente360.Api.Endpoints;
+
+/// <summary>
+/// Grupo /planillas. Orden de la compuerta: autenticacion -> modulo activo -> permiso reservado planilla.* (Puede exige el
+/// permiso explicito y la confirmacion de custodia; no hay bypass de administracion ni de plataforma). Nunca usar aqui
+/// RequiereAdminInstitucion, RequierePermisoEscritura ni EsAdminInstitucion.
+/// </summary>
+public static class PlanillasEndpoints
+{
+    /// <summary>Estado del modulo para quien consulta: sin datos salariales, solo que acciones de planilla puede ejercer.</summary>
+    public sealed record EstadoPlanillas(bool ModuloActivo, bool Ver, bool Calcular, bool Configurar, bool Revisar);
+
+    public static void MapPlanillas(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/planillas")
+            .RequireAuthorization()
+            .RequiereModulo(ModulosInstitucion.Planillas)
+            .RequierePermiso(RecursosReservados.Planilla, "ver");
+
+        g.MapGet("/estado", async (HttpContext http, IAutorizacion autorizacion, CancellationToken ct) =>
+        {
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            bool Puede(string accion) => autorizacion.Puede(actor, RecursosReservados.Planilla, accion);
+            return Results.Ok(new EstadoPlanillas(true, Puede("ver"), Puede("calcular"), Puede("configurar"), Puede("revisar")));
+        });
+    }
+}

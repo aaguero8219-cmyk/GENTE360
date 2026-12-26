@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import { authGuard } from '@core/auth/auth.guard';
 import { cambioClaveGuard } from '@core/auth/cambio-clave.guard';
-import { adminInstitucionGuard, adminPlataformaGuard, permisoGuard } from '@core/auth/roles.guard';
+import { adminInstitucionGuard, adminPlataformaGuard, moduloGuard, permisoGuard } from '@core/auth/roles.guard';
 import { ShellComponent } from '@shared/layout/shell';
 import { LoginComponent } from '@features/auth/login';
 import { MfaComponent } from '@features/auth/mfa';
@@ -140,6 +140,8 @@ export const rutas: Routes = [
       { path: 'plazas/:id', component: PlazaDetalleComponent, canActivate: [permisoGuard('plazas.ver')] },
       { path: 'reportes', component: TableroComponent, canActivate: [permisoGuard('reportes.ver')] },
       { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
+      // Planillas: modulo activo (solo lo activa la plataforma) y permiso reservado planilla.ver; la API exige ambos.
+      { path: 'planillas', loadComponent: () => import('@features/planillas/planillas').then((m) => m.PlanillasComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
     ],
   },
   { path: '**', redirectTo: '' },
