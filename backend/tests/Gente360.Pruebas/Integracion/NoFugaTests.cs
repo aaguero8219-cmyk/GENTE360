@@ -156,6 +156,29 @@ public sealed class DatosDosInstituciones
             await adm.SaveChangesAsync();
         }
 
+        // planilla (Inc 28): una fila por tabla institucional del esquema planilla para que el barrido RLS las ejercite
+        // (configuracion, excepcion, concepto y su version). Por conexion admin (sin RLS); sin valores reales.
+        await using (var adm = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await adm.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                @"INSERT INTO planilla.configuracion_planilla (institucion_id, aguinaldo_validado, actualizado_por, actualizado_en)
+                    VALUES (@i, false, @u, now());
+                  INSERT INTO planilla.parametro_institucion (institucion_id, codigo, tipo, valor, vigente_desde, norma, estado, propuesto_por, propuesto_en)
+                    VALUES (@i, @cod, 'Monto', '{""monto"":""1.00""}', DATE '2040-01-01', @m, 'Propuesto', @u, now());
+                  WITH c AS (
+                    INSERT INTO planilla.concepto (institucion_id, codigo, nombre, naturaleza, creado_por, creado_en)
+                    VALUES (@i, @cod, @m, 'Pago', @u, now()) RETURNING id)
+                  INSERT INTO planilla.concepto_version (institucion_id, concepto_id, version, cotiza, grava_renta, suma_aguinaldo,
+                      suma_salario_escolar, permite_salario_global, tipo_calculo, orden, norma, vigente_desde, estado, propuesto_por, propuesto_en)
+                    SELECT @i, id, 1, true, true, true, true, false, 'MontoMensual', 1, @m, DATE '2040-01-01', 'Propuesto', @u, now() FROM c;", adm);
+            cmd.Parameters.AddWithValue("i", inst);
+            cmd.Parameters.AddWithValue("u", usuario);
+            cmd.Parameters.AddWithValue("cod", "NF_" + marca);
+            cmd.Parameters.AddWithValue("m", "Norma" + marca);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
         // parametrizacion (marca, terminologia, modulos)
         await CodigoPut(c, "/parametrizacion/marca", $"{{\"nombre\":\"{marca}\"}}");
         Assert.True((await c.PutAsJsonAsync("/parametrizacion/terminologia", JsonDocument.Parse($"{{\"persona\":\"{marca}\"}}").RootElement)).IsSuccessStatusCode);
@@ -291,7 +314,7 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     /// fijando app.institucion_id = A. La RLS por si sola debe impedir ver filas de B en TODA tabla con institucion_id.
     /// </summary>
     /// <summary>Tablas con institucion_id que la siembra de esta suite NO puebla (vacaciones tiene su propia prueba RLS en VacacionesEsquemaTests; permisos en PermisosRepositorioTests; constancias en ConstanciasEsquemaTests; actualizacion de datos en ActualizacionEsquemaTests): el barrido RLS no las prueba (vacuas).</summary>
-    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza", "constancia_emitida", "solicitud_actualizacion_datos", "solicitud_constancia_oficial", "solicitud_firma", "jornada", "jornada_dia", "asignacion_jornada", "marca", "solicitud_asistencia", "parametros_hora_extra", "parametros_step_up", "tipo_aprobacion_horas_extra", "paso_aprobacion_horas_extra", "solicitud_hora_extra", "detalle_hora_extra", "aprobacion_hora_extra", "periodo_vacaciones", "dia_vacaciones", "movimiento_vacaciones", "proceso_colectivo_vacaciones", "tramo_proceso_colectivo", "participante_proceso_colectivo", "dependiente_familiar", "condicion_discapacidad", "documento_ingreso", "categoria_salarial", "especialidad_puesto", "tipo_unidad", "jefatura_unidad", "delegacion_aprobacion", "snapshot_cadena_aprobacion", "seleccion_reclutamiento", "evento_reclutamiento_recibido", "catalogo_grado_academico", "descripcion_puesto", "item_descripcion_puesto", "cambio_historial_manual_puesto", "historial_manual_puesto", "parametros_manual_puestos", "acceso_reservado", "custodio_acceso", "planilla.parametro_institucion", "planilla.configuracion_planilla"];
+    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza", "constancia_emitida", "solicitud_actualizacion_datos", "solicitud_constancia_oficial", "solicitud_firma", "jornada", "jornada_dia", "asignacion_jornada", "marca", "solicitud_asistencia", "parametros_hora_extra", "parametros_step_up", "tipo_aprobacion_horas_extra", "paso_aprobacion_horas_extra", "solicitud_hora_extra", "detalle_hora_extra", "aprobacion_hora_extra", "periodo_vacaciones", "dia_vacaciones", "movimiento_vacaciones", "proceso_colectivo_vacaciones", "tramo_proceso_colectivo", "participante_proceso_colectivo", "dependiente_familiar", "condicion_discapacidad", "documento_ingreso", "categoria_salarial", "especialidad_puesto", "tipo_unidad", "jefatura_unidad", "delegacion_aprobacion", "snapshot_cadena_aprobacion", "seleccion_reclutamiento", "evento_reclutamiento_recibido", "catalogo_grado_academico", "descripcion_puesto", "item_descripcion_puesto", "cambio_historial_manual_puesto", "historial_manual_puesto", "parametros_manual_puestos", "acceso_reservado", "custodio_acceso"];
 
     private static (string Esquema, string Tabla) Partir(string nombre) =>
         nombre.Contains('.') ? (nombre[..nombre.IndexOf('.')], nombre[(nombre.IndexOf('.') + 1)..]) : ("public", nombre);

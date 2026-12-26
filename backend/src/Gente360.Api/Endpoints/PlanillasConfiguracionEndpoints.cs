@@ -158,7 +158,8 @@ public static class PlanillasConfiguracionEndpoints
     /// Lo que falta para operar la planilla. Extensible: cada elemento es (codigo, mensaje, referencia). Parametros
     /// nacionales "sin aprobar para el anio" (anio de IReloj.HoyCR()): de los codigos con alguna fila nacional no
     /// rechazada cuya vigencia toca el anio, mas los tramos obligatorios, se listan los que NO tienen un aprobado que
-    /// cubra hoy o que tienen una propuesta pendiente que toca el anio. (Los conceptos sin aprobar los agrega la Task 7.)
+    /// cubra hoy o que tienen una propuesta pendiente que toca el anio. Conceptos ("concepto"): sin ninguna version aprobada
+    /// o con una version propuesta sin resolver.
     /// </summary>
     private static async Task<IResult> PendientesAsync(IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
         IReloj reloj, CancellationToken ct)
@@ -196,6 +197,20 @@ public static class PlanillasConfiguracionEndpoints
                 lista.Add(new("parametro_nacional",
                     $"El par\u00e1metro nacional {codigo} no est\u00e1 aprobado para {hoy.Year.ToString(CultureInfo.InvariantCulture)}.", codigo));
         }
+
+        // Conceptos sin aprobar: los que NO tienen ninguna version aprobada (no se pueden calcular) o tienen una version
+        // propuesta pendiente de resolver. Referencia = codigo del concepto.
+        var conceptos = await db.Conceptos.AsNoTracking()
+            .Where(x => x.InstitucionId == inst
+                && (!x.Versiones.Any(v => v.InstitucionId == inst && v.Estado == EstadoPropuesta.Aprobado)
+                    || x.Versiones.Any(v => v.InstitucionId == inst && v.Estado == EstadoPropuesta.Propuesto)))
+            .OrderBy(x => x.Codigo)
+            .Select(x => new { x.Codigo, Aprobada = x.Versiones.Any(v => v.InstitucionId == inst && v.Estado == EstadoPropuesta.Aprobado) })
+            .ToListAsync(ct);
+        foreach (var k in conceptos)
+            lista.Add(new("concepto", k.Aprobada
+                ? $"El concepto {k.Codigo} tiene una versi\u00f3n propuesta sin resolver."
+                : $"El concepto {k.Codigo} no tiene ninguna versi\u00f3n aprobada.", k.Codigo));
 
         // Despues de las consultas de planilla (una conexion a la vez): custodias vigentes en el esquema public.
         var custodios = await general.CustodiosAcceso.AsNoTracking()

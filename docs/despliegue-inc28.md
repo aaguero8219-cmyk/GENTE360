@@ -77,3 +77,24 @@ Se aplica con el mismo comando del paso 2. Crea dos tablas **por institución** 
 - La marca «requiere revisión» de una excepción se **calcula al leer** (aprobación nacional del mismo código posterior a
   la excepción y con vigencia traslapada); no se guarda, para no tocar filas aprobadas.
 - **No siembra datos** (ni configuración, ni excepciones, ni custodias).
+
+## 7. Conceptos versionados (`Inc28Conceptos`, contexto `PlanillasDbContext`)
+
+Se aplica con el mismo comando del paso 2. Crea dos tablas **por institución** (RLS `aislamiento_institucion`, FK a
+`public.institucion`, llave compuesta `(id, institucion_id)`, `GRANT SELECT, INSERT, UPDATE` sin DELETE):
+
+- `planilla.concepto`: código (único por institución, repetible entre instituciones; mismo formato que los parámetros),
+  nombre y naturaleza (`Pago`, `Rebajo`, `CargaPatronal`). Trigger `tr_concepto_identidad` →
+  `planilla.proteger_concepto()` (función nueva): código, naturaleza, institución y autoría no cambian.
+- `planilla.concepto_version`: los cuatro efectos (cotiza, grava renta, suma aguinaldo, suma salario escolar), salario
+  global, tipo de cálculo (`MontoMensual`, `Porcentaje`, `CantidadPorValor`; `Formula` se habilita en el Inc 30),
+  código de parámetro opcional, orden, norma y vigencia. FK **compuesta** `(concepto_id, institucion_id)` al concepto.
+  Mismas reglas que los parámetros: dos personas, resolución, vigencia, norma no vacía, exclusión GiST
+  `(institucion_id, concepto_id, daterange) WHERE estado='Aprobado'`, triggers `proteger_aprobado` y
+  `proteger_parametro_rechazado` reutilizados, y una sola versión *Propuesta* por concepto (índice único parcial).
+- Propone `planilla.configurar` (`POST /planillas/conceptos`, `POST /planillas/conceptos/{id}/versiones`); aprueba o
+  rechaza otra persona con `planilla.revisar` (`POST /planillas/conceptos/versiones/{id}/aprobar|rechazar`). Al aprobar
+  se cierra la vigencia de la versión aprobada abierta anterior.
+- `GET /planillas/configuracion/pendientes` agrega el ítem `concepto` (sin versión aprobada o con una propuesta sin
+  resolver).
+- **No siembra datos** (ningún concepto ni versión).

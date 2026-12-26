@@ -31,5 +31,8 @@ public static class PlanillasEndpoints
 
         // Configuracion institucional y excepciones: mismos filtros (y en el mismo orden) que el resto del grupo.
         g.MapPlanillasConfiguracion();
+
+        // Conceptos versionados: proponer con planilla.configurar; aprobar o rechazar con planilla.revisar.
+        g.MapPlanillasConceptos();
     }
 }

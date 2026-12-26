@@ -1,3 +1,4 @@
+using Gente360.Dominio.Planillas.Conceptos;
 using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Parametros;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,8 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<ParametroNacional> ParametrosNacionales => Set<ParametroNacional>();
     public DbSet<ParametroInstitucion> ParametrosInstitucion => Set<ParametroInstitucion>();
     public DbSet<ConfiguracionPlanilla> Configuraciones => Set<ConfiguracionPlanilla>();
+    public DbSet<Concepto> Conceptos => Set<Concepto>();
+    public DbSet<ConceptoVersion> ConceptoVersiones => Set<ConceptoVersion>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -90,6 +93,65 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.ActualizadoPor).HasColumnName("actualizado_por").IsRequired();
             e.Property(x => x.ActualizadoEn).HasColumnName("actualizado_en").IsRequired();
             e.HasIndex(x => x.InstitucionId).HasDatabaseName("ux_configuracion_planilla_institucion").IsUnique();
+        });
+
+        // Conceptos: CHECK/EXCLUDE, triggers, FK a public.institucion, RLS aislamiento_institucion y GRANT van por SQL en
+        // la migracion Inc28Conceptos. La version cuelga del concepto por FK COMPUESTA (concepto_id, institucion_id):
+        // una version nunca puede apuntar a un concepto de otra institucion.
+        mb.Entity<Concepto>(e =>
+        {
+            e.ToTable("concepto");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(60).IsRequired();
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200).IsRequired();
+            e.Property(x => x.Naturaleza).HasColumnName("naturaleza").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por").IsRequired();
+            e.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();
+            // Unico por institucion; el mismo codigo puede existir en otra institucion.
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).HasDatabaseName("ux_concepto_institucion_codigo").IsUnique();
+            e.HasMany(x => x.Versiones).WithOne()
+                .HasForeignKey(v => new { v.ConceptoId, v.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .HasConstraintName("fk_concepto_version_concepto")
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        mb.Entity<ConceptoVersion>(e =>
+        {
+            e.ToTable("concepto_version");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.ConceptoId).HasColumnName("concepto_id").IsRequired();
+            e.Property(x => x.Version).HasColumnName("version").IsRequired();
+            e.Property(x => x.Cotiza).HasColumnName("cotiza").IsRequired();
+            e.Property(x => x.GravaRenta).HasColumnName("grava_renta").IsRequired();
+            e.Property(x => x.SumaAguinaldo).HasColumnName("suma_aguinaldo").IsRequired();
+            e.Property(x => x.SumaSalarioEscolar).HasColumnName("suma_salario_escolar").IsRequired();
+            e.Property(x => x.PermiteSalarioGlobal).HasColumnName("permite_salario_global").IsRequired();
+            e.Property(x => x.TipoCalculo).HasColumnName("tipo_calculo").HasConversion<string>().HasMaxLength(30).IsRequired();
+            e.Property(x => x.ParametroCodigo).HasColumnName("parametro_codigo").HasMaxLength(60);
+            e.Property(x => x.Orden).HasColumnName("orden").IsRequired();
+            e.Property(x => x.Norma).HasColumnName("norma").HasMaxLength(500).IsRequired();
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde").IsRequired();
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            // NOT NULL: proteger_aprobado() compara OLD.estado <> 'Aprobado'.
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.PropuestoPor).HasColumnName("propuesto_por").IsRequired();
+            e.Property(x => x.PropuestoEn).HasColumnName("propuesto_en").IsRequired();
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.ResueltoEn).HasColumnName("resuelto_en");
+            e.HasIndex(x => new { x.InstitucionId, x.ConceptoId, x.Version })
+                .HasDatabaseName("ux_concepto_version_numero").IsUnique();
+            // Una sola version propuesta a la vez por concepto.
+            e.HasIndex(x => new { x.InstitucionId, x.ConceptoId })
+                .HasDatabaseName("ux_concepto_version_una_propuesta")
+                .IsUnique()
+                .HasFilter("estado = 'Propuesto'");
         });
     }
 }
