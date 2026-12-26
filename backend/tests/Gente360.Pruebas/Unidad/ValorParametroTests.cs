@@ -50,6 +50,9 @@ public sealed class ValorParametroTests
     [InlineData("{\"tasa\": \"0,05\"}")]      // coma decimal
     [InlineData("{\"tasa\": \"\"}")]
     [InlineData("{\"tasa\": \" 0.05\"}")]
+    [InlineData("{\"tasa\": \"0.05 \"}")]       // espacio final
+    [InlineData("{\"tasa\": \"0.05\\n\"}")]     // salto de linea final ($ lo aceptaria)
+    [InlineData("{\"tasa\": \"\\n0.05\"}")]
     [InlineData("{\"tasa\": \"+0.05\"}")]
     [InlineData("{\"tasa\": \".05\"}")]
     [InlineData("{\"tasa\": \"0.\"}")]
@@ -80,6 +83,8 @@ public sealed class ValorParametroTests
     [InlineData("{\"monto\": \"1.72e3\"}")]
     [InlineData("{\"monto\": \"1720,00\"}")]
     [InlineData("{\"monto\": \"1,720.00\"}")]
+    [InlineData("{\"monto\": \"1720.00\\n\"}")]
+    [InlineData("{\"monto\": \"1720.00 \"}")]
     [InlineData("{\"tasa\": \"1720.00\"}")]
     public void Monto_invalido_se_rechaza(string json) => Rechaza(TipoParametro.Monto, json);
 

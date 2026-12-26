@@ -133,34 +133,50 @@ public static partial class PlanillasNormativaEndpoints
     }
 
     /// <summary>
-    /// Aprueba una propuesta. En UNA transaccion: primero cierra la vigencia abierta anterior del mismo codigo
-    /// (vigente_hasta = nueva.vigente_desde) y guarda; DESPUES aprueba la nueva (en el orden inverso la exclusion la
-    /// rechazaria). Un traslape (23P01) o una regla CHECK/trigger (23514) responde 409 y no cambia nada.
+    /// Aprueba una propuesta. En UNA transaccion: vuelve a leer la fila BLOQUEADA (FOR UPDATE) exigiendo que siga
+    /// Propuesto (si otra peticion la resolvio entre tanto: 409, sin sobrescribirla), revalida su valor guardado (422 si
+    /// no es valido), cierra la vigencia abierta anterior del mismo codigo (vigente_hasta = nueva.vigente_desde) y guarda;
+    /// DESPUES aprueba la nueva (en el orden inverso la exclusion la rechazaria). Un traslape (23P01) o una regla
+    /// CHECK/trigger (23514) responde 409 y no cambia nada.
     /// </summary>
     private static async Task<IResult> AprobarAsync(long id, PlanillasDbContext db, IContextoUsuario usuario,
         IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
     {
         if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
-        var p = await db.ParametrosNacionales.FirstOrDefaultAsync(x => x.Id == id, ct);
-        var invalida = Resoluble(p, actor);
+        // Prechequeo sin seguimiento (404/409/403); la decision real se toma sobre la fila bloqueada.
+        var invalida = Resoluble(await db.ParametrosNacionales.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct), actor);
         if (invalida is not null) return invalida;
 
+        ParametroNacional p;
         long? cerrado = null;
         try
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var bloqueada = await BloquearPropuestaAsync(db, id, ct);
+            if (bloqueada is null) return YaResuelta();
+            p = bloqueada;
+            if (p.PropuestoPor == actor) return Resoluble(p, actor)!;
+            try
+            {
+                ValorParametro.Leer(p.Tipo, p.ValorJson);
+            }
+            catch (FormatException)
+            {
+                return Results.UnprocessableEntity(new { mensaje = "El valor guardado de la propuesta no es v\u00e1lido; rech\u00e1cela y proponga uno nuevo." });
+            }
+
             var abierta = await db.ParametrosNacionales
-                .Where(x => x.Codigo == p!.Codigo && x.Estado == EstadoPropuesta.Aprobado && x.VigenteHasta == null
+                .Where(x => x.Codigo == p.Codigo && x.Estado == EstadoPropuesta.Aprobado && x.VigenteHasta == null
                     && x.VigenteDesde < p.VigenteDesde)
                 .FirstOrDefaultAsync(ct);
             if (abierta is not null)
             {
-                abierta.VigenteHasta = p!.VigenteDesde;
+                abierta.VigenteHasta = p.VigenteDesde;
                 await db.SaveChangesAsync(ct);
                 cerrado = abierta.Id;
             }
 
-            p!.Estado = EstadoPropuesta.Aprobado;
+            p.Estado = EstadoPropuesta.Aprobado;
             p.ResueltoPor = actor;
             p.ResueltoEn = reloj.GetUtcNow();
             await db.SaveChangesAsync(ct);
@@ -176,25 +192,32 @@ public static partial class PlanillasNormativaEndpoints
         }
 
         // Despues del commit (la transaccion ya libero la conexion): ids y codigo, nunca el valor.
-        await bitacora.Registrar("parametro_nacional_aprobado", Entidad, Id(p!.Id),
+        await bitacora.Registrar("parametro_nacional_aprobado", Entidad, Id(p.Id),
             JsonSerializer.Serialize(new { codigo = p.Codigo, vigenciaCerrada = cerrado }), ct);
         return Results.Ok(Mapear(p));
     }
 
+    /// <summary>Rechaza con la misma guarda que aprobar (fila bloqueada y aun Propuesto): no se sobrescriben entre si.</summary>
     private static async Task<IResult> RechazarAsync(long id, PlanillasDbContext db, IContextoUsuario usuario,
         IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
     {
         if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
-        var p = await db.ParametrosNacionales.FirstOrDefaultAsync(x => x.Id == id, ct);
-        var invalida = Resoluble(p, actor);
+        var invalida = Resoluble(await db.ParametrosNacionales.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct), actor);
         if (invalida is not null) return invalida;
 
-        p!.Estado = EstadoPropuesta.Rechazado;
-        p.ResueltoPor = actor;
-        p.ResueltoEn = reloj.GetUtcNow();
+        ParametroNacional p;
         try
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var bloqueada = await BloquearPropuestaAsync(db, id, ct);
+            if (bloqueada is null) return YaResuelta();
+            p = bloqueada;
+            if (p.PropuestoPor == actor) return Resoluble(p, actor)!;
+            p.Estado = EstadoPropuesta.Rechazado;
+            p.ResueltoPor = actor;
+            p.ResueltoEn = reloj.GetUtcNow();
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.CheckViolation })
         {
@@ -205,6 +228,17 @@ public static partial class PlanillasNormativaEndpoints
             JsonSerializer.Serialize(new { codigo = p.Codigo }), ct);
         return Results.Ok(Mapear(p));
     }
+
+    /// <summary>
+    /// Dentro de la transaccion del llamador: la fila bloqueada FOR UPDATE solo si sigue Propuesto (con seguimiento).
+    /// Si otra transaccion la resolvio, Postgres reevalua el WHERE tras la espera y no la devuelve.
+    /// </summary>
+    private static async Task<ParametroNacional?> BloquearPropuestaAsync(PlanillasDbContext db, long id, CancellationToken ct) =>
+        (await db.ParametrosNacionales
+            .FromSql($"SELECT * FROM planilla.parametro_nacional WHERE id = {id} AND estado = 'Propuesto' FOR UPDATE")
+            .AsTracking().ToListAsync(ct)).SingleOrDefault();
+
+    private static IResult YaResuelta() => Results.Conflict(new { mensaje = "La propuesta ya fue resuelta." });
 
     /// <summary>404 si no existe, 409 si ya no esta pendiente, 403 si quien resuelve es quien propuso.</summary>
     private static IResult? Resoluble(ParametroNacional? p, long actor)

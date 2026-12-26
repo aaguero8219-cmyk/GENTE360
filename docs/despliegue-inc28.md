@@ -48,6 +48,9 @@ Se aplica con el mismo comando del paso 2 (`--context PlanillasDbContext`). Crea
   traslape de vigencias aprobadas del mismo código, `estado`/`tipo` NOT NULL con valores cerrados, y un único registro
   vivo (no rechazado) por código y fecha de inicio.
 - Trigger `tr_parametro_nacional_aprobado` → `planilla.proteger_aprobado()`: un aprobado solo admite cerrar su vigencia.
+- Ciclo de aprobación en la BD: `ck_parametro_nacional_resolucion` (todo lo que no es *Propuesto* lleva `resuelto_por` y
+  `resuelto_en`) y trigger `tr_parametro_nacional_rechazado` → `planilla.proteger_parametro_rechazado()`: un *Rechazado* es
+  definitivo (no cambia de estado ni de datos).
 - RLS: `lectura_general` (todos leen); `alta_plataforma` / `cambio_plataforma` (solo una sesión **sin** institución
   escribe). `GRANT SELECT, INSERT, UPDATE` a `gente360_app`; **sin DELETE**.
 - **No siembra datos.** El archivo `docs/planillas/planillas-parametros-nacionales-2027.json` se carga con

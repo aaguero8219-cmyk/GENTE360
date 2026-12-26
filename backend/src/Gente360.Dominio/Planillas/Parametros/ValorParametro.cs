@@ -38,7 +38,7 @@ public sealed partial class ValorParametro
         Tramos = tramos;
     }
 
-    [GeneratedRegex(@"^-?[0-9]+(\.[0-9]+)?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A-?[0-9]+(\.[0-9]+)?\z", RegexOptions.CultureInvariant)] // \A/\z: $ tambien aceptaria un \n final
     private static partial Regex Cifra();
 
     /// <summary>Valida <paramref name="valor"/> para el tipo; devuelve false con un mensaje (sin el valor) si no cumple.</summary>

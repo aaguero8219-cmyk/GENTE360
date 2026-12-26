@@ -288,6 +288,69 @@ public class ParametroNacionalTests(PostgresFixture pg) : IClassFixture<Postgres
         Assert.Null((await Listar(codigo)).Single().VigenteHasta);
     }
 
+    [Fact]
+    public async Task Ciclo_de_aprobacion_se_impone_en_bd_tambien_por_sql_directo()
+    {
+        var codigo = Codigo("CIC");
+        var pendiente = await Proponer(Monto(codigo, "100.00", "2027-01-01"));
+        var rechazado = await Proponer(Monto(codigo, "200.00", "2028-01-01"));
+        Assert.Equal(HttpStatusCode.OK,
+            (await Plataforma(Aprobador).PostAsync($"/plataforma/planillas/parametros/{rechazado.Id}/rechazar", null)).StatusCode);
+
+        // Sesion de plataforma (la RLS SI le deja escribir); la conexion se suelta antes de volver a la API (pool de 1).
+        await using (var cn = await ConexionApp(null))
+        {
+            // INSERT de un Aprobado sin quien lo resuelva.
+            Assert.Equal("23514", await SqlState(() => Ejecutar(cn,
+                $@"INSERT INTO planilla.parametro_nacional (codigo, tipo, valor, vigente_desde, norma, estado, propuesto_por, propuesto_en)
+                   VALUES ('{codigo}', 'Monto', '{{""monto"": ""1""}}', '2030-01-01', 'x', 'Aprobado', @id, now())", Proponente)));
+            // Propuesto -> Aprobado sin resolutor.
+            Assert.Equal("23514", await SqlState(() => Ejecutar(cn,
+                "UPDATE planilla.parametro_nacional SET estado = 'Aprobado' WHERE id = @id", pendiente.Id)));
+            // Rechazado es definitivo: ni a Aprobado (aun con resolutor valido), ni de vuelta a Propuesto, ni cambia datos.
+            Assert.Equal("23514", await SqlState(() => Ejecutar(cn,
+                $"UPDATE planilla.parametro_nacional SET estado = 'Aprobado', resuelto_por = {Aprobador}, resuelto_en = now() WHERE id = @id",
+                rechazado.Id)));
+            Assert.Equal("23514", await SqlState(() => Ejecutar(cn,
+                "UPDATE planilla.parametro_nacional SET estado = 'Propuesto', resuelto_por = NULL, resuelto_en = NULL WHERE id = @id",
+                rechazado.Id)));
+            Assert.Equal("23514", await SqlState(() => Ejecutar(cn,
+                "UPDATE planilla.parametro_nacional SET valor = '{\"monto\": \"1.00\"}' WHERE id = @id", rechazado.Id)));
+            Assert.Equal("23514", await SqlState(() => Ejecutar(cn,
+                "UPDATE planilla.parametro_nacional SET vigente_desde = '2029-01-01' WHERE id = @id", rechazado.Id)));
+        }
+
+        // Por la API: aprobar o rechazar un Rechazado responde 409 y no lo cambia.
+        Assert.Equal(HttpStatusCode.Conflict, (await Aprobar(rechazado.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await Plataforma(Aprobador).PostAsync($"/plataforma/planillas/parametros/{rechazado.Id}/rechazar", null)).StatusCode);
+        var todos = await Listar(codigo);
+        Assert.Equal(("Rechazado", "200.00"), (todos.Single(x => x.Id == rechazado.Id).Estado,
+            todos.Single(x => x.Id == rechazado.Id).Valor.GetProperty("monto").GetString()));
+        Assert.Equal("Propuesto", todos.Single(x => x.Id == pendiente.Id).Estado);
+        Assert.DoesNotContain(todos, x => x.VigenteDesde == new DateOnly(2030, 1, 1));
+    }
+
+    [Fact]
+    public async Task Aprobar_un_valor_corrompido_por_sql_se_rechaza_y_no_cambia_nada()
+    {
+        var codigo = Codigo("COR");
+        var p = await Proponer(Monto(codigo, "100.00", "2027-01-01"));
+        await using (var cn = await ConexionApp(null)) // un Propuesto si se edita por SQL: se le deja un numero JSON
+            Assert.Equal(1, await Ejecutar(cn, "UPDATE planilla.parametro_nacional SET valor = '{\"monto\": 100}' WHERE id = @id", p.Id));
+
+        var r = await Aprobar(p.Id);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+        Assert.DoesNotContain("100", await r.Content.ReadAsStringAsync());
+        var fila = (await Listar(codigo)).Single();
+        Assert.Equal(("Propuesto", (long?)null), (fila.Estado, fila.ResueltoPor));
+
+        // Nunca llega a la lectura del calculo.
+        var inst = await new DatosTenant(pg).Institucion("pn-corrupto");
+        await using var db = pg.CrearPlanillasApp(new ContextoPrueba { InstitucionId = inst });
+        Assert.Null(await new ParametrosLegales(db).VigenteAsync(codigo, new DateOnly(2027, 6, 1), default));
+    }
+
     private static string RutaArchivoInicial()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

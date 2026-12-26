@@ -60,6 +60,24 @@ ALTER TABLE planilla.parametro_nacional
 CREATE TRIGGER tr_parametro_nacional_aprobado BEFORE UPDATE ON planilla.parametro_nacional
   FOR EACH ROW EXECUTE FUNCTION planilla.proteger_aprobado();");
 
+            // Ciclo de aprobacion impuesto en la BD (no solo en la app): todo lo que no es Propuesto lleva quien y cuando
+            // lo resolvio (con dos_personas, nadie aprueba ni rechaza lo suyo, tampoco por INSERT directo), y un Rechazado
+            // es definitivo: no vuelve a Propuesto ni pasa a Aprobado ni cambia ningun dato. Funcion propia de esta tabla:
+            // planilla.proteger_aprobado() (compartida con tablas futuras) no se toca.
+            migrationBuilder.Sql(@"
+ALTER TABLE planilla.parametro_nacional
+  ADD CONSTRAINT ck_parametro_nacional_resolucion
+    CHECK (estado = 'Propuesto' OR (resuelto_por IS NOT NULL AND resuelto_en IS NOT NULL));
+CREATE FUNCTION planilla.proteger_parametro_rechazado() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF OLD.estado = 'Rechazado' AND to_jsonb(NEW) IS DISTINCT FROM to_jsonb(OLD) THEN
+        RAISE EXCEPTION 'parametro rechazado: es definitivo y no se modifica' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $fn$;
+CREATE TRIGGER tr_parametro_nacional_rechazado BEFORE UPDATE ON planilla.parametro_nacional
+  FOR EACH ROW EXECUTE FUNCTION planilla.proteger_parametro_rechazado();");
+
             // Toda institucion lee; solo escribe una sesion SIN institucion (plataforma). Sin DELETE para nadie.
             migrationBuilder.Sql(@"
 ALTER TABLE planilla.parametro_nacional ENABLE ROW LEVEL SECURITY;
@@ -77,6 +95,8 @@ GRANT SELECT, INSERT, UPDATE ON planilla.parametro_nacional TO gente360_app;");
             migrationBuilder.DropTable(
                 name: "parametro_nacional",
                 schema: "planilla");
+
+            migrationBuilder.Sql("DROP FUNCTION IF EXISTS planilla.proteger_parametro_rechazado();");
         }
     }
 }
