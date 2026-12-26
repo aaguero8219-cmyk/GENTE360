@@ -51,7 +51,7 @@ public static class CarreraMigracionEndpoints
         return Results.Ok(r);
     }
 
-    private static async Task<(string? Texto, IResult? Error)> LeerAsync(HttpContext http, CancellationToken ct)
+    internal static async Task<(string? Texto, IResult? Error)> LeerAsync(HttpContext http, CancellationToken ct)
     {
         if (!http.Request.HasFormContentType)
             return (null, Results.UnprocessableEntity(new { error = "La solicitud debe ser multipart/form-data.", campo = "archivo" }));

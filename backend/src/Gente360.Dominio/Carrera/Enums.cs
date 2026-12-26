@@ -26,3 +26,9 @@ public enum TipoNovedad { Alta, Baja, Cambio }
 
 /// <summary>Estado de entrega de una novedad a planilla: solo transiciona Pendiente a Entregada.</summary>
 public enum EstadoEntrega { Pendiente, Entregada }
+
+/// <summary>Calificacion de la evaluacion anual del desempeno (insumo por CSV). Ordenada de menor a mayor: "Muy Bueno" o superior habilita el ajuste del ano siguiente (spec 11).</summary>
+public enum CalificacionEvaluacion { Deficiente = 0, Regular = 1, Bueno = 2, MuyBueno = 3, Excelente = 4 }
+
+/// <summary>Decision del control de salario global sobre unos puntos nuevos (spec 11).</summary>
+public enum DecisionGlobal { Permite, NoRecibePuntos, BloqueaNuevos, PasaASalarioGlobal, RemiteAResolucion, ReferenciaVencida, SinDatos }

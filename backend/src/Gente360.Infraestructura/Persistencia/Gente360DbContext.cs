@@ -48,6 +48,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<SaldoHorasCarrera> SaldosHorasCarrera => Set<SaldoHorasCarrera>();
     public DbSet<NovedadCarrera> Novedades => Set<NovedadCarrera>();
     public DbSet<SolicitudCarrera> Solicitudes => Set<SolicitudCarrera>();
+    public DbSet<EvaluacionAnual> EvaluacionesAnuales => Set<EvaluacionAnual>();
+    public DbSet<SalarioReferencia> SalariosReferencia => Set<SalarioReferencia>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
@@ -1437,6 +1439,46 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
             e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
+
+        mb.Entity<EvaluacionAnual>(e =>
+        {
+            e.ToTable("evaluacion_anual");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Anio).HasColumnName("anio");
+            e.Property(x => x.Calificacion).HasColumnName("calificacion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Fuente).HasColumnName("fuente").HasMaxLength(100);
+            e.Property(x => x.JustificacionExcepcion).HasColumnName("justificacion_excepcion").HasMaxLength(500);
+            e.Property(x => x.DocumentoId).HasColumnName("documento_id");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Anio }).IsUnique().HasDatabaseName("ux_evaluacion_anual_persona_anio");
+        });
+
+        mb.Entity<SalarioReferencia>(e =>
+        {
+            e.ToTable("salario_referencia");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.SalarioCompuestoTotal).HasColumnName("salario_compuesto_total").HasPrecision(14, 2);
+            e.Property(x => x.FechaCorte).HasColumnName("fecha_corte");
+            e.Property(x => x.Fuente).HasColumnName("fuente").HasMaxLength(100);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.FechaCorte });
         });
     }
 
