@@ -128,6 +128,8 @@ public sealed class NotificacionesWorker(
                 var procesador = scope.ServiceProvider.GetRequiredService<ProcesadorEntregas>();
 
                 await vencimientos.GenerarVencimientosAsync(inst, hoy, ct);
+                var venCarrera = scope.ServiceProvider.GetService<GeneradorVencimientosCarrera>();
+                if (venCarrera is not null) await venCarrera.GenerarAsync(inst, hoy, ct);
                 await digest.GenerarDigestAsync(inst, hoy, ahora, ct);
                 await procesador.ProcesarEntregasAsync(inst, LoteEntregas, ct);
             }

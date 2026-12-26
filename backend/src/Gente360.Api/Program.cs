@@ -105,6 +105,7 @@ builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IRepositorioInstituci
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.ResolutorDestinatarios>();
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IGeneradorNotificaciones, Gente360.Infraestructura.Notificaciones.GeneradorEventos>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientos>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientosCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorDigest>();
 // Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
 // el procesador despacha cada entrega al que coincide por Canal. Un canal sin configurar NO falla, solo omite.

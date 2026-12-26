@@ -1,3 +1,4 @@
+using Gente360.Dominio.Carrera;
 using Gente360.Dominio.Equipo;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Notificaciones;
@@ -53,10 +54,13 @@ public sealed class GeneradorVencimientos(
             creadas += await ProcesarItemAsync(inst, hoy, "venc_certificacion", "certificacion",
                 c.Id.ToString(), c.Fecha, null, c.PersonaId, ct);
 
-        // Capacitaciones con FechaVencimiento (Inc 23) dentro de la ventana; sin fecha no avisan.
+        // Capacitaciones con FechaVencimiento (Inc 23) dentro de la ventana; sin fecha no avisan. Si el curso gana puntos de
+        // carrera (reconocimiento Vigente) el aviso lo da GeneradorVencimientosCarrera: aqui se omite para no duplicar.
         var caps = await db.Capacitaciones.AsNoTracking()
             .Where(c => c.InstitucionId == inst && c.FechaVencimiento != null
-                && c.FechaVencimiento >= hoy && c.FechaVencimiento <= limite)
+                && c.FechaVencimiento >= hoy && c.FechaVencimiento <= limite
+                && !db.Reconocimientos.Any(r => r.InstitucionId == inst && r.AtestadoTipo == "Capacitacion"
+                    && r.AtestadoId == c.Id && r.Estado == EstadoReconocimiento.Vigente && !r.SinVencimiento))
             .Select(c => new { c.Id, c.PersonaId, Fecha = c.FechaVencimiento!.Value })
             .ToListAsync(ct);
         foreach (var c in caps)
