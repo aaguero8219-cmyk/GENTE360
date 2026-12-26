@@ -1,0 +1,5 @@
+.opcion { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #e5e8f0; }
+.opcion.no-elegible { color: #7a8194; }
+.opcion .detalle { font-size: 12px; color: #7a8194; }
+.opcion .chip { margin-left: auto; font-size: 12px; color: #003A70; background: #eef2f9; border-radius: 10px; padding: 2px 10px; }
+.aviso-limite { border-left: 4px solid #C9A84C; }

@@ -19,7 +19,8 @@ namespace Gente360.Api.Endpoints;
 public static class CarreraConsultaEndpoints
 {
     public sealed record LineaTiempoDto(long Id, string Tipo, string Origen, decimal Puntos, decimal Monto, DateOnly Rige,
-        DateOnly? UltimoDiaPago, string Estado, bool SinVencimiento, bool SinVencimientoEnRevision, string? CausaCierre);
+        DateOnly? UltimoDiaPago, string Estado, bool SinVencimiento, bool SinVencimientoEnRevision, string? CausaCierre,
+        string? AtestadoTipo = null, long? AtestadoId = null);
 
     public sealed record SaldoHorasDto(string Modalidad, decimal HorasRecibidas, decimal HorasUsadas, decimal HorasDisponibles, decimal HorasPerdidas);
 
@@ -128,7 +129,7 @@ public static class CarreraConsultaEndpoints
         var saldoDto = saldos.GroupBy(s => s.Modalidad).OrderBy(x => x.Key)
             .Select(x => new SaldoHorasDto(x.Key.ToString(), x.Sum(s => s.HorasRecibidas), x.Sum(s => s.HorasUsadas), x.Sum(s => s.HorasDisponibles), x.Sum(s => s.HorasPerdidas))).ToList();
         var linea = recs.Select(r => new LineaTiempoDto(r.Id, Tipo(r.AtestadoTipo, r.Origen), r.Origen.ToString(), r.Puntos, r.Puntos * r.ValorPuntoSnapshot, r.Rige,
-            r.UltimoDiaPago, r.Estado.ToString(), r.SinVencimiento, r.SinVencimientoEnRevision, r.CausaCierre?.ToString())).ToList();
+            r.UltimoDiaPago, r.Estado.ToString(), r.SinVencimiento, r.SinVencimientoEnRevision, r.CausaCierre?.ToString(), r.AtestadoTipo, r.AtestadoId)).ToList();
         return new MiCarreraDto(personaId, vigentes.Sum(r => r.Puntos), vigentes.Sum(r => r.Puntos * r.ValorPuntoSnapshot), proximo, saldoDto, linea);
     }
 }

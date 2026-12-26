@@ -1,5 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiService } from '@core/api/api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 export type ModoActivacion = 'Inactivo' | 'SoloHistorico' | 'Completo';
 export type Regimen = 'AutoridadPresupuestaria' | 'ServicioCivil' | 'ReglamentoPropio';
@@ -26,6 +27,7 @@ export interface ValorPuntoAlta { monto: number; resolucion: string; vigenteDesd
 export interface LineaTiempo {
   id: number; tipo: string; origen: string; puntos: number; monto: number; rige: string; ultimoDiaPago: string | null;
   estado: string; sinVencimiento: boolean; sinVencimientoEnRevision: boolean; causaCierre: string | null;
+  atestadoTipo?: string | null; atestadoId?: number | null;
 }
 export interface SaldoHoras { modalidad: string; horasRecibidas: number; horasUsadas: number; horasDisponibles: number; horasPerdidas: number }
 export interface MiCarrera {
@@ -52,10 +54,33 @@ export interface ResultadoConciliacion {
   diferencias: { cedula: string; puntosGente360: number; puntosPlanilla: number; diferencia: number }[]; errores: ErrorFila[];
 }
 
+export interface AtestadoSolicitado { tipo: 'GradoAcademico' | 'Capacitacion'; id: number }
+export interface SolicitudCreada { id: number; numero: string; estado: string; fechaRecibo: string; rigeEstimado: string }
+export interface FilaBandeja { id: number; numero: string; personaId: number; persona: string; unidadId: number | null; unidad: string | null; tipo: string; estado: string; fechaRecibo: string }
+
+export interface Juicio { tipo: string; id: number; afin: boolean | null; fundamento: string | null }
+export interface RequisitoMano { gradoRequerido: string | null; capacitaciones: string[] | null; fuente: string | null }
+export type Semaforo = 'Cumple' | 'NoCumple' | 'PorRevisar';
+export interface ItemEstudio { codigo: string; etiqueta: string; resultado: Semaforo | string; legal: boolean; detalle: string; atestadoTipo: string | null; atestadoId: number | null }
+export interface LineaCalculo { atestadoTipo: string; atestadoId: number; nombre: string; puntos: number; horasSobrantes: number; causa: string | null }
+export interface GlobalCalculo { decision: string; motivo: string; requiereActualizarReferencia: boolean; compuesto: number | null; global: number | null; excedente: number | null }
+export interface CalculoEstudio { lineas: LineaCalculo[]; puntosNuevos: number; valorPunto: number; montoReferencia: number; global: GlobalCalculo }
+export interface Estudio {
+  solicitudId: number; numero: string; personaId: number; estado: string; origenRequisitos: string; puedeAprobar: boolean;
+  bloqueos: string[]; pendientes: string[]; items: ItemEstudio[]; experiencia: { puntos: number; norma: string }; calculo: CalculoEstudio | null;
+}
+export interface CalcularAlta { juicios: Juicio[]; requisitoAMano: RequisitoMano | null }
+
+export type MetodoResolucion = 'stepup' | 'firma';
+export interface Resuelta { id: number; estado: string; reconocimientos?: number; puntos?: number; rige?: string | null; urlFirma?: string | null; codigo?: string | null }
+export interface Denegada { id: number; estado: string; plazoRecurso: string; diasHabilesRecurso: number; motivo: string }
+export interface ResultadoCargaCsv { creados: number; existentes: number; omitidos: number; errores: ErrorFila[] }
+
 /** Carrera Profesional (Inc 27): consulta, configuracion, migracion y reportes. Lectura de parametros: autenticado; el resto por permiso. */
 @Injectable({ providedIn: 'root' })
 export class CarreraService {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   /** Modo de activacion de la institucion (alimenta el menu). Null = aun no cargado o sin acceso. */
   readonly modo = signal<ModoActivacion | null>(null);
@@ -85,6 +110,26 @@ export class CarreraService {
   validar(datos: FormData): Promise<ResultadoMigracion> { return this.api.post('/carrera/migracion/validar', datos); }
   aplicar(datos: FormData): Promise<ResultadoMigracion> { return this.api.post('/carrera/migracion/aplicar', datos); }
   conciliar(datos: FormData): Promise<ResultadoConciliacion> { return this.api.post('/carrera/migracion/conciliar', datos); }
+
+  // Entrega 2: solicitud, estudio, resolucion y cargas CSV
+  crearSolicitud(tipo: string, atestados: AtestadoSolicitado[]): Promise<SolicitudCreada> { return this.api.post('/carrera/solicitudes', { tipo, atestados }); }
+  bandeja(): Promise<FilaBandeja[]> { return this.api.get('/carrera/solicitudes/bandeja'); }
+  estudio(id: number): Promise<Estudio> { return this.api.get(`/carrera/solicitudes/${id}/estudio`); }
+  calcular(id: number, a: CalcularAlta): Promise<Estudio> { return this.api.post(`/carrera/solicitudes/${id}/estudio/calcular`, a); }
+  devolver(id: number, motivo: string, plazoDias: number | null): Promise<{ id: number; estado: string; plazo: string }> {
+    return this.api.post(`/carrera/solicitudes/${id}/devolver`, { motivo, plazoDias });
+  }
+  reenviar(id: number): Promise<{ id: number; estado: string; fechaRecibo: string; reciboConservado: boolean }> { return this.api.post(`/carrera/solicitudes/${id}/reenviar`, {}); }
+  /** Aprobar con clave (step-up: el dialogo adjunta X-StepUp-*). */
+  resolverPorClave(id: number, a: CalcularAlta): Promise<Resuelta> { return this.stepUp.post(`/carrera/solicitudes/${id}/resolver`, { metodo: 'stepup', juicios: a.juicios, requisitoAMano: a.requisitoAMano }); }
+  /** Aprobar por firma digital RUBRICA: la solicitud pasa a EnFirma y trae urlFirma. */
+  resolverPorFirma(id: number, a: CalcularAlta): Promise<Resuelta> { return this.api.post(`/carrera/solicitudes/${id}/resolver`, { metodo: 'firma', juicios: a.juicios, requisitoAMano: a.requisitoAMano }); }
+  denegar(id: number, motivo: string): Promise<Denegada> { return this.api.post(`/carrera/solicitudes/${id}/denegar`, { motivo }); }
+  /** PDF de la resolucion archivado en el expediente del beneficiario (se baja por /personas/{id}/documentos/{docId}). */
+  descargarDocumento(personaId: number, docId: number, nombre: string): Promise<void> { return this.api.descargar(`/personas/${personaId}/documentos/${docId}`, nombre); }
+  documentosPersona(personaId: number): Promise<{ id: number; nombre: string }[]> { return this.api.get(`/personas/${personaId}/documentos`); }
+  cargarEvaluaciones(datos: FormData): Promise<ResultadoCargaCsv> { return this.api.post('/carrera/evaluaciones/cargar', datos); }
+  cargarSalarios(datos: FormData): Promise<ResultadoCargaCsv> { return this.api.post('/carrera/salario-referencia/cargar', datos); }
 
   vigencia(fecha: string): Promise<Vigencia> { return this.api.get(`/carrera/reportes/vigencia?fecha=${encodeURIComponent(fecha)}`); }
   vencimientos(desde: string, hasta: string): Promise<Vencimientos> {

@@ -1,0 +1,52 @@
+<div class="ph">
+  <div>
+    <h1>Solicitud de carrera profesional</h1>
+    <div class="sub">Elija los atestados verificados que desea que se reconozcan</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (limite(); as l) {
+  <div class="nota n-av aviso-limite" role="status" data-aviso="fecha-limite" style="margin-bottom:14px">
+    La fecha l&iacute;mite para presentar solicitudes del semestre es el {{ fecha(l.fecha) }}
+    (@if (l.dias === 0) { hoy } @else { faltan {{ l.dias }} d&iacute;as }).
+  </div>
+}
+
+@if (cargando()) {
+  <div class="muted">Cargando&hellip;</div>
+} @else if (sinPersona()) {
+  <div class="nota n-av">Su usuario no est&aacute; ligado a un funcionario; no puede presentar solicitudes.</div>
+} @else if (creada(); as c) {
+  <div class="nota n-ok" role="status">
+    Solicitud <strong>{{ c.numero }}</strong> recibida el {{ fecha(c.fechaRecibo) }}. Rige estimado: {{ fecha(c.rigeEstimado) }}.
+  </div>
+} @else {
+  <form name="solicitud" (submit)="$event.preventDefault(); enviar()" novalidate>
+    <div class="card" style="margin-bottom:16px"><div class="card-pad">
+      <div class="campo">
+        <label for="sc-tipo">Tipo de solicitud</label>
+        <select id="sc-tipo" name="sc-tipo" class="inp" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+          <option value="Ajuste">Ajuste</option>
+          <option value="Ingreso">Ingreso</option>
+          <option value="Traslado">Traslado</option>
+        </select>
+      </div>
+      <div class="form-sec">Atestados</div>
+      @for (o of opciones(); track o.clave) {
+        <label class="opcion" [class.no-elegible]="!o.elegible">
+          <input type="checkbox" name="atestado" [value]="o.clave" [disabled]="!o.elegible" [checked]="elegidos().has(o.clave)"
+                 (change)="alternar(o.clave, $any($event.target).checked)">
+          <span>{{ o.nombre }} <span class="detalle">{{ o.detalle }}</span></span>
+          @if (!o.elegible) { <span class="chip">{{ o.motivo }}</span> }
+        </label>
+      } @empty {
+        <div class="muted">No tiene atestados registrados.</div>
+      }
+    </div></div>
+    <button type="submit" class="btn" [disabled]="!puedeEnviar()"><span>Presentar solicitud</span></button>
+  </form>
+}

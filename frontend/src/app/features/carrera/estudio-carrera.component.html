@@ -1,0 +1,90 @@
+<div class="ph">
+  <div>
+    <h1>Solicitudes de carrera profesional</h1>
+    <div class="sub">Estudio de requisitos, c&aacute;lculo de puntos y resoluci&oacute;n</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (mensaje()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ mensaje() }}</div>
+}
+
+@if (estudio(); as e) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Estudio {{ e.numero }} &middot; {{ e.estado }}</h3>
+      <button type="button" class="btn btn-sec" (click)="volver()"><span>Volver a la bandeja</span></button></div>
+    <div class="card-pad">
+      @for (b of e.bloqueos; track $index) { <div class="nota n-er" role="alert" style="margin-bottom:8px">{{ b }}</div> }
+      @for (p of e.pendientes; track $index) { <div class="nota n-av" style="margin-bottom:8px">{{ p }}</div> }
+      <table class="tbl">
+        <thead><tr><th>Requisito</th><th>Resultado</th><th>Detalle</th></tr></thead>
+        <tbody>
+          @for (i of e.items; track i.codigo) {
+            <tr>
+              <td>{{ i.etiqueta }} @if (i.legal) { <span class="legal">(legal)</span> }</td>
+              <td><span class="sem" [attr.data-semaforo]="i.resultado">{{ i.resultado === 'NoCumple' ? 'No cumple' : i.resultado === 'PorRevisar' ? 'Por revisar' : 'Cumple' }}</span></td>
+              <td>
+                {{ i.detalle }}
+                @if (i.atestadoTipo && i.atestadoId != null) {
+                  <div class="juicio">
+                    <label>
+                      <input type="checkbox" [attr.name]="'afin-' + clave(i)" [checked]="captura(i).afin === true"
+                             (change)="cambiar(i, { afin: $any($event.target).checked })"> El atestado es af&iacute;n al puesto
+                    </label>
+                    <label class="muted" [for]="'fund-' + clave(i)">Fundamento de la afinidad</label>
+                    <textarea [id]="'fund-' + clave(i)" [attr.name]="'fundamento-' + clave(i)" class="inp" rows="2"
+                              [ngModel]="captura(i).fundamento" (ngModelChange)="cambiar(i, { fundamento: $event })"></textarea>
+                  </div>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <div class="muted" style="margin-top:8px">Experiencia: {{ num(e.experiencia.puntos) }} puntos ({{ e.experiencia.norma }})</div>
+      <div style="margin-top:12px"><button type="button" name="calcular" class="btn" [disabled]="ocupado()" (click)="calcular()"><span>Calcular</span></button></div>
+
+      @if (e.calculo; as c) {
+        <div class="nota n-ok" role="status" style="margin-top:12px">
+          Puntos nuevos: {{ num(c.puntosNuevos) }} &middot; Valor del punto: {{ colones(c.valorPunto) }} &middot; Monto de referencia: {{ colones(c.montoReferencia) }}
+          <div>Decisi&oacute;n: {{ c.global.decision }} &mdash; {{ c.global.motivo }}</div>
+        </div>
+        <table class="tbl" style="margin-top:8px">
+          <thead><tr><th>Atestado</th><th>Puntos</th><th>Horas sobrantes</th><th>Causa</th></tr></thead>
+          <tbody>@for (l of c.lineas; track l.atestadoId) { <tr><td>{{ l.nombre }}</td><td>{{ num(l.puntos) }}</td><td>{{ num(l.horasSobrantes) }}</td><td>{{ l.causa || '\u2014' }}</td></tr> }</tbody>
+        </table>
+      }
+
+      <div class="form-sec">Devolver al solicitante</div>
+      <div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <div class="campo"><label for="dev-motivo">Motivo</label>
+          <input id="dev-motivo" name="dev-motivo" class="inp" type="text" [ngModel]="motivoDevolucion()" (ngModelChange)="motivoDevolucion.set($event)"></div>
+        <div class="campo"><label for="dev-plazo">Plazo (d&iacute;as, opcional)</label>
+          <input id="dev-plazo" name="dev-plazo" class="inp" type="number" min="1" [ngModel]="plazoDias()" (ngModelChange)="plazoDias.set($event)"></div>
+        <button type="button" name="devolver" class="btn btn-sec" [disabled]="!motivoDevolucion().trim() || ocupado()" (click)="devolver()"><span>Devolver</span></button>
+      </div>
+    </div>
+  </div>
+  <g360-resolucion-carrera [estudio]="e" [juicios]="juicios()" (resuelta)="tras()" />
+} @else {
+  <div class="card"><div class="card-pad">
+    @if (cargando()) { <div class="muted">Cargando&hellip;</div> } @else {
+      <table class="tbl">
+        <thead><tr><th>N&uacute;mero</th><th>Persona</th><th>Unidad</th><th>Tipo</th><th>Estado</th><th>Recibida</th><th></th></tr></thead>
+        <tbody>
+          @for (f of filas(); track f.id) {
+            <tr>
+              <td>{{ f.numero }}</td><td>{{ f.persona }}</td><td>{{ f.unidad || '\u2014' }}</td><td>{{ f.tipo }}</td><td>{{ f.estado }}</td><td>{{ fecha(f.fechaRecibo) }}</td>
+              <td><button type="button" name="estudiar" class="btn btn-sec" (click)="estudiar(f.id)"><span>Estudiar</span></button></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="7" class="muted">No hay solicitudes.</td></tr>
+          }
+        </tbody>
+      </table>
+    }
+  </div></div>
+}
