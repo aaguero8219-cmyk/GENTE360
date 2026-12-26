@@ -20,3 +20,9 @@ public enum CausaCierre { Vencimiento, TituloRequisito, PerdidaAfinidad, Salario
 
 /// <summary>Modalidad del curso que genera horas para el saldo de la persona.</summary>
 public enum ModalidadCurso { Aprovechamiento, Participacion }
+
+/// <summary>Tipo de novedad que la carrera profesional entrega a planilla (Inc 27).</summary>
+public enum TipoNovedad { Alta, Baja, Cambio }
+
+/// <summary>Estado de entrega de una novedad a planilla: solo transiciona Pendiente a Entregada.</summary>
+public enum EstadoEntrega { Pendiente, Entregada }

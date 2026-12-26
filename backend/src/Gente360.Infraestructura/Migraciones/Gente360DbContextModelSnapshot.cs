@@ -301,6 +301,82 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("solicitud_asistencia", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Carrera.NovedadCarrera", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("EstadoEntrega")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado_entrega");
+
+                    b.Property<DateOnly>("FechaEfectiva")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_efectiva");
+
+                    b.Property<DateOnly?>("FechaEntrega")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_entrega");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<decimal>("Proporcion")
+                        .HasPrecision(7, 4)
+                        .HasColumnType("numeric(7,4)")
+                        .HasColumnName("proporcion");
+
+                    b.Property<decimal>("Puntos")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)")
+                        .HasColumnName("puntos");
+
+                    b.Property<long?>("ReconocimientoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reconocimiento_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("valor");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "EstadoEntrega");
+
+                    b.HasIndex("InstitucionId", "PersonaId");
+
+                    b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.HasIndex("ReconocimientoId", "InstitucionId");
+
+                    b.HasIndex("ReconocimientoId", "Tipo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_novedad_carrera_reconocimiento_tipo")
+                        .HasFilter("reconocimiento_id IS NOT NULL");
+
+                    b.ToTable("novedad_carrera", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Carrera.ParametrosCarrera", b =>
                 {
                     b.Property<long>("Id")
@@ -441,8 +517,6 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnName("valor_punto_snapshot");
 
                     b.HasKey("Id");
-
-                    b.HasAlternateKey("Id", "InstitucionId");
 
                     b.HasIndex("InstitucionId", "PersonaId");
 
@@ -5611,6 +5685,28 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Carrera.NovedadCarrera", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Carrera.ReconocimientoCarrera", null)
+                        .WithMany()
+                        .HasForeignKey("ReconocimientoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Carrera.ParametrosCarrera", b =>
