@@ -14,7 +14,10 @@ public sealed class BitacoraServicio(
     IDbContextFactory<Gente360DbContext> fabrica, IContextoInstitucion institucion, IContextoUsuario usuario)
     : IBitacoraServicio
 {
-    public async Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior = null,
+    public Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior = null,
+        CancellationToken ct = default) => Registrar(accion, entidad, entidadId, valorAnterior, null, ct);
+
+    public async Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior, string? valorNuevo,
         CancellationToken ct = default)
     {
         await using var db = await fabrica.CreateDbContextAsync(ct);
@@ -26,6 +29,7 @@ public sealed class BitacoraServicio(
             Entidad = entidad,
             EntidadId = entidadId,
             ValorAnterior = valorAnterior,
+            ValorNuevo = valorNuevo,
             Fecha = DateTimeOffset.UtcNow,
         });
         await db.SaveChangesAsync(ct);

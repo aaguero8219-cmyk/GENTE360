@@ -73,6 +73,19 @@ builder.Services.AddDbContextFactory<Gente360DbContext>(ConfigurarDb, ServiceLif
 builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReglasCarrera, Gente360.Infraestructura.Carrera.ReglasCarreraRepositorio>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReconocimientoRepositorio, Gente360.Infraestructura.Carrera.ReconocimientoRepositorio>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.MarcadorSinVencimientoCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ICierreVencimientosCarrera, Gente360.Infraestructura.Carrera.CierreVencimientosCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IRevisionPorMovimiento, Gente360.Infraestructura.Carrera.RevisionPorMovimiento>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorPuntosCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorEvaluacionSalario>();
+builder.Services.AddSingleton<Gente360.Infraestructura.Carrera.IControlSalarioGlobal, Gente360.Infraestructura.Carrera.ControlSalarioGlobal>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IEstudioCarrera, Gente360.Infraestructura.Carrera.EstudioCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IResolucionCarrera, Gente360.Infraestructura.Carrera.ResolucionCarrera>();
+builder.Services.AddScoped<Gente360.Dominio.Carrera.IGeneradorResolucionCarreraPdf, Gente360.Infraestructura.Carrera.GeneradorResolucionCarreraPdf>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ExportadorNovedadesCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.SembradorReconocimientosExistentes>();
 builder.Services.AddScoped<ITipoUnidadRepositorio, TipoUnidadRepositorio>();
 builder.Services.AddScoped<IJefaturaUnidadRepositorio, JefaturaUnidadRepositorio>();
 builder.Services.AddScoped<IDelegacionRepositorio, DelegacionRepositorio>();
@@ -100,6 +113,7 @@ builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IRepositorioInstituci
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.ResolutorDestinatarios>();
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IGeneradorNotificaciones, Gente360.Infraestructura.Notificaciones.GeneradorEventos>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientos>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientosCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorDigest>();
 // Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
 // el procesador despacha cada entrega al que coincide por Canal. Un canal sin configurar NO falla, solo omite.
@@ -178,9 +192,13 @@ builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gent
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Constancias.CierreConstanciaOficial>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccion>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.ManualPuestos.CierreManualPuesto>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Firma.CierreResolucionCarrera>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
-builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaCarreraPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaCarreraPdf>();
+builder.Services.AddScoped<Gente360.Infraestructura.Constancias.ServicioConstancias>();
+builder.Services.AddScoped<Gente360.Infraestructura.Constancias.ServicioConstanciaCarrera>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstanciasConCarrera>();
 builder.Services.AddOptions<Gente360.Infraestructura.Constancias.ConstanciasOpciones>()
     .Bind(builder.Configuration.GetSection(Gente360.Infraestructura.Constancias.ConstanciasOpciones.Seccion));
 // Firma digital via RUBRICA: solo se registra si Rubrica:Habilitado=true (la clave va en user-secrets/entorno).
@@ -349,6 +367,18 @@ app.MapInstituciones();
 app.MapCatalogos();
 app.MapCatalogoGradosAcademicos();
 app.MapManualPuestosParametros();
+app.MapCarreraConfiguracion();
+app.MapCarreraReglas();
+app.MapCarreraMigracion();
+app.MapCarreraEvaluacionSalario();
+app.MapCarreraReconocimientos();
+app.MapCarreraNovedades();
+app.MapCarreraConsulta();
+app.MapCarreraSolicitudes();
+app.MapCarreraEstudio();
+app.MapCarreraSimulador();
+app.MapCarreraResolucion();
+app.MapCarreraRecursos();
 app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();

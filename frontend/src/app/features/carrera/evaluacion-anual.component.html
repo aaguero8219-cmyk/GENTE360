@@ -1,0 +1,26 @@
+<div class="ph">
+  <div>
+    <h1>Evaluaci&oacute;n anual del desempe&ntilde;o</h1>
+    <div class="sub">Carga CSV con las columnas: cedula, anio, calificacion (Deficiente, Regular, Bueno, Muy Bueno, Excelente), fuente y justificacion_excepcion (opcionales)</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+<div class="card"><div class="card-pad">
+  <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+    <input type="file" accept=".csv,text/csv" aria-label="Archivo CSV de evaluaciones" (change)="elegir($event)">
+    <button type="button" name="cargar" class="btn" [disabled]="!archivo() || ocupado()" (click)="cargar()"><span>Cargar</span></button>
+  </div>
+  @if (resultado(); as r) {
+    <div class="nota n-ok" role="status" style="margin-top:12px">Creados: {{ r.creados }} &middot; Existentes: {{ r.existentes }} &middot; Omitidos: {{ r.omitidos }}</div>
+    @if (r.errores.length) {
+      <div class="nota n-er" role="alert" style="margin-top:8px">
+        Errores por fila:
+        <ul>@for (e of r.errores; track $index) { <li>Fila {{ e.fila }}: {{ e.mensaje }}</li> }</ul>
+      </div>
+    }
+  }
+</div></div>

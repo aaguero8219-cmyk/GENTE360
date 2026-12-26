@@ -1,0 +1,136 @@
+<div class="ph">
+  <div>
+    <h1>Carrera profesional &middot; Configuraci&oacute;n</h1>
+    <div class="sub">Activaci&oacute;n del m&oacute;dulo, reglas de puntaje y valor del punto</div>
+  </div>
+</div>
+
+<div class="tabs" role="tablist">
+  <button type="button" class="tab" role="tab" [class.on]="seccion() === 'parametros'" (click)="elegir('parametros')"><span>Par&aacute;metros</span></button>
+  <button type="button" class="tab" role="tab" [class.on]="seccion() === 'reglas'" (click)="elegir('reglas')"><span>Reglas de puntaje</span></button>
+  <button type="button" class="tab" role="tab" [class.on]="seccion() === 'valor'" (click)="elegir('valor')"><span>Valor del punto</span></button>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+@if (exito()) {
+  <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div>
+}
+
+@if (seccion() === 'parametros') {
+  <div class="card"><div class="card-pad">
+    <form name="parametros" (submit)="$event.preventDefault(); guardarParametros()" novalidate>
+      <div class="campo">
+        <label for="cp-modo">Modo de activaci&oacute;n</label>
+        <select id="cp-modo" name="cp-modo" class="inp" [ngModel]="modo()" (ngModelChange)="modo.set($event)">
+          @for (o of modos; track o.v) { <option [value]="o.v">{{ o.t }}</option> }
+        </select>
+      </div>
+      <div class="campo">
+        <label for="cp-regimen">R&eacute;gimen @if (modo() !== 'Completo') { <span class="muted">(obligatorio para activar en modo Completo)</span> }</label>
+        <select id="cp-regimen" name="cp-regimen" class="inp" [ngModel]="regimen()" (ngModelChange)="regimen.set($event)">
+          <option value="">&mdash; Sin definir &mdash;</option>
+          @for (o of regimenes; track o.v) { <option [value]="o.v">{{ o.t }}</option> }
+        </select>
+      </div>
+      <div class="campo">
+        <label for="cp-tipo">Tipo de aprobaci&oacute;n (id, opcional)</label>
+        <input id="cp-tipo" name="cp-tipo" class="inp" type="number" [ngModel]="tipoAprobacionId()" (ngModelChange)="tipoAprobacionId.set($event)">
+      </div>
+      <div class="campo">
+        <label for="cp-dias">D&iacute;as de aviso de vencimiento (separados por coma)</label>
+        <input id="cp-dias" name="cp-dias" class="inp" type="text" [ngModel]="diasAviso()" (ngModelChange)="diasAviso.set($event)">
+      </div>
+      <div class="campo">
+        <label for="cp-corte">Fecha de corte Ley 9635</label>
+        <input id="cp-corte" name="cp-corte" class="inp" type="date" [ngModel]="fechaCorte()" (ngModelChange)="fechaCorte.set($event)">
+      </div>
+      <div class="campo">
+        <label for="cp-meses">Meses de validez del salario de referencia</label>
+        <input id="cp-meses" name="cp-meses" class="inp" type="number" min="1" [ngModel]="mesesValidez()" (ngModelChange)="mesesValidez.set($event)">
+      </div>
+      <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar' }}</span></button>
+    </form>
+  </div></div>
+}
+
+@if (seccion() === 'reglas') {
+  <div class="ph-act" style="margin-bottom:12px"><button type="button" class="btn" (click)="nuevaRegla()"><span>Nueva regla</span></button></div>
+  @if (reglaAbierta()) {
+    <div class="card" style="margin-bottom:16px"><div class="card-pad">
+      <form name="regla" (submit)="$event.preventDefault(); guardarRegla()" novalidate>
+        <div class="form-sec" style="margin-top:0">{{ reglaId() === null ? 'Nueva regla' : 'Editar regla' }}</div>
+        <div class="campo"><label for="rg-regimen">R&eacute;gimen</label>
+          <select id="rg-regimen" name="rg-regimen" class="inp" [ngModel]="r().regimen" (ngModelChange)="campoRegla('regimen', $event)">
+            @for (o of regimenes; track o.v) { <option [value]="o.v">{{ o.t }}</option> }
+          </select></div>
+        <div class="campo"><label for="rg-tipo">Tipo de atestado</label>
+          <input id="rg-tipo" name="rg-tipo" class="inp" type="text" [ngModel]="r().tipoAtestado" (ngModelChange)="campoRegla('tipoAtestado', $event)"></div>
+        <div class="campo"><label for="rg-puntos">Puntos por unidad <span class="muted">(opcional)</span></label>
+          <input id="rg-puntos" name="rg-puntos" class="inp" type="number" step="any" [ngModel]="r().puntosPorUnidad" (ngModelChange)="campoRegla('puntosPorUnidad', $event)"></div>
+        <div class="campo"><label for="rg-horas">Horas por punto <span class="muted">(opcional)</span></label>
+          <input id="rg-horas" name="rg-horas" class="inp" type="number" step="any" [ngModel]="r().horasPorPunto" (ngModelChange)="campoRegla('horasPorPunto', $event)"></div>
+        <div class="campo"><label for="rg-max">M&aacute;ximo de puntos por actividad <span class="muted">(opcional)</span></label>
+          <input id="rg-max" name="rg-max" class="inp" type="number" step="any" [ngModel]="r().maxPuntosPorActividad" (ngModelChange)="campoRegla('maxPuntosPorActividad', $event)"></div>
+        <div class="campo"><label for="rg-tope">Tope total de capacitaci&oacute;n <span class="muted">(opcional)</span></label>
+          <input id="rg-tope" name="rg-tope" class="inp" type="number" step="any" [ngModel]="r().topeTotalCapacitacion" (ngModelChange)="campoRegla('topeTotalCapacitacion', $event)"></div>
+        <div class="campo"><label for="rg-anios">A&ntilde;os de vigencia del reconocimiento (0 = sin vencimiento)</label>
+          <input id="rg-anios" name="rg-anios" class="inp" type="number" min="0" [ngModel]="r().aniosVigencia" (ngModelChange)="campoRegla('aniosVigencia', $event)"></div>
+        <div class="campo"><label for="rg-norma">Norma que respalda la regla</label>
+          <input id="rg-norma" name="rg-norma" class="inp" type="text" [ngModel]="r().norma" (ngModelChange)="campoRegla('norma', $event)"></div>
+        <div class="campo"><label for="rg-desde">Vigente desde</label>
+          <input id="rg-desde" name="rg-desde" class="inp" type="date" [ngModel]="r().vigenteDesde" (ngModelChange)="campoRegla('vigenteDesde', $event)"></div>
+        <div class="campo"><label for="rg-hasta">Vigente hasta <span class="muted">(opcional)</span></label>
+          <input id="rg-hasta" name="rg-hasta" class="inp" type="date" [ngModel]="r().vigenteHasta" (ngModelChange)="campoRegla('vigenteHasta', $event)"></div>
+        <div class="row" style="gap:10px">
+          <button type="submit" class="btn" [disabled]="enviando()"><span>Guardar</span></button>
+          <button type="button" class="btn btn-sec" (click)="reglaAbierta.set(false)"><span>Cancelar</span></button>
+        </div>
+      </form>
+    </div></div>
+  }
+  <div class="card">
+    <table class="tbl">
+      <thead><tr><th>R&eacute;gimen</th><th>Tipo de atestado</th><th>Puntos/unidad</th><th>Horas/punto</th><th>A&ntilde;os de vigencia</th><th>Norma</th><th>Vigencia</th><th></th></tr></thead>
+      <tbody>
+        @for (x of reglas(); track x.id) {
+          <tr>
+            <td>{{ x.regimen }}</td><td>{{ x.tipoAtestado }}</td><td>{{ x.puntosPorUnidad ?? '\u2014' }}</td><td>{{ x.horasPorPunto ?? '\u2014' }}</td>
+            <td>{{ x.aniosVigencia }}</td><td>{{ x.norma }}</td><td>{{ fecha(x.vigenteDesde) }} &ndash; {{ x.vigenteHasta ? fecha(x.vigenteHasta) : 'vigente' }}</td>
+            <td><button type="button" class="btn btn-sec" (click)="editarRegla(x)"><span>Editar</span></button></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="8" class="muted">Sin reglas definidas.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+@if (seccion() === 'valor') {
+  <div class="card" style="margin-bottom:16px"><div class="card-pad">
+    <form name="valor" (submit)="$event.preventDefault(); guardarValor()" novalidate>
+      <div class="form-sec" style="margin-top:0">Nuevo valor del punto (cierra el vigente)</div>
+      <div class="campo"><label for="vp-monto">Monto por punto (colones)</label>
+        <input id="vp-monto" name="vp-monto" class="inp" type="number" step="any" min="0" [ngModel]="vpMonto()" (ngModelChange)="vpMonto.set($event)"></div>
+      <div class="campo"><label for="vp-res">Resoluci&oacute;n que lo fija</label>
+        <input id="vp-res" name="vp-res" class="inp" type="text" [ngModel]="vpResolucion()" (ngModelChange)="vpResolucion.set($event)"></div>
+      <div class="campo"><label for="vp-desde">Vigente desde</label>
+        <input id="vp-desde" name="vp-desde" class="inp" type="date" [ngModel]="vpDesde()" (ngModelChange)="vpDesde.set($event)"></div>
+      <button type="submit" class="btn" [disabled]="enviando()"><span>Registrar</span></button>
+    </form>
+  </div></div>
+  <div class="card">
+    <table class="tbl">
+      <thead><tr><th>Monto</th><th>Resoluci&oacute;n</th><th>Vigencia</th></tr></thead>
+      <tbody>
+        @for (v of valores(); track v.id) {
+          <tr><td>{{ colones(v.monto) }}</td><td>{{ v.resolucion }}</td><td>{{ fecha(v.vigenteDesde) }} &ndash; {{ v.vigenteHasta ? fecha(v.vigenteHasta) : 'vigente' }}</td></tr>
+        } @empty {
+          <tr><td colspan="3" class="muted">Sin valores registrados.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
