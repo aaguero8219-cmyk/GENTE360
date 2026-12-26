@@ -13,6 +13,16 @@ falla con «More than one DbContext was found». Al seguirlas, agregar `--contex
 
 ## 2. Base de datos (por ambiente: dev, QA, prod)
 
+**Prerrequisito: el Incremento 27 (Carrera Profesional) debe estar aplicado antes.** La rama integró `main` con el
+Inc 27; su migración `20261226184848_Inc28AccesosReservados` (contexto principal: tablas `acceso_reservado` y
+`custodio_acceso`, RLS/policy/GRANT y siembra de los permisos `planilla.*`) va **después** de la última del Inc 27
+(`20261226083626_Inc27Recurso`). Antes del 26-dic-2026 esta migración se llamaba `20261226072740_Inc28AccesosReservados`
+y quedaba intercalada entre las del Inc 27; se regeneró con SQL idéntico (solo cambia el MigrationId). Si algún ambiente
+llegó a aplicar el id viejo, renombrar la fila en `__EFMigrationsHistory` al id nuevo en lugar de reaplicarla.
+
+Orden en el contexto principal: … → migraciones del Inc 27 (`20261226012937` … `20261226083626_Inc27Recurso`) →
+`20261226184848_Inc28AccesosReservados`. `database update` del paso 1 las aplica todas en ese orden.
+
 Aplicar **en este orden** (la segunda migración otorga `USAGE` sobre el esquema a `gente360_app`, rol que
 crea la primera):
 
