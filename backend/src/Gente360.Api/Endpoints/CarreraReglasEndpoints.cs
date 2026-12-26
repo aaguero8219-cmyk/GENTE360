@@ -50,6 +50,9 @@ public static class CarreraReglasEndpoints
         return null;
     }
 
+    private static string Resumen(ReglaCarrera r) =>
+        $"{r.Regimen}/{r.TipoAtestado}/puntos={r.PuntosPorUnidad}/vigenteDesde={r.VigenteDesde:yyyy-MM-dd}/vigenteHasta={r.VigenteHasta:yyyy-MM-dd}";
+
     private static void Aplicar(ReglaCarrera r, ReglaAlta a, RegimenCarrera regimen)
     {
         r.Regimen = regimen;
@@ -92,13 +95,14 @@ public static class CarreraReglasEndpoints
             if (Validar(a, out var regimen) is { } err) return err;
             var r = await db.ReglasCarrera.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (r is null) return Results.NotFound();
+            var antes = Resumen(r);
             Aplicar(r, a, regimen);
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateException ex) when (Traslape(ex.InnerException as Npgsql.PostgresException))
             {
                 return Results.Conflict(new { error = "Ya existe una regla para ese r\u00e9gimen y tipo de atestado con vigencia traslapada." });
             }
-            await bitacora.Registrar("carrera_regla_modificada", "regla_carrera", r.Id.ToString(), r.TipoAtestado, ct);
+            await bitacora.Registrar("carrera_regla_modificada", "regla_carrera", r.Id.ToString(), antes, Resumen(r), ct);
             return Results.Ok(A(r));
         });
 

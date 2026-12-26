@@ -36,7 +36,8 @@ public static class CarreraReconocimientosEndpoints
                 case ResultadoMarcaSinVencimiento.FaltaContinuidad:
                     return Results.UnprocessableEntity(new { error = "El documento de continuidad de la relaci\u00f3n de empleo es obligatorio.", campo = "documentoSustentoId" });
             }
-            await bitacora.Registrar("carrera_sin_vencimiento_" + r.Resultado.ToString().ToLowerInvariant(), "reconocimiento_carrera", id.ToString(), null, ct);
+            await bitacora.Registrar("carrera_sin_vencimiento_" + r.Resultado.ToString().ToLowerInvariant(), "reconocimiento_carrera", id.ToString(),
+                "sinVencimiento=false", r.Resultado == ResultadoMarcaSinVencimiento.Marcado ? "sinVencimiento=true" : "sinVencimiento=false;enRevision=true", ct);
             return Results.Ok(new { estado = r.Resultado.ToString() });
         });
     }

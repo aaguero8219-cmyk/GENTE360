@@ -61,7 +61,7 @@ public static class CarreraConfiguracionEndpoints
             {
                 return Results.Conflict(new { error = "Los par\u00e1metros ya fueron creados por otra petici\u00f3n; reintente." });
             }
-            await bitacora.Registrar("carrera_parametros_guardados", "parametros_carrera", x.Id.ToString(), anterior, ct);
+            await bitacora.Registrar("carrera_parametros_guardados", "parametros_carrera", x.Id.ToString(), anterior, $"{x.ModoActivacion}/{x.Regimen}", ct);
             return Results.Ok(A(x));
         });
     }
