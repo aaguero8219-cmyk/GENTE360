@@ -94,7 +94,8 @@ public static partial class InstitucionesEndpoints
     /// Activa o desactiva planillas en una institucion. Activar exige dos correos distintos de usuarios activos de ESA
     /// institucion que pasen la aptitud de custodia (ICustodiaAccesos.ValidarCandidatoAsync); si alguno falla responde 422
     /// con ese correo y la regla, sin otros datos. Volver a activar con el modulo ya activo REDESIGNA: conserva la custodia
-    /// vigente que sigue en la pareja, retira (retirado_en) la que sale y agrega la nueva. Desactivar solo quita la clave
+    /// vigente que sigue en la pareja, retira (retirado_en) la que sale y agrega la nueva; a quien entra se le suspenden sus
+    /// accesos Confirmado a planilla (quien custodia nunca recibe el recurso). Desactivar solo quita la clave
     /// de la lista: custodias, accesos y datos se conservan. Nunca otorga permisos ni accesos reservados.
     /// </summary>
     private static async Task<IResult> ActivarPlanillasAsync(long id, ActivacionPlanillas cuerpo, Gente360DbContext db,
@@ -134,6 +135,7 @@ public static partial class InstitucionesEndpoints
         // la fila de la institucion se bloquea para serializar con PUT /parametrizacion/modulos y con otra activacion.
         var ahora = DateTimeOffset.UtcNow;
         List<long> designados = [], retirados = [];
+        List<(long UsuarioId, string Accion)> suspendidos = [];
         string anterior, nuevo;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
@@ -158,6 +160,7 @@ public static partial class InstitucionesEndpoints
                         DesignadoPor = actor, DesignadoEn = ahora,
                     });
                 await db.SaveChangesAsync(ct);
+                suspendidos = await SuspenderAccesosDeDesignadosAsync(db, id, designados, MotivoDesignacion, ct);
             }
             await db.Instituciones.Where(i => i.Id == id)
                 .ExecuteUpdateAsync(b => b.SetProperty(i => i.ModulosJson, nuevo), ct);
@@ -175,8 +178,36 @@ public static partial class InstitucionesEndpoints
         foreach (var u in designados)
             await bitacora.Registrar("acceso_reservado_custodia_designada", "usuario", u.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 JsonSerializer.Serialize(new { recurso = RecursosReservados.Planilla }), ct);
+        foreach (var (u, accion) in suspendidos)
+            await bitacora.Registrar("acceso_reservado_suspendido", "usuario", u.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                JsonSerializer.Serialize(new { recurso = RecursosReservados.Planilla, accion, motivo = MotivoDesignacion }), ct);
 
         return Results.Ok(new ModuloPlanillas(cuerpo.Activo, nuevo));
+    }
+
+    private const string MotivoDesignacion = "Designaci\u00f3n como custodia";
+
+    /// <summary>
+    /// Dentro de la transaccion de la activacion: pone en Suspendido los accesos Confirmado a planilla de quienes entran
+    /// como custodia (quien custodia nunca recibe el recurso). No escribe bitacora: devuelve las filas para registrarlas
+    /// despues del commit.
+    /// </summary>
+    private static async Task<List<(long UsuarioId, string Accion)>> SuspenderAccesosDeDesignadosAsync(Gente360DbContext db, long inst,
+        List<long> designados, string motivo, CancellationToken ct)
+    {
+        if (designados.Count == 0) return [];
+        var filas = await db.AccesosReservados
+            .Where(a => a.InstitucionId == inst && designados.Contains(a.UsuarioId) && a.Recurso == RecursosReservados.Planilla
+                && a.Estado == EstadoAccesoReservado.Confirmado)
+            .ToListAsync(ct);
+        if (filas.Count == 0) return [];
+        foreach (var f in filas)
+        {
+            f.Estado = EstadoAccesoReservado.Suspendido;
+            f.MotivoSuspension = motivo;
+        }
+        await db.SaveChangesAsync(ct);
+        return [.. filas.Select(f => (f.UsuarioId, f.Accion))];
     }
 
     [System.Text.RegularExpressions.GeneratedRegex("^[a-z0-9-]{2,40}$")]

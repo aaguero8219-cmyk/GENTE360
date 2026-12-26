@@ -170,6 +170,62 @@ public class ActivacionModuloTests(PostgresFixture pg) : IClassFixture<PostgresF
         Assert.False(ModulosInstitucion.Activo(await ModulosDe(d, inst), "planillas"));
     }
 
+    /// <summary>Fila Confirmado sembrada directamente (de una epoca en que la persona tenia el rol), confirmada por otra.</summary>
+    private static async Task SembrarConfirmado(DatosTenant d, long inst, long usuario, long confirmadoPor, params string[] acciones)
+    {
+        await using var db = d.Admin();
+        foreach (var accion in acciones)
+            db.AccesosReservados.Add(new AccesoReservado
+            {
+                InstitucionId = inst, UsuarioId = usuario, Recurso = RecursosReservados.Planilla, Accion = accion,
+                Estado = EstadoAccesoReservado.Confirmado, ConfirmadoPor = confirmadoPor, ConfirmadoEn = DateTimeOffset.UtcNow,
+            });
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<List<AccesoReservado>> AccesosDe(DatosTenant d, long usuario)
+    {
+        await using var db = d.Admin();
+        return await db.AccesosReservados.AsNoTracking().Where(a => a.UsuarioId == usuario).OrderBy(a => a.Accion).ToListAsync();
+    }
+
+    private static async Task<int> SuspendidosEnBitacora(DatosTenant d, long inst, long usuario)
+    {
+        await using var db = d.Admin();
+        return await db.Bitacora.CountAsync(b => b.InstitucionId == inst && b.Accion == "acceso_reservado_suspendido"
+            && b.EntidadId == usuario.ToString());
+    }
+
+    [Fact]
+    public async Task Designar_custodia_suspende_sus_accesos_propios()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("act-limpia");
+        var c1 = await d.Usuario(inst, "c1@act-limpia.test");
+        await d.Usuario(inst, "c2@act-limpia.test");
+        var c3 = await d.Usuario(inst, "c3@act-limpia.test");
+        var otro = await d.Usuario(inst, "otro@act-limpia.test");
+        await SembrarConfirmado(d, inst, c1, otro, "calcular", "ver");
+        await SembrarConfirmado(d, inst, c3, otro, "ver");
+
+        Assert.Equal(HttpStatusCode.OK, (await Activar(inst, true, "c1@act-limpia.test", "c2@act-limpia.test")).StatusCode);
+
+        var filas = await AccesosDe(d, c1);
+        Assert.Equal(2, filas.Count);
+        Assert.All(filas, f => Assert.Equal((EstadoAccesoReservado.Suspendido, "Designaci\u00f3n como custodia"), (f.Estado, f.MotivoSuspension)));
+        Assert.Equal(2, await SuspendidosEnBitacora(d, inst, c1));
+        // Quien no fue designada conserva su acceso.
+        Assert.Equal(EstadoAccesoReservado.Confirmado, Assert.Single(await AccesosDe(d, c3)).Estado);
+        Assert.Equal(0, await SuspendidosEnBitacora(d, inst, c3));
+
+        // Redesignacion: la que entra tambien queda limpia.
+        Assert.Equal(HttpStatusCode.OK, (await Activar(inst, true, "c1@act-limpia.test", "c3@act-limpia.test")).StatusCode);
+        var f3 = Assert.Single(await AccesosDe(d, c3));
+        Assert.Equal((EstadoAccesoReservado.Suspendido, "Designaci\u00f3n como custodia"), (f3.Estado, f3.MotivoSuspension));
+        Assert.Equal(1, await SuspendidosEnBitacora(d, inst, c3));
+        Assert.Equal(2, await SuspendidosEnBitacora(d, inst, c1));
+    }
+
     [Fact]
     public async Task Activar_no_otorga_permisos_a_nadie()
     {
