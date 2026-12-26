@@ -20,17 +20,34 @@ public static class CalculadoraPuntosGrados
 {
     public const string TipoLicenciaturaIndependiente = "LicenciaturaIndependiente";
 
+    /// <summary>
+    /// Unica fuente de la clave <c>ReglaCarrera.TipoAtestado</c> de un grado: la usan <see cref="Calcular"/> y el
+    /// llamador (T16/T19) para seleccionar la regla. Explicita (no depende del nombre del miembro del enum).
+    /// Para Licenciatura exige el origen.
+    /// </summary>
+    public static string TipoAtestadoPara(NivelGrado nivel, OrigenLicenciatura? origenLicenciatura) => nivel switch
+    {
+        NivelGrado.Bachillerato => "Bachillerato",
+        NivelGrado.Licenciatura => origenLicenciatura switch
+        {
+            OrigenLicenciatura.Independiente => TipoLicenciaturaIndependiente,
+            OrigenLicenciatura.DerivaDelBachillerato => "Licenciatura",
+            _ => throw new ArgumentException("La licenciatura exige indicar su origen (deriva del bachillerato o independiente).", nameof(origenLicenciatura)),
+        },
+        NivelGrado.Especialidad => "Especialidad",
+        NivelGrado.Maestria => "Maestria",
+        NivelGrado.Doctorado => "Doctorado",
+        _ => throw new ArgumentOutOfRangeException(nameof(nivel), nivel, "Nivel de grado desconocido."),
+    };
+
     public static ResultadoPuntosGrado Calcular(NivelGrado nivel, OrigenLicenciatura? origenLicenciatura, bool esRequisitoDelPuesto, ReglaCarrera regla)
     {
+        ArgumentNullException.ThrowIfNull(regla);
+        // Precedencia: "la causa manda". Un titulo requisito del puesto devuelve 0 con causa ANTES de validar origen o regla.
         if (esRequisitoDelPuesto)
             return new ResultadoPuntosGrado(0m, "El t\u00edtulo es requisito del puesto: no otorga puntos de carrera profesional.");
 
-        if (nivel == NivelGrado.Licenciatura && origenLicenciatura is null)
-            throw new ArgumentException("La licenciatura exige indicar su origen (deriva del bachillerato o independiente).", nameof(origenLicenciatura));
-
-        var tipoEsperado = nivel == NivelGrado.Licenciatura && origenLicenciatura == OrigenLicenciatura.Independiente
-            ? TipoLicenciaturaIndependiente
-            : nivel.ToString();
+        var tipoEsperado = TipoAtestadoPara(nivel, origenLicenciatura);
         if (!string.Equals(regla.TipoAtestado, tipoEsperado, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"La regla ('{regla.TipoAtestado}') no corresponde al grado ('{tipoEsperado}').", nameof(regla));
 

@@ -47,19 +47,19 @@ public class CalculadoraPuntosGradosTests
 
     [Fact]
     public void Licenciatura_sin_origen_falla() =>
-        Assert.Throws<ArgumentException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Licenciatura, null, false, Regla("Licenciatura", 5m)));
+        Assert.Equal("origenLicenciatura", Assert.Throws<ArgumentException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Licenciatura, null, false, Regla("Licenciatura", 5m))).ParamName);
 
     [Fact]
     public void Regla_de_otro_nivel_falla() =>
-        Assert.Throws<ArgumentException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Doctorado, null, false, Regla("Maestria", 10m)));
+        Assert.Equal("regla", Assert.Throws<ArgumentException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Doctorado, null, false, Regla("Maestria", 10m))).ParamName);
 
     [Fact]
     public void Regla_de_licenciatura_derivada_no_sirve_para_independiente() =>
-        Assert.Throws<ArgumentException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Licenciatura, OrigenLicenciatura.Independiente, false, Regla("Licenciatura", 5m)));
+        Assert.Equal("regla", Assert.Throws<ArgumentException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Licenciatura, OrigenLicenciatura.Independiente, false, Regla("Licenciatura", 5m))).ParamName);
 
     [Fact]
     public void Regla_sin_puntos_falla() =>
-        Assert.Throws<ArgumentException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Doctorado, null, false, new ReglaCarrera { TipoAtestado = "Doctorado" }));
+        Assert.Equal("regla", Assert.Throws<ArgumentException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Doctorado, null, false, new ReglaCarrera { TipoAtestado = "Doctorado" })).ParamName);
 
     [Fact]
     public void Requisito_da_0_aunque_la_regla_no_defina_puntos()
@@ -67,5 +67,27 @@ public class CalculadoraPuntosGradosTests
         // Un requisito del puesto da 0 aunque la regla este incompleta; la causa manda.
         var r = CalculadoraPuntosGrados.Calcular(NivelGrado.Bachillerato, null, true, new ReglaCarrera { TipoAtestado = "Bachillerato" });
         Assert.Equal(0m, r.Puntos);
+    }
+
+    [Theory]
+    [InlineData(NivelGrado.Bachillerato, null, "Bachillerato")]
+    [InlineData(NivelGrado.Licenciatura, OrigenLicenciatura.DerivaDelBachillerato, "Licenciatura")]
+    [InlineData(NivelGrado.Licenciatura, OrigenLicenciatura.Independiente, "LicenciaturaIndependiente")]
+    [InlineData(NivelGrado.Especialidad, null, "Especialidad")]
+    [InlineData(NivelGrado.Maestria, null, "Maestria")]
+    [InlineData(NivelGrado.Doctorado, null, "Doctorado")]
+    public void TipoAtestadoPara_fija_la_clave_persistida(NivelGrado nivel, OrigenLicenciatura? origen, string esperado) =>
+        Assert.Equal(esperado, CalculadoraPuntosGrados.TipoAtestadoPara(nivel, origen));
+
+    [Fact]
+    public void Regla_nula_lanza_ArgumentNullException() =>
+        Assert.Throws<ArgumentNullException>(() => CalculadoraPuntosGrados.Calcular(NivelGrado.Doctorado, null, false, null!));
+
+    [Fact]
+    public void Licenciatura_requisito_con_origen_nulo_da_0_la_causa_manda()
+    {
+        var r = CalculadoraPuntosGrados.Calcular(NivelGrado.Licenciatura, null, true, Regla("Licenciatura", 5m));
+        Assert.Equal(0m, r.Puntos);
+        Assert.NotNull(r.Causa);
     }
 }
