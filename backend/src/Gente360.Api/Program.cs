@@ -362,6 +362,7 @@ app.MapCarreraReglas();
 app.MapCarreraMigracion();
 app.MapCarreraReconocimientos();
 app.MapCarreraNovedades();
+app.MapCarreraConsulta();
 app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();
