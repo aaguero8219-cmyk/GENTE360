@@ -45,6 +45,8 @@ internal static class ConstanciasOficialesComun
         MotivoFalloEmision.SinNombramientoVigente => "La persona no tiene un nombramiento vigente.",
         MotivoFalloEmision.SinSalario => "No se puede emitir la constancia salarial: la plaza del nombramiento no tiene salario base.",
         MotivoFalloEmision.PersonaInactiva => "La persona no est\u00e1 activa; no se puede emitir la constancia.",
+        MotivoFalloEmision.SinPuntosCarrera => "La persona no tiene puntos de carrera profesional reconocidos; no se puede emitir la constancia.",
+        MotivoFalloEmision.TipoNoSoportado => "Este tipo de constancia no se puede emitir por esta v\u00eda.",
         _ => "No se pudo generar la constancia.",
     };
 }

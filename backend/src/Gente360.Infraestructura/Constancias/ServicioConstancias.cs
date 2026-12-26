@@ -36,6 +36,7 @@ public sealed class ServicioConstancias(
     public async Task<EmisionConstancia> EmitirAsync(
         long institucionId, long personaId, TipoConstancia tipo, long actorId, CancellationToken ct = default)
     {
+        if (tipo == TipoConstancia.CarreraProfesional) return new EmisionConstancia(null, MotivoFalloEmision.TipoNoSoportado);
         var (fuente, fallo) = await ResolverFuenteAsync(institucionId, personaId, tipo, ct);
         if (fuente is null) return new EmisionConstancia(null, fallo);
 
@@ -108,6 +109,7 @@ public sealed class ServicioConstancias(
     public async Task<ConstanciaParaFirma> GenerarParaFirmaAsync(
         long institucionId, long personaId, TipoConstancia tipo, CancellationToken ct = default)
     {
+        if (tipo == TipoConstancia.CarreraProfesional) return new ConstanciaParaFirma(null, MotivoFalloEmision.TipoNoSoportado, "");
         var (fuente, fallo) = await ResolverFuenteAsync(institucionId, personaId, tipo, ct);
         if (fuente is null) return new ConstanciaParaFirma(null, fallo, "");
 

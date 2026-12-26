@@ -7,9 +7,9 @@ public class ConstanciaDominioTests
     [Fact]
     public void Enums_tienen_los_valores_esperados()
     {
-        Assert.Equal(["Laboral", "Salarial", "TiempoLaborado"], Enum.GetNames<TipoConstancia>());
+        Assert.Equal(["Laboral", "Salarial", "TiempoLaborado", "CarreraProfesional"], Enum.GetNames<TipoConstancia>());
         Assert.Equal(["Vigente", "Anulada"], Enum.GetNames<EstadoConstancia>());
-        Assert.Equal(["SinNombramientoVigente", "SinSalario", "PersonaInactiva"], Enum.GetNames<MotivoFalloEmision>());
+        Assert.Equal(["SinNombramientoVigente", "SinSalario", "PersonaInactiva", "TipoNoSoportado", "SinPuntosCarrera"], Enum.GetNames<MotivoFalloEmision>());
     }
 
     [Fact]

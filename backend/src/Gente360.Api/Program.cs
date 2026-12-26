@@ -195,7 +195,10 @@ builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraes
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Firma.CierreResolucionCarrera>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
-builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaCarreraPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaCarreraPdf>();
+builder.Services.AddScoped<Gente360.Infraestructura.Constancias.ServicioConstancias>();
+builder.Services.AddScoped<Gente360.Infraestructura.Constancias.ServicioConstanciaCarrera>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstanciasConCarrera>();
 builder.Services.AddOptions<Gente360.Infraestructura.Constancias.ConstanciasOpciones>()
     .Bind(builder.Configuration.GetSection(Gente360.Infraestructura.Constancias.ConstanciasOpciones.Seccion));
 // Firma digital via RUBRICA: solo se registra si Rubrica:Habilitado=true (la clave va en user-secrets/entorno).
