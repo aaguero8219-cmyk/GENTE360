@@ -71,6 +71,10 @@ void ConfigurarDb(IServiceProvider sp, DbContextOptionsBuilder opciones) =>
         .AddInterceptors(sp.GetRequiredService<InstitucionConnectionInterceptor>());
 builder.Services.AddDbContextFactory<Gente360DbContext>(ConfigurarDb, ServiceLifetime.Scoped);
 builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
+builder.Services.AddDbContext<PlanillasDbContext>((sp, o) => o
+    .UseNpgsql(builder.Configuration.GetConnectionString("Gente360"),
+        n => n.MigrationsHistoryTable(PlanillasDbContext.TablaHistorial, PlanillasDbContext.Esquema))
+    .AddInterceptors(sp.GetRequiredService<InstitucionConnectionInterceptor>()));
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 builder.Services.AddScoped<ITipoUnidadRepositorio, TipoUnidadRepositorio>();

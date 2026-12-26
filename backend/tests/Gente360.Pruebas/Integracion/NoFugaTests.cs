@@ -291,7 +291,16 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     /// fijando app.institucion_id = A. La RLS por si sola debe impedir ver filas de B en TODA tabla con institucion_id.
     /// </summary>
     /// <summary>Tablas con institucion_id que la siembra de esta suite NO puebla (vacaciones tiene su propia prueba RLS en VacacionesEsquemaTests; permisos en PermisosRepositorioTests; constancias en ConstanciasEsquemaTests; actualizacion de datos en ActualizacionEsquemaTests): el barrido RLS no las prueba (vacuas).</summary>
-    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza", "constancia_emitida", "solicitud_actualizacion_datos", "solicitud_constancia_oficial", "solicitud_firma", "jornada", "jornada_dia", "asignacion_jornada", "marca", "solicitud_asistencia", "parametros_hora_extra", "parametros_step_up", "tipo_aprobacion_horas_extra", "paso_aprobacion_horas_extra", "solicitud_hora_extra", "detalle_hora_extra", "aprobacion_hora_extra", "periodo_vacaciones", "dia_vacaciones", "movimiento_vacaciones", "proceso_colectivo_vacaciones", "tramo_proceso_colectivo", "participante_proceso_colectivo", "dependiente_familiar", "condicion_discapacidad", "documento_ingreso", "categoria_salarial", "especialidad_puesto", "tipo_unidad", "jefatura_unidad", "delegacion_aprobacion", "snapshot_cadena_aprobacion", "seleccion_reclutamiento", "evento_reclutamiento_recibido", "catalogo_grado_academico", "descripcion_puesto", "item_descripcion_puesto"];
+    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza", "constancia_emitida", "solicitud_actualizacion_datos", "solicitud_constancia_oficial", "solicitud_firma", "jornada", "jornada_dia", "asignacion_jornada", "marca", "solicitud_asistencia", "parametros_hora_extra", "parametros_step_up", "tipo_aprobacion_horas_extra", "paso_aprobacion_horas_extra", "solicitud_hora_extra", "detalle_hora_extra", "aprobacion_hora_extra", "periodo_vacaciones", "dia_vacaciones", "movimiento_vacaciones", "proceso_colectivo_vacaciones", "tramo_proceso_colectivo", "participante_proceso_colectivo", "dependiente_familiar", "condicion_discapacidad", "documento_ingreso", "categoria_salarial", "especialidad_puesto", "tipo_unidad", "jefatura_unidad", "delegacion_aprobacion", "snapshot_cadena_aprobacion", "seleccion_reclutamiento", "evento_reclutamiento_recibido", "catalogo_grado_academico", "descripcion_puesto", "item_descripcion_puesto", "cambio_historial_manual_puesto", "historial_manual_puesto", "parametros_manual_puestos"];
+
+    private static (string Esquema, string Tabla) Partir(string nombre) =>
+        nombre.Contains('.') ? (nombre[..nombre.IndexOf('.')], nombre[(nombre.IndexOf('.') + 1)..]) : ("public", nombre);
+
+    private static string Calificada(string nombre)
+    {
+        var (e, t) = Partir(nombre);
+        return $"\"{e}\".\"{t}\"";
+    }
 
     [Fact]
     public async Task Rls_por_si_sola_impide_ver_filas_de_otra_institucion_sin_filtro_de_aplicacion()
@@ -304,13 +313,18 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             await admin.OpenAsync();
             tablas = [];
             await using var cmd = new NpgsqlCommand(
-                @"SELECT c.table_name FROM information_schema.columns c
+                @"SELECT c.table_schema, c.table_name FROM information_schema.columns c
                   JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-                  WHERE c.table_schema = 'public' AND c.column_name = 'institucion_id' AND t.table_type = 'BASE TABLE'
-                  ORDER BY 1", admin);
+                  WHERE c.table_schema IN ('public', 'planilla') AND c.column_name = 'institucion_id' AND t.table_type = 'BASE TABLE'
+                  ORDER BY 1, 2", admin);
             await using var rd = await cmd.ExecuteReaderAsync();
             // verificacion_constancia: SIN RLS a proposito (dise\u00f1o 5.1.3) -- registro publico de verificacion de constancias, leido entre instituciones por codigo; solo columnas publicas.
-            while (await rd.ReadAsync()) { var n = rd.GetString(0); if (n != "verificacion_constancia") tablas.Add(n); }
+            // Las tablas de public se nombran sin prefijo; las de planilla, "planilla.<tabla>".
+            while (await rd.ReadAsync())
+            {
+                var n = rd.GetString(0) == "public" ? rd.GetString(1) : rd.GetString(0) + "." + rd.GetString(1);
+                if (n != "verificacion_constancia") tablas.Add(n);
+            }
         }
         Assert.Contains("persona", tablas);
         Assert.Contains("nombramiento", tablas);
@@ -323,8 +337,10 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             await admin.OpenAsync();
             foreach (var t in tablas)
             {
-                await using var q = new NpgsqlCommand("SELECT relrowsecurity FROM pg_class WHERE oid = (quote_ident('public') || '.' || quote_ident(@t))::regclass", admin);
-                q.Parameters.AddWithValue("t", t);
+                await using var q = new NpgsqlCommand("SELECT relrowsecurity FROM pg_class WHERE oid = (quote_ident(@s) || '.' || quote_ident(@t))::regclass", admin);
+                var (esq, tab) = Partir(t);
+                q.Parameters.AddWithValue("s", esq);
+                q.Parameters.AddWithValue("t", tab);
                 if (!(bool)(await q.ExecuteScalarAsync())!) sinRls.Add(t);
             }
         }
@@ -335,7 +351,7 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var vacuas = new List<string>();
         async Task<long> Contar(NpgsqlConnection cn, string tabla, long inst)
         {
-            await using var cmd = new NpgsqlCommand($"SELECT count(*) FROM \"{tabla}\" WHERE institucion_id = @i", cn);
+            await using var cmd = new NpgsqlCommand($"SELECT count(*) FROM {Calificada(tabla)} WHERE institucion_id = @i", cn);
             cmd.Parameters.AddWithValue("i", inst);
             return (long)(await cmd.ExecuteScalarAsync())!;
         }
@@ -363,7 +379,7 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
                 Assert.True(await Contar(cn, t, otra.Id) == 0, $"FUGA por RLS: la tabla {t} devuelve filas de otra institucion");
                 // y TODO lo visible es de la propia (o plataforma)
                 await using var todo = new NpgsqlCommand(
-                    $"SELECT count(*) FROM \"{t}\" WHERE institucion_id IS NOT NULL AND institucion_id <> @i", cn);
+                    $"SELECT count(*) FROM {Calificada(t)} WHERE institucion_id IS NOT NULL AND institucion_id <> @i", cn);
                 todo.Parameters.AddWithValue("i", yo.Id);
                 Assert.Equal(0L, (long)(await todo.ExecuteScalarAsync())!);
             }
