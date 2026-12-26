@@ -20,7 +20,8 @@ public static class PermisosEfectivos
         // Igual que AutorizacionServicio: solo cuentan los roles de su propia institucion.
         var roles = usuario.Roles.Select(r => r.Rol).Where(r => r.InstitucionId == usuario.InstitucionId && r.Activo).ToList();
 
-        // Reservados: misma regla que AutorizacionServicio.PuedeReservado (permiso en rol + confirmacion vigente).
+        // Reservados: misma regla que AutorizacionServicio.PuedeReservado (permiso en rol + confirmacion vigente y sin
+        // clave temporal): mientras DebeCambiarClave no se lista ningun permiso reservado.
         var candidatos = roles.SelectMany(r => r.Permisos).Select(p => (p.Permiso.Recurso, p.Permiso.Accion)).Distinct().ToList();
         var reservados = candidatos
             .Where(p => RecursosReservados.Es(p.Recurso)

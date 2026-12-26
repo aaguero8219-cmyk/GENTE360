@@ -148,6 +148,38 @@ public class AutorizacionReservadaTests
     }
 
     [Fact]
+    public void Clave_temporal_niega_reservados_aunque_haya_permiso_y_confirmacion()
+    {
+        var u = Con(RolConPermiso(("planilla", "ver"), ("personas", "ver")), Acceso("ver"));
+        u.DebeCambiarClave = true;
+        Assert.False(_auth.Puede(u, "planilla", "ver"));
+        Assert.False(_auth.Puede(u, "planilla", "ver", institucionId: Inst));
+        // Los recursos no reservados no cambian (el gate de cambio de clave es otra capa).
+        Assert.True(_auth.Puede(u, "personas", "ver"));
+
+        u.DebeCambiarClave = false;
+        Assert.True(_auth.Puede(u, "planilla", "ver"));
+    }
+
+    [Fact]
+    public void PermisosEfectivos_con_clave_temporal_no_incluye_reservados()
+    {
+        var u = Con(RolConPermiso(("personas", "ver"), ("planilla", "ver")), Acceso("ver"));
+        u.DebeCambiarClave = true;
+        Assert.Equal(["personas.ver"], PermisosEfectivos.De(u));
+
+        var admin = new Usuario
+        {
+            Id = 1,
+            InstitucionId = Inst,
+            DebeCambiarClave = true,
+            Roles = [new UsuarioRol { Rol = RolAdmin() }, new UsuarioRol { Rol = RolConPermiso(("planilla", "ver")) }],
+            AccesosReservados = [Acceso("ver")],
+        };
+        Assert.Equal(["*"], PermisosEfectivos.De(admin));
+    }
+
+    [Fact]
     public void PermisosEfectivos_rol_comun_excluye_reservados_no_confirmados()
     {
         var u = Con(RolConPermiso(("personas", "ver"), ("planilla", "ver"), ("planilla", "calcular")), Acceso("calcular"));

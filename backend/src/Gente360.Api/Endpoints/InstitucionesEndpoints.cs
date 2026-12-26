@@ -116,14 +116,17 @@ public static partial class InstitucionesEndpoints
                     { ["custodios"] = ["Se requieren exactamente dos correos distintos de personas custodias."] });
             foreach (var correo in correos)
             {
-                var uid = await db.Usuarios.AsNoTracking()
+                var candidato = await db.Usuarios.AsNoTracking()
                     .Where(u => u.InstitucionId == id && u.Correo == correo && u.Activo)
-                    .Select(u => (long?)u.Id).FirstOrDefaultAsync(ct);
-                var motivo = uid is null
+                    .Select(u => new { u.Id, u.DebeCambiarClave }).FirstOrDefaultAsync(ct);
+                // Clave temporal: quien administra la conoce y podria actuar como custodia; no se designa hasta cambiarla.
+                var motivo = candidato is null
                     ? "El usuario no existe o no est\u00e1 activo en la instituci\u00f3n."
-                    : await custodia.ValidarCandidatoAsync(id, uid.Value, ct);
+                    : candidato.DebeCambiarClave
+                        ? "A\u00fan usa una clave temporal: debe ingresar y cambiarla antes de ser designada custodia."
+                        : await custodia.ValidarCandidatoAsync(id, candidato.Id, ct);
                 if (motivo is not null) return Results.UnprocessableEntity(new { correo, motivo });
-                pareja.Add(uid!.Value);
+                pareja.Add(candidato!.Id);
             }
         }
 

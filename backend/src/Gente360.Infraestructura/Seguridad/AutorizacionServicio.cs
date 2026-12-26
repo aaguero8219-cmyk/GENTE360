@@ -28,10 +28,13 @@ public sealed class AutorizacionServicio : IAutorizacion
     /// Reservado: permiso explicito en un rol activo de su institucion (EsAdmin no cuenta) Y confirmacion de custodia
     /// vigente (Confirmado) para el mismo recurso.accion en su institucion. Plataforma (sin institucion): nunca.
     /// Falla cerrada: si AccesosReservados no se cargo, la lista esta vacia y se deniega.
+    /// Clave temporal (DebeCambiarClave): nunca. Quien administra la conoce (alta o restablecimiento); el servidor lo hace
+    /// cumplir aqui, sin depender del claim debe_cambiar_clave ni del gate del front.
     /// </summary>
     internal static bool PuedeReservado(Usuario u, string recurso, string accion, long? institucionId)
     {
         if (u.InstitucionId is not { } inst || (institucionId ?? inst) != inst) return false;
+        if (u.DebeCambiarClave) return false;
         var enRol = u.Roles.Select(r => r.Rol)
             .Where(r => r.InstitucionId == inst && r.Activo)
             .Any(r => r.Permisos.Any(p => p.Permiso.Recurso == recurso && p.Permiso.Accion == accion));
