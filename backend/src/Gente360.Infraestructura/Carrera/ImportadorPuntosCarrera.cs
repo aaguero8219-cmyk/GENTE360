@@ -197,7 +197,7 @@ public sealed class ImportadorPuntosCarrera(Gente360DbContext db, IReconocimient
         : DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d
         : throw new ErrorFila($"La columna '{col}' debe tener formato yyyy-MM-dd.");
 
-    private static string Normalizar(string s)
+    internal static string Normalizar(string s)
     {
         var d = s.Trim().Normalize(System.Text.NormalizationForm.FormD);
         var sb = new System.Text.StringBuilder();

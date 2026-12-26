@@ -77,6 +77,7 @@ builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReglasCarrera, Gent
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReconocimientoRepositorio, Gente360.Infraestructura.Carrera.ReconocimientoRepositorio>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ICierreVencimientosCarrera, Gente360.Infraestructura.Carrera.CierreVencimientosCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorPuntosCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ExportadorNovedadesCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.SembradorReconocimientosExistentes>();
 builder.Services.AddScoped<ITipoUnidadRepositorio, TipoUnidadRepositorio>();
 builder.Services.AddScoped<IJefaturaUnidadRepositorio, JefaturaUnidadRepositorio>();
@@ -358,6 +359,7 @@ app.MapManualPuestosParametros();
 app.MapCarreraConfiguracion();
 app.MapCarreraReglas();
 app.MapCarreraMigracion();
+app.MapCarreraNovedades();
 app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();
