@@ -1409,7 +1409,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.HasIndex(x => new { x.InstitucionId, x.EstadoEntrega });
             // Una sola novedad por reconocimiento y tipo: el cierre es idempotente aunque corra dos veces.
             e.HasIndex(x => new { x.ReconocimientoId, x.Tipo }).IsUnique()
-                .HasDatabaseName("ux_novedad_carrera_reconocimiento_tipo").HasFilter("reconocimiento_id IS NOT NULL");
+                .HasDatabaseName("ux_novedad_carrera_reconocimiento_tipo").HasFilter("reconocimiento_id IS NOT NULL AND tipo = 'Baja'");
         });
     }
 

@@ -178,4 +178,28 @@ public class CierreVencimientosTests(PostgresFixture pg) : IClassFixture<Postgre
         await using var pol = new NpgsqlCommand("SELECT count(*)::int FROM pg_policies WHERE tablename = 'novedad_carrera' AND policyname='aislamiento_institucion'", cn2);
         Assert.Equal(1, (int)(await pol.ExecuteScalarAsync())!);
     }
+
+    [Fact]
+    public async Task Indice_unico_solo_restringe_la_Baja_y_permite_varios_Cambio_por_reconocimiento()
+    {
+        var b = await Preparar("nov-indice");
+        await using var db = b.D.Admin();
+        var r = Rec(b, 1, new DateOnly(2029, 2, 28));
+        db.Reconocimientos.Add(r);
+        await db.SaveChangesAsync();
+
+        NovedadCarrera N(TipoNovedad t, int dia) => new() { InstitucionId = b.Inst, PersonaId = b.PersonaId, ReconocimientoId = r.Id, Tipo = t, Puntos = 6, Valor = 9000, Proporcion = 1, FechaEfectiva = new DateOnly(2027, 1, dia) };
+
+        await using var c = b.D.Admin();
+        c.Novedades.AddRange(N(TipoNovedad.Cambio, 1), N(TipoNovedad.Cambio, 2));
+        await c.SaveChangesAsync(); // dos Cambio del mismo reconocimiento: permitido
+
+        await using var b1 = b.D.Admin();
+        b1.Novedades.Add(N(TipoNovedad.Baja, 3));
+        await b1.SaveChangesAsync();
+        await using var b2 = b.D.Admin();
+        b2.Novedades.Add(N(TipoNovedad.Baja, 4));
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => b2.SaveChangesAsync());
+        Assert.Equal("23505", (ex.InnerException as PostgresException)?.SqlState);
+    }
 }

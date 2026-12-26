@@ -78,7 +78,7 @@ namespace Gente360.Infraestructura.Migraciones
                 table: "novedad_carrera",
                 columns: new[] { "reconocimiento_id", "tipo" },
                 unique: true,
-                filter: "reconocimiento_id IS NOT NULL");
+                filter: "reconocimiento_id IS NOT NULL AND tipo = 'Baja'");
 
             // --- RLS por institucion y DML para el rol de la app. Agregado con estado: sin DELETE. ---
             migrationBuilder.Sql("ALTER TABLE novedad_carrera ENABLE ROW LEVEL SECURITY;");

@@ -375,7 +375,7 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasIndex("ReconocimientoId", "Tipo")
                         .IsUnique()
                         .HasDatabaseName("ux_novedad_carrera_reconocimiento_tipo")
-                        .HasFilter("reconocimiento_id IS NOT NULL");
+                        .HasFilter("reconocimiento_id IS NOT NULL AND tipo = 'Baja'");
 
                     b.ToTable("novedad_carrera", (string)null);
                 });
