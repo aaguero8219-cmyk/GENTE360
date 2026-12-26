@@ -129,9 +129,11 @@ Las migraciones dejan el módulo **cerrado por defecto**: ninguna institución e
 en este orden, los pasos siguientes. Ninguno se siembra ni se automatiza.
 
 1. **Activación por la administración de plataforma.** `PUT /plataforma/instituciones/{id}/modulos/planillas` con
-   `{ "activo": true, "custodios": [<usuarioId>, <usuarioId>] }`. Se exigen exactamente **dos custodios aptos**: usuarios
-   activos de esa institución, sin rol de administrador, sin el permiso `roles.editar` y sin `usuarios.editar`. Si alguno
-   no cumple, el servicio responde 422. Solo una cuenta de plataforma puede invocarlo (la administración de la
+   `{ "activo": true, "custodios": ["persona.uno@institucion.go.cr", "persona.dos@institucion.go.cr"] }`
+   (los **correos** de las dos personas, no sus identificadores). Se exigen exactamente **dos custodios aptos**: usuarios
+   activos de esa institución, sin rol de administrador, sin el permiso `roles.editar` y sin `usuarios.editar`, y que ya hayan
+   cambiado su clave temporal (quien aún usa la clave asignada por la administración no es apto). Si alguno no cumple,
+   el servicio responde 422 con `{ "correo", "motivo" }` del que falló. Solo una cuenta de plataforma puede invocarlo (la administración de la
    institución recibe 403). Por tanto, antes de activar la institución debe contar con dos usuarios que cumplan esa aptitud.
 2. **Asignación de permisos `planilla.*` por la administración de la institución**, en los roles (`planilla.ver`,
    `planilla.configurar`, `planilla.revisar`, `planilla.calcular`). Por sí sola esta asignación **no concede acceso**: ni el
@@ -141,7 +143,9 @@ en este orden, los pasos siguientes. Ninguno se siembra ni se automatiza.
    `X-StepUp-Metodo` (por ejemplo, `clave`) y `X-StepUp-Codigo`. **Un custodio no confirma su propio acceso.** Ser
    custodio tampoco otorga acceso a planillas.
 4. **Restablecimiento de contraseña.** Cuando se restablece la clave de un usuario (`POST /usuarios/{id}/reset-clave`), sus
-   accesos quedan **suspendidos** y un custodio debe confirmarlos de nuevo.
+   accesos quedan **suspendidos** y un custodio debe confirmarlos de nuevo. Mientras una cuenta use una clave temporal
+   (recién creada o restablecida), el servidor le niega todo acceso a planillas aunque tenga rol y confirmación; lo
+   recupera al cambiar su clave.
 5. **Desactivar y reactivar** el módulo cierra el acceso (el servicio responde 403) sin borrar datos; al reactivar con las
    mismas custodias, los accesos ya confirmados siguen vigentes.
 
