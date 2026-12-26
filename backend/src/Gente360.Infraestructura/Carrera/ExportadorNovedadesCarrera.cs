@@ -62,7 +62,7 @@ public sealed class ExportadorNovedadesCarrera(Gente360DbContext db)
 
     /// <summary>
     /// Conciliacion con planilla (HU-CAR-26): CSV con columnas cedula y puntos_pagados (puntos que planilla pago por persona). Compara contra los puntos
-    /// esperados = suma de novedades ENTREGADAS (Alta y Cambio suman, Baja resta). Lista solo las diferencias. Guarda anti-inyeccion (= + - @).
+    /// esperados = suma de novedades ENTREGADAS (Alta suma, Baja resta; Cambio es un restatement de proporcion y no altera los puntos). Lista solo las diferencias. Guarda anti-inyeccion (= + - @).
     /// </summary>
     public async Task<ResultadoConciliacionPlanilla> ConciliarAsync(long inst, string csv, CancellationToken ct = default)
     {
@@ -96,7 +96,7 @@ public sealed class ExportadorNovedadesCarrera(Gente360DbContext db)
                 .Join(db.Personas.Where(p => p.InstitucionId == inst), n => n.PersonaId, p => p.Id, (n, p) => new { p.NumeroIdentificacion, n.Tipo, n.Puntos })
                 .ToListAsync(ct))
             .GroupBy(x => x.NumeroIdentificacion)
-            .ToDictionary(g => g.Key, g => g.Sum(x => x.Tipo == TipoNovedad.Baja ? -x.Puntos : x.Puntos));
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Tipo == TipoNovedad.Baja ? -x.Puntos : x.Tipo == TipoNovedad.Cambio ? 0m : x.Puntos));
 
         var difs = new List<DiferenciaPagoPlanilla>();
         foreach (var ced in esperado.Keys.Union(pagado.Keys).OrderBy(x => x, StringComparer.Ordinal))

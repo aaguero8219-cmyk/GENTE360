@@ -99,7 +99,7 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
         DateOnly? fechaBachillerato = bachilleratos.Where(b => EvaluadorRequisitos.NivelGradoDesdeNombre(b.Nombre) == NivelGrado.Bachillerato)
             .Select(b => (DateOnly?)b.FechaObtencion).Min();
 
-        var requisito = await RequisitoAsync(inst, clase, aMano, ct);
+        var requisito = await RequisitoDeClaseAsync(db, inst, clase, aMano, ct);
         EntradaEstudio Entrada(DecisionGlobal? decision, string? motivo) => new(decision, motivo, nombramiento is not null, nombramiento?.Condicion, proporcion,
             anioEval, evaluacion, requisito, fechaBachillerato, atestados);
 
@@ -128,7 +128,7 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
     private Task<bool> ReconocidoAsync(string tipo, long id, CancellationToken ct) =>
         db.Reconocimientos.AsNoTracking().AnyAsync(r => r.Origen == OrigenReconocimiento.Local && r.AtestadoTipo == tipo && r.AtestadoId == id, ct);
 
-    private async Task<RequisitoPuesto> RequisitoAsync(long inst, ClasePuesto? clase, RequisitoManoEntrada? aMano, CancellationToken ct)
+    internal static async Task<RequisitoPuesto> RequisitoDeClaseAsync(Gente360DbContext db, long inst, ClasePuesto? clase, RequisitoManoEntrada? aMano, CancellationToken ct)
     {
         // Manual VIGENTE de la clase: la unica version en estado Vigente (indice unico parcial por clase). Inhabilitadas/borradores no cuentan.
         var vigente = clase is null ? null : await db.DescripcionesPuesto.AsNoTracking()

@@ -8,7 +8,7 @@ using Npgsql;
 
 namespace Gente360.Infraestructura.Expediente;
 
-public sealed class NombramientoRepositorio(Gente360DbContext db) : INombramientoRepositorio
+public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevisionPorMovimiento? revisionCarrera = null) : INombramientoRepositorio
 {
     public Task<Nombramiento?> VigenteEnAsync(long institucionId, long personaId, DateOnly fecha, CancellationToken ct = default) =>
         db.Nombramientos.AsNoTracking().FirstOrDefaultAsync(n => n.InstitucionId == institucionId && n.PersonaId == personaId
@@ -119,6 +119,9 @@ public sealed class NombramientoRepositorio(Gente360DbContext db) : INombramient
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        // T20: el cese cierra los reconocimientos de carrera. Despues del commit y fail-safe (nunca revierte ni rompe el cese).
+        if (revisionCarrera is not null)
+            await revisionCarrera.ProcesarSeguroAsync(new Carrera.MovimientoPersonal(institucionId, personaId, Carrera.TipoMovimientoPersonal.Cese, fecha, vigente.Id, null), ct);
         return (ResultadoCese.Cesada, cese);
     }
 

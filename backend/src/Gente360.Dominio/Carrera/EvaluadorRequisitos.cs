@@ -145,6 +145,17 @@ public static class EvaluadorRequisitos
             : Item("Evaluacion", et, ResultadoRequisito.NoCumple, true, $"La evaluaci\u00f3n {e.AnioEvaluacion} ({ev.Calificacion}) es inferior a Muy Bueno y no tiene excepci\u00f3n justificada.");
     }
 
+    /// <summary>
+    /// Si el atestado es requisito del puesto (true), no lo es (false) o no se puede determinar (null, por revisar). Reusa la misma
+    /// comparacion del semaforo (T16) para la revision por movimientos de personal (T20).
+    /// </summary>
+    public static bool? EsRequisitoDelPuesto(RequisitoPuesto req, AtestadoEstudio a) => Titulo(req, a).Resultado switch
+    {
+        ResultadoRequisito.NoCumple => true,
+        ResultadoRequisito.Cumple => false,
+        _ => null,
+    };
+
     private static ItemSemaforo Titulo(RequisitoPuesto req, AtestadoEstudio a)
     {
         const string et = "T\u00edtulo o capacitaci\u00f3n requisito del puesto";

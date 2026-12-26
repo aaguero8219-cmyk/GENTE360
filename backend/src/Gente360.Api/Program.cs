@@ -77,6 +77,7 @@ builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReglasCarrera, Gent
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReconocimientoRepositorio, Gente360.Infraestructura.Carrera.ReconocimientoRepositorio>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.MarcadorSinVencimientoCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ICierreVencimientosCarrera, Gente360.Infraestructura.Carrera.CierreVencimientosCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IRevisionPorMovimiento, Gente360.Infraestructura.Carrera.RevisionPorMovimiento>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorPuntosCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorEvaluacionSalario>();
 builder.Services.AddSingleton<Gente360.Infraestructura.Carrera.IControlSalarioGlobal, Gente360.Infraestructura.Carrera.ControlSalarioGlobal>();
