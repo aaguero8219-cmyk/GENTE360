@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Gente360.Dominio.Carrera;
+using Gente360.Infraestructura.Carrera;
 using Feriado = Gente360.Dominio.Vacaciones.Feriado;
 using Gente360.Pruebas.Integracion;
 using Microsoft.EntityFrameworkCore;
@@ -138,5 +139,66 @@ public class RecursoCarreraTests(PostgresFixture pg) : IClassFixture<PostgresFix
         Assert.All(filas, f => Assert.Equal(a.Inst, f.InstitucionId));
         await using var dbB = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = b.Inst });
         Assert.All(await dbB.RecursosCarrera.AsNoTracking().ToListAsync(), f => Assert.Equal(b.Inst, f.InstitucionId));
+    }
+
+    [Fact]
+    public async Task Fallo_o_cancelacion_en_la_consolidacion_del_recurso_no_deja_acogido_sin_reconocimiento()
+    {
+        var m = await Denegada("atom", recibo: new DateTimeOffset(2026, 3, 10, 18, 0, 0, TimeSpan.Zero));
+        var id = (await (await Presentar(m)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        long reglaId;
+        await using (var adm = m.D.Admin()) reglaId = await adm.ReglasCarrera.Where(r => r.InstitucionId == m.Inst).Select(r => r.Id).FirstAsync();
+        var plan = new PlanResolucion(m.SolicitudId, m.PersonaId, 2273m, 1m,
+            [new LineaPlan("GradoAcademico", m.Grado, "Maestria", 10m, reglaId, "Norma", new(2026, 7, 1), new(2031, 6, 30), null, 0m, 0m, 0m)]);
+
+        // El gancho reclama el recurso y escribe el plan DENTRO de la transaccion y luego falla (lanza / se cancela): TODO se revierte.
+        foreach (var cancelar in new[] { false, true })
+        {
+            await using (var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = m.Inst }))
+            {
+                var svc = new ResolucionCarrera(db, null!, null!);
+                using var cts = new CancellationTokenSource();
+                await Assert.ThrowsAnyAsync<Exception>(() => svc.ConsolidarAsync(m.Inst, m.SolicitudId, [EstadoSolicitud.Denegada], m.UsuarioResolutor, null, null, "stepup", cts.Token, async token =>
+                {
+                    await db.RecursosCarrera.Where(x => x.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Resultado, ResultadoRecurso.Acogido), token);
+                    await svc.GuardarPlanEnTransaccionAsync(plan, token);
+                    if (cancelar) { cts.Cancel(); token.ThrowIfCancellationRequested(); }
+                    throw new InvalidOperationException("caida simulada");
+                }));
+            }
+            await using var chk = m.D.Admin();
+            Assert.Equal(EstadoSolicitud.Denegada, (await chk.Solicitudes.AsNoTracking().SingleAsync(x => x.Id == m.SolicitudId)).Estado);
+            Assert.Null((await chk.RecursosCarrera.AsNoTracking().SingleAsync(x => x.Id == id)).Resultado);
+            Assert.Equal(0, await chk.Reconocimientos.CountAsync(x => x.InstitucionId == m.Inst));
+            Assert.Equal(0, await chk.LineasResolucionCarrera.CountAsync(x => x.InstitucionId == m.Inst && x.SolicitudId == m.SolicitudId));
+        }
+
+        // Recuperable: el recurso sigue pendiente y un reintento normal lo acoge.
+        var res2 = await OtroResolutor(m, "o-atom@rec.test");
+        var juicios = new[] { new { tipo = "GradoAcademico", id = m.Grado, afin = (bool?)true, fundamento = "Afin." }, new { tipo = "Capacitacion", id = m.Curso, afin = (bool?)true, fundamento = "Afin." } };
+        var ok = await m.D.Cliente(res2, m.Inst).PostAprobarJsonAsync($"/carrera/recursos/{id}/resolver", new { resultado = "Acogido", fundamento = "Se acoge.", juicios });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        await using var fin = m.D.Admin();
+        Assert.Equal(ResultadoRecurso.Acogido, (await fin.RecursosCarrera.AsNoTracking().SingleAsync(x => x.Id == id)).Resultado);
+        Assert.NotEqual(0, await fin.Reconocimientos.CountAsync(x => x.InstitucionId == m.Inst));
+    }
+
+    [Fact]
+    public async Task Escribir_recursos_de_otra_institucion_viola_RLS()
+    {
+        var a = await Denegada("rls-a");
+        var b = await Denegada("rls-b");
+        var idB = (await (await Presentar(b)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        // INSERT bajo el contexto de A con institucion_id de B: la politica lo rechaza.
+        await using (var dbA = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = a.Inst }))
+        {
+            dbA.RecursosCarrera.Add(new RecursoCarrera { InstitucionId = b.Inst, SolicitudId = b.SolicitudId, Tipo = TipoRecurso.Revocatoria, Fecha = new(2026, 12, 1), Plazo = new(2026, 12, 4), Motivo = "x" });
+            await Assert.ThrowsAsync<DbUpdateException>(() => dbA.SaveChangesAsync());
+        }
+        // UPDATE bajo el contexto de A sobre la fila de B: no afecta nada (la fila es invisible).
+        await using (var dbA2 = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = a.Inst }))
+            Assert.Equal(0, await dbA2.RecursosCarrera.Where(x => x.Id == idB).ExecuteUpdateAsync(u => u.SetProperty(x => x.Motivo, "hack")));
+        await using var adm = b.D.Admin();
+        Assert.Equal("El curso si es afin al puesto.", (await adm.RecursosCarrera.AsNoTracking().SingleAsync(x => x.Id == idB)).Motivo);
     }
 }

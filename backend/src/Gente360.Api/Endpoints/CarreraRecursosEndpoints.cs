@@ -113,19 +113,23 @@ public static class CarreraRecursosEndpoints
         }
         if (await stepUp.VerificarAsync(http, actor, inst, CarreraResolucionEndpoints.EntidadStepUp, sol.Id, ct) is { } errStepUp) return errStepUp;
 
-        await resolucion.GuardarJuiciosAsync(sol, actor.Id, juicios, aMano, ct);
-        await resolucion.GuardarPlanAsync(prep.Plan, ct);
-        if (!await MarcarAsync(db, inst, id, resultado, actor.Id, fundamento, ct)) return Results.Conflict(new { error = "El recurso ya fue resuelto por otra petici\u00f3n." });
-
-        var r = await resolucion.ConsolidarAsync(inst, sol.Id, AcogibleDesde, actor.Id, null, null, "stepup", ct);
+        // UNA sola transaccion: la consolidacion reclama la solicitud (Denegada -> Resuelta) y, ya dentro de ella, el gancho reclama el recurso y escribe juicios y plan.
+        // Quien pierde el reclamo de la solicitud no escribe nada; cualquier fallo, cancelacion o caida revierte TODO (el recurso sigue pendiente y se puede reintentar).
+        var r = await resolucion.ConsolidarAsync(inst, sol.Id, AcogibleDesde, actor.Id, null, null, "stepup", ct, async token =>
+        {
+            if (!await MarcarAsync(db, inst, id, resultado, actor.Id, fundamento, token)) return false;
+            await resolucion.GuardarJuiciosEnTransaccionAsync(sol, actor.Id, juicios, aMano, token);
+            await resolucion.GuardarPlanEnTransaccionAsync(prep.Plan, token);
+            return true;
+        });
         if (r.Resultado != ResultadoConsolidacion.Resuelta)
         {
-            // La consolidacion se revirtio entera: el recurso vuelve a quedar pendiente de resolver.
-            await db.RecursosCarrera.Where(x => x.Id == id && x.InstitucionId == inst)
-                .ExecuteUpdateAsync(u => u.SetProperty(x => x.Resultado, (ResultadoRecurso?)null).SetProperty(x => x.ResolutorId, (long?)null)
-                    .SetProperty(x => x.Fundamento, (string?)null).SetProperty(x => x.FechaResultado, (DateTimeOffset?)null), ct);
-            return r.Resultado == ResultadoConsolidacion.NoExiste ? Results.NotFound()
-                : Results.Conflict(new { error = "No se pudo aplicar la resoluci\u00f3n del recurso; no se guard\u00f3 ning\u00fan cambio. Reintente." });
+            return r.Resultado switch
+            {
+                ResultadoConsolidacion.NoExiste => Results.NotFound(),
+                ResultadoConsolidacion.EstadoInvalido => Results.Conflict(new { error = "El recurso o la solicitud ya fueron resueltos por otra petici\u00f3n." }),
+                _ => Results.Conflict(new { error = "No se pudo aplicar la resoluci\u00f3n del recurso; no se guard\u00f3 ning\u00fan cambio. Reintente." }),
+            };
         }
         await bitacora.Registrar("carrera_recurso_resuelto", "recurso_carrera", id.ToString(CultureInfo.InvariantCulture), null,
             $"solicitud={sol.Id};resultado=Acogido;rige={r.Rige:yyyy-MM-dd};reconocimientos={r.Reconocimientos}", ct);

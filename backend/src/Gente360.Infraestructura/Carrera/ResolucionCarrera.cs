@@ -39,7 +39,18 @@ public interface IResolucionCarrera
     /// Consolidacion ATOMICA (una sola transaccion): reclama el estado (de <paramref name="desde"/> a Resuelta), crea un reconocimiento por atestado con su rige,
     /// las novedades Alta y actualiza el saldo de horas. Cualquier fallo revierte TODO (incluido el reclamo de estado) y devuelve Conflicto.
     /// </summary>
-    Task<ResumenConsolidacion> ConsolidarAsync(long inst, long solicitudId, EstadoSolicitud[] desde, long? resolutorId, long? firmaId, long? documentoId, string metodo, CancellationToken ct);
+    /// <param name="enTx">
+    /// Gancho opcional que corre DENTRO de la misma transaccion, justo despues de reclamar el estado de la solicitud y antes de leer el plan (p. ej. el recurso acogido:
+    /// reclama el recurso y escribe juicios y plan). Si devuelve false se revierte todo y el resultado es EstadoInvalido; si lanza o se cancela, tambien se revierte todo.
+    /// </param>
+    Task<ResumenConsolidacion> ConsolidarAsync(long inst, long solicitudId, EstadoSolicitud[] desde, long? resolutorId, long? firmaId, long? documentoId, string metodo, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? enTx = null);
+
+    /// <summary>Como <see cref="GuardarJuiciosAsync"/> pero SIN abrir transaccion propia: para usarse dentro del gancho <c>enTx</c> de <see cref="ConsolidarAsync"/>.</summary>
+    Task GuardarJuiciosEnTransaccionAsync(SolicitudCarrera solicitud, long usuarioId, IReadOnlyList<JuicioEntrada>? juicios, RequisitoManoEntrada? aMano, CancellationToken ct);
+
+    /// <summary>Como <see cref="GuardarPlanAsync"/> pero SIN abrir transaccion propia: para usarse dentro del gancho <c>enTx</c> de <see cref="ConsolidarAsync"/>.</summary>
+    Task GuardarPlanEnTransaccionAsync(PlanResolucion plan, CancellationToken ct);
 }
 
 /// <summary>
@@ -78,9 +89,19 @@ public sealed class ResolucionCarrera(Gente360DbContext db, IEstudioCarrera estu
 
     public async Task GuardarJuiciosAsync(SolicitudCarrera sol, long usuarioId, IReadOnlyList<JuicioEntrada>? juicios, RequisitoManoEntrada? aMano, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await EscribirJuiciosAsync(sol, usuarioId, juicios, aMano, ct);
+        await tx.CommitAsync(ct);
+        db.ChangeTracker.Clear();
+    }
+
+    public Task GuardarJuiciosEnTransaccionAsync(SolicitudCarrera sol, long usuarioId, IReadOnlyList<JuicioEntrada>? juicios, RequisitoManoEntrada? aMano, CancellationToken ct) =>
+        EscribirJuiciosAsync(sol, usuarioId, juicios, aMano, ct);
+
+    private async Task EscribirJuiciosAsync(SolicitudCarrera sol, long usuarioId, IReadOnlyList<JuicioEntrada>? juicios, RequisitoManoEntrada? aMano, CancellationToken ct)
+    {
         var inst = sol.InstitucionId;
         var ahora = DateTimeOffset.UtcNow;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (juicios is { Count: > 0 })
         {
             var propios = await db.SolicitudesCarreraAtestados.AsNoTracking().Where(a => a.InstitucionId == inst && a.SolicitudId == sol.Id)
@@ -108,14 +129,21 @@ public sealed class ResolucionCarrera(Gente360DbContext db, IEstudioCarrera estu
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.RequisitoGrado, grado).SetProperty(s => s.RequisitoCapacitaciones, string.IsNullOrEmpty(capacitaciones) ? null : capacitaciones)
                     .SetProperty(s => s.RequisitoFuente, fuente), ct);
         }
-        await tx.CommitAsync(ct);
-        db.ChangeTracker.Clear();
     }
 
     public async Task GuardarPlanAsync(PlanResolucion plan, CancellationToken ct)
     {
-        var sol = await db.Solicitudes.AsNoTracking().Where(s => s.Id == plan.SolicitudId).Select(s => s.InstitucionId).FirstAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await EscribirPlanAsync(plan, ct);
+        await tx.CommitAsync(ct);
+        db.ChangeTracker.Clear();
+    }
+
+    public Task GuardarPlanEnTransaccionAsync(PlanResolucion plan, CancellationToken ct) => EscribirPlanAsync(plan, ct);
+
+    private async Task EscribirPlanAsync(PlanResolucion plan, CancellationToken ct)
+    {
+        var sol = await db.Solicitudes.AsNoTracking().Where(s => s.Id == plan.SolicitudId).Select(s => s.InstitucionId).FirstAsync(ct);
         await db.LineasResolucionCarrera.Where(l => l.InstitucionId == sol && l.SolicitudId == plan.SolicitudId).ExecuteDeleteAsync(ct);
         var orden = 0;
         foreach (var l in plan.Lineas)
@@ -126,8 +154,6 @@ public sealed class ResolucionCarrera(Gente360DbContext db, IEstudioCarrera estu
                 Modalidad = l.Modalidad, HorasCurso = l.HorasCurso, HorasUsadas = l.HorasUsadas, HorasSobrantes = l.HorasSobrantes, Orden = orden++,
             });
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        db.ChangeTracker.Clear();
     }
 
     public async Task<PlanResolucion?> CargarPlanAsync(long inst, long solicitudId, CancellationToken ct)
@@ -140,12 +166,14 @@ public sealed class ResolucionCarrera(Gente360DbContext db, IEstudioCarrera estu
             filas.Select(f => new LineaPlan(f.AtestadoTipo, f.AtestadoId, f.Nombre, f.Puntos, f.ReglaAplicadaId, f.Norma, f.Rige, f.UltimoDiaPago, f.Modalidad, f.HorasCurso, f.HorasUsadas, f.HorasSobrantes)).ToList());
     }
 
-    public async Task<ResumenConsolidacion> ConsolidarAsync(long inst, long solicitudId, EstadoSolicitud[] desde, long? resolutorId, long? firmaId, long? documentoId, string metodo, CancellationToken ct)
+    public async Task<ResumenConsolidacion> ConsolidarAsync(long inst, long solicitudId, EstadoSolicitud[] desde, long? resolutorId, long? firmaId, long? documentoId, string metodo, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? enTx = null)
     {
         var sol = await db.Solicitudes.AsNoTracking().FirstOrDefaultAsync(s => s.Id == solicitudId && s.InstitucionId == inst, ct);
         if (sol is null) return new(ResultadoConsolidacion.NoExiste);
-        var lineas = await db.LineasResolucionCarrera.AsNoTracking().Where(l => l.InstitucionId == inst && l.SolicitudId == solicitudId).OrderBy(l => l.Orden).ToListAsync(ct);
-        if (lineas.Count == 0) return new(ResultadoConsolidacion.SinPlan);
+        // Con gancho el plan lo escribe el propio gancho dentro de la transaccion: se lee despues. Sin gancho debe existir ya.
+        var lineas = enTx is null ? await CargarLineasAsync(inst, solicitudId, ct) : [];
+        if (enTx is null && lineas.Count == 0) return new(ResultadoConsolidacion.SinPlan);
         var ahora = DateTimeOffset.UtcNow;
         var resolutor = resolutorId ?? sol.ResolutorId;
         var creados = new List<(ReconocimientoCarrera Rec, LineaResolucionCarrera Linea)>();
@@ -160,6 +188,13 @@ public sealed class ResolucionCarrera(Gente360DbContext db, IEstudioCarrera estu
             {
                 await tx.RollbackAsync(ct);
                 return new(ResultadoConsolidacion.EstadoInvalido);
+            }
+            if (enTx is not null)
+            {
+                // Mismo tx: si el gancho pierde (false), lanza o se cancela, el reclamo de estado se revierte con todo lo demas.
+                if (!await enTx(ct)) { await tx.RollbackAsync(ct); db.ChangeTracker.Clear(); return new(ResultadoConsolidacion.EstadoInvalido); }
+                lineas = await CargarLineasAsync(inst, solicitudId, ct);
+                if (lineas.Count == 0) { await tx.RollbackAsync(ct); db.ChangeTracker.Clear(); return new(ResultadoConsolidacion.SinPlan); }
             }
 
             // 2) Un reconocimiento por atestado, cada uno con su propio rige/ultimo dia. Con 0 puntos (curso que solo sumo horas al saldo) queda Historico:
@@ -226,6 +261,9 @@ public sealed class ResolucionCarrera(Gente360DbContext db, IEstudioCarrera estu
                 $"solicitud={solicitudId};atestado={l.AtestadoTipo}:{l.AtestadoId};puntos={rec.Puntos.ToString("0.##", CultureInfo.InvariantCulture)};rige={rec.Rige:yyyy-MM-dd};ultimoDia={rec.UltimoDiaPago:yyyy-MM-dd}", ct);
         return new(ResultadoConsolidacion.Resuelta, creados.Count, puntos, rige);
     }
+
+    private Task<List<LineaResolucionCarrera>> CargarLineasAsync(long inst, long solicitudId, CancellationToken ct) =>
+        db.LineasResolucionCarrera.AsNoTracking().Where(l => l.InstitucionId == inst && l.SolicitudId == solicitudId).OrderBy(l => l.Orden).ToListAsync(ct);
 
     private static string Truncar(string s, int max) => s.Length <= max ? s : s[..max];
 }
