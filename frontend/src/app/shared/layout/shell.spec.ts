@@ -3,8 +3,15 @@ import { provideRouter, Router } from '@angular/router';
 import { SesionStore } from '@core/auth/sesion.store';
 import { NotificacionesApi } from '@core/api/notificaciones.api';
 import { ShellComponent } from './shell';
+import { CarreraService, ModoActivacion } from '@features/carrera/carrera.service';
+import { computed, signal } from '@angular/core';
 
 const notifVacia = { provide: NotificacionesApi, useValue: { conteo: async () => ({ noLeidas: 0 }), listar: async () => ({ items: [], total: 0, pagina: 1, tamano: 6 }), marcarLeida: async () => {}, leerTodas: async () => ({ marcadas: 0 }) } };
+
+function carreraMock(modo: ModoActivacion | null = null) {
+  const m = signal<ModoActivacion | null>(modo);
+  return { provide: CarreraService, useValue: { modo: m, moduloActivo: computed(() => m() !== null && m() !== 'Inactivo'), cargarModo: async () => {} } };
+}
 
 function jwt(payload: object): string {
   const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '');
@@ -27,7 +34,7 @@ describe('ShellComponent', () => {
     document.body.className = '';
     await TestBed.configureTestingModule({
       imports: [ShellComponent],
-      providers: [provideRouter([]), notifVacia],
+      providers: [provideRouter([]), notifVacia, carreraMock()],
     }).compileComponents();
     fixture = TestBed.createComponent(ShellComponent);
     el = fixture.nativeElement;
@@ -79,7 +86,7 @@ describe('ShellComponent', () => {
 describe('ShellComponent menu', () => {
   it('Menu_marca_modulos_fuera_de_alcance_como_proximamente', async () => {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, carreraMock()] }).compileComponents();
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
@@ -98,7 +105,7 @@ describe('ShellComponent menu', () => {
 describe('ShellComponent menu por rol', () => {
   async function render(token: string | null) {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, carreraMock()] }).compileComponents();
     if (token) TestBed.inject(SesionStore).entrar(token);
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
@@ -138,6 +145,34 @@ describe('ShellComponent menu por rol', () => {
     const t = await render(jwt({ sub: 'u', role: 'admin_plataforma' }));
     expect(tiene(t, 'Instituciones')).toBe(true);
     expect(tiene(t, 'Cat\u00e1logos')).toBe(false);
+  });
+});
+
+describe('ShellComponent menu Carrera Profesional', () => {
+  async function render(modo: ModoActivacion | null, permisos: string[]) {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, carreraMock(modo)] }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos }));
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    return [...(fixture.nativeElement as HTMLElement).querySelectorAll('a.nav-i')].map((n) => n.textContent ?? '');
+  }
+  const tiene = (t: string[], m: string) => t.some((x) => x.includes(m));
+
+  it('menu_oculto_si_modulo_inactivo', async () => {
+    const t = await render('Inactivo', ['carrera.gestionar']);
+    expect(tiene(t, 'Mi carrera')).toBe(false);
+    expect(tiene(t, 'Reportes de carrera')).toBe(false);
+    expect(tiene(t, 'Migraci\u00f3n de carrera')).toBe(false);
+  });
+
+  it('menu_visible_si_modulo_activo_segun_permiso', async () => {
+    const t = await render('Completo', ['carrera.gestionar']);
+    expect(tiene(t, 'Mi carrera')).toBe(true);
+    expect(tiene(t, 'Reportes de carrera')).toBe(true);
+    const sin = await render('Completo', []);
+    expect(tiene(sin, 'Reportes de carrera')).toBe(false);
   });
 });
 
@@ -187,7 +222,7 @@ describe('ShellComponent campana', () => {
 
   it('sin_no_leidas_no_pinta_el_punto', async () => {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, carreraMock()] }).compileComponents();
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
     expect((fixture.nativeElement as HTMLElement).querySelector('.top-ico .pt')).toBeNull();

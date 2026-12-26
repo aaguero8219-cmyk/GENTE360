@@ -1,6 +1,9 @@
 <div class="ph">
   <div>
     <h1>Mi expediente</h1>
+    @if (carrera.moduloActivo()) {
+      <a class="btn btn-sec" id="mi-carrera-link" routerLink="/mi-expediente/carrera"><span>Carrera profesional</span></a>
+    }
     <div class="sub">Consulte su información, actualice sus datos de contacto y gestione sus atestados</div>
   </div>
 </div>

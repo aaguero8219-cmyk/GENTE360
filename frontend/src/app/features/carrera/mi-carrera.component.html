@@ -1,0 +1,64 @@
+<div class="ph">
+  <div>
+    <h1>Mi expediente &middot; Carrera profesional</h1>
+    <div class="sub">Puntos reconocidos, monto de referencia y vencimientos de su carrera profesional</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no est&aacute; ligado a un funcionario, por lo que no tiene carrera profesional que consultar.</div>
+} @else if (cargando()) {
+  <p>Cargando&hellip;</p>
+} @else if (datos(); as d) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad">
+      <div class="row wrap-f" style="gap:32px">
+        <div><div class="muted">Puntos vigentes</div><b id="mc-puntos">{{ num(d.puntosVigentes) }}</b></div>
+        <div><div class="muted">Monto de referencia mensual</div><b id="mc-monto">{{ colones(d.montoReferenciaMensual) }}</b></div>
+        <div><div class="muted">Pr&oacute;ximo vencimiento</div><b id="mc-venc">{{ fecha(d.proximoVencimiento) }}</b></div>
+      </div>
+      <div class="muted" style="margin-top:10px">El monto es de referencia: el pago real lo calcula la planilla.</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Saldo de horas</h3></div>
+    @if (d.saldoHoras.length === 0) {
+      <div class="card-pad muted">Sin horas registradas.</div>
+    } @else {
+      <table class="tbl">
+        <thead><tr><th>Modalidad</th><th>Recibidas</th><th>Usadas</th><th>Disponibles</th><th>Perdidas</th></tr></thead>
+        <tbody>
+          @for (s of d.saldoHoras; track s.modalidad) {
+            <tr><td>{{ s.modalidad }}</td><td>{{ num(s.horasRecibidas) }}</td><td>{{ num(s.horasUsadas) }}</td><td><b>{{ num(s.horasDisponibles) }}</b></td><td>{{ num(s.horasPerdidas) }}</td></tr>
+          }
+        </tbody>
+      </table>
+    }
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h3>L&iacute;nea de tiempo</h3></div>
+    @if (d.lineaTiempo.length === 0) {
+      <div class="card-pad muted">A&uacute;n no tiene reconocimientos registrados.</div>
+    } @else {
+      <table class="tbl">
+        <thead><tr><th>Tipo</th><th>Origen</th><th>Puntos</th><th>Monto</th><th>Rige</th><th>&Uacute;ltimo d&iacute;a de pago</th><th>Estado</th></tr></thead>
+        <tbody>
+          @for (l of d.lineaTiempo; track l.id) {
+            <tr>
+              <td>{{ l.tipo }}</td><td>{{ l.origen }}</td><td>{{ num(l.puntos) }}</td><td>{{ colones(l.monto) }}</td>
+              <td>{{ fecha(l.rige) }}</td>
+              <td>{{ l.sinVencimiento ? 'Sin vencimiento' : fecha(l.ultimoDiaPago) }}@if (l.sinVencimientoEnRevision) { <span class="badge b-av">En revisi&oacute;n</span> }</td>
+              <td><span class="badge" [class.b-ok]="l.estado === 'Vigente'" [class.b-gris]="l.estado !== 'Vigente'">{{ l.estado }}</span></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  </div>
+}

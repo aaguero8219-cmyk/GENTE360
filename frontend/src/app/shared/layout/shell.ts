@@ -6,9 +6,10 @@ import { Notificacion, SeveridadNotificacion } from '@core/api/notificaciones.ap
 import { NotificacionesStore } from '@core/notificaciones/notificaciones.store';
 import { IconoComponent } from './icono';
 import { ShellService } from './shell.service';
+import { CarreraService } from '@features/carrera/carrera.service';
 import { StepUpDialogComponent } from '@shared/step-up/step-up-dialog.component';
 
-interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; solo?: 'institucion' | 'plataforma' }
+interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; carrera?: boolean; solo?: 'institucion' | 'plataforma' }
 interface GrupoNav { g: string; items: ItemNav[] }
 
 /** Cascaron de las rutas protegidas: sidebar + topbar + pie + panel de tema. */
@@ -29,6 +30,7 @@ export class ShellComponent {
   /** Inyectarlo arranca el poll de notificaciones (solo mientras hay sesion). */
   protected readonly notif = inject(NotificacionesStore);
   protected readonly notifAbierto = signal(false);
+  private readonly carrera = inject(CarreraService);
 
   protected readonly marcas: { v: Marca; fondo: string; titulo: string }[] = [
     { v: '', fondo: 'linear-gradient(135deg,#1e4fd8,#6d4bd8)', titulo: 'InnovaSoft' },
@@ -64,11 +66,14 @@ export class ShellComponent {
       { t: 'Constancias oficiales', i: 'doc', ruta: '/constancias/oficiales', permiso: 'constancias.emitir' },
       { t: 'Asistencia del equipo', i: 'vac', ruta: '/asistencia/equipo', permiso: 'asistencia.ver' },
       { t: 'Solicitudes de asistencia', i: 'vac', ruta: '/asistencia/solicitudes', permiso: 'asistencia.ver' },
+      { t: 'Reportes de carrera', i: 'rep', ruta: '/carrera/reportes', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Migraci\u00f3n de carrera', i: 'exp', ruta: '/carrera/migracion', permiso: 'carrera.gestionar', carrera: true },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
     ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
       { t: 'Mi expediente', i: 'exp', ruta: '/mi-expediente' },
+      { t: 'Mi carrera profesional', i: 'exp', ruta: '/mi-expediente/carrera', carrera: true },
       { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
       { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
       { t: 'Marcar asistencia', i: 'vac', ruta: '/marcar' },
@@ -98,6 +103,8 @@ export class ShellComponent {
       { t: 'Config. incapacidades', i: 'vac', ruta: '/incapacidades/configuracion', permiso: 'incapacidades.configurar' },
       { t: 'Cadenas de aprobaci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/aprobacion', permiso: 'acciones-personal.configurar' },
       { t: 'Tipos de acci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/tipos', permiso: 'acciones-personal.configurar' },
+      // La configuracion de carrera NO depende del modo: es desde donde se activa el modulo.
+      { t: 'Config. carrera profesional', i: 'param', ruta: '/carrera/configuracion', permiso: 'carrera.configurar' },
       { t: 'Config. horas extra', i: 'vac', ruta: '/horas-extra/configuracion', permiso: 'horas-extra.configurar' },
       { t: 'Jornadas de asistencia', i: 'vac', ruta: '/parametrizacion/jornadas', permiso: 'asistencia.configurar' },
       { t: 'Roles', i: 'seg', ruta: '/roles', permiso: 'roles.ver' },
@@ -109,8 +116,9 @@ export class ShellComponent {
   protected readonly navVisible = computed<GrupoNav[]>(() => {
     const inst = this.auth.esAdminInstitucion();
     const plat = this.auth.esAdminPlataforma();
+    const modulo = this.carrera.moduloActivo();
     return this.nav
-      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.permiso || this.auth.tienePermiso(it.permiso))) }))
+      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.permiso || this.auth.tienePermiso(it.permiso)) && (!it.carrera || modulo)) }))
       .filter((g) => g.items.length > 0);
   });
 

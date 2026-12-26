@@ -96,6 +96,11 @@ export const rutas: Routes = [
       { path: 'manual-puestos/aprobacion', loadComponent: () => import('@features/manual-puestos/aprobacion-manual.component').then((m) => m.AprobacionManualComponent), canActivate: [permisoGuard('manual-puestos.aprobar')] },
       { path: 'mis-vacaciones', component: MisVacacionesComponent },
       { path: 'mi-expediente', component: MiExpedienteComponent },
+      // Carrera profesional (Inc 27): la pestaña de Mi expediente es autoservicio; reportes/migracion por carrera.gestionar; config por carrera.configurar.
+      { path: 'mi-expediente/carrera', loadComponent: () => import('@features/carrera/mi-carrera.component').then((m) => m.MiCarreraComponent) },
+      { path: 'carrera/reportes', loadComponent: () => import('@features/carrera/carrera-reportes.component').then((m) => m.CarreraReportesComponent), canActivate: [permisoGuard('carrera.gestionar')] },
+      { path: 'carrera/migracion', loadComponent: () => import('@features/carrera/carrera-migracion.component').then((m) => m.CarreraMigracionComponent), canActivate: [permisoGuard('carrera.gestionar')] },
+      { path: 'carrera/configuracion', loadComponent: () => import('@features/carrera/carrera-config.component').then((m) => m.CarreraConfigComponent), canActivate: [permisoGuard('carrera.configurar')] },
       { path: 'vacaciones/bandeja', component: BandejaVacacionesComponent },
       { path: 'vacaciones/configuracion', component: ConfiguracionVacacionesComponent, canActivate: [permisoGuard('vacaciones.configurar')] },
       { path: 'vacaciones/colectivas', component: ColectivasVacacionesComponent, data: { modo: 'generar' }, canActivate: [permisoGuard('vacaciones.colectiva.generar')] },
