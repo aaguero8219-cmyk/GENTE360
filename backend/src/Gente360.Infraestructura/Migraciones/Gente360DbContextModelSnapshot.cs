@@ -674,6 +674,72 @@ namespace Gente360.Infraestructura.Migraciones
                     b.ToTable("saldo_horas_carrera", (string)null);
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Carrera.SolicitudCarrera", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("DocumentoResolucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("documento_resolucion_id");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTimeOffset>("FechaRecibo")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_recibo");
+
+                    b.Property<DateTimeOffset?>("FechaResolucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_resolucion");
+
+                    b.Property<long?>("FirmaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("firma_id");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<long?>("ResolutorId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resolutor_id");
+
+                    b.Property<long?>("ResponsableEstudioId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("responsable_estudio_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "Estado");
+
+                    b.HasIndex("InstitucionId", "PersonaId");
+
+                    b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.ToTable("solicitud_carrera", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Carrera.ValorPuntoCarrera", b =>
                 {
                     b.Property<long>("Id")
@@ -5757,6 +5823,22 @@ namespace Gente360.Infraestructura.Migraciones
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Carrera.SaldoHorasCarrera", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Carrera.SolicitudCarrera", b =>
                 {
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
                         .WithMany()

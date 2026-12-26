@@ -47,6 +47,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ReconocimientoCarrera> Reconocimientos => Set<ReconocimientoCarrera>();
     public DbSet<SaldoHorasCarrera> SaldosHorasCarrera => Set<SaldoHorasCarrera>();
     public DbSet<NovedadCarrera> Novedades => Set<NovedadCarrera>();
+    public DbSet<SolicitudCarrera> Solicitudes => Set<SolicitudCarrera>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
@@ -1411,6 +1412,31 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             // Una sola novedad por reconocimiento y tipo: el cierre es idempotente aunque corra dos veces.
             e.HasIndex(x => new { x.ReconocimientoId, x.Tipo }).IsUnique()
                 .HasDatabaseName("ux_novedad_carrera_reconocimiento_tipo").HasFilter("reconocimiento_id IS NOT NULL AND tipo = 'Baja'");
+        });
+
+        mb.Entity<SolicitudCarrera>(e =>
+        {
+            e.ToTable("solicitud_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FechaRecibo).HasColumnName("fecha_recibo");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ResponsableEstudioId).HasColumnName("responsable_estudio_id");
+            e.Property(x => x.ResolutorId).HasColumnName("resolutor_id");
+            e.Property(x => x.FirmaId).HasColumnName("firma_id");
+            e.Property(x => x.DocumentoResolucionId).HasColumnName("documento_resolucion_id");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            e.HasIndex(x => new { x.InstitucionId, x.Estado });
         });
     }
 
