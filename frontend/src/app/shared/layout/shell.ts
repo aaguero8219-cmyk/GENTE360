@@ -9,7 +9,8 @@ import { IconoComponent } from './icono';
 import { ShellService } from './shell.service';
 import { StepUpDialogComponent } from '@shared/step-up/step-up-dialog.component';
 
-interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; solo?: 'institucion' | 'plataforma' }
+/** modulo (item): solo se muestra con ese modulo activo en la institucion, aun sin permiso fino (p. ej. custodia de planilla). */
+interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; solo?: 'institucion' | 'plataforma'; modulo?: string }
 /** modulo: el grupo solo se muestra si la institucion tiene ese modulo activo (hoy solo planillas; la API lo exige igual). */
 interface GrupoNav { g: string; items: ItemNav[]; modulo?: string }
 
@@ -71,6 +72,9 @@ export class ShellComponent {
     ] },
     { g: 'Planillas', modulo: 'planillas', items: [
       { t: 'Planillas', i: 'rep', ruta: '/planillas', permiso: 'planilla.ver' },
+      { t: 'Configuraci\u00f3n de planilla', i: 'param', ruta: '/planillas/configuracion', permiso: 'planilla.configurar' },
+      { t: 'Par\u00e1metros de planilla', i: 'param', ruta: '/planillas/parametros', permiso: 'planilla.ver' },
+      { t: 'Conceptos de planilla', i: 'rep', ruta: '/planillas/conceptos', permiso: 'planilla.ver' },
     ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
@@ -98,6 +102,9 @@ export class ShellComponent {
       { t: 'Grados acad\u00e9micos', i: 'param', ruta: '/manual-puestos/grados', permiso: 'catalogos.editar' },
       { t: 'Aprobar manual de puestos', i: 'param', ruta: '/manual-puestos/aprobacion', permiso: 'manual-puestos.aprobar' },
       { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
+      { t: 'Normativa de planillas', i: 'param', ruta: '/planillas/normativa', solo: 'plataforma' },
+      // La custodia no es un permiso: la opcion aparece con el modulo activo y la API valida la custodia vigente.
+      { t: 'Accesos de planilla', i: 'seg', ruta: '/planillas/accesos', modulo: 'planillas' },
       { t: 'Usuarios', i: 'seg', ruta: '/usuarios', permiso: 'usuarios.ver' },
       { t: 'Config. vacaciones', i: 'vac', ruta: '/vacaciones/configuracion', permiso: 'vacaciones.configurar' },
       { t: 'Config. permisos', i: 'vac', ruta: '/permisos/configuracion', permiso: 'permisos.configurar' },
@@ -118,7 +125,7 @@ export class ShellComponent {
     const modulos = this.institucion.modulos();
     return this.nav
       .filter((g) => !g.modulo || modulos.includes(g.modulo))
-      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.permiso || this.auth.tienePermiso(it.permiso))) }))
+      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.modulo || modulos.includes(it.modulo)) && (!it.permiso || this.auth.tienePermiso(it.permiso))) }))
       .filter((g) => g.items.length > 0);
   });
 

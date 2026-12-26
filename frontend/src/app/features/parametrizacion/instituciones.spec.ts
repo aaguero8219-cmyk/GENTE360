@@ -104,4 +104,81 @@ describe('Instituciones (plataforma)', () => {
     await f.whenStable();
     expect(el.querySelector('[role="alert"]')!.textContent).toContain('nombre');
   });
+
+  describe('modulo de planillas', () => {
+    const ifam = { id: 4, codigo: 'ifam', nombre: 'IFAM', tipo: 'Publico', paqueteNormativo: 'cr-sector-publico', modulosJson: '["expediente"]' };
+    const btn = (el: HTMLElement, etiqueta: string) =>
+      [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === etiqueta || b.textContent?.includes(etiqueta))!;
+
+    it('muestra_el_estado_del_modulo_en_texto', async () => {
+      const f = await abrir([ifam, { ...ifam, id: 5, codigo: 'muni', nombre: 'Muni', modulosJson: '["planillas"]' }]);
+      const t = (f.nativeElement as HTMLElement).textContent ?? '';
+      expect(t).toContain('Planillas inactivo');
+      expect(t).toContain('Planillas activo');
+    });
+
+    it('activar_envia_las_dos_custodias', async () => {
+      const f = await abrir([ifam]);
+      const el = f.nativeElement as HTMLElement;
+      btn(el, 'Gestionar planillas de IFAM').click();
+      await esperar(f);
+      llenar(el, 'pl-custodio-1', 'ana@ifam.go.cr');
+      llenar(el, 'pl-custodio-2', 'luis@ifam.go.cr');
+      btn(el, 'Activar planillas').click();
+      const r = http.expectOne(`${url}/4/modulos/planillas`);
+      expect(r.request.method).toBe('PUT');
+      expect(r.request.body).toEqual({ activo: true, custodios: ['ana@ifam.go.cr', 'luis@ifam.go.cr'] });
+      r.flush({ activo: true, modulosJson: '["expediente","planillas"]' });
+      await esperar(f);
+      http.expectOne(url).flush([{ ...ifam, modulosJson: '["expediente","planillas"]' }]);
+      await esperar(f);
+      expect(el.textContent).toContain('Planillas activo');
+    });
+
+    it('un_422_muestra_el_motivo_junto_al_correo_que_fallo', async () => {
+      const f = await abrir([ifam]);
+      const el = f.nativeElement as HTMLElement;
+      btn(el, 'Gestionar planillas de IFAM').click();
+      await esperar(f);
+      llenar(el, 'pl-custodio-1', 'ana@ifam.go.cr');
+      llenar(el, 'pl-custodio-2', 'luis@ifam.go.cr');
+      btn(el, 'Activar planillas').click();
+      http.expectOne(`${url}/4/modulos/planillas`).flush(
+        { correo: 'luis@ifam.go.cr', motivo: 'El usuario no existe o no est\u00e1 activo en la instituci\u00f3n.' },
+        { status: 422, statusText: 'Unprocessable Entity' });
+      await esperar(f);
+      const segundo = el.querySelector<HTMLInputElement>('#pl-custodio-2')!;
+      expect(segundo.getAttribute('aria-invalid')).toBe('true');
+      expect(el.querySelector('#' + segundo.getAttribute('aria-describedby'))!.textContent).toContain('no existe o no est\u00e1 activo');
+      expect(el.querySelector<HTMLInputElement>('#pl-custodio-1')!.getAttribute('aria-invalid')).not.toBe('true');
+      expect(segundo.value).toBe('luis@ifam.go.cr');
+    });
+
+    it('activar_sin_dos_correos_distintos_no_llama_al_api', async () => {
+      const f = await abrir([ifam]);
+      const el = f.nativeElement as HTMLElement;
+      btn(el, 'Gestionar planillas de IFAM').click();
+      await esperar(f);
+      llenar(el, 'pl-custodio-1', 'ana@ifam.go.cr');
+      llenar(el, 'pl-custodio-2', 'ANA@ifam.go.cr');
+      btn(el, 'Activar planillas').click();
+      http.expectNone(`${url}/4/modulos/planillas`);
+      await esperar(f);
+      expect(el.querySelector('[role="alert"]')!.textContent).toContain('distintos');
+    });
+
+    it('desactivar_no_pide_custodias', async () => {
+      const f = await abrir([{ ...ifam, modulosJson: '["planillas"]' }]);
+      const el = f.nativeElement as HTMLElement;
+      btn(el, 'Gestionar planillas de IFAM').click();
+      await esperar(f);
+      btn(el, 'Desactivar planillas').click();
+      const r = http.expectOne(`${url}/4/modulos/planillas`);
+      expect(r.request.body).toEqual({ activo: false, custodios: [] });
+      r.flush({ activo: false, modulosJson: '[]' });
+      await esperar(f);
+      http.expectOne(url).flush([{ ...ifam, modulosJson: '[]' }]);
+      await esperar(f);
+    });
+  });
 });

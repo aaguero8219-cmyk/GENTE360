@@ -16,12 +16,12 @@ describe('Parametrizacion de la institucion', () => {
   });
   afterEach(() => { http.verify(); document.body.removeAttribute('style'); });
 
-  async function abrir() {
+  async function abrir(modulos: string[] = ['expediente', 'personas']) {
     const f = TestBed.createComponent(ParametrizacionComponent);
     await f.whenStable();
     http.expectOne(`${base}/terminologia`).flush({ persona: 'Funcionario', unidad: 'Departamento' });
     http.expectOne(`${base}/marca`).flush({ colorPrimario: '#1D2958', colorSecundario: '#C9A84C' });
-    http.expectOne(`${base}/modulos`).flush(['expediente', 'personas']);
+    http.expectOne(`${base}/modulos`).flush(modulos);
     await new Promise((r) => setTimeout(r));
     await f.whenStable();
     return f;
@@ -99,5 +99,43 @@ describe('Parametrizacion de la institucion', () => {
     await new Promise((r) => setTimeout(r));
     await f.whenStable();
     expect(el.textContent).toContain('Debe ser un objeto JSON.');
+  });
+
+  async function pestanaModulos(f: { whenStable(): Promise<unknown> }, el: HTMLElement) {
+    [...el.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.includes('M\u00f3dulos'))!.click();
+    await f.whenStable();
+  }
+
+  it('Planillas_aparece_en_solo_lectura_con_la_nota_de_la_plataforma', async () => {
+    const f = await abrir(['expediente', 'personas', 'planillas']);
+    const el = f.nativeElement as HTMLElement;
+    await pestanaModulos(f, el);
+    const chk = el.querySelector<HTMLInputElement>('#mod-planillas')!;
+    expect(chk.checked).toBe(true);
+    expect(chk.disabled).toBe(true);
+    expect(el.textContent).toContain('Lo activa la administraci\u00f3n de la plataforma');
+    expect(el.textContent).toContain('Activo');
+  });
+
+  it('Guardar_modulos_conserva_planillas_activo', async () => {
+    const f = await abrir(['expediente', 'personas', 'planillas']);
+    const el = f.nativeElement as HTMLElement;
+    await pestanaModulos(f, el);
+    el.querySelector<HTMLInputElement>('#mod-vacaciones')!.click();
+    pulsar(el, 'Guardar m');
+    const r = http.expectOne(`${base}/modulos`);
+    expect(r.request.body).toEqual(['expediente', 'personas', 'planillas', 'vacaciones']);
+    r.flush(r.request.body);
+  });
+
+  it('Guardar_modulos_conserva_planillas_inactivo', async () => {
+    const f = await abrir();
+    const el = f.nativeElement as HTMLElement;
+    await pestanaModulos(f, el);
+    expect(el.querySelector<HTMLInputElement>('#mod-planillas')!.checked).toBe(false);
+    pulsar(el, 'Guardar m');
+    const r = http.expectOne(`${base}/modulos`);
+    expect(r.request.body).not.toContain('planillas');
+    r.flush(r.request.body);
   });
 });

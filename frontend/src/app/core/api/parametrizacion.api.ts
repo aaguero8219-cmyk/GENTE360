@@ -8,6 +8,8 @@ export type Modulos = string[];
 export type TipoInstitucion = 'Publico' | 'Privado';
 export interface Institucion {
   id: number; codigo: string | null; nombre: string; tipo: TipoInstitucion | null; paqueteNormativo: string;
+  /** Lista JSON de modulos activos (p. ej. '["expediente","planillas"]'). */
+  modulosJson?: string;
 }
 export interface AltaInstitucion { nombre: string; tipo: TipoInstitucion; paqueteNormativo: string; codigo?: string }
 

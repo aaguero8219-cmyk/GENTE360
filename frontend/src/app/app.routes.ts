@@ -142,6 +142,13 @@ export const rutas: Routes = [
       { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
       // Planillas: modulo activo (solo lo activa la plataforma) y permiso reservado planilla.ver; la API exige ambos.
       { path: 'planillas', loadComponent: () => import('@features/planillas/planillas').then((m) => m.PlanillasComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      // Normativa nacional: solo la plataforma (no depende de los modulos de una institucion).
+      { path: 'planillas/normativa', loadComponent: () => import('@features/planillas/normativa').then((m) => m.NormativaComponent), canActivate: [adminPlataformaGuard] },
+      { path: 'planillas/configuracion', loadComponent: () => import('@features/planillas/configuracion').then((m) => m.ConfiguracionPlanillaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.configurar')] },
+      { path: 'planillas/parametros', loadComponent: () => import('@features/planillas/parametros').then((m) => m.ParametrosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/conceptos', loadComponent: () => import('@features/planillas/conceptos').then((m) => m.ConceptosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      // Accesos: la custodia no es un permiso (ser custodia no da acceso a planilla): la API valida la custodia vigente.
+      { path: 'planillas/accesos', loadComponent: () => import('@features/planillas/accesos').then((m) => m.AccesosPlanillaComponent), canActivate: [moduloGuard('planillas')] },
     ],
   },
   { path: '**', redirectTo: '' },
