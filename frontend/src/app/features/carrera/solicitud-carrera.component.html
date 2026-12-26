@@ -20,9 +20,9 @@
   <div class="muted">Cargando&hellip;</div>
 } @else if (sinPersona()) {
   <div class="nota n-av">Su usuario no est&aacute; ligado a un funcionario; no puede presentar solicitudes.</div>
-} @else if (creada(); as c) {
+} @else if (creada()) {
   <div class="nota n-ok" role="status">
-    Solicitud <strong>{{ c.numero }}</strong> recibida el {{ fecha(c.fechaRecibo) }}. Rige estimado: {{ fecha(c.rigeEstimado) }}.
+    Solicitud <strong>{{ creada()!.numero }}</strong> recibida el {{ fecha(creada()!.fechaRecibo) }}. Rige estimado: {{ fecha(creada()!.rigeEstimado) }}.
   </div>
 } @else {
   <form name="solicitud" (submit)="$event.preventDefault(); enviar()" novalidate>

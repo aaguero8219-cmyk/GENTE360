@@ -34,8 +34,10 @@ const atestados = {
   ],
 };
 const miCarrera = { personaId: 7, puntosVigentes: 0, montoReferenciaMensual: 0, proximoVencimiento: null, saldoHoras: [],
-  lineaTiempo: [{ id: 5, tipo: 'Capacitacion', origen: 'Local', puntos: 2, monto: 0, rige: '2026-01-01', ultimoDiaPago: null, estado: 'Vigente', sinVencimiento: false,
-    sinVencimientoEnRevision: false, causaCierre: null, atestadoTipo: 'Capacitacion', atestadoId: 11 }] };
+  lineaTiempo: [{ id: 5, tipo: 'Capacitacion', origen: 'Local', puntos: 2, monto: 0, rige: '2026-01-01', ultimoDiaPago: null, estado: 'Historico', sinVencimiento: false,
+    sinVencimientoEnRevision: false, causaCierre: null, atestadoTipo: 'Capacitacion', atestadoId: 11 },
+    { id: 6, tipo: 'Grado', origen: 'Migrado', puntos: 1, monto: 0, rige: '2020-01-01', ultimoDiaPago: '2021-01-01', estado: 'Historico', sinVencimiento: false,
+      sinVencimientoEnRevision: false, causaCierre: 'Vencimiento', atestadoTipo: 'GradoAcademico', atestadoId: 1 }] };
 
 describe('SolicitudCarrera', () => {
   let http: HttpTestingController;

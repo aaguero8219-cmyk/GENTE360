@@ -54,7 +54,7 @@
         </div>
         <table class="tbl" style="margin-top:8px">
           <thead><tr><th>Atestado</th><th>Puntos</th><th>Horas sobrantes</th><th>Causa</th></tr></thead>
-          <tbody>@for (l of c.lineas; track l.atestadoId) { <tr><td>{{ l.nombre }}</td><td>{{ num(l.puntos) }}</td><td>{{ num(l.horasSobrantes) }}</td><td>{{ l.causa || '\u2014' }}</td></tr> }</tbody>
+          <tbody>@for (l of c.lineas; track l.atestadoTipo + ':' + l.atestadoId) { <tr><td>{{ l.nombre }}</td><td>{{ num(l.puntos) }}</td><td>{{ num(l.horasSobrantes) }}</td><td>{{ l.causa || '\u2014' }}</td></tr> }</tbody>
         </table>
       }
 

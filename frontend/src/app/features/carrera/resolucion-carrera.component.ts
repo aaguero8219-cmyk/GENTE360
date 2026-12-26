@@ -68,9 +68,11 @@ export class ResolucionCarreraComponent {
   protected async descargarPdf(): Promise<void> {
     const e = this.estudio();
     await this.ejecutar(async () => {
+      // El backend archiva el PDF como resolucion-carrera-<Numero>.pdf (CarreraResolucionEndpoints.ArchivarResolucionAsync; Numero = SC-######, igual a estudio.numero).
+      // Follow-up: exponer documentoResolucionId en el estudio para evitar depender del nombre.
       const nombre = `resolucion-carrera-${e.numero}.pdf`;
       const doc = (await this.api.documentosPersona(e.personaId)).find((d) => d.nombre === nombre);
-      if (!doc) { this.error.set('El PDF de la resoluci\u00f3n a\u00fan no est\u00e1 disponible en el expediente.'); return; }
+      if (!doc) { this.error.set('No se encontr\u00f3 el PDF de la resoluci\u00f3n entre los documentos visibles del expediente (puede no haberse generado a\u00fan o no tener acceso a ese documento).'); return; }
       await this.api.descargarDocumento(e.personaId, doc.id, nombre);
     }, 'descargar el PDF de la resoluci\u00f3n');
   }

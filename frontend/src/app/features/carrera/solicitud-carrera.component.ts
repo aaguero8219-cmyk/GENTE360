@@ -54,7 +54,8 @@ export class SolicitudCarreraComponent implements OnInit {
   private async cargar(): Promise<void> {
     try {
       const mi = await this.api.miCarrera();
-      const reconocidos = new Set(mi.lineaTiempo.filter((l) => l.atestadoTipo && l.atestadoId != null).map((l) => `${l.atestadoTipo}:${l.atestadoId}`));
+      // Regla del servidor (ExisteReconocimientoLocalAsync): cualquier reconocimiento de origen Local, en cualquier estado (incluso cerrado/historico).
+      const reconocidos = new Set(mi.lineaTiempo.filter((l) => l.origen === 'Local' && l.atestadoTipo && l.atestadoId != null).map((l) => `${l.atestadoTipo}:${l.atestadoId}`));
       const a = await this.expediente.atestados(mi.personaId);
       const opc: OpcionAtestado[] = [];
       const evaluar = (tipo: AtestadoSolicitado['tipo'], x: { id: number; estadoVerificacion: string; fechaReconocimiento?: string | null }, nombre: string, detalle: string) => {
