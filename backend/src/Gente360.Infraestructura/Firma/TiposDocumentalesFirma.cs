@@ -14,11 +14,13 @@ public static class TiposDocumentalesFirma
 {
     public const string ConstanciaFirmada = "constancia-firmada";
     public const string ResolucionAccionFirmada = "resolucion-accion-firmada";
+    public const string ManualPuestoFirmado = "manual-puesto-firmado";
 
     public static string Codigo(TipoFirma tipo) => tipo switch
     {
         TipoFirma.ConstanciaOficial => ConstanciaFirmada,
         TipoFirma.ResolucionAccion => ResolucionAccionFirmada,
+        TipoFirma.ManualPuesto => ManualPuestoFirmado,
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo, "Tipo de firma sin tipo documental."),
     };
 
@@ -26,6 +28,7 @@ public static class TiposDocumentalesFirma
     {
         ConstanciaFirmada => "Constancia oficial firmada",
         ResolucionAccionFirmada => "Resoluci\u00f3n de acci\u00f3n de personal firmada",
+        ManualPuestoFirmado => "Manual de Puestos firmado",
         _ => codigo,
     };
 
