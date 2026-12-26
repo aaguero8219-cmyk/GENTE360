@@ -35,14 +35,14 @@ public class ResolucionCarreraTests(PostgresFixture pg) : IClassFixture<Postgres
     private record JuicioIn(string Tipo, long Id, bool? Afin, string? Fundamento);
     private record CalcularIn(List<JuicioIn>? Juicios, object? RequisitoAMano);
 
-    private sealed record Mundo(DatosTenant D, long Inst, long PersonaId, long SolicitudId, long Grado, long Curso, long UsuarioSolicitante,
+    internal sealed record Mundo(DatosTenant D, long Inst, long PersonaId, long SolicitudId, long Grado, long Curso, long UsuarioSolicitante,
         long UsuarioAnalista, long UsuarioResolutor, long PersonaResolutor, FabricaManualRubrica? Fab, ClienteRubricaFalsoAccion? Rubrica);
 
     private static JuicioIn[] Juicios(long grado, long curso) =>
         [new("GradoAcademico", grado, true, "Afin a las funciones del puesto."), new("Capacitacion", curso, true, "Capacitacion afin a la clase.")];
 
     /// <summary>Mundo aprobable: manual vigente (requisito Licenciatura), evaluacion Excelente, esquema compuesto con holgura, jornada completa.</summary>
-    private async Task<Mundo> Armar(string sufijo, decimal proporcion = 1m, bool estudiar = true, bool conRubrica = false)
+    internal async Task<Mundo> Armar(string sufijo, decimal proporcion = 1m, bool estudiar = true, bool conRubrica = false)
     {
         var d = new DatosTenant(pg);
         var inst = await d.Institucion("res-" + sufijo);

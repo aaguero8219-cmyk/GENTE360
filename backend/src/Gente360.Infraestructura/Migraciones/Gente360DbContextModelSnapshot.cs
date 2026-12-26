@@ -774,6 +774,80 @@ namespace Gente360.Infraestructura.Migraciones
                         });
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Carrera.RecursoCarrera", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Extemporaneo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("extemporaneo");
+
+                    b.Property<DateOnly>("Fecha")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha");
+
+                    b.Property<DateTimeOffset?>("FechaResultado")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_resultado");
+
+                    b.Property<string>("Fundamento")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("fundamento");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("motivo");
+
+                    b.Property<DateOnly>("Plazo")
+                        .HasColumnType("date")
+                        .HasColumnName("plazo");
+
+                    b.Property<long?>("ResolutorId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resolutor_id");
+
+                    b.Property<string>("Resultado")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("resultado");
+
+                    b.Property<long>("SolicitudId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("solicitud_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId");
+
+                    b.HasIndex("SolicitudId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_recurso_carrera_solicitud");
+
+                    b.HasIndex("SolicitudId", "InstitucionId");
+
+                    b.ToTable("recurso_carrera", (string)null);
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Carrera.ReglaCarrera", b =>
                 {
                     b.Property<long>("Id")
@@ -6223,6 +6297,22 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasOne("Gente360.Dominio.Carrera.ReglaCarrera", null)
                         .WithMany()
                         .HasForeignKey("ReglaAplicadaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Carrera.RecursoCarrera", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Carrera.SolicitudCarrera", null)
+                        .WithMany()
+                        .HasForeignKey("SolicitudId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();

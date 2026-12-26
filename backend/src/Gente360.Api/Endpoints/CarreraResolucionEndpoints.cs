@@ -41,10 +41,10 @@ public static class CarreraResolucionEndpoints
         app.MapPost("/carrera/solicitudes/{id:long}/denegar", DenegarAsync).RequireAuthorization();
     }
 
-    private sealed record Contexto(long Inst, Usuario Actor, SolicitudCarrera Sol);
+    internal sealed record Contexto(long Inst, Usuario Actor, SolicitudCarrera Sol);
 
     /// <summary>Permiso, existencia, separacion de funciones y alcance; devuelve el contexto o la respuesta de error.</summary>
-    private static async Task<(Contexto? Ctx, IResult? Error)> AutorizarAsync(long id, HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance, Gente360DbContext db, CancellationToken ct)
+    internal static async Task<(Contexto? Ctx, IResult? Error)> AutorizarAsync(long id, HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance, Gente360DbContext db, CancellationToken ct)
     {
         if (ctx.InstitucionId is not { } inst) return (null, Results.StatusCode(StatusCodes.Status403Forbidden));
         var actor = await ActorHelper.CargarAsync(http, ct);
@@ -72,7 +72,7 @@ public static class CarreraResolucionEndpoints
         return (new Contexto(inst, actor, sol), null);
     }
 
-    private static IResult EstadoNoResoluble(EstadoSolicitud e) =>
+    internal static IResult EstadoNoResoluble(EstadoSolicitud e) =>
         Results.Conflict(new { error = $"Solo se puede resolver una solicitud Recibida o En estudio; la solicitud est\u00e1 {e}." });
 
     private static async Task<IResult> ResolverAsync(long id, ResolverDto? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance, Gente360DbContext db,

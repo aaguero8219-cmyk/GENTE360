@@ -374,6 +374,7 @@ app.MapCarreraConsulta();
 app.MapCarreraSolicitudes();
 app.MapCarreraEstudio();
 app.MapCarreraResolucion();
+app.MapCarreraRecursos();
 app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();

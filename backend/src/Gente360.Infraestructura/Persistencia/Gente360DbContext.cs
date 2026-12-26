@@ -53,6 +53,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<SolicitudCarreraAtestado> SolicitudesCarreraAtestados => Set<SolicitudCarreraAtestado>();
     public DbSet<JuicioAfinidadCarrera> JuiciosCarrera => Set<JuicioAfinidadCarrera>();
     public DbSet<LineaResolucionCarrera> LineasResolucionCarrera => Set<LineaResolucionCarrera>();
+    public DbSet<RecursoCarrera> RecursosCarrera => Set<RecursoCarrera>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
@@ -1455,6 +1456,32 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
             e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
+
+        // T23: recurso de impugnacion contra una solicitud denegada (una sola por resolucion).
+        mb.Entity<RecursoCarrera>(e =>
+        {
+            e.ToTable("recurso_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Plazo).HasColumnName("plazo");
+            e.Property(x => x.Resultado).HasColumnName("resultado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Extemporaneo).HasColumnName("extemporaneo");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(2000);
+            e.Property(x => x.ResolutorId).HasColumnName("resolutor_id");
+            e.Property(x => x.Fundamento).HasColumnName("fundamento").HasMaxLength(2000);
+            e.Property(x => x.FechaResultado).HasColumnName("fecha_resultado");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudCarrera>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.SolicitudId).IsUnique().HasDatabaseName("ux_recurso_carrera_solicitud");
         });
 
         mb.Entity<EvaluacionAnual>(e =>
