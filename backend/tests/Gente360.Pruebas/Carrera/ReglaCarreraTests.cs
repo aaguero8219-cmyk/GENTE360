@@ -106,6 +106,25 @@ public class ReglaCarreraTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
     }
 
     [Fact]
+    public async Task VigenteParaAsync_filtra_por_el_regimen_de_la_institucion()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("reg-regimen");
+        await using (var db = d.Admin())
+        {
+            // Mismo tipo y vigencia solapada; el regimen "equivocado" tiene el VigenteDesde mas reciente (ganaria el OrderByDescending).
+            db.ReglasCarrera.AddRange(
+                new ReglaCarrera { InstitucionId = inst, Regimen = RegimenCarrera.ServicioCivil, TipoAtestado = "R", PuntosPorUnidad = 1, Norma = "SC", VigenteDesde = new(2020, 1, 1) },
+                new ReglaCarrera { InstitucionId = inst, Regimen = RegimenCarrera.AutoridadPresupuestaria, TipoAtestado = "R", PuntosPorUnidad = 9, Norma = "AP", VigenteDesde = new(2022, 1, 1) });
+            db.ParametrosCarrera.Add(new ParametrosCarrera { InstitucionId = inst, Regimen = RegimenCarrera.ServicioCivil });
+            await db.SaveChangesAsync();
+        }
+        await using var db2 = d.Admin();
+        var repo = new ReglasCarreraRepositorio(db2);
+        Assert.Equal(1, (await repo.VigenteParaAsync("R", new DateOnly(2024, 5, 1), default))!.PuntosPorUnidad);
+    }
+
+    [Fact]
     public async Task ReglaCarrera_aislada_por_institucion_y_rls_a_nivel_de_tabla()
     {
         var (ca, a, d) = await Configurador("reg-rls-a");
