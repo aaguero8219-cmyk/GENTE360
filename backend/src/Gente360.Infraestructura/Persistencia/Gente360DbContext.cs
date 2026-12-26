@@ -1,4 +1,5 @@
 using Gente360.Dominio.Asistencia;
+using Gente360.Dominio.Carrera;
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Constancias;
 using Gente360.Dominio.Documentos;
@@ -16,7 +17,6 @@ using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Reclutamiento;
-using Gente360.Dominio.Carrera;
 using Gente360.Dominio.ManualPuestos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Dominio.Vacaciones;
@@ -42,6 +42,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<CatalogoGradoAcademico> CatalogoGradosAcademicos => Set<CatalogoGradoAcademico>();
     public DbSet<ParametrosManualPuestos> ParametrosManualPuestos => Set<ParametrosManualPuestos>();
     public DbSet<ParametrosCarrera> ParametrosCarrera => Set<ParametrosCarrera>();
+    public DbSet<ReglaCarrera> ReglasCarrera => Set<ReglaCarrera>();
+    public DbSet<ValorPuntoCarrera> ValoresPuntoCarrera => Set<ValorPuntoCarrera>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
@@ -1268,8 +1270,41 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasIndex(x => x.InstitucionId).IsUnique().HasDatabaseName("ux_parametros_carrera_institucion");
         });
-    }
 
+        mb.Entity<ReglaCarrera>(e =>
+        {
+            e.ToTable("regla_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Regimen).HasColumnName("regimen").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.TipoAtestado).HasColumnName("tipo_atestado").HasMaxLength(100);
+            e.Property(x => x.PuntosPorUnidad).HasColumnName("puntos_por_unidad").HasPrecision(10, 4);
+            e.Property(x => x.HorasPorPunto).HasColumnName("horas_por_punto").HasPrecision(10, 4);
+            e.Property(x => x.MaxPuntosPorActividad).HasColumnName("max_puntos_por_actividad").HasPrecision(10, 4);
+            e.Property(x => x.TopeTotalCapacitacion).HasColumnName("tope_total_capacitacion").HasPrecision(10, 4);
+            e.Property(x => x.AniosVigencia).HasColumnName("anios_vigencia");
+            e.Property(x => x.Norma).HasColumnName("norma").HasMaxLength(300);
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde");
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+        });
+
+        mb.Entity<ValorPuntoCarrera>(e =>
+        {
+            e.ToTable("valor_punto_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Monto).HasColumnName("monto").HasPrecision(14, 2);
+            e.Property(x => x.Resolucion).HasColumnName("resolucion").HasMaxLength(300);
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde");
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+        });
+    }
 
     private static void ConfigurarManualPuestos(ModelBuilder mb)
     {
