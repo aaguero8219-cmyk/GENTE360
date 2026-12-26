@@ -1,0 +1,47 @@
+<div class="ph">
+  <div>
+    <h1>Recurso de carrera profesional</h1>
+    <div class="sub">Impugne en l&iacute;nea la denegatoria de su solicitud. El plazo es de 3 d&iacute;as h&aacute;biles a partir de la notificaci&oacute;n</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (presentado(); as r) {
+  <div class="nota n-ok" role="status">
+    Recurso presentado el {{ fecha(r.fecha) }} (plazo: {{ fecha(r.plazo) }}).
+    @if (r.extemporaneo) { Se registr&oacute; como <strong>extempor&aacute;neo</strong>: queda constancia, pero no podr&aacute; acogerse. }
+  </div>
+} @else {
+  @if (plazo()) {
+    @if (vencido()) {
+      <div class="nota n-er" role="alert" data-aviso="extemporaneo" style="margin-bottom:14px">
+        El plazo para recurrir venci&oacute; el {{ fecha(plazo()) }}. Si lo presenta, se registrar&aacute; como extempor&aacute;neo y no podr&aacute; acogerse.
+      </div>
+    } @else {
+      <div class="nota n-av" role="status" data-aviso="plazo" style="margin-bottom:14px">Fecha l&iacute;mite para presentar el recurso: <strong>{{ fecha(plazo()) }}</strong>.</div>
+    }
+  }
+  <form name="recurso" (submit)="$event.preventDefault(); enviar()" novalidate>
+    <div class="card" style="margin-bottom:16px"><div class="card-pad">
+      <div class="campo">
+        <label for="rc-sol">N&uacute;mero de solicitud</label>
+        <input id="rc-sol" name="solicitud" class="inp" type="number" min="1" [ngModel]="solicitud()" (ngModelChange)="solicitud.set($event === null ? '' : '' + $event)">
+      </div>
+      <div class="campo">
+        <label for="rc-tipo">Tipo de recurso</label>
+        <select id="rc-tipo" name="tipo" class="inp" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+          <option value="Revocatoria">Revocatoria</option>
+          <option value="Apelacion">Apelaci&oacute;n</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="rc-motivo">Fundamento del recurso</label>
+        <textarea id="rc-motivo" name="motivo" class="inp" rows="6" maxlength="2000" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"></textarea>
+      </div>
+    </div></div>
+    <button type="submit" name="presentar" class="btn" [disabled]="!puedeEnviar()"><span>Presentar recurso</span></button>
+  </form>
+}

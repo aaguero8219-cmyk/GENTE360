@@ -1,0 +1,92 @@
+<div class="ph">
+  <div>
+    <h1>Simulador de carrera profesional</h1>
+    <div class="sub">Estime los puntos de cursos o grados hipot&eacute;ticos. Es solo una referencia: no genera ninguna solicitud</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+<form name="simulador" (submit)="$event.preventDefault(); simular()" novalidate>
+  <div class="card" style="margin-bottom:16px"><div class="card-pad">
+    <div class="campo">
+      <label for="sm-tipo">Tipo de solicitud</label>
+      <select id="sm-tipo" name="sm-tipo" class="inp" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+        <option value="Ajuste">Ajuste</option>
+        <option value="Ingreso">Ingreso</option>
+      </select>
+    </div>
+
+    <div class="form-sec">Cursos</div>
+    @for (c of cursos(); track $index; let i = $index) {
+      <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+        <input class="inp" type="text" [attr.name]="'curso-nombre-' + i" aria-label="Nombre del curso" placeholder="Nombre (opcional)" [ngModelOptions]="{standalone: true}" [ngModel]="c.nombre" (ngModelChange)="editarCurso(i, 'nombre', $event)">
+        <select class="inp" [attr.name]="'curso-modalidad-' + i" aria-label="Modalidad" [ngModelOptions]="{standalone: true}" [ngModel]="c.modalidad" (ngModelChange)="editarCurso(i, 'modalidad', $event)">
+          <option value="Aprovechamiento">Aprovechamiento</option>
+          <option value="Participacion">Participaci&oacute;n</option>
+        </select>
+        <input class="inp" type="number" min="1" [attr.name]="'curso-horas-' + i" aria-label="Horas" placeholder="Horas" [ngModelOptions]="{standalone: true}" [ngModel]="c.horas" (ngModelChange)="editarCurso(i, 'horas', '' + ($event ?? ''))">
+        <button type="button" class="btn" (click)="quitarCurso(i)"><span>Quitar</span></button>
+      </div>
+    }
+    <button type="button" name="agregar-curso" class="btn" (click)="agregarCurso()"><span>Agregar curso</span></button>
+
+    <div class="form-sec">Grados acad&eacute;micos</div>
+    @for (g of grados(); track $index; let i = $index) {
+      <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+        <input class="inp" type="text" [attr.name]="'grado-nombre-' + i" aria-label="Nombre del grado" placeholder="Nombre (opcional)" [ngModelOptions]="{standalone: true}" [ngModel]="g.nombre" (ngModelChange)="editarGrado(i, 'nombre', $event)">
+        <select class="inp" [attr.name]="'grado-nivel-' + i" aria-label="Nivel" [ngModelOptions]="{standalone: true}" [ngModel]="g.nivel" (ngModelChange)="editarGrado(i, 'nivel', $event)">
+          <option value="Bachillerato">Bachillerato</option>
+          <option value="Licenciatura">Licenciatura</option>
+          <option value="Especialidad">Especialidad</option>
+          <option value="Maestr&iacute;a">Maestr&iacute;a</option>
+          <option value="Doctorado">Doctorado</option>
+        </select>
+        @if (g.nivel === 'Licenciatura') {
+          <select class="inp" [attr.name]="'grado-origen-' + i" aria-label="Origen de la licenciatura" [ngModelOptions]="{standalone: true}" [ngModel]="g.origen" (ngModelChange)="editarGrado(i, 'origen', $event)">
+            <option value="">Origen&hellip;</option>
+            <option value="DerivaDelBachillerato">Deriva del bachillerato</option>
+            <option value="Independiente">Independiente</option>
+          </select>
+        }
+        <label><input type="checkbox" [attr.name]="'grado-req-' + i" [checked]="g.requisito" (change)="editarGrado(i, 'requisito', $any($event.target).checked)"> Requisito del puesto</label>
+        <button type="button" class="btn" (click)="quitarGrado(i)"><span>Quitar</span></button>
+      </div>
+    }
+    <button type="button" name="agregar-grado" class="btn" (click)="agregarGrado()"><span>Agregar grado</span></button>
+  </div></div>
+  <button type="submit" name="simular" class="btn" [disabled]="!puedeSimular()"><span>Simular</span></button>
+</form>
+
+@if (resultado(); as r) {
+  <div class="nota n-av" role="status" data-aviso="no-reconocimiento" style="margin:16px 0">{{ r.aviso }}</div>
+  <div class="card" style="margin-bottom:16px"><div class="card-pad">
+    <div class="row wrap-f" style="gap:32px">
+      <div><div class="muted">Puntos estimados</div><b data-resultado="puntos">{{ num(r.puntos) }}</b></div>
+      <div><div class="muted">Monto de referencia mensual</div><b data-resultado="monto">{{ colones(r.montoReferenciaMensual) }}</b></div>
+      <div><div class="muted">Regir&iacute;a desde</div><b data-resultado="rige">{{ fecha(r.rige) }}</b></div>
+      <div><div class="muted">Primer vencimiento</div><b data-resultado="vencimiento">{{ fecha(r.vencimiento) }}</b></div>
+    </div>
+    <div class="muted" style="margin-top:10px">El monto es de referencia (valor del punto vigente): el pago real lo calcula la planilla.</div>
+  </div></div>
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Detalle</h3></div>
+    <table class="tbl">
+      <thead><tr><th>Atestado</th><th>Puntos</th><th>Horas sobrantes</th><th>Rige</th><th>&Uacute;ltimo d&iacute;a de pago</th></tr></thead>
+      <tbody>
+        @for (l of r.lineas; track $index) {
+          <tr><td>{{ l.nombre }} @if (l.causa) { <span class="muted">({{ l.causa }})</span> }</td><td>{{ num(l.puntos) }}</td><td>{{ num(l.horasSobrantes) }}</td><td>{{ fecha(l.rige) }}</td><td>{{ fecha(l.ultimoDiaPago) }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (r.saldo.length) {
+    <div class="card"><div class="card-h"><h3>Saldo de horas resultante</h3></div><div class="card-pad">
+      @for (s of r.saldo; track s.modalidad) { <div>{{ s.modalidad }}: {{ num(s.horasSobrantes) }} h</div> }
+    </div></div>
+  }
+}

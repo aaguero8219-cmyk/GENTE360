@@ -76,6 +76,17 @@ export interface Resuelta { id: number; estado: string; reconocimientos?: number
 export interface Denegada { id: number; estado: string; plazoRecurso: string; diasHabilesRecurso: number; motivo: string }
 export interface ResultadoCargaCsv { creados: number; existentes: number; omitidos: number; errores: ErrorFila[] }
 
+export interface RecursoPresentado { id: number; solicitudId: number; tipo: string; fecha: string; plazo: string; extemporaneo: boolean; resultado: string | null }
+
+export interface CursoSim { modalidad: string; horas: number; nombre: string | null }
+export interface GradoSim { nivel: string; origen: string | null; esRequisitoDelPuesto: boolean; nombre: string | null }
+export interface SimularAlta { tipo: string; cursos: CursoSim[]; grados: GradoSim[] }
+export interface LineaSim { atestadoTipo: string; nombre: string; puntos: number; horasSobrantes: number; causa: string | null; rige: string | null; ultimoDiaPago: string | null; norma: string | null }
+export interface Simulacion {
+  esSimulacion: boolean; noEsReconocimiento: boolean; aviso: string; personaId: number; tipo: string; fechaRecibo: string; puntos: number; valorPunto: number;
+  proporcion: number; montoReferenciaMensual: number; rige: string | null; vencimiento: string | null; saldo: { modalidad: string; horasSobrantes: number }[]; lineas: LineaSim[];
+}
+
 /** Carrera Profesional (Inc 27): consulta, configuracion, migracion y reportes. Lectura de parametros: autenticado; el resto por permiso. */
 @Injectable({ providedIn: 'root' })
 export class CarreraService {
@@ -130,6 +141,10 @@ export class CarreraService {
   documentosPersona(personaId: number): Promise<{ id: number; nombre: string }[]> { return this.api.get(`/personas/${personaId}/documentos`); }
   cargarEvaluaciones(datos: FormData): Promise<ResultadoCargaCsv> { return this.api.post('/carrera/evaluaciones/cargar', datos); }
   cargarSalarios(datos: FormData): Promise<ResultadoCargaCsv> { return this.api.post('/carrera/salario-referencia/cargar', datos); }
+
+  // Entrega 3: recurso en linea, simulador y constancia
+  presentarRecurso(solicitudId: number, tipo: string, motivo: string): Promise<RecursoPresentado> { return this.api.post(`/carrera/solicitudes/${solicitudId}/recurso`, { tipo, motivo }); }
+  simular(a: SimularAlta): Promise<Simulacion> { return this.api.post('/carrera/simular', a); }
 
   vigencia(fecha: string): Promise<Vigencia> { return this.api.get(`/carrera/reportes/vigencia?fecha=${encodeURIComponent(fecha)}`); }
   vencimientos(desde: string, hasta: string): Promise<Vencimientos> {

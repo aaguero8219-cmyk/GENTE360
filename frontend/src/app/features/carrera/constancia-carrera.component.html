@@ -1,0 +1,52 @@
+<div class="ph">
+  <div>
+    <h1>Constancia de carrera profesional</h1>
+    <div class="sub">Puntos reconocidos a la fecha, separados antes y despu&eacute;s de la Ley 9635 (corte: {{ fecha(corte()) }}). La constancia no incluye montos</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+@if (sinPersona()) {
+  <div class="nota n-in" role="status">Su usuario no est&aacute; ligado a un funcionario, por lo que no tiene carrera profesional que certificar.</div>
+} @else if (cargando()) {
+  <p>Cargando&hellip;</p>
+} @else {
+  <div class="card" style="margin-bottom:16px" data-bloque="pre">
+    <div class="card-h"><h3>Anteriores a la Ley 9635</h3></div>
+    <table class="tbl">
+      <thead><tr><th>Tipo</th><th>Puntos</th><th>Rige</th><th>&Uacute;ltimo d&iacute;a de pago</th><th>Estado</th></tr></thead>
+      <tbody>
+        @for (l of pre().lineas; track l.id) {
+          <tr data-linea><td>{{ l.tipo }}</td><td>{{ num(l.puntos) }}</td><td>{{ fecha(l.rige) }}</td><td>{{ l.sinVencimiento ? 'Sin vencimiento' : fecha(l.ultimoDiaPago) }}</td><td>{{ l.estado }}</td></tr>
+        } @empty { <tr><td colspan="5" class="muted">Sin puntos en este per&iacute;odo.</td></tr> }
+      </tbody>
+    </table>
+    <div class="card-pad">Total: <b data-total>{{ num(pre().total) }}</b> puntos</div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px" data-bloque="post">
+    <div class="card-h"><h3>Posteriores a la Ley 9635</h3></div>
+    <table class="tbl">
+      <thead><tr><th>Tipo</th><th>Puntos</th><th>Rige</th><th>&Uacute;ltimo d&iacute;a de pago</th><th>Estado</th></tr></thead>
+      <tbody>
+        @for (l of post().lineas; track l.id) {
+          <tr data-linea><td>{{ l.tipo }}</td><td>{{ num(l.puntos) }}</td><td>{{ fecha(l.rige) }}</td><td>{{ l.sinVencimiento ? 'Sin vencimiento' : fecha(l.ultimoDiaPago) }}</td><td>{{ l.estado }}</td></tr>
+        } @empty { <tr><td colspan="5" class="muted">Sin puntos en este per&iacute;odo.</td></tr> }
+      </tbody>
+    </table>
+    <div class="card-pad">Total: <b data-total>{{ num(post().total) }}</b> puntos</div>
+  </div>
+
+  @if (emitida(); as e) {
+    <div class="nota n-ok" role="status">
+      Constancia <strong>{{ e.numero }}</strong> emitida. C&oacute;digo de verificaci&oacute;n: <strong>{{ e.codigo }}</strong>.
+      Cualquier persona puede comprobarla en <a data-verificacion [href]="urlVerificacion()" target="_blank" rel="noopener">{{ urlVerificacion() }}</a> (la verificaci&oacute;n p&uacute;blica no muestra montos).
+    </div>
+    <button type="button" name="descargar" class="btn" style="margin-top:12px" (click)="descargar()"><span>Descargar PDF</span></button>
+  } @else {
+    <button type="button" name="emitir" class="btn" [disabled]="emitiendo() || (pre().lineas.length + post().lineas.length) === 0" (click)="emitir()"><span>Emitir constancia</span></button>
+  }
+}
