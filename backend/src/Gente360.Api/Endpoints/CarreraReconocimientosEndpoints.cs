@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Seguridad;
@@ -20,9 +21,11 @@ public static class CarreraReconocimientosEndpoints
         var g = app.MapGroup("/carrera/reconocimientos").RequireAuthorization().RequierePermiso(CarreraConfiguracionEndpoints.Recurso, "gestionar");
 
         g.MapPost("/{id:long}/marcar-sin-vencimiento", async (long id, MarcaSinVencimientoAlta a, ContextoInstitucionPeticion ctx, IReloj reloj,
-            MarcadorSinVencimientoCarrera marcador, IBitacoraServicio bitacora, CancellationToken ct) =>
+            MarcadorSinVencimientoCarrera marcador, Gente360DbContext db, IBitacoraServicio bitacora, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var previo = await db.Reconocimientos.AsNoTracking().Where(x => x.Id == id)
+                .Select(x => new { x.SinVencimiento, x.SinVencimientoEnRevision }).FirstOrDefaultAsync(ct);
             var r = await marcador.MarcarAsync(inst, id, a.NormaSustento, a.DocumentoSustentoId, reloj.HoyCR(), ct);
             switch (r.Resultado)
             {
@@ -36,9 +39,19 @@ public static class CarreraReconocimientosEndpoints
                 case ResultadoMarcaSinVencimiento.FaltaContinuidad:
                     return Results.UnprocessableEntity(new { error = "El documento de continuidad de la relaci\u00f3n de empleo es obligatorio.", campo = "documentoSustentoId" });
             }
-            await bitacora.Registrar("carrera_sin_vencimiento_" + r.Resultado.ToString().ToLowerInvariant(), "reconocimiento_carrera", id.ToString(),
-                "sinVencimiento=false", r.Resultado == ResultadoMarcaSinVencimiento.Marcado ? "sinVencimiento=true" : "sinVencimiento=false;enRevision=true", ct);
+            string? despues = r.Resultado switch
+            {
+                ResultadoMarcaSinVencimiento.Marcado => Estado(true, false),
+                ResultadoMarcaSinVencimiento.EnRevision => Estado(false, true),
+                _ => null,
+            };
+            if (despues is not null)
+                await bitacora.Registrar("carrera_sin_vencimiento_" + r.Resultado.ToString().ToLowerInvariant(), "reconocimiento_carrera", id.ToString(),
+                    previo is null ? null : Estado(previo.SinVencimiento, previo.SinVencimientoEnRevision), despues, ct);
             return Results.Ok(new { estado = r.Resultado.ToString() });
         });
     }
+
+    private static string Estado(bool sinVencimiento, bool enRevision) =>
+        $"sinVencimiento={sinVencimiento.ToString().ToLowerInvariant()};enRevision={enRevision.ToString().ToLowerInvariant()}";
 }

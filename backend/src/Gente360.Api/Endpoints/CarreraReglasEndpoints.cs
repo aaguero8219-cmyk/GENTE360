@@ -51,7 +51,7 @@ public static class CarreraReglasEndpoints
     }
 
     private static string Resumen(ReglaCarrera r) =>
-        $"{r.Regimen}/{r.TipoAtestado}/puntos={r.PuntosPorUnidad}/vigenteDesde={r.VigenteDesde:yyyy-MM-dd}/vigenteHasta={r.VigenteHasta:yyyy-MM-dd}";
+        $"{r.Regimen}/{r.TipoAtestado}/puntos={r.PuntosPorUnidad}/horasPorPunto={r.HorasPorPunto}/maxPorActividad={r.MaxPuntosPorActividad}/topeCapacitacion={r.TopeTotalCapacitacion}/aniosVigencia={r.AniosVigencia}/norma={r.Norma}/vigenteDesde={r.VigenteDesde:yyyy-MM-dd}/vigenteHasta={r.VigenteHasta:yyyy-MM-dd}";
 
     private static void Aplicar(ReglaCarrera r, ReglaAlta a, RegimenCarrera regimen)
     {
