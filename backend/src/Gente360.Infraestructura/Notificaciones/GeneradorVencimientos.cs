@@ -54,13 +54,18 @@ public sealed class GeneradorVencimientos(
             creadas += await ProcesarItemAsync(inst, hoy, "venc_certificacion", "certificacion",
                 c.Id.ToString(), c.Fecha, null, c.PersonaId, ct);
 
-        // Capacitaciones con FechaVencimiento (Inc 23) dentro de la ventana; sin fecha no avisan. Si el curso gana puntos de
-        // carrera (reconocimiento Vigente) el aviso lo da GeneradorVencimientosCarrera: aqui se omite para no duplicar.
+        // Capacitaciones con FechaVencimiento (Inc 23) dentro de la ventana; sin fecha no avisan. Si el curso tiene un
+        // reconocimiento de carrera que SI avisara (Vigente, con vencimiento y UltimoDiaPago dentro de la ventana de
+        // GeneradorVencimientosCarrera) el aviso lo da ese generador y aqui se omite; si no avisara, se conserva este.
+        var diasCarrera = await db.ParametrosCarrera.AsNoTracking().Where(p => p.InstitucionId == inst)
+            .Select(p => p.DiasAviso).FirstOrDefaultAsync(ct);
+        var ventanaCarrera = hoy.AddDays(diasCarrera is { Length: > 0 } ? diasCarrera.Max() : 180);
         var caps = await db.Capacitaciones.AsNoTracking()
             .Where(c => c.InstitucionId == inst && c.FechaVencimiento != null
                 && c.FechaVencimiento >= hoy && c.FechaVencimiento <= limite
                 && !db.Reconocimientos.Any(r => r.InstitucionId == inst && r.AtestadoTipo == "Capacitacion"
-                    && r.AtestadoId == c.Id && r.Estado == EstadoReconocimiento.Vigente && !r.SinVencimiento))
+                    && r.AtestadoId == c.Id && r.Estado == EstadoReconocimiento.Vigente && !r.SinVencimiento
+                    && r.UltimoDiaPago != null && r.UltimoDiaPago >= hoy && r.UltimoDiaPago <= ventanaCarrera))
             .Select(c => new { c.Id, c.PersonaId, Fecha = c.FechaVencimiento!.Value })
             .ToListAsync(ct);
         foreach (var c in caps)

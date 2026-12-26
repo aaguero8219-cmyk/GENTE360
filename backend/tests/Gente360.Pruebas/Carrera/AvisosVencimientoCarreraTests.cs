@@ -1,3 +1,4 @@
+using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Carrera;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Atestados;
@@ -91,27 +92,91 @@ public class AvisosVencimientoCarreraTests(PostgresFixture pg) : IClassFixture<P
     public async Task Aviso_muestra_atestado_puntos_fecha_y_monto_mensual()
     {
         var b = await Preparar("avc-contenido");
-        long gradoId;
         await using (var db = b.D.Admin())
         {
-            var g = new Capacitacion { InstitucionId = b.Inst, PersonaId = b.PersonaId, Nombre = "Licenciatura en Derecho", Modalidad = ModalidadCapacitacion.Participacion, Horas = 8, FechaInicio = new(2026, 1, 1), EstadoVerificacion = EstadoVerificacion.Verificado, FechaCreacion = DateTimeOffset.UtcNow };
-            db.Capacitaciones.Add(g);
+            var curso = new Capacitacion { InstitucionId = b.Inst, PersonaId = b.PersonaId, Nombre = "Curso de Derecho Laboral", Modalidad = ModalidadCapacitacion.Participacion, Horas = 8, FechaInicio = new(2026, 1, 1), EstadoVerificacion = EstadoVerificacion.Verificado, FechaCreacion = DateTimeOffset.UtcNow };
+            db.Capacitaciones.Add(curso);
             await db.SaveChangesAsync();
-            gradoId = g.Id;
-            db.Reconocimientos.Add(Rec(b, "Capacitacion", gradoId, new DateOnly(2027, 1, 31)));
-            await db.SaveChangesAsync();
+            db.Reconocimientos.Add(Rec(b, "Capacitacion", curso.Id, new DateOnly(2027, 1, 31)));
             await db.SaveChangesAsync();
         }
         Assert.Equal(1, await Generar(b, new DateOnly(2027, 1, 31).AddDays(-30)));
 
         var n = Assert.Single(await Notis(b, "venc_carrera"));
-        Assert.Contains("Licenciatura en Derecho", n.Cuerpo);
-        Assert.Contains("6", n.Cuerpo);
+        Assert.Contains("Curso de Derecho Laboral", n.Cuerpo);
+        Assert.Contains("(6 puntos)", n.Cuerpo);
         Assert.Contains("31/01/2027", n.Cuerpo);
-        Assert.Contains((6m * 1500m).ToString("N2", System.Globalization.CultureInfo.InvariantCulture), n.Cuerpo);
+        Assert.Contains("\u20a19,000.00", n.Cuerpo); // 6 puntos x 1500
         Assert.Equal("carrera", n.EntidadTipo);
     }
 
+    [Fact]
+    public async Task Aviso_de_grado_academico_muestra_el_titulo()
+    {
+        var b = await Preparar("avc-grado");
+        await using (var db = b.D.Admin())
+        {
+            var nivel = new NivelAcademico { Nombre = "Nivel " + Guid.NewGuid().ToString("N"), Orden = 1 };
+            var edu = new InstitucionEducativa { Nombre = "Edu " + Guid.NewGuid().ToString("N") };
+            db.NivelesAcademicos.Add(nivel);
+            db.InstitucionesEducativas.Add(edu);
+            await db.SaveChangesAsync();
+            var grado = new GradoAcademico
+            {
+                InstitucionId = b.Inst, PersonaId = b.PersonaId, EstadoVerificacion = EstadoVerificacion.Verificado,
+                NivelAcademicoId = nivel.Id, InstitucionEducativaId = edu.Id, Carrera = "Derecho", Titulo = "Licenciatura en Derecho",
+                FechaObtencion = new(2020, 1, 1), NumeroTituloRegistro = "1", FechaCreacion = DateTimeOffset.UtcNow,
+            };
+            db.GradosAcademicos.Add(grado);
+            await db.SaveChangesAsync();
+            db.Reconocimientos.Add(Rec(b, "GradoAcademico", grado.Id, new DateOnly(2027, 1, 31)));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(1, await Generar(b, new DateOnly(2027, 1, 31).AddDays(-30)));
+        Assert.Contains("Licenciatura en Derecho", Assert.Single(await Notis(b, "venc_carrera")).Cuerpo);
+    }
+
+    private static async Task<long> CursoConReconocimiento(Base b, string nombre, DateOnly vence, DateOnly? ultimoDia, bool sinVenc = false)
+    {
+        await using var db = b.D.Admin();
+        var c = new Capacitacion { InstitucionId = b.Inst, PersonaId = b.PersonaId, Nombre = nombre, Modalidad = ModalidadCapacitacion.Participacion, Horas = 8, FechaInicio = new(2026, 1, 1), FechaVencimiento = vence, EstadoVerificacion = EstadoVerificacion.Verificado, FechaCreacion = DateTimeOffset.UtcNow };
+        db.Capacitaciones.Add(c);
+        await db.SaveChangesAsync();
+        var r = Rec(b, "Capacitacion", c.Id, ultimoDia ?? default);
+        r.UltimoDiaPago = ultimoDia;
+        r.SinVencimiento = sinVenc;
+        if (sinVenc) { r.NormaSustento = "Ley 2166 art. 12"; r.DocumentoSustentoId = 77; }
+        db.Reconocimientos.Add(r);
+        await db.SaveChangesAsync();
+        return c.Id;
+    }
+
+    private static async Task GenerarGenerico(Base b, DateOnly hoy)
+    {
+        await using var db = b.D.Admin();
+        var gen = new GeneradorVencimientos(db, new EquipoConsulta(db, new PlazaRepositorio(db)),
+            new NotificacionRepositorio(db), new EntregaRepositorio(db), new ResolutorDestinatarios(db));
+        await gen.GenerarVencimientosAsync(b.Inst, hoy);
+    }
+
+    [Fact]
+    public async Task Aviso_generico_se_conserva_si_el_reconocimiento_no_va_a_avisar()
+    {
+        var b = await Preparar("avc-conserva");
+        var hoy = new DateOnly(2027, 1, 1);
+        var vence = hoy.AddDays(20);
+        await CursoConReconocimiento(b, "Sin ultimo dia", vence, null);                       // UltimoDiaPago null
+        await CursoConReconocimiento(b, "Fuera de ventana", vence, hoy.AddDays(400));         // mas alla del mayor umbral
+        await CursoConReconocimiento(b, "Sin vencimiento", vence, hoy.AddDays(10), true);     // SinVencimiento
+        await CursoConReconocimiento(b, "Con aviso", vence, hoy.AddDays(20));                 // si avisa la carrera
+
+        await GenerarGenerico(b, hoy);
+        await Generar(b, hoy);
+
+        Assert.Equal(3, (await Notis(b, "venc_capacitacion")).Count); // los tres que carrera NO avisa
+        var carrera = Assert.Single(await Notis(b, "venc_carrera"));
+        Assert.Contains("Con aviso", carrera.Cuerpo);
+    }
     [Fact]
     public async Task Aviso_capacitacion_con_puntos_se_sustituye_por_el_de_carrera()
     {
