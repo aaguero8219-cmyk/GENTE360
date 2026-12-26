@@ -183,8 +183,16 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         await using (var db = d.Admin())
             Assert.True(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.Accion == "acceso_reservado_suspendido" && b.EntidadId == analista.ToString()));
 
-        // Volver a tener acceso exige una nueva confirmacion (reutiliza la fila).
+        // Volver a tener acceso exige una nueva confirmacion (reutiliza la fila) y que la persona cambie su clave temporal
+        // (el camino real por /me/clave se prueba en ClaveTemporalPlanillaTests; aqui se simula el cambio).
         Assert.Equal(HttpStatusCode.NoContent, (await Confirmar(d.Cliente(custodio, inst), analista)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+        await using (var db = d.Admin())
+        {
+            var u = await db.Usuarios.SingleAsync(x => x.Id == analista);
+            u.DebeCambiarClave = false;
+            await db.SaveChangesAsync();
+        }
         Assert.Equal(HttpStatusCode.OK, await AccesoPlanilla(inst, analista));
         Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista, "calcular"));
 
