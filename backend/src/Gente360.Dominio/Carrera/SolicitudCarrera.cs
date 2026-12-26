@@ -24,4 +24,8 @@ public class SolicitudCarrera
     public long? FirmaId { get; set; }
     public long? DocumentoResolucionId { get; set; }
     public DateTimeOffset? FechaResolucion { get; set; }
+    /// <summary>Detalle de la ultima devolucion (obligatorio al devolver; se limpia al reenviar, queda en bitacora).</summary>
+    public string? MotivoDevolucion { get; set; }
+    /// <summary>Ultimo dia (hora de Costa Rica) para que el solicitante responda a la devolucion.</summary>
+    public DateOnly? PlazoDevolucion { get; set; }
 }

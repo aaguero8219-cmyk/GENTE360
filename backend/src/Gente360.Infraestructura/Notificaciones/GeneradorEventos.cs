@@ -64,6 +64,8 @@ public sealed class GeneradorEventos(
         ["manual_puesto_aprobado"] = ["manual_puesto_aprobado"],
         ["manual_puesto_rechazado"] = ["manual_puesto_rechazado"],
         ["manual_puesto_devuelto"] = ["manual_puesto_devuelto"],
+        // Inc 27 (Carrera Profesional): devolucion de la solicitud al funcionario, con el detalle y el plazo (ValorAnterior = "plazo=yyyy-MM-dd|detalle").
+        ["carrera_solicitud_devuelta"] = ["carrera_solicitud_devuelta"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -110,7 +112,7 @@ public sealed class GeneradorEventos(
 
                 // El catalogo fija Info para los *_resuelta; un desenlace desfavorable eleva la severidad a Aviso.
                 var severidad = desfavorable ? SeveridadNotificacion.Aviso : espec.Severidad;
-                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada, fila.Accion, fila.Entidad, fila.EntidadId, detalle);
+                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada, fila.Accion, fila.Entidad, fila.EntidadId, detalle, fila.ValorAnterior);
 
                 foreach (var uid in destinatarios)
                 {
@@ -167,14 +169,29 @@ public sealed class GeneradorEventos(
         return new DetalleManual(cargo, version, texto, actor, fila.Fecha);
     }
 
+    /// <summary>Plantilla de la devolucion de carrera. ValorAnterior = "plazo=yyyy-MM-dd|detalle" (el detalle puede contener '|').</summary>
+    private static (string Titulo, string Cuerpo, string Ruta) DevolucionCarrera(string entidadId, string? valorAnterior)
+    {
+        var partes = (valorAnterior ?? "").Split('|', 2);
+        var plazoTxt = partes[0].StartsWith("plazo=", StringComparison.Ordinal) ? partes[0][6..] : "";
+        var plazo = DateOnly.TryParseExact(plazoTxt, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var f)
+            ? f.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : plazoTxt;
+        var detalle = partes.Length > 1 ? partes[1] : "";
+        return (
+            "Solicitud de carrera profesional devuelta",
+            $"Tu solicitud de carrera profesional fue devuelta para correcci\u00f3n. Detalle: {detalle} Plazo para responder: {plazo}.",
+            "/mi-expediente");
+    }
+
     /// <summary>Hora de Costa Rica (UTC-6, sin horario de verano).</summary>
     private static string FechaHoraCr(DateTimeOffset f) => f.ToOffset(TimeSpan.FromHours(-6)).ToString("dd/MM/yyyy 'a las' HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Titulo/cuerpo/ruta (deep link) por tipo. Encoding: sin tildes literales en strings .cs (se usan \u00XX).
     /// </summary>
-    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada, string accion, string entidad, string entidadId, DetalleManual? detalle = null) => tipo switch
+    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada, string accion, string entidad, string entidadId, DetalleManual? detalle = null, string? valorAnterior = null) => tipo switch
     {
+        "carrera_solicitud_devuelta" => DevolucionCarrera(entidadId, valorAnterior),
         "manual_puesto_nueva_version" => (
             $"Manual de Puesto pendiente de aprobaci\u00f3n: {detalle?.Cargo}",
             $"{detalle?.Actor} registr\u00f3 la versi\u00f3n {detalle?.Version} del Manual de Puesto de {detalle?.Cargo}, pendiente de tu aprobaci\u00f3n.",

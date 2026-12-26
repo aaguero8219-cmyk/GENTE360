@@ -124,6 +124,10 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db, IResolutorAprob
                                join u in db.Usuarios on d.CreadoPor equals u.Id
                                where d.Id == id && d.InstitucionId == inst
                                select u.PersonaId).FirstOrDefaultAsync(ct), null);
+            // Carrera Profesional (Inc 27): el sujeto es el funcionario que presento la solicitud.
+            case "solicitud_carrera":
+                return (await db.Solicitudes.Where(x => x.Id == id && x.InstitucionId == inst)
+                    .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);
             // Atestados: la bitacora registra la entidad como el nombre del subtipo en minusculas.
             case "certificacion":
                 return (await db.Certificaciones.Where(x => x.Id == id && x.InstitucionId == inst)

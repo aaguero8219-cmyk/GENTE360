@@ -11,4 +11,6 @@ public class ParametrosCarrera
     public int[] DiasAviso { get; set; } = [180, 90, 30];
     public DateOnly FechaCorteLey9635 { get; set; } = new(2018, 12, 4);
     public int MesesValidezSalarioReferencia { get; set; } = 6;
+    /// <summary>Si una solicitud devuelta y reenviada dentro del plazo conserva su FechaRecibo original (HU-CAR-14). Si es false, el recibo se reinicia al reenviar.</summary>
+    public bool ConservarReciboEnDevolucion { get; set; } = true;
 }

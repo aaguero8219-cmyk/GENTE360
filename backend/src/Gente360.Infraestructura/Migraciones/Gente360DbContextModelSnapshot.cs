@@ -441,6 +441,12 @@ namespace Gente360.Infraestructura.Migraciones
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<bool>("ConservarReciboEnDevolucion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("conservar_recibo_en_devolucion");
+
                     b.PrimitiveCollection<int[]>("DiasAviso")
                         .IsRequired()
                         .HasColumnType("integer[]")
@@ -807,9 +813,18 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
 
+                    b.Property<string>("MotivoDevolucion")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("motivo_devolucion");
+
                     b.Property<long>("PersonaId")
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
+
+                    b.Property<DateOnly?>("PlazoDevolucion")
+                        .HasColumnType("date")
+                        .HasColumnName("plazo_devolucion");
 
                     b.Property<long?>("ResolutorId")
                         .HasColumnType("bigint")

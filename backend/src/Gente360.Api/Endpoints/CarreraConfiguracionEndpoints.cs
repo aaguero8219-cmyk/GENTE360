@@ -12,13 +12,13 @@ public static class CarreraConfiguracionEndpoints
     public const string Recurso = "carrera";
 
     public sealed record ParametrosAlta(string? ModoActivacion, string? Regimen, long? TipoAprobacionId, int[]? DiasAviso,
-        DateOnly? FechaCorteLey9635, int? MesesValidezSalarioReferencia);
+        DateOnly? FechaCorteLey9635, int? MesesValidezSalarioReferencia, bool? ConservarReciboEnDevolucion = null);
 
     public sealed record ParametrosDto(string ModoActivacion, string? Regimen, long? TipoAprobacionId, int[] DiasAviso,
-        DateOnly FechaCorteLey9635, int MesesValidezSalarioReferencia);
+        DateOnly FechaCorteLey9635, int MesesValidezSalarioReferencia, bool ConservarReciboEnDevolucion);
 
     private static ParametrosDto A(ParametrosCarrera p) => new(p.ModoActivacion.ToString(), p.Regimen?.ToString(), p.TipoAprobacionId,
-        p.DiasAviso, p.FechaCorteLey9635, p.MesesValidezSalarioReferencia);
+        p.DiasAviso, p.FechaCorteLey9635, p.MesesValidezSalarioReferencia, p.ConservarReciboEnDevolucion);
 
     public static void MapCarreraConfiguracion(this IEndpointRouteBuilder app)
     {
@@ -56,6 +56,7 @@ public static class CarreraConfiguracionEndpoints
             if (a.DiasAviso is { } d2) x.DiasAviso = d2.OrderByDescending(v => v).Distinct().ToArray();
             if (a.FechaCorteLey9635 is { } fc) x.FechaCorteLey9635 = fc;
             if (a.MesesValidezSalarioReferencia is { } m) x.MesesValidezSalarioReferencia = m;
+            if (a.ConservarReciboEnDevolucion is { } cr) x.ConservarReciboEnDevolucion = cr;
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
             {

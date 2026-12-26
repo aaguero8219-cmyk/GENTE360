@@ -1280,6 +1280,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.DiasAviso).HasColumnName("dias_aviso").HasColumnType("integer[]");
             e.Property(x => x.FechaCorteLey9635).HasColumnName("fecha_corte_ley_9635");
             e.Property(x => x.MesesValidezSalarioReferencia).HasColumnName("meses_validez_salario_referencia");
+            e.Property(x => x.ConservarReciboEnDevolucion).HasColumnName("conservar_recibo_en_devolucion").HasDefaultValue(true);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasIndex(x => x.InstitucionId).IsUnique().HasDatabaseName("ux_parametros_carrera_institucion");
@@ -1432,6 +1433,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.FirmaId).HasColumnName("firma_id");
             e.Property(x => x.DocumentoResolucionId).HasColumnName("documento_resolucion_id");
             e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.MotivoDevolucion).HasColumnName("motivo_devolucion").HasMaxLength(2000);
+            e.Property(x => x.PlazoDevolucion).HasColumnName("plazo_devolucion");
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasOne<Persona>().WithMany()

@@ -34,6 +34,8 @@ public static class CatalogoTiposNotificacion
         new("venc_capacitacion", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
         // Inc 27: reconocimiento de carrera por vencer (180/90/30 configurable); sustituye a venc_capacitacion en cursos con puntos.
         new("venc_carrera", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
+        // Inc 27 (Carrera Profesional, HU-CAR-14): devolucion de una solicitud con detalle y plazo -> funcionario solicitante (app + correo).
+        new("carrera_solicitud_devuelta", SeveridadNotificacion.Aviso, [Sol], SoloCorreo),
         new("pendiente_digest", SeveridadNotificacion.Info, [Aprob, Jefe], SoloCorreo),
         new("actualizacion_datos_solicitada", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("actualizacion", "aprobar")], SoloCorreo),
         new("actualizacion_datos_resuelta", SeveridadNotificacion.Info, [Persona], SoloCorreo),
