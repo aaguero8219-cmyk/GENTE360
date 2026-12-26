@@ -3,6 +3,8 @@ import { provideRouter, Router } from '@angular/router';
 import { SesionStore } from '@core/auth/sesion.store';
 import { NotificacionesApi } from '@core/api/notificaciones.api';
 import { ShellComponent } from './shell';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { CarreraService, ModoActivacion } from '@features/carrera/carrera.service';
 import { computed, signal } from '@angular/core';
 
@@ -173,6 +175,35 @@ describe('ShellComponent menu Carrera Profesional', () => {
     expect(tiene(t, 'Reportes de carrera')).toBe(true);
     const sin = await render('Completo', []);
     expect(tiene(sin, 'Reportes de carrera')).toBe(false);
+  });
+});
+
+describe('ShellComponent menu Carrera con servicio real', () => {
+  async function render(modo: string) {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['carrera.gestionar'] }));
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(ShellComponent);
+    http.expectOne((r) => r.url.endsWith('/carrera/parametros')).flush({ modoActivacion: modo, regimen: null, tipoAprobacionId: null, diasAviso: [30],
+      fechaCorteLey9635: '2018-12-04', mesesValidezSalarioReferencia: 12 });
+    await new Promise((r) => setTimeout(r));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return [...(fixture.nativeElement as HTMLElement).querySelectorAll('a.nav-i')].map((n) => n.textContent ?? '');
+  }
+
+  it('el_shell_carga_el_modo_real_y_el_menu_aparece_si_esta_activo', async () => {
+    const t = await render('Completo');
+    expect(t.some((x) => x.includes('Mi carrera'))).toBe(true);
+    expect(t.some((x) => x.includes('Reportes de carrera'))).toBe(true);
+  });
+
+  it('el_shell_carga_el_modo_real_y_el_menu_se_oculta_si_esta_inactivo', async () => {
+    const t = await render('Inactivo');
+    expect(t.some((x) => x.includes('Mi carrera'))).toBe(false);
+    expect(t.some((x) => x.includes('Reportes de carrera'))).toBe(false);
   });
 });
 

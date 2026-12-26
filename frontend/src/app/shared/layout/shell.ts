@@ -124,6 +124,8 @@ export class ShellComponent {
 
   constructor() {
     this.tema.aplicar();
+    // Gating del menu de Carrera Profesional por ModoActivacion (silencioso si no hay acceso).
+    void this.carrera.cargarModo();
   }
 
   protected iniciales(): string {

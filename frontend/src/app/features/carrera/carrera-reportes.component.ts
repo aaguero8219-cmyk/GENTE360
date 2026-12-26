@@ -5,8 +5,9 @@ import { ShellService } from '@shared/layout/shell.service';
 import { CarreraService, Vencimientos, Vigencia } from './carrera.service';
 import { colonesCR, fechaCR, numeroCR } from './formato';
 
-const hoy = (): string => new Date().toISOString().slice(0, 10);
-const enUnAnio = (): string => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d.toISOString().slice(0, 10); };
+const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const hoy = (): string => iso(new Date());
+const enUnAnio = (): string => { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return iso(d); };
 
 /** Reportes de Carrera Profesional (carrera.gestionar): vigencia a una fecha y vencimientos por mes/unidad/tipo. */
 @Component({

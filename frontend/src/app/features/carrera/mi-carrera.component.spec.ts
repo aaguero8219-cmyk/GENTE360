@@ -24,11 +24,12 @@ describe('MiCarrera', () => {
     await new Promise((r) => setTimeout(r));
     await f.whenStable();
     f.detectChanges();
+    const q = (id: string) => (f.nativeElement as HTMLElement).querySelector(id)?.textContent ?? '';
+    expect(q('#mc-puntos')).toContain('12,5');
+    expect(q('#mc-monto')).toContain('31');
+    expect(q('#mc-venc')).toBe('31/03/2027');
     const t = (f.nativeElement as HTMLElement).textContent ?? '';
-    expect(t).toContain('12,5');
-    expect(t).toContain('31');
-    expect(t).toContain('31/03/2027');
-    expect(t).toContain('30');
+    expect(t).toContain('Saldo de horas');
     expect(t).toContain('Capacitacion');
   });
 });

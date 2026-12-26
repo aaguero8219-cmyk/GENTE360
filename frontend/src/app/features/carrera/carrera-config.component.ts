@@ -17,7 +17,12 @@ const MODOS = [
   { v: 'Completo', t: 'Completo' },
 ];
 
-const num = (s: string): number | null => (s.trim() === '' ? null : Number(s));
+/** [ngModel] sobre type=number emite number (o null al limpiar); sobre texto, string. */
+type Val = string | number | null;
+const num = (v: Val | undefined): number | null => (v == null || String(v).trim() === '' ? null : Number(v));
+const txt = (v: Val | undefined): string => (v == null ? '' : String(v)).trim();
+interface FormRegla { regimen: string; tipoAtestado: Val; puntosPorUnidad: Val; horasPorPunto: Val; maxPuntosPorActividad: Val; topeTotalCapacitacion: Val; aniosVigencia: Val; norma: Val; vigenteDesde: string; vigenteHasta: string }
+const esEnteroPositivo = (n: number): boolean => Number.isInteger(n) && n > 0;
 
 /** Configuracion de Carrera Profesional (carrera.configurar): parametros y activacion, reglas de puntaje y valor del punto. */
 @Component({
@@ -43,21 +48,21 @@ export class CarreraConfigComponent implements OnInit {
   // Parametros
   protected readonly modo = signal('Inactivo');
   protected readonly regimen = signal('');
-  protected readonly tipoAprobacionId = signal('');
+  protected readonly tipoAprobacionId = signal<Val>('');
   protected readonly diasAviso = signal('90, 60, 30');
   protected readonly fechaCorte = signal('');
-  protected readonly mesesValidez = signal('12');
+  protected readonly mesesValidez = signal<Val>('12');
 
   // Reglas
   protected readonly reglas = signal<ReglaCarrera[]>([]);
   protected readonly reglaId = signal<number | null>(null);
   protected readonly reglaAbierta = signal(false);
-  protected readonly r = signal({ regimen: 'ServicioCivil', tipoAtestado: '', puntosPorUnidad: '', horasPorPunto: '', maxPuntosPorActividad: '',
+  protected readonly r = signal<FormRegla>({ regimen: 'ServicioCivil', tipoAtestado: '', puntosPorUnidad: '', horasPorPunto: '', maxPuntosPorActividad: '',
     topeTotalCapacitacion: '', aniosVigencia: '0', norma: '', vigenteDesde: '', vigenteHasta: '' });
 
   // Valor del punto
   protected readonly valores = signal<ValorPunto[]>([]);
-  protected readonly vpMonto = signal('');
+  protected readonly vpMonto = signal<Val>('');
   protected readonly vpResolucion = signal('');
   protected readonly vpDesde = signal('');
 
@@ -84,7 +89,7 @@ export class CarreraConfigComponent implements OnInit {
 
   protected elegir(s: Seccion): void { this.seccion.set(s); this.error.set(''); this.exito.set(''); }
 
-  protected campoRegla(k: string, v: string): void { this.r.update((x) => ({ ...x, [k]: v })); }
+  protected campoRegla(k: keyof FormRegla, v: Val): void { this.r.update((x) => ({ ...x, [k]: v })); }
 
   protected async guardarParametros(): Promise<void> {
     this.error.set('');
@@ -94,7 +99,13 @@ export class CarreraConfigComponent implements OnInit {
       this.error.set('Para activar el m\u00f3dulo en modo Completo debe definir el r\u00e9gimen.');
       return;
     }
-    const dias = this.diasAviso().split(',').map((s) => Number(s.trim())).filter((n) => !Number.isNaN(n) && s0(n));
+    const partes = this.diasAviso().split(',').map((s) => s.trim()).filter((s) => s !== '');
+    const invalidas = partes.filter((s) => !esEnteroPositivo(Number(s)));
+    if (invalidas.length) {
+      this.error.set('D\u00edas de aviso inv\u00e1lidos: ' + invalidas.join(', ') + '. Use enteros positivos separados por coma.');
+      return;
+    }
+    const dias = partes.map(Number);
     if (dias.length === 0) { this.error.set('Indique al menos un d\u00eda de aviso (n\u00fameros enteros positivos separados por coma).'); return; }
     this.enviando.set(true);
     try {
@@ -130,14 +141,14 @@ export class CarreraConfigComponent implements OnInit {
     this.error.set('');
     this.exito.set('');
     const f = this.r();
-    if (!f.tipoAtestado.trim() || !f.norma.trim() || !f.vigenteDesde) {
+    if (!txt(f.tipoAtestado) || !txt(f.norma) || !f.vigenteDesde) {
       this.error.set('Tipo de atestado, norma y fecha de inicio de vigencia son obligatorios.');
       return;
     }
     const alta: ReglaAlta = {
-      regimen: f.regimen, tipoAtestado: f.tipoAtestado.trim(), puntosPorUnidad: num(f.puntosPorUnidad), horasPorPunto: num(f.horasPorPunto),
+      regimen: f.regimen, tipoAtestado: txt(f.tipoAtestado), puntosPorUnidad: num(f.puntosPorUnidad), horasPorPunto: num(f.horasPorPunto),
       maxPuntosPorActividad: num(f.maxPuntosPorActividad), topeTotalCapacitacion: num(f.topeTotalCapacitacion),
-      aniosVigencia: Number(f.aniosVigencia) || 0, norma: f.norma.trim(), vigenteDesde: f.vigenteDesde, vigenteHasta: f.vigenteHasta || null,
+      aniosVigencia: Number(f.aniosVigencia) || 0, norma: txt(f.norma), vigenteDesde: f.vigenteDesde, vigenteHasta: f.vigenteHasta || null,
     };
     this.enviando.set(true);
     try {
@@ -175,4 +186,4 @@ export class CarreraConfigComponent implements OnInit {
   }
 }
 
-function s0(n: number): boolean { return Number.isInteger(n) && n > 0; }
+
