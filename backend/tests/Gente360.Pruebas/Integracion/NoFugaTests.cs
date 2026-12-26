@@ -391,6 +391,53 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         }
     }
 
+    /// <summary>
+    /// Tablas NACIONALES del esquema planilla: no llevan institucion_id (las lee toda institucion), por eso el barrido de
+    /// arriba no las ve. Se declaran aqui una por una y cada una debe tener RLS habilitada con escritura solo de plataforma.
+    /// Una tabla nueva de planilla sin institucion_id y sin declarar rompe esta prueba.
+    /// </summary>
+    private static readonly string[] TablasNacionalesPlanilla = ["parametro_nacional"];
+
+    [Fact]
+    public async Task Tablas_de_planilla_sin_institucion_son_solo_las_nacionales_declaradas_y_nadie_elimina()
+    {
+        await using var admin = new NpgsqlConnection(pg.CadenaAdmin);
+        await admin.OpenAsync();
+        async Task<List<string>> Lista(string sql)
+        {
+            var r = new List<string>();
+            await using var cmd = new NpgsqlCommand(sql, admin);
+            await using var rd = await cmd.ExecuteReaderAsync();
+            while (await rd.ReadAsync()) r.Add(rd.GetString(0));
+            return r;
+        }
+
+        var sinInstitucion = await Lista(
+            @"SELECT t.table_name::text FROM information_schema.tables t
+              WHERE t.table_schema = 'planilla' AND t.table_type = 'BASE TABLE' AND t.table_name <> '__ef_migrations_planillas'
+                AND NOT EXISTS (SELECT 1 FROM information_schema.columns c
+                                WHERE c.table_schema = t.table_schema AND c.table_name = t.table_name AND c.column_name = 'institucion_id')
+              ORDER BY 1");
+        Assert.Equal(TablasNacionalesPlanilla.Order(), sinInstitucion.Order());
+
+        foreach (var t in TablasNacionalesPlanilla)
+        {
+            Assert.Equal(new[] { "alta_plataforma", "cambio_plataforma", "lectura_general" }, await Lista(
+                $"SELECT policyname::text FROM pg_policies WHERE schemaname = 'planilla' AND tablename = '{t}' ORDER BY 1"));
+            Assert.Equal(new[] { "true" }, await Lista($"SELECT relrowsecurity::text FROM pg_class WHERE oid = 'planilla.{t}'::regclass"));
+        }
+
+        // Ninguna tabla de planilla otorga DELETE (ni TRUNCATE) al rol de la app.
+        var conBorrado = await Lista(
+            @"SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'planilla' AND c.relkind IN ('r', 'p')
+                AND (has_table_privilege('gente360_app', c.oid, 'DELETE') OR has_table_privilege('gente360_app', c.oid, 'TRUNCATE'))");
+        Assert.Empty(conBorrado);
+        Assert.Contains("parametro_nacional", await Lista(
+            @"SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'planilla' AND has_table_privilege('gente360_app', c.oid, 'INSERT')")); // control: la consulta si ve grants
+    }
+
     [Fact]
     public async Task Sin_token_o_con_institucion_inexistente_no_se_obtiene_nada()
     {

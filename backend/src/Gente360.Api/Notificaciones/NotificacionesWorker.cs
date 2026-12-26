@@ -124,10 +124,13 @@ public sealed class NotificacionesWorker(
                 FijarTenant(scope, inst); // ANTES de resolver cualquier DbContext/servicio del scope
                 var vencimientos = scope.ServiceProvider.GetRequiredService<GeneradorVencimientos>();
                 var digest = scope.ServiceProvider.GetRequiredService<GeneradorDigest>();
+                var normativa = scope.ServiceProvider.GetRequiredService<GeneradorNormativaPlanillas>();
                 var procesador = scope.ServiceProvider.GetRequiredService<ProcesadorEntregas>();
 
                 await vencimientos.GenerarVencimientosAsync(inst, hoy, ct);
                 await digest.GenerarDigestAsync(inst, hoy, ahora, ct);
+                // Inc 28: normativa nacional de planillas (solo si la institucion tiene planillas activo; hoy = IReloj).
+                await normativa.GenerarAsync(inst, ct);
                 await procesador.ProcesarEntregasAsync(inst, LoteEntregas, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

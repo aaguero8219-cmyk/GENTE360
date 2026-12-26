@@ -63,6 +63,11 @@ public class NotificacionesWorkerTests(PostgresFixture pg) : IClassFixture<Postg
         servicios.AddScoped<IGeneradorNotificaciones, GeneradorConFalla>();
         servicios.AddScoped<GeneradorVencimientos>();
         servicios.AddScoped<GeneradorDigest>();
+        // Inc 28: normativa de planillas (lee el esquema planilla con su propio contexto, mismo interceptor).
+        servicios.AddDbContext<PlanillasDbContext>((sp, o) =>
+            o.UseNpgsql(pg.CadenaApp).AddInterceptors(sp.GetRequiredService<InstitucionConnectionInterceptor>()));
+        servicios.AddSingleton<Gente360.Dominio.Comun.IReloj>(sp => new Gente360.Infraestructura.Comun.RelojCR(sp.GetRequiredService<TimeProvider>()));
+        servicios.AddScoped<GeneradorNormativaPlanillas>();
 
         // Canales FALSOS (no tocan SMTP ni push reales): todo lo encolado se marca Enviada.
         servicios.AddSingleton<ICanalEntrega>(new CanalFalso(CanalEntrega.Correo));

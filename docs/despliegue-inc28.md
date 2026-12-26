@@ -38,3 +38,22 @@ Precondición: el rol que corre migraciones puede `CREATE EXTENSION btree_gist` 
 ## 4. Verificación
 
 `dotnet test backend --filter "EsquemaPlanilla|NoFuga"`.
+
+## 5. Parámetros nacionales (`Inc28ParametroNacional`, contexto `PlanillasDbContext`)
+
+Se aplica con el mismo comando del paso 2 (`--context PlanillasDbContext`). Crea `planilla.parametro_nacional`, la
+**única tabla nacional** del esquema (sin `institucion_id`; está declarada en `NoFugaTests`):
+
+- Restricciones: vigencia `hasta > desde`, **dos personas** (`resuelto_por <> propuesto_por`), exclusión GiST sin
+  traslape de vigencias aprobadas del mismo código, `estado`/`tipo` NOT NULL con valores cerrados, y un único registro
+  vivo (no rechazado) por código y fecha de inicio.
+- Trigger `tr_parametro_nacional_aprobado` → `planilla.proteger_aprobado()`: un aprobado solo admite cerrar su vigencia.
+- RLS: `lectura_general` (todos leen); `alta_plataforma` / `cambio_plataforma` (solo una sesión **sin** institución
+  escribe). `GRANT SELECT, INSERT, UPDATE` a `gente360_app`; **sin DELETE**.
+- **No siembra datos.** El archivo `docs/planillas/planillas-parametros-nacionales-2027.json` se carga con
+  `POST /plataforma/planillas/parametros/importar` (queda todo *Propuesto*) y cada parámetro lo aprueba una persona
+  distinta de quien lo propuso (`POST /plataforma/planillas/parametros/{id}/aprobar`). `MINIMO_INEMBARGABLE` no se
+  aprueba hasta contar con la confirmación escrita del MTSS.
+- Avisos: el pase diario notifica `planilla_normativa_publicada` y, desde el 17 de diciembre,
+  `planilla_normativa_faltante` (tramos de renta sin aprobar para el 1 de enero) a quien tenga `planilla.configurar` en
+  instituciones con planillas activo.
