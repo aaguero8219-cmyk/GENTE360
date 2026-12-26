@@ -18,7 +18,15 @@ Inc 27; su migración `20261226184848_Inc28AccesosReservados` (contexto principa
 `custodio_acceso`, RLS/policy/GRANT y siembra de los permisos `planilla.*`) va **después** de la última del Inc 27
 (`20261226083626_Inc27Recurso`). Antes del 26-dic-2026 esta migración se llamaba `20261226072740_Inc28AccesosReservados`
 y quedaba intercalada entre las del Inc 27; se regeneró con SQL idéntico (solo cambia el MigrationId). Si algún ambiente
-llegó a aplicar el id viejo, renombrar la fila en `__EFMigrationsHistory` al id nuevo en lugar de reaplicarla.
+llegó a aplicar el id viejo (por ejemplo, bases locales de desarrollo), renombrar la fila en la tabla de historial del
+contexto principal (`public."__EFMigrationsHistory"`, la predeterminada de EF: `Gente360DbContext` no la redefine) al id
+nuevo en lugar de reaplicarla:
+
+```sql
+UPDATE "__EFMigrationsHistory" SET "MigrationId"='20261226184848_Inc28AccesosReservados' WHERE "MigrationId"='20261226072740_Inc28AccesosReservados';
+```
+
+La alternativa es recrear el contenedor o la base local y aplicar todas las migraciones desde cero.
 
 Orden en el contexto principal: … → migraciones del Inc 27 (`20261226012937` … `20261226083626_Inc27Recurso`) →
 `20261226184848_Inc28AccesosReservados`. `database update` del paso 1 las aplica todas en ese orden.
@@ -35,9 +43,15 @@ crea la primera):
    dotnet ef database update --context PlanillasDbContext --project backend/src/Gente360.Infraestructura --startup-project backend/src/Gente360.Infraestructura --connection "<cadena admin>"
    ```
 
+**Advertencia benigna en la primera corrida del paso 2.** Al ejecutar por primera vez `--context PlanillasDbContext`,
+EF registra `Failed executing DbCommand` con el error 42P01 sobre `planilla.__ef_migrations_planillas`. No es una falla:
+la tabla de historial todavía no existe, EF la crea y la corrida continúa hasta el mensaje `Done.`. Solo debe
+investigarse si la ejecución termina sin `Done.` o con código de salida distinto de cero.
+
 Precondición: el rol que corre migraciones puede `CREATE EXTENSION btree_gist` (ya usado por nombramientos) y
 `CREATE SCHEMA`. La migración `Inc28EsquemaPlanilla` es idempotente salvo la función, que se crea una sola vez
-(el historial evita reaplicarla). El `Down` elimina la función pero **no** el esquema, porque allí vive el historial.
+(el historial evita reaplicarla). El `Down` elimina la función pero **no** el esquema, porque allí vive el historial: tras revertir quedan también la
+tabla de historial vacía y el `GRANT USAGE` a `gente360_app` (ver la sección de reversión).
 
 ## 3. Reglas de seguridad del esquema
 
@@ -108,3 +122,64 @@ Se aplica con el mismo comando del paso 2. Crea dos tablas **por institución** 
 - `GET /planillas/configuracion/pendientes` agrega el ítem `concepto` (sin versión aprobada o con una propuesta sin
   resolver).
 - **No siembra datos** (ningún concepto ni versión).
+
+## 8. Activación del módulo por institución
+
+Las migraciones dejan el módulo **cerrado por defecto**: ninguna institución entra a planillas hasta completar,
+en este orden, los pasos siguientes. Ninguno se siembra ni se automatiza.
+
+1. **Activación por la administración de plataforma.** `PUT /plataforma/instituciones/{id}/modulos/planillas` con
+   `{ "activo": true, "custodios": [<usuarioId>, <usuarioId>] }`. Se exigen exactamente **dos custodios aptos**: usuarios
+   activos de esa institución, sin rol de administrador, sin el permiso `roles.editar` y sin `usuarios.editar`. Si alguno
+   no cumple, el servicio responde 422. Solo una cuenta de plataforma puede invocarlo (la administración de la
+   institución recibe 403). Por tanto, antes de activar la institución debe contar con dos usuarios que cumplan esa aptitud.
+2. **Asignación de permisos `planilla.*` por la administración de la institución**, en los roles (`planilla.ver`,
+   `planilla.configurar`, `planilla.revisar`, `planilla.calcular`). Por sí sola esta asignación **no concede acceso**: ni el
+   administrador de la institución ni la plataforma entran sin confirmación.
+3. **Confirmación de cada acceso por un custodio**, con *step-up* (recurso `acceso_reservado`): el custodio consulta
+   `GET /accesos-reservados/planilla` y confirma cada par usuario/acción con `POST …/confirmar` y los encabezados
+   `X-StepUp-Metodo` (por ejemplo, `clave`) y `X-StepUp-Codigo`. **Un custodio no confirma su propio acceso.** Ser
+   custodio tampoco otorga acceso a planillas.
+4. **Restablecimiento de contraseña.** Cuando se restablece la clave de un usuario (`POST /usuarios/{id}/reset-clave`), sus
+   accesos quedan **suspendidos** y un custodio debe confirmarlos de nuevo.
+5. **Desactivar y reactivar** el módulo cierra el acceso (el servicio responde 403) sin borrar datos; al reactivar con las
+   mismas custodias, los accesos ya confirmados siguen vigentes.
+
+### Parámetros nacionales: prerrequisito operativo pendiente
+
+La aprobación de un parámetro nacional exige **dos cuentas de plataforma distintas** (quien propone no aprueba). Hoy QA y
+producción cuentan con **una sola** cuenta de plataforma, y no existe un endpoint para crear una segunda. Es un
+**prerrequisito operativo pendiente de definir** por la institución; esta guía no establece ni propone un procedimiento
+para resolverlo, y no se debe sembrar la cuenta.
+
+### Producción
+
+En producción **no se siembran** custodios, roles, permisos asignados ni aprobaciones. Son decisiones de negocio de cada
+institución y se registran con las personas y aprobadores reales mediante los pasos anteriores.
+
+## 9. Reversión (rollback)
+
+Ejecutar en este orden (el contexto de planillas primero, porque el principal elimina los permisos `planilla.*`):
+
+1. Detener el backend.
+2. Contexto de planillas, a cero:
+   ```
+   dotnet ef database update 0 --context PlanillasDbContext --project backend/src/Gente360.Infraestructura --startup-project backend/src/Gente360.Infraestructura --connection "<cadena admin>"
+   ```
+3. Contexto principal, hasta la última migración del Inc 27:
+   ```
+   dotnet ef database update 20261226083626_Inc27Recurso --context Gente360DbContext --project backend/src/Gente360.Infraestructura --startup-project backend/src/Gente360.Infraestructura --connection "<cadena admin>"
+   ```
+
+**Qué queda tras la reversión:**
+
+- El esquema `planilla`, con su tabla de historial `planilla.__ef_migrations_planillas` **vacía** y el `GRANT USAGE` a
+  `gente360_app`. Las cinco tablas y las funciones se eliminan.
+- `"planillas"` sigue en la lista de módulos (`institucion.modulos`) de las instituciones que lo tenían activo.
+- Al volver a aplicar las migraciones, el módulo aparece **activo pero sin custodios**, de modo que **nadie puede entrar**
+  hasta que plataforma designe nuevamente las custodias (sección 8) y estas confirmen los accesos.
+
+**Qué se pierde (la reversión es destructiva):** todos los datos de las tablas de `planilla` (parámetros, configuración,
+conceptos y versiones), las tablas `acceso_reservado` y `custodio_acceso` con sus confirmaciones y custodias, y las
+asignaciones `planilla.*` en los roles. La bitácora conserva el historial de los eventos. Antes de revertir en un ambiente
+con datos reales, respaldar la base.
