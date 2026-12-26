@@ -8,4 +8,6 @@ public sealed class RelojCR(TimeProvider tiempo) : IReloj
     private static readonly TimeSpan Desplazamiento = TimeSpan.FromHours(-6);
 
     public DateOnly HoyCR() => DateOnly.FromDateTime(tiempo.GetUtcNow().ToOffset(Desplazamiento).DateTime);
+
+    public DateTimeOffset AhoraCR() => tiempo.GetUtcNow().ToOffset(Desplazamiento);
 }

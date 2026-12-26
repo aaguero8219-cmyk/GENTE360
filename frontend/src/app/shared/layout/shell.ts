@@ -7,10 +7,12 @@ import { Notificacion, SeveridadNotificacion } from '@core/api/notificaciones.ap
 import { NotificacionesStore } from '@core/notificaciones/notificaciones.store';
 import { IconoComponent } from './icono';
 import { ShellService } from './shell.service';
+import { CarreraService } from '@features/carrera/carrera.service';
 import { StepUpDialogComponent } from '@shared/step-up/step-up-dialog.component';
 
 /** modulo (item): solo se muestra con ese modulo activo en la institucion, aun sin permiso fino (p. ej. custodia de planilla). */
-interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; solo?: 'institucion' | 'plataforma'; modulo?: string }
+/** carrera (item): solo se muestra con el modulo de Carrera Profesional activo (ModoActivacion). */
+interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; carrera?: boolean; solo?: 'institucion' | 'plataforma'; modulo?: string }
 /** modulo: el grupo solo se muestra si la institucion tiene ese modulo activo (hoy solo planillas; la API lo exige igual). */
 interface GrupoNav { g: string; items: ItemNav[]; modulo?: string }
 
@@ -33,6 +35,7 @@ export class ShellComponent {
   /** Inyectarlo arranca el poll de notificaciones (solo mientras hay sesion). */
   protected readonly notif = inject(NotificacionesStore);
   protected readonly notifAbierto = signal(false);
+  private readonly carrera = inject(CarreraService);
 
   protected readonly marcas: { v: Marca; fondo: string; titulo: string }[] = [
     { v: '', fondo: 'linear-gradient(135deg,#1e4fd8,#6d4bd8)', titulo: 'InnovaSoft' },
@@ -68,6 +71,11 @@ export class ShellComponent {
       { t: 'Constancias oficiales', i: 'doc', ruta: '/constancias/oficiales', permiso: 'constancias.emitir' },
       { t: 'Asistencia del equipo', i: 'vac', ruta: '/asistencia/equipo', permiso: 'asistencia.ver' },
       { t: 'Solicitudes de asistencia', i: 'vac', ruta: '/asistencia/solicitudes', permiso: 'asistencia.ver' },
+      { t: 'Reportes de carrera', i: 'rep', ruta: '/carrera/reportes', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Solicitudes de carrera', i: 'exp', ruta: '/carrera/solicitudes', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Evaluaci\u00f3n anual', i: 'exp', ruta: '/carrera/evaluaciones', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Salario de referencia', i: 'exp', ruta: '/carrera/salario-referencia', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Migraci\u00f3n de carrera', i: 'exp', ruta: '/carrera/migracion', permiso: 'carrera.gestionar', carrera: true },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
     ] },
     { g: 'Planillas', modulo: 'planillas', items: [
@@ -79,6 +87,11 @@ export class ShellComponent {
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
       { t: 'Mi expediente', i: 'exp', ruta: '/mi-expediente' },
+      { t: 'Solicitar reconocimiento', i: 'exp', ruta: '/mi-expediente/carrera/solicitud', carrera: true },
+      { t: 'Mi carrera profesional', i: 'exp', ruta: '/mi-expediente/carrera', carrera: true },
+      { t: 'Simulador de carrera', i: 'exp', ruta: '/mi-expediente/carrera/simulador', carrera: true },
+      { t: 'Recurso de carrera', i: 'exp', ruta: '/mi-expediente/carrera/recurso', carrera: true },
+      { t: 'Constancia de carrera', i: 'exp', ruta: '/mi-expediente/carrera/constancia', carrera: true },
       { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
       { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
       { t: 'Marcar asistencia', i: 'vac', ruta: '/marcar' },
@@ -111,6 +124,8 @@ export class ShellComponent {
       { t: 'Config. incapacidades', i: 'vac', ruta: '/incapacidades/configuracion', permiso: 'incapacidades.configurar' },
       { t: 'Cadenas de aprobaci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/aprobacion', permiso: 'acciones-personal.configurar' },
       { t: 'Tipos de acci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/tipos', permiso: 'acciones-personal.configurar' },
+      // La configuracion de carrera NO depende del modo: es desde donde se activa el modulo.
+      { t: 'Config. carrera profesional', i: 'param', ruta: '/carrera/configuracion', permiso: 'carrera.configurar' },
       { t: 'Config. horas extra', i: 'vac', ruta: '/horas-extra/configuracion', permiso: 'horas-extra.configurar' },
       { t: 'Jornadas de asistencia', i: 'vac', ruta: '/parametrizacion/jornadas', permiso: 'asistencia.configurar' },
       { t: 'Roles', i: 'seg', ruta: '/roles', permiso: 'roles.ver' },
@@ -123,14 +138,17 @@ export class ShellComponent {
     const inst = this.auth.esAdminInstitucion();
     const plat = this.auth.esAdminPlataforma();
     const modulos = this.institucion.modulos();
+    const carreraActiva = this.carrera.moduloActivo();
     return this.nav
       .filter((g) => !g.modulo || modulos.includes(g.modulo))
-      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.modulo || modulos.includes(it.modulo)) && (!it.permiso || this.auth.tienePermiso(it.permiso))) }))
+      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.modulo || modulos.includes(it.modulo)) && (!it.permiso || this.auth.tienePermiso(it.permiso)) && (!it.carrera || carreraActiva)) }))
       .filter((g) => g.items.length > 0);
   });
 
   constructor() {
     this.tema.aplicar();
+    // Gating del menu de Carrera Profesional por ModoActivacion (silencioso si no hay acceso).
+    void this.carrera.cargarModo();
   }
 
   protected iniciales(): string {

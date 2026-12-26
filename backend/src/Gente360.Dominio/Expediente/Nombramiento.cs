@@ -17,6 +17,7 @@ public class Nombramiento
     public string? Especialidad { get; set; }
     public long? UnidadId { get; set; }
     public string Jornada { get; set; } = "";
+    public long? JornadaId { get; set; }
     public Condicion Condicion { get; set; }
     public string? NumeroAccionPersonal { get; set; }
     public long? PlazaId { get; set; }

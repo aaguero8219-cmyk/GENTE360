@@ -1,6 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { CarreraService } from '@features/carrera/carrera.service';
 import { ChecklistItem, CondicionDiscapacidad, DocumentoIngresoMeta } from '@core/api/expediente.api';
 import { TIPOS_DISCAPACIDAD, TIPOS_DOCUMENTO_INGRESO, textoCatalogo } from '@core/api/personas.api';
 import { AntiguedadMe, AutoservicioApi, MiPersona } from '@core/api/autoservicio.api';
@@ -42,12 +44,13 @@ const recortar = (s: string): string | null => s.trim() || null;
 @Component({
   selector: 'g360-mi-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, AtestadoFormComponent],
+  imports: [FormsModule, RouterLink, AtestadoFormComponent],
   templateUrl: './mi-expediente.html',
 })
 export class MiExpedienteComponent implements OnInit {
   private readonly api = inject(AutoservicioApi);
   private readonly shell = inject(ShellService);
+  protected readonly carrera = inject(CarreraService);
 
   protected readonly persona = signal<MiPersona | null>(null);
   protected readonly nombramientos = signal<Nombramiento[]>([]);

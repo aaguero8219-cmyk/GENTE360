@@ -1,3 +1,4 @@
+using Gente360.Infraestructura.Carrera;
 using Gente360.Infraestructura.Notificaciones;
 using Gente360.Infraestructura.Notificaciones.Canales;
 using Gente360.Infraestructura.Persistencia;
@@ -128,6 +129,8 @@ public sealed class NotificacionesWorker(
                 var procesador = scope.ServiceProvider.GetRequiredService<ProcesadorEntregas>();
 
                 await vencimientos.GenerarVencimientosAsync(inst, hoy, ct);
+                var venCarrera = scope.ServiceProvider.GetService<GeneradorVencimientosCarrera>();
+                if (venCarrera is not null) await venCarrera.GenerarAsync(inst, hoy, ct);
                 await digest.GenerarDigestAsync(inst, hoy, ahora, ct);
                 // Inc 28: normativa nacional de planillas (solo si la institucion tiene planillas activo; hoy = IReloj).
                 await normativa.GenerarAsync(inst, ct);
@@ -137,6 +140,29 @@ public sealed class NotificacionesWorker(
             {
                 log.LogError(ex, "Fallo el pase diario de la institucion {Inst}.", inst);
             }
+
+            await CerrarVencimientosCarreraAsync(inst, hoy, ct);
+        }
+    }
+
+    /// <summary>
+    /// Cierre diario de vencimientos de carrera profesional (Inc 27) de UNA institucion: scope propio con tenant fijado y
+    /// try/catch aparte, de modo que una falla aqui no afecte al digest ni a las demas instituciones (y viceversa).
+    /// Idempotente: si un dia no corrio, el siguiente cierra lo pendiente con la fecha efectiva correcta.
+    /// </summary>
+    private async Task CerrarVencimientosCarreraAsync(long inst, DateOnly hoy, CancellationToken ct)
+    {
+        try
+        {
+            using var scope = fabricaScopes.CreateScope();
+            FijarTenant(scope, inst);
+            var cierre = scope.ServiceProvider.GetService<ICierreVencimientosCarrera>();
+            if (cierre is null) return;
+            await cierre.EjecutarAsync(inst, hoy, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Fallo el cierre de vencimientos de carrera de la institucion {Inst}.", inst);
         }
     }
 

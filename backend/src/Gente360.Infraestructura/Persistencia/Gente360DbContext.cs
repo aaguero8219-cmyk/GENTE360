@@ -1,4 +1,5 @@
 using Gente360.Dominio.Asistencia;
+using Gente360.Dominio.Carrera;
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Constancias;
 using Gente360.Dominio.Documentos;
@@ -42,6 +43,19 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
     public DbSet<CatalogoGradoAcademico> CatalogoGradosAcademicos => Set<CatalogoGradoAcademico>();
     public DbSet<ParametrosManualPuestos> ParametrosManualPuestos => Set<ParametrosManualPuestos>();
+    public DbSet<ParametrosCarrera> ParametrosCarrera => Set<ParametrosCarrera>();
+    public DbSet<ReglaCarrera> ReglasCarrera => Set<ReglaCarrera>();
+    public DbSet<ValorPuntoCarrera> ValoresPuntoCarrera => Set<ValorPuntoCarrera>();
+    public DbSet<ReconocimientoCarrera> Reconocimientos => Set<ReconocimientoCarrera>();
+    public DbSet<SaldoHorasCarrera> SaldosHorasCarrera => Set<SaldoHorasCarrera>();
+    public DbSet<NovedadCarrera> Novedades => Set<NovedadCarrera>();
+    public DbSet<SolicitudCarrera> Solicitudes => Set<SolicitudCarrera>();
+    public DbSet<EvaluacionAnual> EvaluacionesAnuales => Set<EvaluacionAnual>();
+    public DbSet<SalarioReferencia> SalariosReferencia => Set<SalarioReferencia>();
+    public DbSet<SolicitudCarreraAtestado> SolicitudesCarreraAtestados => Set<SolicitudCarreraAtestado>();
+    public DbSet<JuicioAfinidadCarrera> JuiciosCarrera => Set<JuicioAfinidadCarrera>();
+    public DbSet<LineaResolucionCarrera> LineasResolucionCarrera => Set<LineaResolucionCarrera>();
+    public DbSet<RecursoCarrera> RecursosCarrera => Set<RecursoCarrera>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
@@ -158,6 +172,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarOrganigrama(modelBuilder);
         ConfigurarReclutamiento(modelBuilder);
         ConfigurarManualPuestos(modelBuilder);
+        ConfigurarCarrera(modelBuilder);
     }
 
     private static void ConfigurarHorasExtra(ModelBuilder mb)
@@ -321,7 +336,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     {
         mb.Entity<Jornada>(e =>
         {
-            e.ToTable("jornada");
+            e.ToTable("jornada", t => t.HasCheckConstraint("ck_jornada_proporcion", "proporcion > 0 AND proporcion <= 1"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
@@ -330,6 +345,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.ToleranciaEntradaMinutos).HasColumnName("tolerancia_entrada_minutos");
             e.Property(x => x.ToleranciaSalidaMinutos).HasColumnName("tolerancia_salida_minutos");
             e.Property(x => x.Activo).HasColumnName("activo");
+            e.Property(x => x.Proporcion).HasColumnName("proporcion").HasColumnType("numeric(4,3)").HasDefaultValue(1m);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique().HasDatabaseName("ux_jornada_institucion_codigo");
@@ -672,6 +688,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Numero).HasColumnName("numero").HasMaxLength(100);
             e.Property(x => x.Clase).HasColumnName("clase").HasMaxLength(200);
             e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
+            e.Property(x => x.JornadaId).HasColumnName("jornada_id");
             e.Property(x => x.UnidadId).HasColumnName("unidad_id");
             e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.CategoriaSalarial).HasColumnName("categoria_salarial").HasMaxLength(100);
@@ -705,6 +722,11 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasOne<CategoriaSalarial>().WithMany()
                 .HasForeignKey(x => new { x.CategoriaSalarialId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            // FK compuesta: la jornada debe ser de la MISMA institucion (Inc 27).
+            e.HasOne<Jornada>().WithMany()
+                .HasForeignKey(x => new { x.JornadaId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.Numero }).IsUnique().HasDatabaseName("ux_plaza_institucion_numero");
@@ -1246,6 +1268,339 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasForeignKey(x => new { x.ProgramaVacacionesId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigurarCarrera(ModelBuilder mb)
+    {
+        mb.Entity<ParametrosCarrera>(e =>
+        {
+            e.ToTable("parametros_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Regimen).HasColumnName("regimen").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.ModoActivacion).HasColumnName("modo_activacion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.TipoAprobacionId).HasColumnName("tipo_aprobacion_id");
+            e.Property(x => x.DiasAviso).HasColumnName("dias_aviso").HasColumnType("integer[]");
+            e.Property(x => x.FechaCorteLey9635).HasColumnName("fecha_corte_ley_9635");
+            e.Property(x => x.MesesValidezSalarioReferencia).HasColumnName("meses_validez_salario_referencia");
+            e.Property(x => x.ConservarReciboEnDevolucion).HasColumnName("conservar_recibo_en_devolucion").HasDefaultValue(true);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => x.InstitucionId).IsUnique().HasDatabaseName("ux_parametros_carrera_institucion");
+        });
+
+        mb.Entity<ReglaCarrera>(e =>
+        {
+            e.ToTable("regla_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Regimen).HasColumnName("regimen").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.TipoAtestado).HasColumnName("tipo_atestado").HasMaxLength(100);
+            e.Property(x => x.PuntosPorUnidad).HasColumnName("puntos_por_unidad").HasPrecision(10, 4);
+            e.Property(x => x.HorasPorPunto).HasColumnName("horas_por_punto").HasPrecision(10, 4);
+            e.Property(x => x.MaxPuntosPorActividad).HasColumnName("max_puntos_por_actividad").HasPrecision(10, 4);
+            e.Property(x => x.TopeTotalCapacitacion).HasColumnName("tope_total_capacitacion").HasPrecision(10, 4);
+            e.Property(x => x.AniosVigencia).HasColumnName("anios_vigencia");
+            e.Property(x => x.Norma).HasColumnName("norma").HasMaxLength(300);
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde");
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+        });
+
+        mb.Entity<ValorPuntoCarrera>(e =>
+        {
+            e.ToTable("valor_punto_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Monto).HasColumnName("monto").HasPrecision(14, 2);
+            e.Property(x => x.Resolucion).HasColumnName("resolucion").HasMaxLength(300);
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde");
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+        });
+
+        mb.Entity<ReconocimientoCarrera>(e =>
+        {
+            e.ToTable("reconocimiento_carrera", t => t.HasCheckConstraint("ck_reconocimiento_sin_vencimiento_sustento",
+                "NOT sin_vencimiento OR (norma_sustento IS NOT NULL AND documento_sustento_id IS NOT NULL)"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.AtestadoTipo).HasColumnName("atestado_tipo").HasMaxLength(100);
+            e.Property(x => x.AtestadoId).HasColumnName("atestado_id");
+            e.Property(x => x.Origen).HasColumnName("origen").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ReferenciaAtestadoExterno).HasColumnName("referencia_atestado_externo").HasMaxLength(200);
+            e.Property(x => x.Puntos).HasColumnName("puntos").HasPrecision(10, 4);
+            e.Property(x => x.Rige).HasColumnName("rige");
+            e.Property(x => x.UltimoDiaPago).HasColumnName("ultimo_dia_pago");
+            e.Property(x => x.SinVencimiento).HasColumnName("sin_vencimiento");
+            e.Property(x => x.ReglaAplicadaId).HasColumnName("regla_aplicada_id");
+            e.Property(x => x.ValorPuntoSnapshot).HasColumnName("valor_punto_snapshot").HasPrecision(14, 2);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.CausaCierre).HasColumnName("causa_cierre").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.NormaSustento).HasColumnName("norma_sustento").HasMaxLength(300);
+            e.Property(x => x.DocumentoSustentoId).HasColumnName("documento_sustento_id");
+            e.Property(x => x.SinVencimientoEnRevision).HasColumnName("sin_vencimiento_en_revision").HasDefaultValue(false);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<ReglaCarrera>().WithMany()
+                .HasForeignKey(x => new { x.ReglaAplicadaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            // Reconocimiento unico: un solo reconocimiento Local por atestado.
+            e.HasIndex(x => new { x.InstitucionId, x.AtestadoTipo, x.AtestadoId }).IsUnique()
+                .HasDatabaseName("ux_reconocimiento_carrera_atestado_local").HasFilter("origen = 'Local'");
+            // Migrados / de otra institucion: dedup por persona + referencia externa.
+            e.HasIndex(x => new { x.PersonaId, x.ReferenciaAtestadoExterno }).IsUnique()
+                .HasDatabaseName("ux_reconocimiento_carrera_referencia_externa")
+                .HasFilter("origen <> 'Local' AND referencia_atestado_externo IS NOT NULL");
+        });
+
+        mb.Entity<SaldoHorasCarrera>(e =>
+        {
+            // T19 (T4-m2): guarda de BD del saldo: una fila por (persona, modalidad) y horas nunca negativas.
+            e.ToTable("saldo_horas_carrera", t => t.HasCheckConstraint("ck_saldo_horas_carrera_no_negativo",
+                "horas_recibidas >= 0 AND horas_usadas >= 0 AND horas_disponibles >= 0 AND horas_perdidas >= 0"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Modalidad).HasColumnName("modalidad").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.HorasRecibidas).HasColumnName("horas_recibidas").HasPrecision(10, 2);
+            e.Property(x => x.HorasUsadas).HasColumnName("horas_usadas").HasPrecision(10, 2);
+            e.Property(x => x.HorasDisponibles).HasColumnName("horas_disponibles").HasPrecision(10, 2);
+            e.Property(x => x.HorasPerdidas).HasColumnName("horas_perdidas").HasPrecision(10, 2);
+            e.Property(x => x.CursoOrigenId).HasColumnName("curso_origen_id");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Modalidad }).IsUnique().HasDatabaseName("ux_saldo_horas_carrera_persona_modalidad");
+        });
+
+        mb.Entity<NovedadCarrera>(e =>
+        {
+            e.ToTable("novedad_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.ReconocimientoId).HasColumnName("reconocimiento_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Puntos).HasColumnName("puntos").HasPrecision(10, 4);
+            e.Property(x => x.Valor).HasColumnName("valor").HasPrecision(14, 2);
+            e.Property(x => x.Proporcion).HasColumnName("proporcion").HasPrecision(7, 4);
+            e.Property(x => x.FechaEfectiva).HasColumnName("fecha_efectiva");
+            e.Property(x => x.EstadoEntrega).HasColumnName("estado_entrega").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FechaEntrega).HasColumnName("fecha_entrega");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<ReconocimientoCarrera>().WithMany()
+                .HasForeignKey(x => new { x.ReconocimientoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            e.HasIndex(x => new { x.InstitucionId, x.EstadoEntrega });
+            // Una sola novedad por reconocimiento y tipo: el cierre es idempotente aunque corra dos veces.
+            e.HasIndex(x => new { x.ReconocimientoId, x.Tipo }).IsUnique()
+                .HasDatabaseName("ux_novedad_carrera_reconocimiento_tipo").HasFilter("reconocimiento_id IS NOT NULL AND tipo = 'Baja'");
+        });
+
+        mb.Entity<SolicitudCarrera>(e =>
+        {
+            e.ToTable("solicitud_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FechaRecibo).HasColumnName("fecha_recibo");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ResponsableEstudioId).HasColumnName("responsable_estudio_id");
+            e.Property(x => x.ResolutorId).HasColumnName("resolutor_id");
+            e.Property(x => x.FirmaId).HasColumnName("firma_id");
+            e.Property(x => x.DocumentoResolucionId).HasColumnName("documento_resolucion_id");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.MotivoDevolucion).HasColumnName("motivo_devolucion").HasMaxLength(2000);
+            e.Property(x => x.PlazoDevolucion).HasColumnName("plazo_devolucion");
+            e.Property(x => x.RequisitoGrado).HasColumnName("requisito_grado").HasMaxLength(100);
+            e.Property(x => x.RequisitoCapacitaciones).HasColumnName("requisito_capacitaciones").HasMaxLength(4000);
+            e.Property(x => x.RequisitoFuente).HasColumnName("requisito_fuente").HasMaxLength(300);
+            e.Property(x => x.MotivoDenegacion).HasColumnName("motivo_denegacion").HasMaxLength(2000);
+            e.Property(x => x.PlazoRecurso).HasColumnName("plazo_recurso");
+            e.Property(x => x.MetodoResolucion).HasColumnName("metodo_resolucion").HasMaxLength(10);
+            e.Property(x => x.TipoAprobacionId).HasColumnName("tipo_aprobacion_id");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+            e.HasIndex(x => new { x.InstitucionId, x.Estado });
+        });
+
+        // T23: recurso de impugnacion contra una solicitud denegada (una sola por resolucion).
+        mb.Entity<RecursoCarrera>(e =>
+        {
+            e.ToTable("recurso_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Plazo).HasColumnName("plazo");
+            e.Property(x => x.Resultado).HasColumnName("resultado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Extemporaneo).HasColumnName("extemporaneo");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(2000);
+            e.Property(x => x.ResolutorId).HasColumnName("resolutor_id");
+            e.Property(x => x.Fundamento).HasColumnName("fundamento").HasMaxLength(2000);
+            e.Property(x => x.FechaResultado).HasColumnName("fecha_resultado");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudCarrera>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.SolicitudId).IsUnique().HasDatabaseName("ux_recurso_carrera_solicitud");
+        });
+
+        mb.Entity<EvaluacionAnual>(e =>
+        {
+            e.ToTable("evaluacion_anual");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Anio).HasColumnName("anio");
+            e.Property(x => x.Calificacion).HasColumnName("calificacion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Fuente).HasColumnName("fuente").HasMaxLength(100);
+            e.Property(x => x.JustificacionExcepcion).HasColumnName("justificacion_excepcion").HasMaxLength(500);
+            e.Property(x => x.DocumentoId).HasColumnName("documento_id");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.Anio }).IsUnique().HasDatabaseName("ux_evaluacion_anual_persona_anio");
+        });
+
+        mb.Entity<SalarioReferencia>(e =>
+        {
+            e.ToTable("salario_referencia");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.SalarioCompuestoTotal).HasColumnName("salario_compuesto_total").HasPrecision(14, 2);
+            e.Property(x => x.FechaCorte).HasColumnName("fecha_corte");
+            e.Property(x => x.Fuente).HasColumnName("fuente").HasMaxLength(100);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.FechaCorte });
+        });
+
+        mb.Entity<SolicitudCarreraAtestado>(e =>
+        {
+            e.ToTable("solicitud_carrera_atestado");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.AtestadoTipo).HasColumnName("atestado_tipo").HasMaxLength(30);
+            e.Property(x => x.AtestadoId).HasColumnName("atestado_id");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudCarrera>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SolicitudId, x.AtestadoTipo, x.AtestadoId }).IsUnique().HasDatabaseName("ux_solicitud_carrera_atestado");
+        });
+
+        // T19: juicio de afinidad persistido por atestado de la solicitud (la compuerta de aprobacion lo lee).
+        mb.Entity<JuicioAfinidadCarrera>(e =>
+        {
+            e.ToTable("solicitud_carrera_juicio");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.AtestadoTipo).HasColumnName("atestado_tipo").HasMaxLength(30);
+            e.Property(x => x.AtestadoId).HasColumnName("atestado_id");
+            e.Property(x => x.Afin).HasColumnName("afin");
+            e.Property(x => x.Fundamento).HasColumnName("fundamento").HasMaxLength(2000);
+            e.Property(x => x.UsuarioId).HasColumnName("usuario_id");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudCarrera>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SolicitudId, x.AtestadoTipo, x.AtestadoId }).IsUnique().HasDatabaseName("ux_solicitud_carrera_juicio");
+        });
+
+        // T19: plan congelado de la resolucion aprobada (lo que se firma y luego se materializa).
+        mb.Entity<LineaResolucionCarrera>(e =>
+        {
+            e.ToTable("resolucion_carrera_linea");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.AtestadoTipo).HasColumnName("atestado_tipo").HasMaxLength(30);
+            e.Property(x => x.AtestadoId).HasColumnName("atestado_id");
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(300);
+            e.Property(x => x.Puntos).HasColumnName("puntos").HasPrecision(10, 4);
+            e.Property(x => x.ReglaAplicadaId).HasColumnName("regla_aplicada_id");
+            e.Property(x => x.Norma).HasColumnName("norma").HasMaxLength(300);
+            e.Property(x => x.Rige).HasColumnName("rige");
+            e.Property(x => x.UltimoDiaPago).HasColumnName("ultimo_dia_pago");
+            e.Property(x => x.ValorPunto).HasColumnName("valor_punto").HasPrecision(14, 2);
+            e.Property(x => x.Proporcion).HasColumnName("proporcion").HasPrecision(7, 4);
+            e.Property(x => x.Modalidad).HasColumnName("modalidad").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.HorasCurso).HasColumnName("horas_curso").HasPrecision(10, 2);
+            e.Property(x => x.HorasUsadas).HasColumnName("horas_usadas").HasPrecision(10, 2);
+            e.Property(x => x.HorasSobrantes).HasColumnName("horas_sobrantes").HasPrecision(10, 2);
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudCarrera>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<ReglaCarrera>().WithMany()
+                .HasForeignKey(x => new { x.ReglaAplicadaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SolicitudId, x.AtestadoTipo, x.AtestadoId }).IsUnique().HasDatabaseName("ux_resolucion_carrera_linea");
         });
     }
 
@@ -1796,6 +2151,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Especialidad).HasColumnName("especialidad").HasMaxLength(200);
             e.Property(x => x.UnidadId).HasColumnName("unidad_id");
             e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
+            e.Property(x => x.JornadaId).HasColumnName("jornada_id");
             e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.NumeroAccionPersonal).HasColumnName("numero_accion_personal").HasMaxLength(100);
             e.Property(x => x.PlazaId).HasColumnName("plaza_id");
@@ -1814,6 +2170,11 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Gente360.Dominio.Plazas.Plaza>().WithMany()
                 .HasForeignKey(x => new { x.PlazaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            // FK compuesta: la jornada debe ser de la MISMA institucion (Inc 27).
+            e.HasOne<Jornada>().WithMany()
+                .HasForeignKey(x => new { x.JornadaId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.VigenciaDesde });
@@ -1913,6 +2274,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.NumeroTituloRegistro).HasColumnName("numero_titulo_registro").HasMaxLength(100);
             e.Property(x => x.ReconocimientoEquiparacion).HasColumnName("reconocimiento_equiparacion").HasMaxLength(300);
             e.Property(x => x.IncorporacionColegio).HasColumnName("incorporacion_colegio").HasMaxLength(300);
+            e.Property(x => x.OrigenLicenciatura).HasColumnName("origen_licenciatura").HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.FechaReconocimiento).HasColumnName("fecha_reconocimiento").HasColumnType("date");
             // Catalogos GLOBALES (sin RLS): la FK es segura.
             e.HasOne<NivelAcademico>().WithMany().HasForeignKey(x => x.NivelAcademicoId).OnDelete(DeleteBehavior.Restrict);
@@ -1937,7 +2299,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.FechaInicio).HasColumnName("fecha_inicio");
             e.Property(x => x.FechaFin).HasColumnName("fecha_fin");
             e.Property(x => x.AreaTematica).HasColumnName("area_tematica").HasMaxLength(200);
-            e.Property(x => x.FinanciamientoInstitucional).HasColumnName("financiamiento_institucional");
+            e.Property(x => x.Financiamiento).HasColumnName("financiamiento").HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.Certificado).HasColumnName("certificado").HasMaxLength(300);
             e.Property(x => x.FechaReconocimiento).HasColumnName("fecha_reconocimiento").HasColumnType("date");
             e.Property(x => x.FechaVencimiento).HasColumnName("fecha_vencimiento").HasColumnType("date");
