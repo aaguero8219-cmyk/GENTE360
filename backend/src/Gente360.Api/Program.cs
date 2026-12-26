@@ -373,6 +373,7 @@ app.MapCarreraNovedades();
 app.MapCarreraConsulta();
 app.MapCarreraSolicitudes();
 app.MapCarreraEstudio();
+app.MapCarreraSimulador();
 app.MapCarreraResolucion();
 app.MapCarreraRecursos();
 app.MapManualPuestos();
