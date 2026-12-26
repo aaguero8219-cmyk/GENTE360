@@ -230,6 +230,7 @@ builder.Services.AddScoped<Gente360.Api.Seguridad.IVerificadorStepUp, Gente360.A
 builder.Services.AddScoped<Gente360.Infraestructura.Clasificacion.ImportadorRelacionPuestos>();
 builder.Services.AddScoped<IBitacoraConsulta, BitacoraConsulta>();
 builder.Services.AddSingleton<IAutorizacion, AutorizacionServicio>();
+builder.Services.AddScoped<ICustodiaAccesos, CustodiaAccesos>();
 builder.Services.AddScoped<IAlcancePoblacion, Gente360.Infraestructura.Seguridad.AlcancePoblacion>();
 builder.Services.AddScoped<IServicioAprobacionJerarquica, Gente360.Infraestructura.Seguridad.ServicioAprobacionJerarquica>();
 builder.Services.AddSingleton<ISegregacionFunciones, SegregacionFunciones>();
@@ -411,6 +412,7 @@ app.MapExpediente();
 app.MapBitacora();
 app.MapUsuarios();
 app.MapRoles();
+app.MapAccesosReservados();
 
 app.Run();
 

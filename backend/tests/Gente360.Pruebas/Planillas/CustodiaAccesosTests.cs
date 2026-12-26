@@ -1,0 +1,290 @@
+using System.Net;
+using System.Net.Http.Json;
+using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Seguridad;
+using Gente360.Pruebas.Integracion;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gente360.Pruebas.Planillas;
+
+/// <summary>
+/// Inc 28, custodia de accesos reservados: ninguna via de administracion (crear/editar/asignar rol, crear usuario,
+/// restablecer clave) da acceso a planilla sin la confirmacion de una persona custodia apta de la misma institucion.
+/// </summary>
+public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
+{
+    private record Crear(string Nombre, bool EsAdmin, string[] Permisos);
+    private record Editar(string Nombre, bool EsAdmin, bool Activo, string[] Permisos);
+    private record CreadoDto(long Id);
+    private record AsignarRoles(long[] RolIds);
+    private record CrearUsuario(string Correo, string Nombre, long[] RolIds);
+    private record UsuarioCreado(long Id, string ClaveTemporal);
+    private record Confirmacion(long UsuarioId, string Accion);
+    private record Revocacion(long UsuarioId, string? Accion, string Motivo);
+    private record Pendiente(long UsuarioId, string Nombre, string Correo, string Recurso, string Accion, string Rol);
+    private record Lista(List<Pendiente> Pendientes);
+
+    /// <summary>Equivale a la compuerta de un endpoint de planilla: actor cargado como ActorHelper (app + RLS) y Puede.</summary>
+    private async Task<HttpStatusCode> AccesoPlanilla(long inst, long usuario, string accion = "ver")
+    {
+        await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var u = await db.Usuarios.AsNoTracking()
+            .Include(x => x.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
+            .Include(x => x.AccesosReservados)
+            .SingleAsync(x => x.Id == usuario);
+        return new AutorizacionServicio().Puede(u, "planilla", accion) ? HttpStatusCode.OK : HttpStatusCode.Forbidden;
+    }
+
+    private static async Task<string[]> MisPermisos(DatosTenant d, long usuario, long inst) =>
+        (await d.Cliente(usuario, inst).GetFromJsonAsync<string[]>("/me/permisos"))!;
+
+    private static async Task<long> CrearRolApi(HttpClient c, string nombre, bool esAdmin, params string[] permisos)
+    {
+        var r = await c.PostAsJsonAsync("/roles", new Crear(nombre, esAdmin, permisos));
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await r.Content.ReadFromJsonAsync<CreadoDto>())!.Id;
+    }
+
+    private static async Task<long[]> RolesDe(DatosTenant d, long usuario)
+    {
+        await using var db = d.Admin();
+        return await db.UsuarioRoles.Where(x => x.UsuarioId == usuario).Select(x => x.RolId).ToArrayAsync();
+    }
+
+    private static Task<HttpResponseMessage> Confirmar(HttpClient c, long usuario, string accion = "ver") =>
+        c.PostAprobarJsonAsync("/accesos-reservados/planilla/confirmar", new Confirmacion(usuario, accion));
+
+    private static async Task<AccesoReservado?> Fila(DatosTenant d, long usuario, string accion = "ver")
+    {
+        await using var db = d.Admin();
+        return await db.AccesosReservados.AsNoTracking().SingleOrDefaultAsync(a => a.UsuarioId == usuario && a.Recurso == "planilla" && a.Accion == accion);
+    }
+
+    [Fact]
+    public async Task Admin_que_se_asigna_el_permiso_sigue_recibiendo_403()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-admin");
+        var admin = await d.Usuario(inst, "adm@cust-admin.test", admin: true);
+        var c = d.Cliente(admin, inst);
+        var rolPlanilla = await CrearRolApi(c, "Planilla", false, "planilla.ver", "planilla.calcular");
+
+        var asignar = await c.PutAsJsonAsync($"/usuarios/{admin}/roles", new AsignarRoles([.. await RolesDe(d, admin), rolPlanilla]));
+        Assert.Equal(HttpStatusCode.NoContent, asignar.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, admin));
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, admin, "calcular"));
+        Assert.DoesNotContain(await MisPermisos(d, admin, inst), p => p.StartsWith("planilla.", StringComparison.Ordinal));
+        // Y no puede confirmarse: no es custodio (la lista y la confirmacion le dan 403).
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/accesos-reservados/planilla")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(c, admin)).StatusCode);
+        Assert.Null(await Fila(d, admin));
+    }
+
+    [Fact]
+    public async Task Custodio_confirma_y_el_acceso_funciona()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-ok");
+        var analista = await d.Usuario(inst, "ana@cust-ok.test", permisos: ("planilla", "ver"));
+        var custodio = await d.Custodio(inst, "cus@cust-ok.test");
+        var c = d.Cliente(custodio, inst);
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+
+        var lista = (await c.GetFromJsonAsync<Lista>("/accesos-reservados/planilla"))!;
+        var p = Assert.Single(lista.Pendientes);
+        Assert.Equal((analista, "ver", "ana@cust-ok.test"), (p.UsuarioId, p.Accion, p.Correo));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Confirmar(c, analista)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, await AccesoPlanilla(inst, analista));
+        Assert.Contains("planilla.ver", await MisPermisos(d, analista, inst));
+        Assert.Empty((await c.GetFromJsonAsync<Lista>("/accesos-reservados/planilla"))!.Pendientes);
+        var fila = (await Fila(d, analista))!;
+        Assert.Equal((EstadoAccesoReservado.Confirmado, custodio), (fila.Estado, fila.ConfirmadoPor));
+        // Ser custodio no da acceso a planilla.
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, custodio));
+        await using var db = d.Admin();
+        Assert.True(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.Accion == "acceso_reservado_confirmado" && b.EntidadId == analista.ToString()));
+    }
+
+    [Fact]
+    public async Task Custodio_no_confirma_su_propio_acceso()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-propio");
+        var custodio = await d.Custodio(inst, "cus@cust-propio.test", ("planilla", "ver"));
+
+        var r = await Confirmar(d.Cliente(custodio, inst), custodio);
+
+        Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+        Assert.Null(await Fila(d, custodio));
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, custodio));
+    }
+
+    [Fact]
+    public async Task Custodio_que_recibe_rol_admin_deja_de_poder_confirmar()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-rolad");
+        var admin = await d.Usuario(inst, "adm@cust-rolad.test", admin: true);
+        var analista = await d.Usuario(inst, "ana@cust-rolad.test", permisos: ("planilla", "ver"));
+        var custodio = await d.Custodio(inst, "cus@cust-rolad.test");
+        var rolesAdmin = await RolesDe(d, admin);
+
+        var asignar = await d.Cliente(admin, inst).PutAsJsonAsync($"/usuarios/{custodio}/roles", new AsignarRoles(rolesAdmin));
+        Assert.Equal(HttpStatusCode.NoContent, asignar.StatusCode);
+
+        var c = d.Cliente(custodio, inst);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(c, analista)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/accesos-reservados/planilla")).StatusCode);
+        Assert.Null(await Fila(d, analista));
+
+        // Tambien deja de ser apto con usuarios.editar (asigna roles) aunque no sea admin.
+        var custodio2 = await d.Custodio(inst, "cus2@cust-rolad.test", ("usuarios", "editar"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(d.Cliente(custodio2, inst), analista)).StatusCode);
+        Assert.Null(await Fila(d, analista));
+    }
+
+    [Fact]
+    public async Task Confirmar_sin_reautenticacion_no_aplica()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-stepup");
+        var analista = await d.Usuario(inst, "ana@cust-stepup.test", permisos: ("planilla", "ver"));
+        var custodio = await d.Custodio(inst, "cus@cust-stepup.test");
+        var c = d.Cliente(custodio, inst);
+
+        var sin = await c.PostAsJsonAsync("/accesos-reservados/planilla/confirmar", new Confirmacion(analista, "ver"));
+        var mala = await c.PostAprobarJsonAsync("/accesos-reservados/planilla/confirmar", new Confirmacion(analista, "ver"), "Clave-Incorrecta-1");
+
+        Assert.Equal(HttpStatusCode.BadRequest, sin.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, mala.StatusCode);
+        Assert.Null(await Fila(d, analista));
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+    }
+
+    [Fact]
+    public async Task Restablecer_clave_suspende_el_acceso_confirmado()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-reset");
+        var admin = await d.Usuario(inst, "adm@cust-reset.test", admin: true);
+        var analista = await d.UsuarioPlanilla(inst, "ana@cust-reset.test", "ver", "calcular");
+        var custodio = await d.Custodio(inst, "cus@cust-reset.test");
+        Assert.Equal(HttpStatusCode.OK, await AccesoPlanilla(inst, analista));
+
+        var r = await d.Cliente(admin, inst).PostAsync($"/usuarios/{analista}/reset-clave", null);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista, "calcular"));
+        Assert.Equal(EstadoAccesoReservado.Suspendido, (await Fila(d, analista))!.Estado);
+        await using (var db = d.Admin())
+            Assert.True(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.Accion == "acceso_reservado_suspendido" && b.EntidadId == analista.ToString()));
+
+        // Volver a tener acceso exige una nueva confirmacion (reutiliza la fila).
+        Assert.Equal(HttpStatusCode.NoContent, (await Confirmar(d.Cliente(custodio, inst), analista)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await AccesoPlanilla(inst, analista));
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista, "calcular"));
+
+        // Restablecer la clave de una persona custodia la retira: quien administra no puede entrar con su cuenta y confirmar.
+        Assert.Equal(HttpStatusCode.OK, (await d.Cliente(admin, inst).PostAsync($"/usuarios/{custodio}/reset-clave", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(d.Cliente(custodio, inst), analista, "calcular")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Quitar_y_devolver_el_rol_exige_nueva_confirmacion()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-quitar");
+        var admin = await d.Usuario(inst, "adm@cust-quitar.test", admin: true);
+        var analista = await d.UsuarioPlanilla(inst, "ana@cust-quitar.test", "ver");
+        var c = d.Cliente(admin, inst);
+        var rolAnalista = (await RolesDe(d, analista)).Single();
+        Assert.Equal(HttpStatusCode.OK, await AccesoPlanilla(inst, analista));
+
+        // Quitar el rol a la persona y devolverlo.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{analista}/roles", new AsignarRoles([]))).StatusCode);
+        Assert.Null(await Fila(d, analista));
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{analista}/roles", new AsignarRoles([rolAnalista]))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+        await using (var db = d.Admin())
+            Assert.True(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.Accion == "acceso_reservado_revocado" && b.EntidadId == analista.ToString()));
+
+        // Quitar el permiso del rol y devolverlo.
+        var analista2 = await d.UsuarioPlanilla(inst, "ana2@cust-quitar.test", "ver");
+        var rol2 = (await RolesDe(d, analista2)).Single();
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/roles/{rol2}", new Editar("r2", false, true, []))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/roles/{rol2}", new Editar("r2", false, true, ["planilla.ver"]))).StatusCode);
+        Assert.Null(await Fila(d, analista2));
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista2));
+
+        // Desactivar el rol (DELETE) tambien revoca.
+        var analista3 = await d.UsuarioPlanilla(inst, "ana3@cust-quitar.test", "ver");
+        var rol3 = (await RolesDe(d, analista3)).Single();
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/roles/{rol3}")).StatusCode);
+        Assert.Null(await Fila(d, analista3));
+    }
+
+    [Fact]
+    public async Task Crear_usuario_con_rol_reservado_no_da_acceso()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-crear");
+        var admin = await d.Usuario(inst, "adm@cust-crear.test", admin: true);
+        var custodio = await d.Custodio(inst, "cus@cust-crear.test");
+        var c = d.Cliente(admin, inst);
+        var rol = await CrearRolApi(c, "Analista planilla", false, "planilla.ver");
+
+        var r = await c.PostAsJsonAsync("/usuarios", new CrearUsuario("nuevo@cust-crear.test", "Nuevo", [rol]));
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var nuevo = (await r.Content.ReadFromJsonAsync<UsuarioCreado>())!.Id;
+
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, nuevo));
+        Assert.DoesNotContain("planilla.ver", await MisPermisos(d, nuevo, inst));
+        var lista = (await d.Cliente(custodio, inst).GetFromJsonAsync<Lista>("/accesos-reservados/planilla"))!;
+        Assert.Contains(lista.Pendientes, p => p.UsuarioId == nuevo && p.Accion == "ver" && p.Rol == "Analista planilla");
+    }
+
+    [Fact]
+    public async Task Custodio_no_ve_accesos_de_otra_institucion()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("cust-inst-a");
+        var b = await d.Institucion("cust-inst-b");
+        var custodioA = await d.Custodio(a, "cus@cust-inst-a.test");
+        var ajeno = await d.Usuario(b, "ana@cust-inst-b.test", permisos: ("planilla", "ver"));
+        var confirmadoB = await d.UsuarioPlanilla(b, "conf@cust-inst-b.test", "ver");
+        var c = d.Cliente(custodioA, a);
+
+        var lista = (await c.GetFromJsonAsync<Lista>("/accesos-reservados/planilla"))!;
+        Assert.DoesNotContain(lista.Pendientes, p => p.UsuarioId == ajeno);
+        Assert.Equal(HttpStatusCode.NotFound, (await Confirmar(c, ajeno)).StatusCode);
+        Assert.Null(await Fila(d, ajeno));
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync("/accesos-reservados/planilla/revocar", new Revocacion(confirmadoB, null, "x"))).StatusCode);
+        Assert.Equal(EstadoAccesoReservado.Confirmado, (await Fila(d, confirmadoB))!.Estado);
+
+        // Con la cabecera de otra institucion no es custodio de nada.
+        var cruzado = d.Cliente(custodioA, b);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cruzado.GetAsync("/accesos-reservados/planilla")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(cruzado, ajeno)).StatusCode);
+        Assert.Null(await Fila(d, ajeno));
+    }
+
+    [Fact]
+    public async Task Custodio_revoca_un_acceso_confirmado()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-revoca");
+        var analista = await d.UsuarioPlanilla(inst, "ana@cust-revoca.test", "ver");
+        var custodio = await d.Custodio(inst, "cus@cust-revoca.test");
+
+        var r = await d.Cliente(custodio, inst).PostAsJsonAsync("/accesos-reservados/planilla/revocar", new Revocacion(analista, "ver", "Cambio de funciones"));
+
+        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+        Assert.Equal(EstadoAccesoReservado.Suspendido, (await Fila(d, analista))!.Estado);
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+        Assert.Equal(HttpStatusCode.Forbidden, (await d.Cliente(analista, inst).PostAsJsonAsync("/accesos-reservados/planilla/revocar", new Revocacion(analista, "ver", "x"))).StatusCode);
+    }
+}
