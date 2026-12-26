@@ -46,6 +46,10 @@ public static class CarreraConfiguracionEndpoints
             if (a.MesesValidezSalarioReferencia is <= 0)
                 return CatalogosEndpoints.Invalido("mesesValidezSalarioReferencia", "La validez del salario de referencia debe ser mayor que cero.");
 
+            // Reutiliza los tipos de aprobacion de Acciones de Personal: debe existir (RLS + filtro explicito) y estar activo.
+            if (a.TipoAprobacionId is { } tipoId && !await db.TiposAprobacion.AsNoTracking().AnyAsync(t => t.Id == tipoId && t.InstitucionId == inst && t.Activo, ct))
+                return CatalogosEndpoints.Invalido("tipoAprobacionId", "El tipo de aprobaci\u00f3n no existe o est\u00e1 inactivo.");
+
             var x = await db.ParametrosCarrera.FirstOrDefaultAsync(ct);
             string? anterior = null;
             if (x is null) db.ParametrosCarrera.Add(x = new ParametrosCarrera { InstitucionId = inst });

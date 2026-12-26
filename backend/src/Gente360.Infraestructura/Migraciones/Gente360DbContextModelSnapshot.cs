@@ -1043,6 +1043,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(20)")
                         .HasColumnName("tipo");
 
+                    b.Property<long?>("TipoAprobacionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tipo_aprobacion_id");
+
                     b.HasKey("Id");
 
                     b.HasIndex("InstitucionId", "Estado");

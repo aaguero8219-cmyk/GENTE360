@@ -40,4 +40,6 @@ public class SolicitudCarrera
     public DateOnly? PlazoRecurso { get; set; }
     /// <summary>Como se aprobo: "stepup" (usuario + clave/TOTP) o "firma" (firma digital RUBRICA).</summary>
     public string? MetodoResolucion { get; set; }
+    /// <summary>Cadena de aprobacion (tipo de Acciones de Personal) vigente en la configuracion al recibirse la solicitud; se congela: cambiar la configuracion despues no la altera (T21).</summary>
+    public long? TipoAprobacionId { get; set; }
 }

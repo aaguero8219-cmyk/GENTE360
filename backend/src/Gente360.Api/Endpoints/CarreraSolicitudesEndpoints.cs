@@ -60,7 +60,9 @@ public static class CarreraSolicitudesEndpoints
             }
 
             var recibo = reloj.AhoraCR();
-            var solicitud = new SolicitudCarrera { InstitucionId = inst, PersonaId = personaId, Tipo = tipo, FechaRecibo = recibo.ToUniversalTime(), Estado = EstadoSolicitud.Recibida };
+            // Congela la cadena de aprobacion vigente al entrar en tramite (T21).
+            var cadena = await db.ParametrosCarrera.AsNoTracking().Where(p => p.InstitucionId == inst).Select(p => p.TipoAprobacionId).FirstOrDefaultAsync(ct);
+            var solicitud = new SolicitudCarrera { InstitucionId = inst, PersonaId = personaId, Tipo = tipo, FechaRecibo = recibo.ToUniversalTime(), Estado = EstadoSolicitud.Recibida, TipoAprobacionId = cadena };
             // Solicitud y atestados elegidos en la MISMA transaccion (T16-R2): el estudio los lee de la tabla hija.
             await using (var tx = await db.Database.BeginTransactionAsync(ct))
             {
