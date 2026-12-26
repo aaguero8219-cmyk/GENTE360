@@ -13,8 +13,8 @@ namespace Gente360.Api.Endpoints;
 /// Estudio y validacion de requisitos de una solicitud de carrera (Inc 27, Task 16; HU-CAR-07/09/11).
 /// GET /carrera/solicitudes/{id}/estudio: semaforo Cumple/NoCumple/PorRevisar por requisito (esquema salarial, puesto, jornada, evaluacion y, por atestado,
 /// titulo requisito, financiamiento, fecha del curso, reconocimiento unico y afinidad), el origen del requisito del puesto y la experiencia con 0 puntos y su norma.
-/// POST /carrera/solicitudes/{id}/estudio/calcular: mismo semaforo con los juicios de afinidad (fundamento obligatorio) y el requisito a mano que envia el analista,
-/// mas el calculo de puntos (cursos por modalidad con saldo, grados) y el control de salario global. No persiste ni cambia el estado: resolver/devolver son tareas posteriores.
+/// POST /carrera/solicitudes/{id}/estudio/calcular: mismo semaforo con los juicios de afinidad (fundamento obligatorio) y el requisito a mano que envia el analista (T19: se PERSISTEN, la solicitud pasa a EnEstudio y queda ResponsableEstudioId = quien estudio),
+/// mas el calculo de puntos (cursos por modalidad con saldo, grados) y el control de salario global. Los puntos no se persisten: resolver (CarreraResolucionEndpoints) los re-calcula en el servidor.
 /// POST /carrera/solicitudes/{id}/devolver (HU-CAR-14): pasa la solicitud a Devuelta con el detalle (obligatorio) y un plazo en dias para responder (por defecto 10),
 /// y avisa al solicitante por app y correo (bitacora carrera_solicitud_devuelta -> GeneradorEventos). Sin detalle: 400 sin cambio de estado ni aviso.
 /// POST /carrera/solicitudes/{id}/reenviar: lo ejecuta el propio solicitante; vuelve a Recibida. Dentro del plazo conserva la FechaRecibo original si
@@ -46,11 +46,11 @@ public static class CarreraEstudioEndpoints
     public static void MapCarreraEstudio(this IEndpointRouteBuilder app)
     {
         app.MapGet("/carrera/solicitudes/{id:long}/estudio", (long id, HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance, Gente360DbContext db,
-            IEstudioCarrera estudio, CancellationToken ct) => EstudiarAsync(id, false, null, http, ctx, alcance, db, estudio, null, ct)).RequireAuthorization();
+            IEstudioCarrera estudio, CancellationToken ct) => EstudiarAsync(id, false, null, http, ctx, alcance, db, estudio, null, null, ct)).RequireAuthorization();
 
         app.MapPost("/carrera/solicitudes/{id:long}/estudio/calcular", (long id, CalcularDto? dto, HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance,
-            Gente360DbContext db, IEstudioCarrera estudio, IBitacoraServicio bitacora, CancellationToken ct) =>
-            EstudiarAsync(id, true, dto, http, ctx, alcance, db, estudio, bitacora, ct)).RequireAuthorization();
+            Gente360DbContext db, IEstudioCarrera estudio, IResolucionCarrera resolucion, IBitacoraServicio bitacora, CancellationToken ct) =>
+            EstudiarAsync(id, true, dto, http, ctx, alcance, db, estudio, resolucion, bitacora, ct)).RequireAuthorization();
 
         app.MapPost("/carrera/solicitudes/{id:long}/devolver", (long id, DevolverDto? dto, HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance,
             Gente360DbContext db, IReloj reloj, IBitacoraServicio bitacora, CancellationToken ct) => DevolverAsync(id, dto, http, ctx, alcance, db, reloj, bitacora, ct)).RequireAuthorization();
@@ -60,7 +60,7 @@ public static class CarreraEstudioEndpoints
     }
 
     private static async Task<IResult> EstudiarAsync(long id, bool calcular, CalcularDto? dto, HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance,
-        Gente360DbContext db, IEstudioCarrera estudio, IBitacoraServicio? bitacora, CancellationToken ct)
+        Gente360DbContext db, IEstudioCarrera estudio, IResolucionCarrera? resolucion, IBitacoraServicio? bitacora, CancellationToken ct)
     {
         if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var actor = await ActorHelper.CargarAsync(http, ct);
@@ -80,6 +80,13 @@ public static class CarreraEstudioEndpoints
         var juicios = dto?.Juicios?.Select(j => new JuicioEntrada(j.Tipo, j.Id, j.Afin, j.Fundamento)).ToList();
         var aMano = dto?.RequisitoAMano is { } m ? new RequisitoManoEntrada(m.GradoRequerido, m.Capacitaciones, m.Fuente) : null;
         var r = await estudio.EstudiarAsync(sol, calcular, juicios, aMano, ct);
+        if (calcular && resolucion is not null)
+        {
+            // T19: el estudio deja constancia de quien lo hizo (separacion de funciones al resolver) y recuerda los juicios de afinidad y el requisito a mano.
+            await resolucion.GuardarJuiciosAsync(sol, actor.Id, juicios, aMano, ct);
+            await db.Solicitudes.Where(s => s.Id == id && s.InstitucionId == inst && (s.Estado == EstadoSolicitud.Recibida || s.Estado == EstadoSolicitud.EnEstudio))
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Estado, EstadoSolicitud.EnEstudio).SetProperty(s => s.ResponsableEstudioId, actor.Id), ct);
+        }
         if (calcular && bitacora is not null)
             await bitacora.Registrar("carrera_estudio_calculado", "solicitud_carrera", sol.Id.ToString(), null,
                 $"puntos={r.Calculo?.PuntosNuevos};aprobable={r.Semaforo.PuedeAprobar}", ct);

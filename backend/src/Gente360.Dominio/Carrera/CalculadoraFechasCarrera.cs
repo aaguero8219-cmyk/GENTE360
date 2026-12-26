@@ -14,4 +14,25 @@ public static class CalculadoraFechasCarrera
     /// <summary>Ultimo dia de pago: rige + años de vigencia - 1 dia.</summary>
     public static DateOnly UltimoDiaPago(DateOnly rige, int aniosVigencia)
         => rige.AddYears(aniosVigencia).AddDays(-1);
+
+    /// <summary>Dias habiles que tiene la persona para recurrir una denegacion (spec 10; calendario habil de la institucion).</summary>
+    public const int DiasHabilesRecurso = 3;
+
+    /// <summary>
+    /// Ultimo dia del plazo: el <paramref name="diasHabiles"/>-esimo dia habil (lunes a viernes que no sea feriado) contado a partir del dia
+    /// SIGUIENTE a <paramref name="desde"/> (el dia de la resolucion no cuenta).
+    /// </summary>
+    public static DateOnly PlazoRecurso(DateOnly desde, int diasHabiles, IReadOnlySet<DateOnly> feriados)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(diasHabiles, 1);
+        var fecha = desde;
+        var contados = 0;
+        while (contados < diasHabiles)
+        {
+            fecha = fecha.AddDays(1);
+            if (fecha.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || feriados.Contains(fecha)) continue;
+            contados++;
+        }
+        return fecha;
+    }
 }

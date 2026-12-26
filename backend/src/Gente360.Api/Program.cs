@@ -81,6 +81,8 @@ builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorPuntosCarr
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorEvaluacionSalario>();
 builder.Services.AddSingleton<Gente360.Infraestructura.Carrera.IControlSalarioGlobal, Gente360.Infraestructura.Carrera.ControlSalarioGlobal>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IEstudioCarrera, Gente360.Infraestructura.Carrera.EstudioCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IResolucionCarrera, Gente360.Infraestructura.Carrera.ResolucionCarrera>();
+builder.Services.AddScoped<Gente360.Dominio.Carrera.IGeneradorResolucionCarreraPdf, Gente360.Infraestructura.Carrera.GeneradorResolucionCarreraPdf>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ExportadorNovedadesCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.SembradorReconocimientosExistentes>();
 builder.Services.AddScoped<ITipoUnidadRepositorio, TipoUnidadRepositorio>();
@@ -189,6 +191,7 @@ builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gent
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Constancias.CierreConstanciaOficial>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccion>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.ManualPuestos.CierreManualPuesto>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Firma.CierreResolucionCarrera>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
@@ -369,6 +372,7 @@ app.MapCarreraNovedades();
 app.MapCarreraConsulta();
 app.MapCarreraSolicitudes();
 app.MapCarreraEstudio();
+app.MapCarreraResolucion();
 app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();

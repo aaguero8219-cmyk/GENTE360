@@ -16,10 +16,12 @@ public sealed record RequisitoManoEntrada(string? GradoRequerido, IReadOnlyList<
 
 /// <param name="HorasSobrantes">Saldo que queda en la modalidad tras el curso (0 en grados).</param>
 /// <param name="Causa">Por que no suma (o suma menos); null si otorga sus puntos completos.</param>
-public sealed record LineaCalculo(string AtestadoTipo, long AtestadoId, string Nombre, decimal Puntos, decimal HorasSobrantes, string? Causa);
+/// <param name="ReglaId">Regla aplicada (solo lineas que puntuaron); Norma y AniosVigencia salen de ella. Modalidad/HorasCurso/HorasUsadas solo en cursos efectivamente calculados (alimentan el saldo de horas al resolver).</param>
+public sealed record LineaCalculo(string AtestadoTipo, long AtestadoId, string Nombre, decimal Puntos, decimal HorasSobrantes, string? Causa,
+    long? ReglaId = null, string? Norma = null, int AniosVigencia = 0, ModalidadCurso? Modalidad = null, decimal HorasCurso = 0m, decimal HorasUsadas = 0m);
 
 /// <param name="MontoReferencia">Puntos nuevos x valor del punto x proporcion de jornada (monto mensual de referencia; no se paga aqui).</param>
-public sealed record CalculoEstudio(IReadOnlyList<LineaCalculo> Lineas, decimal PuntosNuevos, decimal ValorPunto, decimal MontoReferencia, ResultadoGlobal Global);
+public sealed record CalculoEstudio(IReadOnlyList<LineaCalculo> Lineas, decimal PuntosNuevos, decimal ValorPunto, decimal MontoReferencia, ResultadoGlobal Global, decimal Proporcion = 1m);
 
 public sealed record EstudioCarreraResultado(SolicitudCarrera Solicitud, ResultadoEstudio Semaforo, CalculoEstudio? Calculo);
 
@@ -55,7 +57,12 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
         var cursos = await db.Capacitaciones.AsNoTracking()
             .Where(c => c.InstitucionId == inst && c.PersonaId == sol.PersonaId && cursoIds.Contains(c.Id)).ToListAsync(ct);
 
-        JuicioAfinidad? Juicio(string tipo, long id) => juicios?.FirstOrDefault(j => j.Tipo == tipo && j.Id == id) is { } j ? new JuicioAfinidad(j.Afin, j.Fundamento) : null;
+        // Lo enviado en esta peticion manda; lo demas sale de lo persistido (T19: el POST del estudio ya no es amnesico).
+        var persistidos = await db.JuiciosCarrera.AsNoTracking().Where(j => j.InstitucionId == inst && j.SolicitudId == sol.Id).ToListAsync(ct);
+        JuicioAfinidad? Juicio(string tipo, long id) =>
+            juicios?.FirstOrDefault(j => j.Tipo == tipo && j.Id == id) is { } j ? new JuicioAfinidad(j.Afin, j.Fundamento)
+            : persistidos.FirstOrDefault(p => p.AtestadoTipo == tipo && p.AtestadoId == id) is { } p ? new JuicioAfinidad(p.Afin, p.Fundamento) : null;
+        aMano ??= RequisitoPersistido(sol);
         var atestados = new List<AtestadoEstudio>();
         foreach (var g in grados.OrderBy(g => g.Id))
             atestados.Add(new AtestadoEstudio("GradoAcademico", g.Id, g.Titulo, EvaluadorRequisitos.NivelGradoDesdeNombre(g.NivelNombre), null,
@@ -109,8 +116,14 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
         var puntos = lineas.Sum(l => l.Puntos);
         var global = control.Evaluar(sol.PersonaId, puntos, categoria, salarioRef, valor, hoy, meses);
         var semaforo = EvaluadorRequisitos.Evaluar(Entrada(global.Decision, global.Motivo));
-        return new EstudioCarreraResultado(sol, semaforo, new CalculoEstudio(lineas, puntos, valor, puntos * valor * (proporcion ?? 1m), global));
+        return new EstudioCarreraResultado(sol, semaforo, new CalculoEstudio(lineas, puntos, valor, puntos * valor * (proporcion ?? 1m), global, proporcion ?? 1m));
     }
+
+    /// <summary>Requisito a mano que el analista dejo guardado en la solicitud (T19); null si nunca se indico.</summary>
+    private static RequisitoManoEntrada? RequisitoPersistido(SolicitudCarrera s) =>
+        s.RequisitoGrado is null && s.RequisitoCapacitaciones is null && s.RequisitoFuente is null
+            ? null
+            : new RequisitoManoEntrada(s.RequisitoGrado, s.RequisitoCapacitaciones?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), s.RequisitoFuente);
 
     private Task<bool> ReconocidoAsync(string tipo, long id, CancellationToken ct) =>
         db.Reconocimientos.AsNoTracking().AnyAsync(r => r.Origen == OrigenReconocimiento.Local && r.AtestadoTipo == tipo && r.AtestadoId == id, ct);
@@ -159,7 +172,7 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
                 var regla = await reglas.VigenteParaAsync(CalculadoraPuntosGrados.TipoAtestadoPara(nivel, g.Origen), hoy, ct);
                 if (regla is null) { lineas.Add(new("GradoAcademico", g.Id, g.Titulo, 0m, 0m, "No hay una regla de puntaje vigente para este nivel.")); continue; }
                 var r = CalculadoraPuntosGrados.Calcular(nivel, g.Origen, false, regla);
-                lineas.Add(new("GradoAcademico", g.Id, g.Titulo, r.Puntos, 0m, r.Causa));
+                lineas.Add(new("GradoAcademico", g.Id, g.Titulo, r.Puntos, 0m, r.Causa, regla.Id, regla.Norma, regla.AniosVigencia));
             }
             catch (ArgumentException ex)
             {
@@ -190,7 +203,7 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
             }
             acumuladoCap += puntos;
             saldos[modalidad] = r.HorasSobrantes;
-            lineas.Add(new("Capacitacion", c.Id, c.Nombre, puntos, r.HorasSobrantes, causa));
+            lineas.Add(new("Capacitacion", c.Id, c.Nombre, puntos, r.HorasSobrantes, causa, regla.Id, regla.Norma, regla.AniosVigencia, modalidad, c.Horas, puntos * (regla.HorasPorPunto ?? 0m)));
         }
         return lineas;
     }

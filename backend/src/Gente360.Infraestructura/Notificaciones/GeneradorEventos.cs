@@ -66,6 +66,9 @@ public sealed class GeneradorEventos(
         ["manual_puesto_devuelto"] = ["manual_puesto_devuelto"],
         // Inc 27 (Carrera Profesional): devolucion de la solicitud al funcionario, con el detalle y el plazo (ValorAnterior = "plazo=yyyy-MM-dd|detalle").
         ["carrera_solicitud_devuelta"] = ["carrera_solicitud_devuelta"],
+        // Inc 27 (T19): resolucion. Resuelta: ValorAnterior = "puntos=N|rige=yyyy-MM-dd". Denegada: ValorAnterior = "plazo=yyyy-MM-dd|motivo".
+        ["carrera_solicitud_resuelta"] = ["carrera_solicitud_resuelta"],
+        ["carrera_solicitud_denegada"] = ["carrera_solicitud_denegada"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -183,6 +186,33 @@ public sealed class GeneradorEventos(
             "/mi-expediente");
     }
 
+    private static string FechaIso(string? txt) =>
+        DateOnly.TryParseExact(txt, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var f)
+            ? f.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : txt ?? "";
+
+    /// <summary>Aviso de la resolucion aprobada. ValorAnterior = "puntos=N|rige=yyyy-MM-dd".</summary>
+    private static (string Titulo, string Cuerpo, string Ruta) ResolucionCarreraAprobada(string? valorAnterior)
+    {
+        var partes = (valorAnterior ?? "").Split('|');
+        string Valor(string clave) => partes.FirstOrDefault(p => p.StartsWith(clave + "=", StringComparison.Ordinal)) is { } p ? p[(clave.Length + 1)..] : "";
+        return (
+            "Solicitud de carrera profesional aprobada",
+            $"Tu solicitud de carrera profesional fue aprobada: se reconocieron {Valor("puntos")} puntos que rigen a partir del {FechaIso(Valor("rige"))}. El detalle por atestado consta en la resoluci\u00f3n de tu expediente.",
+            "/mi-expediente");
+    }
+
+    /// <summary>Aviso de la denegacion. ValorAnterior = "plazo=yyyy-MM-dd|motivo" (el motivo puede contener '|').</summary>
+    private static (string Titulo, string Cuerpo, string Ruta) ResolucionCarreraDenegada(string? valorAnterior)
+    {
+        var partes = (valorAnterior ?? "").Split('|', 2);
+        var plazo = FechaIso(partes[0].StartsWith("plazo=", StringComparison.Ordinal) ? partes[0][6..] : "");
+        var motivo = partes.Length > 1 ? partes[1] : "";
+        return (
+            "Solicitud de carrera profesional denegada",
+            $"Tu solicitud de carrera profesional fue denegada. Motivo: {motivo} Puedes presentar recurso hasta el {plazo} (3 d\u00edas h\u00e1biles).",
+            "/mi-expediente");
+    }
+
     /// <summary>Hora de Costa Rica (UTC-6, sin horario de verano).</summary>
     private static string FechaHoraCr(DateTimeOffset f) => f.ToOffset(TimeSpan.FromHours(-6)).ToString("dd/MM/yyyy 'a las' HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -192,6 +222,8 @@ public sealed class GeneradorEventos(
     private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada, string accion, string entidad, string entidadId, DetalleManual? detalle = null, string? valorAnterior = null) => tipo switch
     {
         "carrera_solicitud_devuelta" => DevolucionCarrera(entidadId, valorAnterior),
+        "carrera_solicitud_resuelta" => ResolucionCarreraAprobada(valorAnterior),
+        "carrera_solicitud_denegada" => ResolucionCarreraDenegada(valorAnterior),
         "manual_puesto_nueva_version" => (
             $"Manual de Puesto pendiente de aprobaci\u00f3n: {detalle?.Cargo}",
             $"{detalle?.Actor} registr\u00f3 la versi\u00f3n {detalle?.Version} del Manual de Puesto de {detalle?.Cargo}, pendiente de tu aprobaci\u00f3n.",
