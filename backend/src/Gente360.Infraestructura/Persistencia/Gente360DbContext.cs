@@ -16,6 +16,7 @@ using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Permisos;
 using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Reclutamiento;
+using Gente360.Dominio.Carrera;
 using Gente360.Dominio.ManualPuestos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Dominio.Vacaciones;
@@ -40,6 +41,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ClasePuesto> ClasesPuesto => Set<ClasePuesto>();
     public DbSet<CatalogoGradoAcademico> CatalogoGradosAcademicos => Set<CatalogoGradoAcademico>();
     public DbSet<ParametrosManualPuestos> ParametrosManualPuestos => Set<ParametrosManualPuestos>();
+    public DbSet<ParametrosCarrera> ParametrosCarrera => Set<ParametrosCarrera>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
     public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
@@ -156,6 +158,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
         ConfigurarOrganigrama(modelBuilder);
         ConfigurarReclutamiento(modelBuilder);
         ConfigurarManualPuestos(modelBuilder);
+        ConfigurarCarrera(modelBuilder);
     }
 
     private static void ConfigurarHorasExtra(ModelBuilder mb)
@@ -1246,6 +1249,27 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }
+
+    private static void ConfigurarCarrera(ModelBuilder mb)
+    {
+        mb.Entity<ParametrosCarrera>(e =>
+        {
+            e.ToTable("parametros_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.Regimen).HasColumnName("regimen").HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.ModoActivacion).HasColumnName("modo_activacion").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.TipoAprobacionId).HasColumnName("tipo_aprobacion_id");
+            e.Property(x => x.DiasAviso).HasColumnName("dias_aviso").HasColumnType("integer[]");
+            e.Property(x => x.FechaCorteLey9635).HasColumnName("fecha_corte_ley_9635");
+            e.Property(x => x.MesesValidezSalarioReferencia).HasColumnName("meses_validez_salario_referencia");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasIndex(x => x.InstitucionId).IsUnique().HasDatabaseName("ux_parametros_carrera_institucion");
+        });
+    }
+
 
     private static void ConfigurarManualPuestos(ModelBuilder mb)
     {

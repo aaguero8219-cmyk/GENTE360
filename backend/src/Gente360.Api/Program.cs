@@ -349,6 +349,7 @@ app.MapInstituciones();
 app.MapCatalogos();
 app.MapCatalogoGradosAcademicos();
 app.MapManualPuestosParametros();
+app.MapCarreraConfiguracion();
 app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();

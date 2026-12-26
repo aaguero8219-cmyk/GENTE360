@@ -1,0 +1,7 @@
+namespace Gente360.Dominio.Carrera;
+
+/// <summary>Regimen de carrera profesional de la institucion (Inc 27).</summary>
+public enum RegimenCarrera { AutoridadPresupuestaria, ServicioCivil, ReglamentoPropio }
+
+/// <summary>Activacion del modulo: Inactivo, SoloHistorico (migracion/consulta) o Completo (flujo vivo).</summary>
+public enum ModoActivacionCarrera { Inactivo, SoloHistorico, Completo }
