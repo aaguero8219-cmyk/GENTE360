@@ -15,4 +15,6 @@ public class GradoAcademico : Atestado
     /// <summary>Reconocimiento o equiparacion (titulos extranjeros).</summary>
     public string? ReconocimientoEquiparacion { get; set; }
     public string? IncorporacionColegio { get; set; }
+    /// <summary>Solo para licenciaturas (Inc 27); null en los demas niveles.</summary>
+    public OrigenLicenciatura? OrigenLicenciatura { get; set; }
 }

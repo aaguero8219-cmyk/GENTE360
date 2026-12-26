@@ -12,7 +12,7 @@ public class MisAtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
     private static object Cap(string nombre = "Seguridad de la informaci\u00f3n") => new
     {
         nombre, entidadOrganizadora = "INA", modalidad = "Aprovechamiento", horas = 8, fechaInicio = "2024-03-01",
-        fechaFin = "2024-03-05", areaTematica = "Seguridad", financiamientoInstitucional = true, certificado = "CERT-1",
+        fechaFin = "2024-03-05", areaTematica = "Seguridad", financiamiento = "InstitucionPublica", certificado = "CERT-1",
     };
 
     private static Persona NuevaPersona(long inst, string cedula, string nombre) => new()

@@ -91,6 +91,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("nombre");
 
+                    b.Property<decimal>("Proporcion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(4,3)")
+                        .HasDefaultValue(1m)
+                        .HasColumnName("proporcion");
+
                     b.Property<int>("ToleranciaEntradaMinutos")
                         .HasColumnType("integer")
                         .HasColumnName("tolerancia_entrada_minutos");
@@ -105,7 +111,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .IsUnique()
                         .HasDatabaseName("ux_jornada_institucion_codigo");
 
-                    b.ToTable("jornada", (string)null);
+                    b.ToTable("jornada", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_jornada_proporcion", "proporcion > 0 AND proporcion <= 1");
+                        });
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Asistencia.JornadaDia", b =>
@@ -1643,9 +1652,11 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("fecha_verificacion");
 
-                    b.Property<bool>("FinanciamientoInstitucional")
-                        .HasColumnType("boolean")
-                        .HasColumnName("financiamiento_institucional");
+                    b.Property<string>("Financiamiento")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("financiamiento");
 
                     b.Property<decimal>("Horas")
                         .HasPrecision(7, 1)
@@ -1960,6 +1971,11 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("observacion");
+
+                    b.Property<string>("OrigenLicenciatura")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("origen_licenciatura");
 
                     b.Property<long?>("PaisId")
                         .HasColumnType("bigint")
@@ -2568,6 +2584,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(50)")
                         .HasColumnName("jornada");
 
+                    b.Property<long?>("JornadaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("jornada_id");
+
                     b.Property<string>("NumeroAccionPersonal")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -2600,6 +2620,8 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnName("vigencia_hasta");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("JornadaId", "InstitucionId");
 
                     b.HasIndex("PersonaId", "InstitucionId");
 
@@ -4374,6 +4396,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(50)")
                         .HasColumnName("jornada");
 
+                    b.Property<long?>("JornadaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("jornada_id");
+
                     b.Property<decimal?>("MontoBase")
                         .HasColumnType("numeric(14,2)")
                         .HasColumnName("monto_base");
@@ -4419,6 +4445,8 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasIndex("InstitucionId", "Numero")
                         .IsUnique()
                         .HasDatabaseName("ux_plaza_institucion_numero");
+
+                    b.HasIndex("JornadaId", "InstitucionId");
 
                     b.HasIndex("UnidadId", "InstitucionId");
 
@@ -5928,6 +5956,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Gente360.Dominio.Asistencia.Jornada", null)
+                        .WithMany()
+                        .HasForeignKey("JornadaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Gente360.Dominio.Expediente.Persona", null)
                         .WithMany()
                         .HasForeignKey("PersonaId", "InstitucionId")
@@ -6409,6 +6443,12 @@ namespace Gente360.Infraestructura.Migraciones
                     b.HasOne("Gente360.Dominio.Catalogos.EspecialidadPuesto", null)
                         .WithMany()
                         .HasForeignKey("EspecialidadId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Gente360.Dominio.Asistencia.Jornada", null)
+                        .WithMany()
+                        .HasForeignKey("JornadaId", "InstitucionId")
                         .HasPrincipalKey("Id", "InstitucionId")
                         .OnDelete(DeleteBehavior.Restrict);
 

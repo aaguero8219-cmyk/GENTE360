@@ -324,7 +324,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     {
         mb.Entity<Jornada>(e =>
         {
-            e.ToTable("jornada");
+            e.ToTable("jornada", t => t.HasCheckConstraint("ck_jornada_proporcion", "proporcion > 0 AND proporcion <= 1"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
@@ -333,6 +333,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.ToleranciaEntradaMinutos).HasColumnName("tolerancia_entrada_minutos");
             e.Property(x => x.ToleranciaSalidaMinutos).HasColumnName("tolerancia_salida_minutos");
             e.Property(x => x.Activo).HasColumnName("activo");
+            e.Property(x => x.Proporcion).HasColumnName("proporcion").HasColumnType("numeric(4,3)").HasDefaultValue(1m);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique().HasDatabaseName("ux_jornada_institucion_codigo");
@@ -675,6 +676,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Numero).HasColumnName("numero").HasMaxLength(100);
             e.Property(x => x.Clase).HasColumnName("clase").HasMaxLength(200);
             e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
+            e.Property(x => x.JornadaId).HasColumnName("jornada_id");
             e.Property(x => x.UnidadId).HasColumnName("unidad_id");
             e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.CategoriaSalarial).HasColumnName("categoria_salarial").HasMaxLength(100);
@@ -708,6 +710,11 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasOne<CategoriaSalarial>().WithMany()
                 .HasForeignKey(x => new { x.CategoriaSalarialId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            // FK compuesta: la jornada debe ser de la MISMA institucion (Inc 27).
+            e.HasOne<Jornada>().WithMany()
+                .HasForeignKey(x => new { x.JornadaId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.Numero }).IsUnique().HasDatabaseName("ux_plaza_institucion_numero");
@@ -1853,6 +1860,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.Especialidad).HasColumnName("especialidad").HasMaxLength(200);
             e.Property(x => x.UnidadId).HasColumnName("unidad_id");
             e.Property(x => x.Jornada).HasColumnName("jornada").HasMaxLength(50);
+            e.Property(x => x.JornadaId).HasColumnName("jornada_id");
             e.Property(x => x.Condicion).HasColumnName("condicion").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.NumeroAccionPersonal).HasColumnName("numero_accion_personal").HasMaxLength(100);
             e.Property(x => x.PlazaId).HasColumnName("plaza_id");
@@ -1871,6 +1879,11 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Gente360.Dominio.Plazas.Plaza>().WithMany()
                 .HasForeignKey(x => new { x.PlazaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            // FK compuesta: la jornada debe ser de la MISMA institucion (Inc 27).
+            e.HasOne<Jornada>().WithMany()
+                .HasForeignKey(x => new { x.JornadaId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.VigenciaDesde });
@@ -1970,6 +1983,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.NumeroTituloRegistro).HasColumnName("numero_titulo_registro").HasMaxLength(100);
             e.Property(x => x.ReconocimientoEquiparacion).HasColumnName("reconocimiento_equiparacion").HasMaxLength(300);
             e.Property(x => x.IncorporacionColegio).HasColumnName("incorporacion_colegio").HasMaxLength(300);
+            e.Property(x => x.OrigenLicenciatura).HasColumnName("origen_licenciatura").HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.FechaReconocimiento).HasColumnName("fecha_reconocimiento").HasColumnType("date");
             // Catalogos GLOBALES (sin RLS): la FK es segura.
             e.HasOne<NivelAcademico>().WithMany().HasForeignKey(x => x.NivelAcademicoId).OnDelete(DeleteBehavior.Restrict);
@@ -1994,7 +2008,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.FechaInicio).HasColumnName("fecha_inicio");
             e.Property(x => x.FechaFin).HasColumnName("fecha_fin");
             e.Property(x => x.AreaTematica).HasColumnName("area_tematica").HasMaxLength(200);
-            e.Property(x => x.FinanciamientoInstitucional).HasColumnName("financiamiento_institucional");
+            e.Property(x => x.Financiamiento).HasColumnName("financiamiento").HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.Certificado).HasColumnName("certificado").HasMaxLength(300);
             e.Property(x => x.FechaReconocimiento).HasColumnName("fecha_reconocimiento").HasColumnType("date");
             e.Property(x => x.FechaVencimiento).HasColumnName("fecha_vencimiento").HasColumnType("date");

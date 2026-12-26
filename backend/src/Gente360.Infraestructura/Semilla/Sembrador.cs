@@ -197,7 +197,7 @@ public static class Sembrador
             {
                 InstitucionId = institucionId, PersonaId = pid, FechaCreacion = ahora, Nombre = c.Nombre, EntidadOrganizadora = c.Entidad,
                 Modalidad = c.Modalidad, Horas = c.Horas, FechaInicio = new DateOnly(c.Anio, 3, 10), FechaFin = new DateOnly(c.Anio, 3, 14),
-                AreaTematica = c.Area, FinanciamientoInstitucional = c.Institucional,
+                AreaTematica = c.Area, Financiamiento = c.Institucional ? Gente360.Dominio.Carrera.OrigenFinanciamiento.InstitucionPublica : Gente360.Dominio.Carrera.OrigenFinanciamiento.SinDeclarar,
             });
         }
         foreach (var e in exps)

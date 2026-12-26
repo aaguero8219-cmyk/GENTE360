@@ -5,3 +5,6 @@ public enum RegimenCarrera { AutoridadPresupuestaria, ServicioCivil, ReglamentoP
 
 /// <summary>Activacion del modulo: Inactivo, SoloHistorico (migracion/consulta) o Completo (flujo vivo).</summary>
 public enum ModoActivacionCarrera { Inactivo, SoloHistorico, Completo }
+
+/// <summary>Origen del financiamiento de un curso (Inc 27). SinDeclarar es el valor de las filas historicas (bool false).</summary>
+public enum OrigenFinanciamiento { SinDeclarar, Propio, InstitucionPublica, ActividadGratuita }

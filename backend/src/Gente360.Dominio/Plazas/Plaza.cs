@@ -9,6 +9,7 @@ public class Plaza
     public string Numero { get; set; } = "";
     public string Clase { get; set; } = "";
     public string Jornada { get; set; } = "";
+    public long? JornadaId { get; set; }
     public long? UnidadId { get; set; }
     public Condicion Condicion { get; set; }
     public string? CategoriaSalarial { get; set; }

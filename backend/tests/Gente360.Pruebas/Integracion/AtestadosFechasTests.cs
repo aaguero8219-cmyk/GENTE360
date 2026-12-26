@@ -10,7 +10,7 @@ public class AtestadosFechasTests(PostgresFixture pg) : IClassFixture<PostgresFi
     private static object Cap(string? reconocimiento, string? vencimiento, string inicio = "2024-03-01") => new
     {
         nombre = "Seguridad de la informaci\u00f3n", entidadOrganizadora = "INA", modalidad = "Aprovechamiento", horas = 8, fechaInicio = inicio,
-        fechaFin = "2024-03-05", areaTematica = "Seguridad", financiamientoInstitucional = true, certificado = "CERT-1",
+        fechaFin = "2024-03-05", areaTematica = "Seguridad", financiamiento = "InstitucionPublica", certificado = "CERT-1",
         fechaReconocimiento = reconocimiento, fechaVencimiento = vencimiento,
     };
 

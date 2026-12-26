@@ -16,7 +16,7 @@ public class Capacitacion : Atestado
     /// <summary>Vencimiento del reconocimiento; alimenta las alertas (Inc 23).</summary>
     public DateOnly? FechaVencimiento { get; set; }
     public string? AreaTematica { get; set; }
-    public bool FinanciamientoInstitucional { get; set; }
+    public Gente360.Dominio.Carrera.OrigenFinanciamiento Financiamiento { get; set; }
     /// <summary>Referencia textual del certificado (el PDF vive en el modulo documental).</summary>
     public string? Certificado { get; set; }
 }

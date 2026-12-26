@@ -80,7 +80,7 @@ public sealed class DatosDosInstituciones
         await Crear($"/personas/{persona}/atestados/capacitaciones", new
         {
             nombre = "Capacitacion" + marca, entidadOrganizadora = "INA", modalidad = "Aprovechamiento", horas = 8m,
-            fechaInicio = "2024-03-01", fechaFin = "2024-03-05", areaTematica = "Seguridad", financiamientoInstitucional = true,
+            fechaInicio = "2024-03-01", fechaFin = "2024-03-05", areaTematica = "Seguridad", financiamiento = "InstitucionPublica",
             certificado = "CERT-" + marca,
         });
         await Crear($"/personas/{persona}/atestados/certificaciones", new
