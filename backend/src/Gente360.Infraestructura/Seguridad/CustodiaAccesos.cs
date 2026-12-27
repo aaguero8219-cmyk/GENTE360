@@ -34,10 +34,12 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
                 || (p.Permiso.Recurso == "usuarios" && p.Permiso.Accion == "editar")), ct))
             return "Puede editar roles o usuarios: quien asigna accesos no puede confirmarlos.";
         // Quien custodia un recurso reservado nunca lo recibe: ni ella misma ni la otra custodia podrian confirmarlo sin conflicto.
+        // El motivo nombra el recurso reservado encontrado (orden estable si hubiera varios).
         var reservados = RecursosReservados.Todos();
-        if (await roles.AnyAsync(ur => ur.Rol.Permisos.Any(p => reservados.Contains(p.Permiso.Recurso)), ct))
-            return "Tiene un rol con acceso a planilla: quien custodia no puede recibir ese acceso.";
-        return null;
+        var recurso = await roles.SelectMany(ur => ur.Rol.Permisos)
+            .Where(p => reservados.Contains(p.Permiso.Recurso))
+            .Select(p => p.Permiso.Recurso).OrderBy(r => r).FirstOrDefaultAsync(ct);
+        return recurso is null ? null : $"Tiene un rol con acceso a {recurso}: quien custodia no puede recibir ese acceso.";
     }
 
     public async Task<IReadOnlyList<AccesoPorConfirmar>> PendientesAsync(long inst, string recurso, CancellationToken ct)
