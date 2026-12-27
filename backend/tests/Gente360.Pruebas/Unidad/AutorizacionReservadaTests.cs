@@ -38,6 +38,7 @@ public class AutorizacionReservadaTests
         InstitucionId = Inst,
         Roles = [new UsuarioRol { Rol = rol }],
         AccesosReservados = accesos.ToList(),
+        CustodiasAcceso = [],
     };
 
     private static CustodioAcceso Custodia(string recurso = RecursosReservados.Planilla, long inst = Inst, DateTimeOffset? retirado = null) =>
@@ -147,6 +148,18 @@ public class AutorizacionReservadaTests
     }
 
     [Fact]
+    public void Custodias_sin_cargar_niega_reservados_falla_cerrada()
+    {
+        // Un cargador que olvide IncluirAutorizacion() deja CustodiasAcceso en null: se deniega el reservado en vez de
+        // apagar en silencio la regla de que quien custodia no accede. Los recursos no reservados no cambian.
+        var u = Con(RolConPermiso(("planilla", "ver"), ("personas", "ver")), Acceso("ver"));
+        u.CustodiasAcceso = null;
+        Assert.False(_auth.Puede(u, "planilla", "ver"));
+        Assert.Equal(["personas.ver"], PermisosEfectivos.De(u));
+        Assert.True(_auth.Puede(u, "personas", "ver"));
+    }
+
+    [Fact]
     public void PermisosEfectivos_admin_devuelve_asterisco_mas_reservados_confirmados()
     {
         // Admin con planilla.ver en otro rol suyo y confirmado: "*" + planilla.ver. calcular esta confirmado pero sin permiso: no sale.
@@ -156,6 +169,7 @@ public class AutorizacionReservadaTests
             InstitucionId = Inst,
             Roles = [new UsuarioRol { Rol = RolAdmin() }, new UsuarioRol { Rol = RolConPermiso(("planilla", "ver"), ("planilla", "revisar")) }],
             AccesosReservados = [Acceso("ver"), Acceso("calcular"), Acceso("revisar", EstadoAccesoReservado.Suspendido)],
+            CustodiasAcceso = [],
         };
         Assert.Equal(["*", "planilla.ver"], PermisosEfectivos.De(admin));
 
