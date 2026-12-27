@@ -237,9 +237,12 @@ CREATE TRIGGER {fn} BEFORE UPDATE ON institucion FOR EACH ROW EXECUTE FUNCTION {
         try
         {
             HttpResponseMessage? r = null;
+            Exception? error = null;
             try { r = await Activar(inst, true, "c1@act-rollb.test", "c2@act-rollb.test"); }
-            catch (Exception) { /* la excepcion de la BD puede llegar sin envolver al cliente de prueba */ }
-            Assert.True(r is null || !r.IsSuccessStatusCode);
+            catch (Exception e) { error = e; /* la excepcion de la BD puede llegar sin envolver al cliente de prueba */ }
+            // La falla debe ser la simulada (no una validacion previa que impida llegar a la suspension).
+            if (r is not null) Assert.Equal(HttpStatusCode.InternalServerError, r.StatusCode);
+            else Assert.Contains("falla simulada", error!.ToString());
         }
         finally { await SqlAdmin(d, $"DROP TRIGGER IF EXISTS {fn} ON institucion; DROP FUNCTION IF EXISTS {fn}();"); }
 
