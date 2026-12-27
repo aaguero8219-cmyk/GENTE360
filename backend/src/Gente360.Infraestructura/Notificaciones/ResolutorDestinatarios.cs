@@ -172,7 +172,7 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db, IResolutorAprob
                 && (!reservado || (!u.DebeCambiarClave
                     && u.AccesosReservados.Any(a => a.InstitucionId == inst && a.Recurso == recurso && a.Accion == accion
                         && a.Estado == EstadoAccesoReservado.Confirmado)
-                    && !u.CustodiasAcceso.Any(c => c.InstitucionId == inst && c.Recurso == recurso && c.RetiradoEn == null))))
+                    && !u.CustodiasAcceso!.Any(c => c.InstitucionId == inst && c.Recurso == recurso && c.RetiradoEn == null))))
             .Select(u => u.Id).ToListAsync(ct);
     }
 }
