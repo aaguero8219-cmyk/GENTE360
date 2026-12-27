@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
@@ -20,6 +21,36 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
             && c.Recurso == recurso && c.RetiradoEn == null, ct)
         && await db.Usuarios.AsNoTracking().AnyAsync(u => u.Id == usuarioId && u.InstitucionId == inst && u.Activo, ct);
 
+    // ---- Aptitud de custodia: UNICA definicion de "que hace inapta a quien tiene un rol". La usan ValidarCandidatoAsync
+    // (designar/confirmar) y los bloqueos de asignacion/edicion de roles, para que no puedan divergir. ----
+
+    private enum Inaptitud { Administracion, EditaAccesos, Reservado }
+
+    /// <summary>Permisos que asignan accesos (roles.editar, usuarios.editar): quien asigna no puede confirmar.</summary>
+    private static readonly Expression<Func<Permiso, bool>> EditaAccesos = p =>
+        (p.Recurso == "roles" && p.Accion == "editar") || (p.Recurso == "usuarios" && p.Accion == "editar");
+
+    /// <summary>
+    /// Primera causa de inaptitud (en orden: administracion, edicion de accesos, recurso reservado) para un conjunto de
+    /// roles descrito por "tiene algun rol EsAdmin" y sus permisos. null = no inhabilita.
+    /// </summary>
+    private static async Task<(Inaptitud Tipo, string? Recurso)?> InaptitudAsync(bool esAdmin, IQueryable<Permiso> permisos,
+        CancellationToken ct)
+    {
+        if (esAdmin) return (Inaptitud.Administracion, null);
+        if (await permisos.AnyAsync(EditaAccesos, ct)) return (Inaptitud.EditaAccesos, null);
+        var reservados = RecursosReservados.Todos();
+        var recurso = await permisos.Where(p => reservados.Contains(p.Recurso))
+            .Select(p => p.Recurso).OrderBy(r => r).FirstOrDefaultAsync(ct);
+        return recurso is null ? null : (Inaptitud.Reservado, recurso);
+    }
+
+    /// <summary>Recurso reservado (orden estable) del que el usuario es custodia vigente en la institucion; null = no custodia.</summary>
+    private Task<string?> CustodiaVigenteAsync(long inst, long usuarioId, CancellationToken ct) =>
+        db.CustodiosAcceso.AsNoTracking()
+            .Where(c => c.InstitucionId == inst && c.UsuarioId == usuarioId && c.RetiradoEn == null)
+            .Select(c => c.Recurso).OrderBy(r => r).FirstOrDefaultAsync(ct);
+
     public async Task<string?> ValidarCandidatoAsync(long inst, long usuarioId, CancellationToken ct)
     {
         if (!await db.Usuarios.AsNoTracking().AnyAsync(u => u.Id == usuarioId && u.InstitucionId == inst && u.Activo, ct))
@@ -27,49 +58,61 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
 
         // Estricto: cuenta cualquier rol asignado, activo o no (un rol inactivo se puede reactivar sin pasar por aqui).
         var roles = db.UsuarioRoles.AsNoTracking().Where(ur => ur.UsuarioId == usuarioId);
-        if (await roles.AnyAsync(ur => ur.Rol.EsAdmin, ct))
-            return "Tiene un rol de administraci\u00f3n.";
-        if (await roles.AnyAsync(ur => ur.Rol.Permisos.Any(p =>
-                (p.Permiso.Recurso == "roles" && p.Permiso.Accion == "editar")
-                || (p.Permiso.Recurso == "usuarios" && p.Permiso.Accion == "editar")), ct))
-            return "Puede editar roles o usuarios: quien asigna accesos no puede confirmarlos.";
-        // Quien custodia un recurso reservado nunca lo recibe: ni ella misma ni la otra custodia podrian confirmarlo sin conflicto.
-        // El motivo nombra el recurso reservado encontrado (orden estable si hubiera varios).
-        var reservados = RecursosReservados.Todos();
-        var recurso = await roles.SelectMany(ur => ur.Rol.Permisos)
-            .Where(p => reservados.Contains(p.Permiso.Recurso))
-            .Select(p => p.Permiso.Recurso).OrderBy(r => r).FirstOrDefaultAsync(ct);
-        return recurso is null ? null : $"Tiene un rol con acceso a {recurso}: quien custodia no puede recibir ese acceso.";
+        var causa = await InaptitudAsync(await roles.AnyAsync(ur => ur.Rol.EsAdmin, ct),
+            roles.SelectMany(ur => ur.Rol.Permisos).Select(p => p.Permiso), ct);
+        return causa switch
+        {
+            null => null,
+            { Tipo: Inaptitud.Administracion } => "Tiene un rol de administraci\u00f3n.",
+            { Tipo: Inaptitud.EditaAccesos } => "Puede editar roles o usuarios: quien asigna accesos no puede confirmarlos.",
+            // Quien custodia un recurso reservado nunca lo recibe: ni ella misma ni la otra custodia podrian confirmarlo.
+            { Recurso: var r } => $"Tiene un rol con acceso a {r}: quien custodia no puede recibir ese acceso.",
+        };
     }
 
-    public async Task<string?> RecursoCustodiadoEnRolesAsync(long inst, long usuarioId, IReadOnlyCollection<long> rolIds,
+    public async Task<string?> ConflictoRolesDeCustodiaAsync(long inst, long usuarioId, IReadOnlyCollection<long> rolIds,
         CancellationToken ct)
     {
-        if (rolIds.Count == 0) return null;
+        if (rolIds.Count == 0 || await CustodiaVigenteAsync(inst, usuarioId, ct) is not { } custodiado) return null;
         var ids = rolIds.ToArray();
-        var reservados = RecursosReservados.Todos();
-        // Recursos reservados que otorgan los roles (de la institucion), activos o no: un rol inactivo se puede reactivar.
-        var otorgados = db.RolPermisos.AsNoTracking()
-            .Where(rp => ids.Contains(rp.RolId) && rp.Rol!.InstitucionId == inst && reservados.Contains(rp.Permiso.Recurso))
-            .Select(rp => rp.Permiso.Recurso);
-        return await db.CustodiosAcceso.AsNoTracking()
-            .Where(c => c.InstitucionId == inst && c.UsuarioId == usuarioId && c.RetiradoEn == null && otorgados.Contains(c.Recurso))
-            .Select(c => c.Recurso).OrderBy(r => r).FirstOrDefaultAsync(ct);
+        // Roles de la institucion, activos o no (mismo criterio estricto que ValidarCandidatoAsync).
+        var causa = await InaptitudAsync(
+            await db.Roles.AsNoTracking().AnyAsync(r => ids.Contains(r.Id) && r.InstitucionId == inst && r.EsAdmin, ct),
+            db.RolPermisos.AsNoTracking().Where(rp => ids.Contains(rp.RolId) && rp.Rol!.InstitucionId == inst).Select(rp => rp.Permiso),
+            ct);
+        if (causa is null) return null;
+        var quien = $"La persona es custodia de {custodiado}";
+        return causa.Value switch
+        {
+            { Tipo: Inaptitud.Administracion } =>
+                $"{quien}: un rol de administraci\u00f3n le har\u00eda perder la aptitud de custodia.",
+            { Tipo: Inaptitud.EditaAccesos } =>
+                $"{quien}: un rol que edita roles o usuarios le har\u00eda perder la aptitud de custodia (quien asigna accesos no puede confirmarlos).",
+            { Recurso: var r } => $"{quien}: no puede recibir un rol con acceso a {r}.",
+        } + " Retire primero su designaci\u00f3n como custodia.";
     }
 
-    public async Task<string?> RecursoCustodiadoPorTitularesAsync(long inst, long rolId, IReadOnlyCollection<long> permisoIds,
-        CancellationToken ct)
+    public async Task<string?> ConflictoEdicionRolAsync(long inst, long rolId, bool pasaAAdministracion,
+        IReadOnlyCollection<long> permisosAgregados, CancellationToken ct)
     {
-        if (permisoIds.Count == 0) return null;
-        var ids = permisoIds.ToArray();
-        var reservados = RecursosReservados.Todos();
-        var recursos = db.Permisos.AsNoTracking()
-            .Where(p => ids.Contains(p.Id) && reservados.Contains(p.Recurso))
-            .Select(p => p.Recurso);
-        return await db.CustodiosAcceso.AsNoTracking()
-            .Where(c => c.InstitucionId == inst && c.RetiradoEn == null && recursos.Contains(c.Recurso)
+        var ids = permisosAgregados.ToArray();
+        var causa = await InaptitudAsync(pasaAAdministracion, db.Permisos.AsNoTracking().Where(p => ids.Contains(p.Id)), ct);
+        if (causa is null) return null;
+        // Solo importa si alguna custodia vigente de la institucion tiene el rol.
+        var custodiado = await db.CustodiosAcceso.AsNoTracking()
+            .Where(c => c.InstitucionId == inst && c.RetiradoEn == null
                 && db.UsuarioRoles.Any(ur => ur.UsuarioId == c.UsuarioId && ur.RolId == rolId && ur.InstitucionId == inst))
             .Select(c => c.Recurso).OrderBy(r => r).FirstOrDefaultAsync(ct);
+        if (custodiado is null) return null;
+        var quien = $"Una persona custodia de {custodiado} tiene este rol";
+        return causa.Value switch
+        {
+            { Tipo: Inaptitud.Administracion } =>
+                $"{quien}: hacerlo de administraci\u00f3n le har\u00eda perder la aptitud de custodia.",
+            { Tipo: Inaptitud.EditaAccesos } =>
+                $"{quien}: agregarle la edici\u00f3n de roles o usuarios le har\u00eda perder la aptitud de custodia.",
+            { Recurso: var r } => $"{quien}: no se le puede agregar acceso a {r}.",
+        } + " Retire primero el rol a la persona custodia o su designaci\u00f3n.";
     }
 
     public async Task<IReadOnlyList<AccesoPorConfirmar>> PendientesAsync(long inst, string recurso, CancellationToken ct)

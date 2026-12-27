@@ -115,14 +115,11 @@ public static class RolesEndpoints
             if (await QuedariaSinAdminAsync(db, inst, rol, cuerpo.EsAdmin, cuerpo.Activo, ct))
                 return Results.Conflict(new { error = ErrSinAdmin });
 
-            // Agregar un permiso reservado a un rol que tiene una custodia de ese recurso la dejaria con el acceso que custodia.
+            // Si una custodia vigente tiene el rol, la edicion no puede hacerla inapta: pasar a administracion o AGREGAR
+            // roles.editar, usuarios.editar o un permiso de recurso reservado.
             var agregados = permisoIds.Except(rol.Permisos.Select(p => p.PermisoId)).ToArray();
-            if (await custodia.RecursoCustodiadoPorTitularesAsync(inst, id, agregados, ct) is { } reservado)
-                return Results.Conflict(new
-                {
-                    error = $"Una persona custodia de {reservado} tiene este rol: no se le puede agregar acceso a ese recurso. " +
-                        "Retire primero el rol a la persona custodia o su designaci\u00f3n.",
-                });
+            if (await custodia.ConflictoEdicionRolAsync(inst, id, cuerpo.EsAdmin && !rol.EsAdmin, agregados, ct) is { } conflicto)
+                return Results.Conflict(new { error = conflicto });
 
             var anterior = $"{{\"nombre\":\"{Escapar(rol.Nombre)}\",\"esAdmin\":{Bool(rol.EsAdmin)},\"activo\":{Bool(rol.Activo)},"
                 + "\"permisos\":[" + string.Join(",", rol.Permisos.Select(p => p.PermisoId).Order()) + "]}";

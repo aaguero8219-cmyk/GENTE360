@@ -14,17 +14,18 @@ public interface ICustodiaAccesos
     Task<string?> ValidarCandidatoAsync(long inst, long usuarioId, CancellationToken ct); // null = apto
 
     /// <summary>
-    /// Quien custodia un recurso reservado nunca recibe un rol con acceso a ese recurso. Devuelve el recurso reservado que
-    /// los roles dados (activos o no, mismo criterio estricto que ValidarCandidatoAsync) otorgan y del que el usuario es
-    /// custodia vigente en la institucion; null = sin conflicto.
+    /// Una custodia vigente nunca pierde la aptitud por un cambio de roles. Si el usuario es custodia vigente (de cualquier
+    /// recurso reservado) en la institucion y los roles dados (activos o no, mismo criterio que ValidarCandidatoAsync) la
+    /// harian inapta, devuelve el motivo; null = sin conflicto. Solo lectura.
     /// </summary>
-    Task<string?> RecursoCustodiadoEnRolesAsync(long inst, long usuarioId, IReadOnlyCollection<long> rolIds, CancellationToken ct);
+    Task<string?> ConflictoRolesDeCustodiaAsync(long inst, long usuarioId, IReadOnlyCollection<long> rolIds, CancellationToken ct);
 
     /// <summary>
-    /// Para la edicion de un rol: devuelve el recurso reservado, entre los permisos dados, del que alguna custodia vigente
-    /// de la institucion tiene asignado ese rol; null = sin conflicto.
+    /// Edicion de un rol: si pasar a administracion o agregar los permisos dados haria inapta a alguna custodia vigente de
+    /// la institucion que tiene el rol, devuelve el motivo; null = sin conflicto. Solo lectura.
     /// </summary>
-    Task<string?> RecursoCustodiadoPorTitularesAsync(long inst, long rolId, IReadOnlyCollection<long> permisoIds, CancellationToken ct);
+    Task<string?> ConflictoEdicionRolAsync(long inst, long rolId, bool pasaAAdministracion, IReadOnlyCollection<long> permisosAgregados,
+        CancellationToken ct);
 
     /// <summary>Permisos del recurso que algun rol activo otorga y que no tienen confirmacion vigente.</summary>
     Task<IReadOnlyList<AccesoPorConfirmar>> PendientesAsync(long inst, string recurso, CancellationToken ct);

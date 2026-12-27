@@ -132,8 +132,14 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         var custodio = await d.Custodio(inst, "cus@cust-rolad.test");
         var rolesAdmin = await RolesDe(d, admin);
 
+        // La API ya no lo permite (409: le haria perder la aptitud). Estado heredado sembrado directo en la base.
         var asignar = await d.Cliente(admin, inst).PutAsJsonAsync($"/usuarios/{custodio}/roles", new AsignarRoles(rolesAdmin));
-        Assert.Equal(HttpStatusCode.NoContent, asignar.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, asignar.StatusCode);
+        await using (var db = d.Admin())
+        {
+            db.UsuarioRoles.AddRange(rolesAdmin.Select(r => new UsuarioRol { UsuarioId = custodio, RolId = r, InstitucionId = inst }));
+            await db.SaveChangesAsync();
+        }
 
         var c = d.Cliente(custodio, inst);
         Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(c, analista)).StatusCode);
@@ -361,6 +367,104 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         var rolAnalista = (await RolesDe(d, analista)).Single();
         Assert.Equal(HttpStatusCode.NoContent,
             (await c.PutAsJsonAsync($"/roles/{rolAnalista}", new Editar("Rol analista", false, true, ["personas.ver", "planilla.ver"]))).StatusCode);
+    }
+
+    /// <summary>Rol creado directo en la base (activo o no), para cubrir tambien roles inactivos que la API no deja asignar.</summary>
+    private static async Task<long> RolDirecto(DatosTenant d, long inst, bool esAdmin, bool activo, params string[] permisos)
+    {
+        await using var db = d.Admin();
+        var rol = new Rol { InstitucionId = inst, Nombre = "rd-" + Guid.NewGuid().ToString("N"), EsAdmin = esAdmin, Activo = activo };
+        db.Roles.Add(rol);
+        await db.SaveChangesAsync();
+        foreach (var clave in permisos)
+        {
+            var p = await db.Permisos.SingleAsync(x => x.Recurso + "." + x.Accion == clave);
+            db.RolPermisos.Add(new RolPermiso { RolId = rol.Id, PermisoId = p.Id, InstitucionId = inst });
+        }
+        await db.SaveChangesAsync();
+        return rol.Id;
+    }
+
+    [Theory]
+    [InlineData("admin", true)]
+    [InlineData("roles.editar", true)]
+    [InlineData("usuarios.editar", true)]
+    [InlineData("admin", false)]
+    [InlineData("usuarios.editar", false)]
+    public async Task Asignar_a_una_custodia_un_rol_que_la_haria_inapta_da_409(string tipo, bool activo)
+    {
+        var d = new DatosTenant(pg);
+        var cod = $"cust-apt-{tipo.Replace('.', '-')}-{(activo ? "a" : "i")}";
+        var inst = await d.Institucion(cod);
+        var admin = await d.Usuario(inst, $"adm@{cod}.test", admin: true);
+        var custodio = await d.Custodio(inst, $"cus@{cod}.test");
+        var c = d.Cliente(admin, inst);
+        var rolesAntes = await RolesDe(d, custodio);
+        var rol = tipo == "admin" ? await RolDirecto(d, inst, true, activo) : await RolDirecto(d, inst, false, activo, tipo);
+
+        if (activo)
+        {
+            var r = await c.PutAsJsonAsync($"/usuarios/{custodio}/roles", new AsignarRoles([.. rolesAntes, rol]));
+            Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+            var texto = await r.Content.ReadAsStringAsync();
+            Assert.Contains("custodia de planilla", texto);
+            Assert.Contains("aptitud", texto);
+            Assert.Equal(rolesAntes.Order(), (await RolesDe(d, custodio)).Order());
+        }
+        // Rol inactivo: la API lo rechaza antes (400, solo roles activos); el criterio del servicio igual lo cuenta.
+        await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        Assert.NotNull(await new CustodiaAccesos(db, new BitacoraNula()).ConflictoRolesDeCustodiaAsync(inst, custodio, [rol], default));
+    }
+
+    [Fact]
+    public async Task Quien_no_es_custodia_si_recibe_un_rol_de_administracion()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-apt-noc");
+        var admin = await d.Usuario(inst, "adm@cust-apt-noc.test", admin: true);
+        var otra = await d.Usuario(inst, "otra@cust-apt-noc.test");
+        await d.Custodio(inst, "cus@cust-apt-noc.test");
+
+        var r = await d.Cliente(admin, inst).PutAsJsonAsync($"/usuarios/{otra}/roles", new AsignarRoles(await RolesDe(d, admin)));
+
+        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("admin")]
+    [InlineData("roles.editar")]
+    [InlineData("usuarios.editar")]
+    public async Task Editar_el_rol_de_una_custodia_para_hacerla_inapta_da_409(string tipo)
+    {
+        var d = new DatosTenant(pg);
+        var cod = $"cust-aptr-{tipo.Replace('.', '-')}";
+        var inst = await d.Institucion(cod);
+        var admin = await d.Usuario(inst, $"adm@{cod}.test", admin: true);
+        var custodio = await d.Custodio(inst, $"cus@{cod}.test", ("personas", "ver"));
+        var c = d.Cliente(admin, inst);
+        var rol = (await RolesDe(d, custodio)).Single();
+        string[] permisos = tipo == "admin" ? ["personas.ver"] : ["personas.ver", tipo];
+
+        var r = await c.PutAsJsonAsync($"/roles/{rol}", new Editar("Rol custodia", tipo == "admin", true, permisos));
+
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        var texto = await r.Content.ReadAsStringAsync();
+        Assert.Contains("custodia de planilla", texto);
+        Assert.Contains("aptitud", texto);
+        Assert.Equal(new[] { "personas.ver" }, await PermisosDeRol(d, rol));
+        await using (var db = d.Admin())
+            Assert.False((await db.Roles.AsNoTracking().SingleAsync(x => x.Id == rol)).EsAdmin);
+
+        // Sin esos permisos, editar el rol de la custodia funciona y ella sigue apta.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await c.PutAsJsonAsync($"/roles/{rol}", new Editar("Rol custodia 2", false, true, ["personas.ver", "personas.ver.todas"]))).StatusCode);
+        await using (var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst }))
+            Assert.Null(await new CustodiaAccesos(db, new BitacoraNula()).ValidarCandidatoAsync(inst, custodio, default));
+
+        // Un rol sin custodias si puede pasar a administracion.
+        var otro = await d.Usuario(inst, $"otro@{cod}.test");
+        var rolOtro = (await RolesDe(d, otro)).Single();
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/roles/{rolOtro}", new Editar("Rol otro", true, true, []))).StatusCode);
     }
 
     [Fact]
