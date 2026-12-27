@@ -197,6 +197,68 @@ public class ActivacionModuloTests(PostgresFixture pg) : IClassFixture<PostgresF
     }
 
     [Fact]
+    public async Task Candidato_con_rol_inactivo_con_planilla_tampoco_puede_ser_custodia()
+    {
+        // Criterio estricto de H2: cuenta cualquier rol asignado, activo o no (un rol inactivo se puede reactivar).
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("act-rolin");
+        await d.Usuario(inst, "c1@act-rolin.test");
+        var pla = await d.Usuario(inst, "pla@act-rolin.test", permisos: ("planilla", "ver"));
+        await using (var db = d.Admin())
+        {
+            var rolId = await db.UsuarioRoles.Where(ur => ur.UsuarioId == pla).Select(ur => ur.RolId).SingleAsync();
+            await db.Roles.Where(r => r.Id == rolId).ExecuteUpdateAsync(s => s.SetProperty(r => r.Activo, false));
+        }
+
+        var r = await Activar(inst, true, "c1@act-rolin.test", "pla@act-rolin.test");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+        var f = (await r.Content.ReadFromJsonAsync<Fallo>())!;
+        Assert.Equal("pla@act-rolin.test", f.Correo);
+        Assert.Equal("Tiene un rol con acceso a planilla: quien custodia no puede recibir ese acceso.", f.Motivo);
+        Assert.Empty(await Custodias(d, inst));
+    }
+
+    [Fact]
+    public async Task Si_la_activacion_falla_despues_de_suspender_todo_se_revierte()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("act-rollb");
+        var c1 = await d.Usuario(inst, "c1@act-rollb.test");
+        await d.Usuario(inst, "c2@act-rollb.test");
+        var otro = await d.Usuario(inst, "otro@act-rollb.test");
+        await SembrarConfirmado(d, inst, c1, otro, "calcular", "ver");
+
+        // Falla simulada en el UPDATE de modulos, que corre DESPUES de la suspension de H3 y antes del commit.
+        var fn = $"g360_falla_modulos_{inst}";
+        await SqlAdmin(d, $@"CREATE OR REPLACE FUNCTION {fn}() RETURNS trigger AS $$
+BEGIN IF NEW.id = {inst} THEN RAISE EXCEPTION 'falla simulada'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
+CREATE TRIGGER {fn} BEFORE UPDATE ON institucion FOR EACH ROW EXECUTE FUNCTION {fn}();");
+        try
+        {
+            HttpResponseMessage? r = null;
+            try { r = await Activar(inst, true, "c1@act-rollb.test", "c2@act-rollb.test"); }
+            catch (Exception) { /* la excepcion de la BD puede llegar sin envolver al cliente de prueba */ }
+            Assert.True(r is null || !r.IsSuccessStatusCode);
+        }
+        finally { await SqlAdmin(d, $"DROP TRIGGER IF EXISTS {fn} ON institucion; DROP FUNCTION IF EXISTS {fn}();"); }
+
+        // La transaccion se revirtio: las filas de la designada siguen Confirmado, sin custodias, sin bitacora de suspension.
+        var filas = await AccesosDe(d, c1);
+        Assert.Equal(2, filas.Count);
+        Assert.All(filas, f => Assert.Equal((EstadoAccesoReservado.Confirmado, (string?)null), (f.Estado, f.MotivoSuspension)));
+        Assert.Empty(await Custodias(d, inst));
+        Assert.Equal(0, await SuspendidosEnBitacora(d, inst, c1));
+        Assert.False(ModulosInstitucion.Activo(await ModulosDe(d, inst), "planillas"));
+    }
+
+    private static async Task SqlAdmin(DatosTenant d, string sql)
+    {
+        await using var db = d.Admin();
+        await db.Database.ExecuteSqlRawAsync(sql);
+    }
+
+    [Fact]
     public async Task Designar_custodia_suspende_sus_accesos_propios()
     {
         var d = new DatosTenant(pg);
