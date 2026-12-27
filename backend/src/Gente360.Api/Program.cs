@@ -448,6 +448,7 @@ app.MapRoles();
 app.MapAccesosReservados();
 app.MapPlanillas();
 app.MapPlanillasNormativa();
+app.MapPlataformaUsuarios();
 
 app.Run();
 
