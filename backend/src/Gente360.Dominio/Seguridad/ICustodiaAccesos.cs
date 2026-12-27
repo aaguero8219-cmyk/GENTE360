@@ -33,7 +33,7 @@ public interface ICustodiaAccesos
     /// <summary>Confirmaciones registradas (confirmadas y suspendidas) del recurso en la institucion.</summary>
     Task<IReadOnlyList<AccesoRegistrado>> RegistradosAsync(long inst, string recurso, CancellationToken ct);
 
-    Task<ResultadoConfirmacion> ConfirmarAsync(long inst, long custodioId, long usuarioId, string recurso, string accion, CancellationToken ct);
+    Task<ResultadoConfirmacion> ConfirmarAsync(long inst, long custodioId, long usuarioId, string recurso, string accion, bool verificado, CancellationToken ct);
 
     /// <summary>
     /// Suspende TODAS las confirmaciones vigentes del usuario y lo retira como custodia (restablecer clave: quien la
@@ -48,9 +48,10 @@ public interface ICustodiaAccesos
     Task RevocarSinRespaldoAsync(long inst, CancellationToken ct);
 }
 
-public sealed record AccesoPorConfirmar(long UsuarioId, string Nombre, string Correo, string Recurso, string Accion, string Rol);
+public sealed record AccesoPorConfirmar(long UsuarioId, string Nombre, string Correo, string Recurso, string Accion, string Rol,
+    bool ClaveTemporal);
 
 public sealed record AccesoRegistrado(long UsuarioId, string Nombre, string Correo, string Recurso, string Accion,
     EstadoAccesoReservado Estado, long ConfirmadoPor, DateTimeOffset ConfirmadoEn, string? MotivoSuspension);
 
-public enum ResultadoConfirmacion { Confirmado, NoEsCustodio, EsPropio, SinPermisoEnRol, UsuarioInactivo, DestinoEsCustodio }
+public enum ResultadoConfirmacion { Confirmado, NoEsCustodio, EsPropio, SinPermisoEnRol, UsuarioInactivo, DestinoEsCustodio, ClaveTemporal }

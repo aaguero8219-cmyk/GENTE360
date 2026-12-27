@@ -19,7 +19,7 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
     private record AsignarRoles(long[] RolIds);
     private record CrearUsuario(string Correo, string Nombre, long[] RolIds);
     private record UsuarioCreado(long Id, string ClaveTemporal);
-    private record Confirmacion(long UsuarioId, string Accion);
+    private record Confirmacion(long UsuarioId, string Accion, bool Verificado = true);
     private record Revocacion(long UsuarioId, string? Accion, string Motivo);
     private record Pendiente(long UsuarioId, string Nombre, string Correo, string Recurso, string Accion, string Rol);
     private record Lista(List<Pendiente> Pendientes);
@@ -188,16 +188,17 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         await using (var db = d.Admin())
             Assert.True(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.Accion == "acceso_reservado_suspendido" && b.EntidadId == analista.ToString()));
 
-        // Volver a tener acceso exige una nueva confirmacion (reutiliza la fila) y que la persona cambie su clave temporal
+        // Volver a tener acceso exige que la persona cambie primero su clave temporal y despues una nueva confirmacion
         // (el camino real por /me/clave se prueba en ClaveTemporalPlanillaTests; aqui se simula el cambio).
-        Assert.Equal(HttpStatusCode.NoContent, (await Confirmar(d.Cliente(custodio, inst), analista)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+        Assert.Equal(HttpStatusCode.Conflict, (await Confirmar(d.Cliente(custodio, inst), analista)).StatusCode);
         await using (var db = d.Admin())
         {
             var u = await db.Usuarios.SingleAsync(x => x.Id == analista);
             u.DebeCambiarClave = false;
             await db.SaveChangesAsync();
         }
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista));
+        Assert.Equal(HttpStatusCode.NoContent, (await Confirmar(d.Cliente(custodio, inst), analista)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, await AccesoPlanilla(inst, analista));
         Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, analista, "calcular"));
 
@@ -253,7 +254,7 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         await using (var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst }))
         {
             var servicio = new CustodiaAccesos(db, new BitacoraNula());
-            Assert.Equal(ResultadoConfirmacion.NoEsCustodio, await servicio.ConfirmarAsync(inst, custodio, analista, "planilla", "ver", default));
+            Assert.Equal(ResultadoConfirmacion.NoEsCustodio, await servicio.ConfirmarAsync(inst, custodio, analista, "planilla", "ver", true, default));
         }
     }
 

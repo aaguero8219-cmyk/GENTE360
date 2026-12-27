@@ -140,12 +140,14 @@ en este orden, los pasos siguientes. Ninguno se siembra ni se automatiza.
    administrador de la institución ni la plataforma entran sin confirmación.
 3. **Confirmación de cada acceso por un custodio**, con *step-up* (recurso `acceso_reservado`): el custodio consulta
    `GET /accesos-reservados/planilla` y confirma cada par usuario/acción con `POST …/confirmar` y los encabezados
-   `X-StepUp-Metodo` (por ejemplo, `clave`) y `X-StepUp-Codigo`. **Un custodio no confirma su propio acceso.** Ser
+   `X-StepUp-Metodo` (por ejemplo, `clave`) y `X-StepUp-Codigo`. El cuerpo lleva `"verificado": true`: el custodio declara que
+   verificó con la persona que ella misma cambió su clave e ingresó (queda en bitácora). **Un custodio no confirma su propio acceso.** Ser
    custodio tampoco otorga acceso a planillas.
 4. **Restablecimiento de contraseña.** Cuando se restablece la clave de un usuario (`POST /usuarios/{id}/reset-clave`), sus
    accesos quedan **suspendidos** y un custodio debe confirmarlos de nuevo. Mientras una cuenta use una clave temporal
-   (recién creada o restablecida), el servidor le niega todo acceso a planillas aunque tenga rol y confirmación; lo
-   recupera al cambiar su clave.
+   (recién creada o restablecida), el servidor le niega todo acceso a planillas y **no permite confirmarla**
+   (409). Cambiar la clave no devuelve el acceso: primero la persona cambia su clave e ingresa; después, un custodio
+   confirma.
 5. **Desactivar y reactivar** el módulo cierra el acceso (el servicio responde 403) sin borrar datos; al reactivar con las
    mismas custodias, los accesos ya confirmados siguen vigentes.
 

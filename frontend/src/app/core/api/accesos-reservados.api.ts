@@ -3,8 +3,8 @@ import { ApiService } from './api';
 import { StepUpService } from '@shared/step-up/step-up.service';
 
 /**
- * Acceso que un rol otorga y aun no confirma una persona custodia. claveTemporal / esCustodio pueden venir de versiones
- * nuevas de la API: si alguno es true, el acceso no se puede confirmar todavia (la API lo vuelve a validar).
+ * Acceso que un rol otorga y aun no confirma una persona custodia. Con claveTemporal en true el acceso no se
+ * puede confirmar todavia (la API lo vuelve a validar).
  */
 export interface AccesoPorConfirmar {
   usuarioId: number; nombre: string; correo: string; recurso: string; accion: string; rol: string;
@@ -28,9 +28,9 @@ export class AccesosReservadosApi {
 
   listar(recurso: string): Promise<ListaAccesos> { return this.api.get(`/accesos-reservados/${recurso}`); }
 
-  /** Confirmar exige reautenticacion (step-up "acceso_reservado"). */
+  /** Confirmar exige declarar que se verifico con la persona y reautenticacion (step-up "acceso_reservado"). */
   async confirmar(recurso: string, usuarioId: number, accion: string): Promise<void> {
-    await this.stepUp.post(`/accesos-reservados/${recurso}/confirmar`, { usuarioId, accion });
+    await this.stepUp.post(`/accesos-reservados/${recurso}/confirmar`, { usuarioId, accion, verificado: true });
   }
 
   async revocar(recurso: string, usuarioId: number, accion: string | null, motivo: string): Promise<void> {

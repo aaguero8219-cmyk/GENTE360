@@ -33,6 +33,11 @@ export class AccesosPlanillaComponent implements OnInit {
   protected readonly exito = signal('');
   protected readonly trabajando = signal(false);
 
+  /** Acceso que se esta confirmando (pide declarar que se verifico con la persona). */
+  protected readonly confirmando = signal<AccesoPorConfirmar | null>(null);
+  protected readonly verificado = signal(false);
+  protected readonly errorVerificado = signal('');
+
   /** Acceso que se esta suspendiendo (pide el motivo). */
   protected readonly suspendiendo = signal<AccesoRegistrado | null>(null);
   protected readonly motivo = signal('');
@@ -67,14 +72,35 @@ export class AccesosPlanillaComponent implements OnInit {
     return '';
   }
 
-  protected async confirmar(a: AccesoPorConfirmar): Promise<void> {
+  protected pedirConfirmacion(a: AccesoPorConfirmar): void {
     if (this.bloqueo(a)) return;
+    this.confirmando.set(a);
+    this.verificado.set(false);
+    this.errorVerificado.set('');
+    this.exito.set('');
+  }
+
+  protected cancelarConfirmacion(): void { this.confirmando.set(null); }
+
+  protected marcarVerificado(ev: Event): void {
+    this.verificado.set((ev.target as HTMLInputElement).checked);
+    this.errorVerificado.set('');
+  }
+
+  protected async confirmar(): Promise<void> {
+    const a = this.confirmando();
+    if (!a || this.trabajando()) return;
+    if (!this.verificado()) {
+      this.errorVerificado.set('Verif\u00edquelo con la persona y marque la casilla antes de confirmar.');
+      return;
+    }
     this.error.set('');
     this.exito.set('');
     this.trabajando.set(true);
     try {
       await this.api.confirmar(RECURSO, a.usuarioId, a.accion);
       this.exito.set(`Acceso \u00ab${a.accion}\u00bb de ${a.nombre} confirmado.`);
+      this.confirmando.set(null);
       await this.cargar();
     } catch (e) {
       if (!(e instanceof StepUpCancelado)) this.error.set(mensajePlanillas(e, 'confirmar accesos'));
