@@ -179,6 +179,14 @@ public static class UsuariosEndpoints
             if (await QuedariaSinAdminAsync(db, inst, id, activoNuevo: usuario.Activo, rolIdsNuevos: rolIds, ct))
                 return Results.Conflict(new { error = "La instituci\u00f3n no puede quedar sin un administrador activo." });
 
+            // Quien custodia un recurso reservado nunca recibe un rol con acceso a ese recurso (dejaria de ser apta sin aviso).
+            if (await custodia.RecursoCustodiadoEnRolesAsync(inst, id, rolIds, ct) is { } reservado)
+                return Results.Conflict(new
+                {
+                    error = $"La persona es custodia de {reservado}: no puede recibir un rol con acceso a ese recurso. " +
+                        "Retire primero su designaci\u00f3n como custodia.",
+                });
+
             var anterior = "[" + string.Join(",", usuario.Roles.Select(r => r.RolId).Order()) + "]";
             db.UsuarioRoles.RemoveRange(usuario.Roles);
             foreach (var rid in rolIds)

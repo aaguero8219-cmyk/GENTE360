@@ -42,6 +42,36 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
         return recurso is null ? null : $"Tiene un rol con acceso a {recurso}: quien custodia no puede recibir ese acceso.";
     }
 
+    public async Task<string?> RecursoCustodiadoEnRolesAsync(long inst, long usuarioId, IReadOnlyCollection<long> rolIds,
+        CancellationToken ct)
+    {
+        if (rolIds.Count == 0) return null;
+        var ids = rolIds.ToArray();
+        var reservados = RecursosReservados.Todos();
+        // Recursos reservados que otorgan los roles (de la institucion), activos o no: un rol inactivo se puede reactivar.
+        var otorgados = db.RolPermisos.AsNoTracking()
+            .Where(rp => ids.Contains(rp.RolId) && rp.Rol!.InstitucionId == inst && reservados.Contains(rp.Permiso.Recurso))
+            .Select(rp => rp.Permiso.Recurso);
+        return await db.CustodiosAcceso.AsNoTracking()
+            .Where(c => c.InstitucionId == inst && c.UsuarioId == usuarioId && c.RetiradoEn == null && otorgados.Contains(c.Recurso))
+            .Select(c => c.Recurso).OrderBy(r => r).FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<string?> RecursoCustodiadoPorTitularesAsync(long inst, long rolId, IReadOnlyCollection<long> permisoIds,
+        CancellationToken ct)
+    {
+        if (permisoIds.Count == 0) return null;
+        var ids = permisoIds.ToArray();
+        var reservados = RecursosReservados.Todos();
+        var recursos = db.Permisos.AsNoTracking()
+            .Where(p => ids.Contains(p.Id) && reservados.Contains(p.Recurso))
+            .Select(p => p.Recurso);
+        return await db.CustodiosAcceso.AsNoTracking()
+            .Where(c => c.InstitucionId == inst && c.RetiradoEn == null && recursos.Contains(c.Recurso)
+                && db.UsuarioRoles.Any(ur => ur.UsuarioId == c.UsuarioId && ur.RolId == rolId && ur.InstitucionId == inst))
+            .Select(c => c.Recurso).OrderBy(r => r).FirstOrDefaultAsync(ct);
+    }
+
     public async Task<IReadOnlyList<AccesoPorConfirmar>> PendientesAsync(long inst, string recurso, CancellationToken ct)
     {
         var otorgados = await (

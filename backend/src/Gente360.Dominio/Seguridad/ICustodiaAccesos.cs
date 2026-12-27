@@ -13,6 +13,19 @@ public interface ICustodiaAccesos
     /// <summary>null = apto para ser custodia; si no, el motivo. No apto: rol EsAdmin, roles.editar/usuarios.editar o un permiso de recurso reservado.</summary>
     Task<string?> ValidarCandidatoAsync(long inst, long usuarioId, CancellationToken ct); // null = apto
 
+    /// <summary>
+    /// Quien custodia un recurso reservado nunca recibe un rol con acceso a ese recurso. Devuelve el recurso reservado que
+    /// los roles dados (activos o no, mismo criterio estricto que ValidarCandidatoAsync) otorgan y del que el usuario es
+    /// custodia vigente en la institucion; null = sin conflicto.
+    /// </summary>
+    Task<string?> RecursoCustodiadoEnRolesAsync(long inst, long usuarioId, IReadOnlyCollection<long> rolIds, CancellationToken ct);
+
+    /// <summary>
+    /// Para la edicion de un rol: devuelve el recurso reservado, entre los permisos dados, del que alguna custodia vigente
+    /// de la institucion tiene asignado ese rol; null = sin conflicto.
+    /// </summary>
+    Task<string?> RecursoCustodiadoPorTitularesAsync(long inst, long rolId, IReadOnlyCollection<long> permisoIds, CancellationToken ct);
+
     /// <summary>Permisos del recurso que algun rol activo otorga y que no tienen confirmacion vigente.</summary>
     Task<IReadOnlyList<AccesoPorConfirmar>> PendientesAsync(long inst, string recurso, CancellationToken ct);
 

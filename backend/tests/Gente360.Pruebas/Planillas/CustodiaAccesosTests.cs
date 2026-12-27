@@ -263,10 +263,16 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         var custodioB = await d.Custodio(inst, "cusb@cust-rolpl.test");
         var c = d.Cliente(admin, inst);
 
-        // Despues de designada, a la custodia B se le asigna un rol con planilla.ver.
+        // Despues de designada, la API ya no deja asignar a la custodia B un rol con planilla.ver (409, M2). Estado heredado
+        // (de antes de ese bloqueo): se siembra la asignacion directo en la base y se verifica que igual no recibe ni confirma.
         var rolPlanilla = await CrearRolApi(c, "Planilla", false, "planilla.ver");
-        Assert.Equal(HttpStatusCode.NoContent,
+        Assert.Equal(HttpStatusCode.Conflict,
             (await c.PutAsJsonAsync($"/usuarios/{custodioB}/roles", new AsignarRoles([.. await RolesDe(d, custodioB), rolPlanilla]))).StatusCode);
+        await using (var db = d.Admin())
+        {
+            db.UsuarioRoles.Add(new UsuarioRol { UsuarioId = custodioB, RolId = rolPlanilla, InstitucionId = inst });
+            await db.SaveChangesAsync();
+        }
 
         // La otra custodia no la ve como "por confirmar" y confirmarla da 409 sin crear fila.
         var cA = d.Cliente(custodioA, inst);
@@ -282,6 +288,116 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         // Y la custodia B, con ese rol, deja de ser apta: no puede confirmar a otros.
         Assert.Equal(HttpStatusCode.Forbidden, (await Confirmar(d.Cliente(custodioB, inst), analista)).StatusCode);
         Assert.Null(await Fila(d, analista));
+    }
+
+    private static async Task<string[]> PermisosDeRol(DatosTenant d, long rol)
+    {
+        await using var db = d.Admin();
+        return await db.RolPermisos.Where(rp => rp.RolId == rol).Select(rp => rp.Permiso.Recurso + "." + rp.Permiso.Accion)
+            .OrderBy(x => x).ToArrayAsync();
+    }
+
+    [Fact]
+    public async Task Asignar_a_una_custodia_un_rol_con_planilla_da_409_y_un_rol_comun_si_se_asigna()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-m2-asig");
+        var admin = await d.Usuario(inst, "adm@cust-m2-asig.test", admin: true);
+        var custodio = await d.Custodio(inst, "cus@cust-m2-asig.test");
+        var c = d.Cliente(admin, inst);
+        var rolesAntes = await RolesDe(d, custodio);
+        var rolPlanilla = await CrearRolApi(c, "Planilla", false, "planilla.ver");
+
+        var r = await c.PutAsJsonAsync($"/usuarios/{custodio}/roles", new AsignarRoles([.. rolesAntes, rolPlanilla]));
+
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        Assert.Contains("custodia de planilla", await r.Content.ReadAsStringAsync());
+        Assert.Equal(rolesAntes.Order(), (await RolesDe(d, custodio)).Order());
+        await using (var db = d.Admin())
+            Assert.False(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.Accion == "usuario_roles" && b.EntidadId == custodio.ToString()));
+
+        // Un rol sin recursos reservados si se le asigna, y la custodia sigue apta.
+        var rolComun = await CrearRolApi(c, "Consulta", false, "personas.ver");
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await c.PutAsJsonAsync($"/usuarios/{custodio}/roles", new AsignarRoles([.. rolesAntes, rolComun]))).StatusCode);
+        Assert.Contains(rolComun, await RolesDe(d, custodio));
+        await using (var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst }))
+            Assert.Null(await new CustodiaAccesos(db, new BitacoraNula()).ValidarCandidatoAsync(inst, custodio, default));
+
+        // Quien ya no es custodia (designacion retirada) si puede recibir el rol con planilla.
+        await using (var db = d.Admin())
+            await db.CustodiosAcceso.Where(x => x.UsuarioId == custodio)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.RetiradoEn, DateTimeOffset.UtcNow));
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await c.PutAsJsonAsync($"/usuarios/{custodio}/roles", new AsignarRoles([.. rolesAntes, rolPlanilla]))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Agregar_planilla_a_un_rol_que_tiene_una_custodia_da_409()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-m2-rol");
+        var admin = await d.Usuario(inst, "adm@cust-m2-rol.test", admin: true);
+        var custodio = await d.Custodio(inst, "cus@cust-m2-rol.test", ("personas", "ver"));
+        var c = d.Cliente(admin, inst);
+        var rol = (await RolesDe(d, custodio)).Single();
+
+        // Activo o no (criterio estricto: un rol inactivo se puede reactivar).
+        foreach (var activo in new[] { true, false })
+        {
+            var r = await c.PutAsJsonAsync($"/roles/{rol}", new Editar("Rol custodia", false, activo, ["personas.ver", "planilla.ver"]));
+            Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+            Assert.Contains("custodia de planilla", await r.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(new[] { "personas.ver" }, await PermisosDeRol(d, rol));
+
+        // Agregar un permiso no reservado al mismo rol si se permite.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await c.PutAsJsonAsync($"/roles/{rol}", new Editar("Rol custodia", false, true, ["personas.ver", "personas.ver.todas"]))).StatusCode);
+        Assert.Equal(new[] { "personas.ver", "personas.ver.todas" }, await PermisosDeRol(d, rol));
+
+        // Un rol que no tiene custodias si recibe planilla (el acceso igual exige confirmacion).
+        var analista = await d.Usuario(inst, "ana@cust-m2-rol.test", permisos: ("personas", "ver"));
+        var rolAnalista = (await RolesDe(d, analista)).Single();
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await c.PutAsJsonAsync($"/roles/{rolAnalista}", new Editar("Rol analista", false, true, ["personas.ver", "planilla.ver"]))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Desactivar_al_ultimo_admin_da_409_y_no_toca_accesos_ni_custodia()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-ultadm");
+        var admin = await d.Usuario(inst, "adm@cust-ultadm.test", admin: true);
+        var otro = await d.Usuario(inst, "otro@cust-ultadm.test");
+        // Estado sembrado directo (las reglas de aptitud no lo permitirian por la API): el unico admin tiene una fila
+        // Confirmado y una custodia vigente; el 409 de ultimo administrador debe ocurrir ANTES de suspender nada.
+        await using (var db = d.Admin())
+        {
+            db.AccesosReservados.Add(new AccesoReservado
+            {
+                InstitucionId = inst, UsuarioId = admin, Recurso = RecursosReservados.Planilla, Accion = "ver",
+                Estado = EstadoAccesoReservado.Confirmado, ConfirmadoPor = otro, ConfirmadoEn = DateTimeOffset.UtcNow,
+            });
+            db.CustodiosAcceso.Add(new CustodioAcceso
+            {
+                InstitucionId = inst, UsuarioId = admin, Recurso = RecursosReservados.Planilla, DesignadoPor = 0, DesignadoEn = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var r = await d.Cliente(admin, inst).PutAsJsonAsync($"/usuarios/{admin}", new EditarUsuario("Adm", false));
+
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        var fila = (await Fila(d, admin))!;
+        Assert.Equal((EstadoAccesoReservado.Confirmado, (string?)null), (fila.Estado, fila.MotivoSuspension));
+        await using (var db = d.Admin())
+        {
+            Assert.Null((await db.CustodiosAcceso.AsNoTracking().SingleAsync(x => x.InstitucionId == inst && x.UsuarioId == admin)).RetiradoEn);
+            Assert.True((await db.Usuarios.AsNoTracking().SingleAsync(u => u.Id == admin)).Activo);
+            Assert.False(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.EntidadId == admin.ToString()
+                && (b.Accion == "acceso_reservado_suspendido" || b.Accion == "acceso_reservado_custodia_retirada")));
+        }
     }
 
     [Fact]
