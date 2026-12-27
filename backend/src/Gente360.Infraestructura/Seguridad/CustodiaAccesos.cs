@@ -170,21 +170,11 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
 
     private async Task<int> SuspenderInternoAsync(long inst, long usuarioId, string? recurso, string? accion, string motivo, CancellationToken ct)
     {
-        motivo = Recortar(motivo);
-        var filas = await db.AccesosReservados
-            .Where(a => a.InstitucionId == inst && a.UsuarioId == usuarioId && a.Estado == EstadoAccesoReservado.Confirmado
-                && (recurso == null || a.Recurso == recurso) && (accion == null || a.Accion == accion))
-            .ToListAsync(ct);
-        if (filas.Count == 0) return 0;
-        foreach (var f in filas)
-        {
-            f.Estado = EstadoAccesoReservado.Suspendido;
-            f.MotivoSuspension = motivo;
-        }
-        await db.SaveChangesAsync(ct);
+        // Sin transaccion abierta (este servicio no las abre): la bitacora va justo despues del SaveChanges del helper.
+        var filas = await SuspensionAccesosReservados.SuspenderConfirmadosAsync(db, inst, [usuarioId], recurso, accion, motivo, ct);
         foreach (var f in filas)
             await bitacora.Registrar("acceso_reservado_suspendido", "usuario", usuarioId.ToString(),
-                JsonSerializer.Serialize(new { recurso = f.Recurso, accion = f.Accion, motivo }), ct);
+                JsonSerializer.Serialize(new { recurso = f.Recurso, accion = f.Accion, motivo = f.MotivoSuspension }), ct);
         return filas.Count;
     }
 
@@ -203,11 +193,5 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
         foreach (var a in sinRespaldo)
             await bitacora.Registrar("acceso_reservado_revocado", "usuario", a.UsuarioId.ToString(),
                 JsonSerializer.Serialize(new { recurso = a.Recurso, accion = a.Accion, estadoAnterior = a.Estado.ToString() }), ct);
-    }
-
-    private static string Recortar(string motivo)
-    {
-        motivo = (motivo ?? "").Trim();
-        return motivo.Length <= 500 ? motivo : motivo[..500];
     }
 }
