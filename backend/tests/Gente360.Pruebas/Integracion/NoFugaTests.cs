@@ -156,6 +156,29 @@ public sealed class DatosDosInstituciones
             await adm.SaveChangesAsync();
         }
 
+        // planilla (Inc 28): una fila por tabla institucional del esquema planilla para que el barrido RLS las ejercite
+        // (configuracion, excepcion, concepto y su version). Por conexion admin (sin RLS); sin valores reales.
+        await using (var adm = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await adm.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                @"INSERT INTO planilla.configuracion_planilla (institucion_id, aguinaldo_validado, actualizado_por, actualizado_en)
+                    VALUES (@i, false, @u, now());
+                  INSERT INTO planilla.parametro_institucion (institucion_id, codigo, tipo, valor, vigente_desde, norma, estado, propuesto_por, propuesto_en)
+                    VALUES (@i, @cod, 'Monto', '{""monto"":""1.00""}', DATE '2040-01-01', @m, 'Propuesto', @u, now());
+                  WITH c AS (
+                    INSERT INTO planilla.concepto (institucion_id, codigo, nombre, naturaleza, creado_por, creado_en)
+                    VALUES (@i, @cod, @m, 'Pago', @u, now()) RETURNING id)
+                  INSERT INTO planilla.concepto_version (institucion_id, concepto_id, version, cotiza, grava_renta, suma_aguinaldo,
+                      suma_salario_escolar, permite_salario_global, tipo_calculo, orden, norma, vigente_desde, estado, propuesto_por, propuesto_en)
+                    SELECT @i, id, 1, true, true, true, true, false, 'MontoMensual', 1, @m, DATE '2040-01-01', 'Propuesto', @u, now() FROM c;", adm);
+            cmd.Parameters.AddWithValue("i", inst);
+            cmd.Parameters.AddWithValue("u", usuario);
+            cmd.Parameters.AddWithValue("cod", "NF_" + marca);
+            cmd.Parameters.AddWithValue("m", "Norma" + marca);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
         // parametrizacion (marca, terminologia, modulos)
         await CodigoPut(c, "/parametrizacion/marca", $"{{\"nombre\":\"{marca}\"}}");
         Assert.True((await c.PutAsJsonAsync("/parametrizacion/terminologia", JsonDocument.Parse($"{{\"persona\":\"{marca}\"}}").RootElement)).IsSuccessStatusCode);
@@ -291,7 +314,16 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     /// fijando app.institucion_id = A. La RLS por si sola debe impedir ver filas de B en TODA tabla con institucion_id.
     /// </summary>
     /// <summary>Tablas con institucion_id que la siembra de esta suite NO puebla (vacaciones tiene su propia prueba RLS en VacacionesEsquemaTests; permisos en PermisosRepositorioTests; constancias en ConstanciasEsquemaTests; actualizacion de datos en ActualizacionEsquemaTests): el barrido RLS no las prueba (vacuas).</summary>
-    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza", "constancia_emitida", "solicitud_actualizacion_datos", "solicitud_constancia_oficial", "solicitud_firma", "jornada", "jornada_dia", "asignacion_jornada", "marca", "solicitud_asistencia", "parametros_hora_extra", "parametros_step_up", "tipo_aprobacion_horas_extra", "paso_aprobacion_horas_extra", "solicitud_hora_extra", "detalle_hora_extra", "aprobacion_hora_extra", "periodo_vacaciones", "dia_vacaciones", "movimiento_vacaciones", "proceso_colectivo_vacaciones", "tramo_proceso_colectivo", "participante_proceso_colectivo", "dependiente_familiar", "condicion_discapacidad", "documento_ingreso", "categoria_salarial", "especialidad_puesto", "tipo_unidad", "jefatura_unidad", "delegacion_aprobacion", "snapshot_cadena_aprobacion", "seleccion_reclutamiento", "evento_reclutamiento_recibido", "catalogo_grado_academico", "descripcion_puesto", "item_descripcion_puesto", "cambio_historial_manual_puesto", "historial_manual_puesto", "parametros_manual_puestos", "parametros_carrera", "regla_carrera", "valor_punto_carrera", "reconocimiento_carrera", "saldo_horas_carrera"];
+    private static readonly string[] TablasSinSembrar = ["institucion_demo_rls", "periodo_no_computable", "programa_vacaciones", "tramo_vacaciones", "feriado", "aprobador_vacaciones", "solicitud_vacaciones", "tipo_permiso", "solicitud_permiso", "tipo_incapacidad", "incapacidad", "tipo_aprobacion", "paso_aprobacion_tipo", "tipo_accion_personal", "solicitud_accion_personal", "aprobacion_accion", "movimiento_plaza", "constancia_emitida", "solicitud_actualizacion_datos", "solicitud_constancia_oficial", "solicitud_firma", "jornada", "jornada_dia", "asignacion_jornada", "marca", "solicitud_asistencia", "parametros_hora_extra", "parametros_step_up", "tipo_aprobacion_horas_extra", "paso_aprobacion_horas_extra", "solicitud_hora_extra", "detalle_hora_extra", "aprobacion_hora_extra", "periodo_vacaciones", "dia_vacaciones", "movimiento_vacaciones", "proceso_colectivo_vacaciones", "tramo_proceso_colectivo", "participante_proceso_colectivo", "dependiente_familiar", "condicion_discapacidad", "documento_ingreso", "categoria_salarial", "especialidad_puesto", "tipo_unidad", "jefatura_unidad", "delegacion_aprobacion", "snapshot_cadena_aprobacion", "seleccion_reclutamiento", "evento_reclutamiento_recibido", "catalogo_grado_academico", "descripcion_puesto", "item_descripcion_puesto", "cambio_historial_manual_puesto", "historial_manual_puesto", "parametros_manual_puestos", "parametros_carrera", "regla_carrera", "valor_punto_carrera", "reconocimiento_carrera", "saldo_horas_carrera", "novedad_carrera", "solicitud_carrera", "evaluacion_anual", "salario_referencia", "solicitud_carrera_atestado", "resolucion_carrera_linea", "solicitud_carrera_juicio", "recurso_carrera", "acceso_reservado", "custodio_acceso"];
+
+    private static (string Esquema, string Tabla) Partir(string nombre) =>
+        nombre.Contains('.') ? (nombre[..nombre.IndexOf('.')], nombre[(nombre.IndexOf('.') + 1)..]) : ("public", nombre);
+
+    private static string Calificada(string nombre)
+    {
+        var (e, t) = Partir(nombre);
+        return $"\"{e}\".\"{t}\"";
+    }
 
     [Fact]
     public async Task Rls_por_si_sola_impide_ver_filas_de_otra_institucion_sin_filtro_de_aplicacion()
@@ -304,13 +336,18 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             await admin.OpenAsync();
             tablas = [];
             await using var cmd = new NpgsqlCommand(
-                @"SELECT c.table_name FROM information_schema.columns c
+                @"SELECT c.table_schema, c.table_name FROM information_schema.columns c
                   JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-                  WHERE c.table_schema = 'public' AND c.column_name = 'institucion_id' AND t.table_type = 'BASE TABLE'
-                  ORDER BY 1", admin);
+                  WHERE c.table_schema IN ('public', 'planilla') AND c.column_name = 'institucion_id' AND t.table_type = 'BASE TABLE'
+                  ORDER BY 1, 2", admin);
             await using var rd = await cmd.ExecuteReaderAsync();
             // verificacion_constancia: SIN RLS a proposito (dise\u00f1o 5.1.3) -- registro publico de verificacion de constancias, leido entre instituciones por codigo; solo columnas publicas.
-            while (await rd.ReadAsync()) { var n = rd.GetString(0); if (n != "verificacion_constancia") tablas.Add(n); }
+            // Las tablas de public se nombran sin prefijo; las de planilla, "planilla.<tabla>".
+            while (await rd.ReadAsync())
+            {
+                var n = rd.GetString(0) == "public" ? rd.GetString(1) : rd.GetString(0) + "." + rd.GetString(1);
+                if (n != "verificacion_constancia") tablas.Add(n);
+            }
         }
         Assert.Contains("persona", tablas);
         Assert.Contains("nombramiento", tablas);
@@ -323,8 +360,10 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             await admin.OpenAsync();
             foreach (var t in tablas)
             {
-                await using var q = new NpgsqlCommand("SELECT relrowsecurity FROM pg_class WHERE oid = (quote_ident('public') || '.' || quote_ident(@t))::regclass", admin);
-                q.Parameters.AddWithValue("t", t);
+                await using var q = new NpgsqlCommand("SELECT relrowsecurity FROM pg_class WHERE oid = (quote_ident(@s) || '.' || quote_ident(@t))::regclass", admin);
+                var (esq, tab) = Partir(t);
+                q.Parameters.AddWithValue("s", esq);
+                q.Parameters.AddWithValue("t", tab);
                 if (!(bool)(await q.ExecuteScalarAsync())!) sinRls.Add(t);
             }
         }
@@ -335,7 +374,7 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var vacuas = new List<string>();
         async Task<long> Contar(NpgsqlConnection cn, string tabla, long inst)
         {
-            await using var cmd = new NpgsqlCommand($"SELECT count(*) FROM \"{tabla}\" WHERE institucion_id = @i", cn);
+            await using var cmd = new NpgsqlCommand($"SELECT count(*) FROM {Calificada(tabla)} WHERE institucion_id = @i", cn);
             cmd.Parameters.AddWithValue("i", inst);
             return (long)(await cmd.ExecuteScalarAsync())!;
         }
@@ -363,7 +402,7 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
                 Assert.True(await Contar(cn, t, otra.Id) == 0, $"FUGA por RLS: la tabla {t} devuelve filas de otra institucion");
                 // y TODO lo visible es de la propia (o plataforma)
                 await using var todo = new NpgsqlCommand(
-                    $"SELECT count(*) FROM \"{t}\" WHERE institucion_id IS NOT NULL AND institucion_id <> @i", cn);
+                    $"SELECT count(*) FROM {Calificada(t)} WHERE institucion_id IS NOT NULL AND institucion_id <> @i", cn);
                 todo.Parameters.AddWithValue("i", yo.Id);
                 Assert.Equal(0L, (long)(await todo.ExecuteScalarAsync())!);
             }
@@ -373,6 +412,53 @@ public class NoFugaTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             foreach (var t in new[] { "persona", "nombramiento", "documento" })
                 Assert.Equal(0L, await Contar(cn, t, otra.Id));
         }
+    }
+
+    /// <summary>
+    /// Tablas NACIONALES del esquema planilla: no llevan institucion_id (las lee toda institucion), por eso el barrido de
+    /// arriba no las ve. Se declaran aqui una por una y cada una debe tener RLS habilitada con escritura solo de plataforma.
+    /// Una tabla nueva de planilla sin institucion_id y sin declarar rompe esta prueba.
+    /// </summary>
+    private static readonly string[] TablasNacionalesPlanilla = ["parametro_nacional"];
+
+    [Fact]
+    public async Task Tablas_de_planilla_sin_institucion_son_solo_las_nacionales_declaradas_y_nadie_elimina()
+    {
+        await using var admin = new NpgsqlConnection(pg.CadenaAdmin);
+        await admin.OpenAsync();
+        async Task<List<string>> Lista(string sql)
+        {
+            var r = new List<string>();
+            await using var cmd = new NpgsqlCommand(sql, admin);
+            await using var rd = await cmd.ExecuteReaderAsync();
+            while (await rd.ReadAsync()) r.Add(rd.GetString(0));
+            return r;
+        }
+
+        var sinInstitucion = await Lista(
+            @"SELECT t.table_name::text FROM information_schema.tables t
+              WHERE t.table_schema = 'planilla' AND t.table_type = 'BASE TABLE' AND t.table_name <> '__ef_migrations_planillas'
+                AND NOT EXISTS (SELECT 1 FROM information_schema.columns c
+                                WHERE c.table_schema = t.table_schema AND c.table_name = t.table_name AND c.column_name = 'institucion_id')
+              ORDER BY 1");
+        Assert.Equal(TablasNacionalesPlanilla.Order(), sinInstitucion.Order());
+
+        foreach (var t in TablasNacionalesPlanilla)
+        {
+            Assert.Equal(new[] { "alta_plataforma", "cambio_plataforma", "lectura_general" }, await Lista(
+                $"SELECT policyname::text FROM pg_policies WHERE schemaname = 'planilla' AND tablename = '{t}' ORDER BY 1"));
+            Assert.Equal(new[] { "true" }, await Lista($"SELECT relrowsecurity::text FROM pg_class WHERE oid = 'planilla.{t}'::regclass"));
+        }
+
+        // Ninguna tabla de planilla otorga DELETE (ni TRUNCATE) al rol de la app.
+        var conBorrado = await Lista(
+            @"SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'planilla' AND c.relkind IN ('r', 'p')
+                AND (has_table_privilege('gente360_app', c.oid, 'DELETE') OR has_table_privilege('gente360_app', c.oid, 'TRUNCATE'))");
+        Assert.Empty(conBorrado);
+        Assert.Contains("parametro_nacional", await Lista(
+            @"SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'planilla' AND has_table_privilege('gente360_app', c.oid, 'INSERT')")); // control: la consulta si ve grants
     }
 
     [Fact]

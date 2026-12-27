@@ -8,6 +8,9 @@ public sealed class AutorizacionServicio : IAutorizacion
     {
         if (!usuario.Activo) return false;
 
+        // Recursos reservados (planilla): SIN bypass de plataforma ni de administracion. Va antes de ambos bypass.
+        if (RecursosReservados.Es(recurso)) return PuedeReservado(usuario, recurso, accion, institucionId);
+
         // Admin de plataforma (sin institucion): bypass global.
         if (usuario.InstitucionId is null) return true;
 
@@ -19,5 +22,23 @@ public sealed class AutorizacionServicio : IAutorizacion
         var roles = usuario.Roles.Select(r => r.Rol).Where(r => r.InstitucionId == usuario.InstitucionId && r.Activo);
         return roles.Any(r => r.EsAdmin
             || r.Permisos.Any(p => p.Permiso.Recurso == recurso && p.Permiso.Accion == accion));
+    }
+
+    /// <summary>
+    /// Reservado: permiso explicito en un rol activo de su institucion (EsAdmin no cuenta) Y confirmacion de custodia
+    /// vigente (Confirmado) para el mismo recurso.accion en su institucion. Plataforma (sin institucion): nunca.
+    /// Falla cerrada: si AccesosReservados no se cargo, la lista esta vacia y se deniega.
+    /// Clave temporal (DebeCambiarClave): nunca. Quien administra la conoce (alta o restablecimiento); el servidor lo hace
+    /// cumplir aqui, sin depender del claim debe_cambiar_clave ni del gate del front.
+    /// </summary>
+    internal static bool PuedeReservado(Usuario u, string recurso, string accion, long? institucionId)
+    {
+        if (u.InstitucionId is not { } inst || (institucionId ?? inst) != inst) return false;
+        if (u.DebeCambiarClave) return false;
+        var enRol = u.Roles.Select(r => r.Rol)
+            .Where(r => r.InstitucionId == inst && r.Activo)
+            .Any(r => r.Permisos.Any(p => p.Permiso.Recurso == recurso && p.Permiso.Accion == accion));
+        return enRol && u.AccesosReservados.Any(a => a.InstitucionId == inst
+            && a.Estado == EstadoAccesoReservado.Confirmado && a.Recurso == recurso && a.Accion == accion);
     }
 }

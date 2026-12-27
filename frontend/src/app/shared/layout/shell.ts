@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, HostListener, computed, inject, sig
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TemaService, Marca, Modo, Radio, Densidad } from '@core/tema/tema.service';
 import { Autorizacion } from '@core/auth/autorizacion';
+import { InstitucionActualService } from '@core/institucion/institucion-actual.service';
 import { Notificacion, SeveridadNotificacion } from '@core/api/notificaciones.api';
 import { NotificacionesStore } from '@core/notificaciones/notificaciones.store';
 import { IconoComponent } from './icono';
@@ -9,8 +10,11 @@ import { ShellService } from './shell.service';
 import { CarreraService } from '@features/carrera/carrera.service';
 import { StepUpDialogComponent } from '@shared/step-up/step-up-dialog.component';
 
-interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; carrera?: boolean; solo?: 'institucion' | 'plataforma' }
-interface GrupoNav { g: string; items: ItemNav[] }
+/** modulo (item): solo se muestra con ese modulo activo en la institucion, aun sin permiso fino (p. ej. custodia de planilla). */
+/** carrera (item): solo se muestra con el modulo de Carrera Profesional activo (ModoActivacion). */
+interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string; carrera?: boolean; solo?: 'institucion' | 'plataforma'; modulo?: string }
+/** modulo: el grupo solo se muestra si la institucion tiene ese modulo activo (hoy solo planillas; la API lo exige igual). */
+interface GrupoNav { g: string; items: ItemNav[]; modulo?: string }
 
 /** Cascaron de las rutas protegidas: sidebar + topbar + pie + panel de tema. */
 @Component({
@@ -26,6 +30,7 @@ export class ShellComponent {
   protected readonly panelAbierto = signal(false);
   protected readonly menuAbierto = signal(false);
   private readonly auth = inject(Autorizacion);
+  private readonly institucion = inject(InstitucionActualService);
   private readonly router = inject(Router);
   /** Inyectarlo arranca el poll de notificaciones (solo mientras hay sesion). */
   protected readonly notif = inject(NotificacionesStore);
@@ -73,6 +78,12 @@ export class ShellComponent {
       { t: 'Migraci\u00f3n de carrera', i: 'exp', ruta: '/carrera/migracion', permiso: 'carrera.gestionar', carrera: true },
       { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
     ] },
+    { g: 'Planillas', modulo: 'planillas', items: [
+      { t: 'Planillas', i: 'rep', ruta: '/planillas', permiso: 'planilla.ver' },
+      { t: 'Configuraci\u00f3n de planilla', i: 'param', ruta: '/planillas/configuracion', permiso: 'planilla.configurar' },
+      { t: 'Par\u00e1metros de planilla', i: 'param', ruta: '/planillas/parametros', permiso: 'planilla.ver' },
+      { t: 'Conceptos de planilla', i: 'rep', ruta: '/planillas/conceptos', permiso: 'planilla.ver' },
+    ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
       { t: 'Mi expediente', i: 'exp', ruta: '/mi-expediente' },
@@ -104,6 +115,9 @@ export class ShellComponent {
       { t: 'Grados acad\u00e9micos', i: 'param', ruta: '/manual-puestos/grados', permiso: 'catalogos.editar' },
       { t: 'Aprobar manual de puestos', i: 'param', ruta: '/manual-puestos/aprobacion', permiso: 'manual-puestos.aprobar' },
       { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
+      { t: 'Normativa de planillas', i: 'param', ruta: '/planillas/normativa', solo: 'plataforma' },
+      // La custodia no es un permiso: la opcion aparece con el modulo activo y la API valida la custodia vigente.
+      { t: 'Accesos de planilla', i: 'seg', ruta: '/planillas/accesos', modulo: 'planillas' },
       { t: 'Usuarios', i: 'seg', ruta: '/usuarios', permiso: 'usuarios.ver' },
       { t: 'Config. vacaciones', i: 'vac', ruta: '/vacaciones/configuracion', permiso: 'vacaciones.configurar' },
       { t: 'Config. permisos', i: 'vac', ruta: '/permisos/configuracion', permiso: 'permisos.configurar' },
@@ -123,9 +137,11 @@ export class ShellComponent {
   protected readonly navVisible = computed<GrupoNav[]>(() => {
     const inst = this.auth.esAdminInstitucion();
     const plat = this.auth.esAdminPlataforma();
-    const modulo = this.carrera.moduloActivo();
+    const modulos = this.institucion.modulos();
+    const carreraActiva = this.carrera.moduloActivo();
     return this.nav
-      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.permiso || this.auth.tienePermiso(it.permiso)) && (!it.carrera || modulo)) }))
+      .filter((g) => !g.modulo || modulos.includes(g.modulo))
+      .map((g) => ({ ...g, items: g.items.filter((it) => (!it.solo || (it.solo === 'institucion' ? inst : plat)) && (!it.modulo || modulos.includes(it.modulo)) && (!it.permiso || this.auth.tienePermiso(it.permiso)) && (!it.carrera || carreraActiva)) }))
       .filter((g) => g.items.length > 0);
   });
 

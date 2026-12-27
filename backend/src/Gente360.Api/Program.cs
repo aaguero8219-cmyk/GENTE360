@@ -71,6 +71,10 @@ void ConfigurarDb(IServiceProvider sp, DbContextOptionsBuilder opciones) =>
         .AddInterceptors(sp.GetRequiredService<InstitucionConnectionInterceptor>());
 builder.Services.AddDbContextFactory<Gente360DbContext>(ConfigurarDb, ServiceLifetime.Scoped);
 builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
+builder.Services.AddDbContext<PlanillasDbContext>((sp, o) => o
+    .UseNpgsql(builder.Configuration.GetConnectionString("Gente360"),
+        n => n.MigrationsHistoryTable(PlanillasDbContext.TablaHistorial, PlanillasDbContext.Esquema))
+    .AddInterceptors(sp.GetRequiredService<InstitucionConnectionInterceptor>()));
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
 builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReglasCarrera, Gente360.Infraestructura.Carrera.ReglasCarreraRepositorio>();
@@ -115,6 +119,9 @@ builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IGeneradorNotificacio
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientos>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientosCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorDigest>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorNormativaPlanillas>();
+// Inc 28: parametros legales nacionales (solo aprobados, por vigencia) para planillas.
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Parametros.IParametrosLegales, Gente360.Infraestructura.Planillas.ParametrosLegales>();
 // Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
 // el procesador despacha cada entrega al que coincide por Canal. Un canal sin configurar NO falla, solo omite.
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.ICanalEntrega, Gente360.Infraestructura.Notificaciones.Canales.CanalCorreo>();
@@ -244,6 +251,7 @@ builder.Services.AddScoped<Gente360.Api.Seguridad.IVerificadorStepUp, Gente360.A
 builder.Services.AddScoped<Gente360.Infraestructura.Clasificacion.ImportadorRelacionPuestos>();
 builder.Services.AddScoped<IBitacoraConsulta, BitacoraConsulta>();
 builder.Services.AddSingleton<IAutorizacion, AutorizacionServicio>();
+builder.Services.AddScoped<ICustodiaAccesos, CustodiaAccesos>();
 builder.Services.AddScoped<IAlcancePoblacion, Gente360.Infraestructura.Seguridad.AlcancePoblacion>();
 builder.Services.AddScoped<IServicioAprobacionJerarquica, Gente360.Infraestructura.Seguridad.ServicioAprobacionJerarquica>();
 builder.Services.AddSingleton<ISegregacionFunciones, SegregacionFunciones>();
@@ -437,6 +445,9 @@ app.MapExpediente();
 app.MapBitacora();
 app.MapUsuarios();
 app.MapRoles();
+app.MapAccesosReservados();
+app.MapPlanillas();
+app.MapPlanillasNormativa();
 
 app.Run();
 

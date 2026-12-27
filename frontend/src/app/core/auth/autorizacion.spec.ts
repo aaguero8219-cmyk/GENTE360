@@ -38,6 +38,24 @@ describe('Autorizacion.tienePermiso', () => {
     expect(con({ sub: 'u', institucion_id: 'i1', role: ['consulta'] }).tienePermiso('catalogos.editar')).toBe(false);
   });
 
+  it('el marcador * no cubre los recursos reservados (planilla)', () => {
+    const a = con({ sub: 'u', institucion_id: 'i1', role: ['admin'], permisos: ['*'] });
+    expect(a.tienePermiso('planilla.ver')).toBe(false);
+    expect(a.tienePermiso('personas.ver')).toBe(true);
+  });
+
+  it('un reservado se concede solo si viene explicito en el claim', () => {
+    const a = con({ sub: 'u', institucion_id: 'i1', role: ['admin'], permisos: ['*', 'planilla.ver'] });
+    expect(a.tienePermiso('planilla.ver')).toBe(true);
+    expect(a.tienePermiso('planilla.calcular')).toBe(false);
+  });
+
+  it('un token antiguo sin claim no concede reservados ni al admin', () => {
+    const a = con({ sub: 'u', institucion_id: 'i1', role: ['admin'] });
+    expect(a.tienePermiso('planilla.ver')).toBe(false);
+    expect(a.tienePermiso('catalogos.editar')).toBe(true);
+  });
+
   it('sin sesion o sin institucion no hay permisos de UI', () => {
     expect(TestBed.inject(Autorizacion).tienePermiso('catalogos.editar')).toBe(false);
   });

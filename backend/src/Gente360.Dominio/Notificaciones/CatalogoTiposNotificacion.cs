@@ -66,6 +66,10 @@ public static class CatalogoTiposNotificacion
         new("manual_puesto_aprobado", SeveridadNotificacion.Info, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
         new("manual_puesto_rechazado", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
         new("manual_puesto_devuelto", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
+        // Inc 28 (planillas): normativa nacional aprobada y tramos del anio siguiente sin aprobar (desde el 17 de diciembre).
+        // Solo a quien configura planilla; el texto lleva codigo, norma y fecha, nunca montos.
+        new("planilla_normativa_publicada", SeveridadNotificacion.Info, [new ReglaDestino.RolConPermiso("planilla", "configurar")], SoloCorreo),
+        new("planilla_normativa_faltante", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "configurar")], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

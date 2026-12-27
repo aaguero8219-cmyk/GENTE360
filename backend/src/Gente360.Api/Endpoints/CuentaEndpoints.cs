@@ -22,6 +22,7 @@ public static class CuentaEndpoints
         {
             var usuario = actor.UsuarioId is { } uid
                 ? await db.Usuarios.Include(u => u.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
+                    .Include(u => u.AccesosReservados)
                     .FirstOrDefaultAsync(u => u.Id == uid && u.Activo, ct)
                 : null;
             if (usuario is null) return Results.Unauthorized();

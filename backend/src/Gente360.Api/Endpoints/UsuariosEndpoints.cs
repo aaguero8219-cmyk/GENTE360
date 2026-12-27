@@ -132,7 +132,7 @@ public static class UsuariosEndpoints
         });
 
         g.MapPut("/{id:long}", async (long id, EditarUsuario cuerpo, HttpContext http, Gente360DbContext db,
-            IBitacoraServicio bitacora, CancellationToken ct) =>
+            IBitacoraServicio bitacora, ICustodiaAccesos custodia, CancellationToken ct) =>
         {
             if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -147,17 +147,23 @@ public static class UsuariosEndpoints
                 && await QuedariaSinAdminAsync(db, inst, id, activoNuevo: false, rolIdsNuevos: null, ct))
                 return Results.Conflict(new { error = "La instituci\u00f3n no puede quedar sin un administrador activo." });
 
+            // ANTES de desactivar: se suspenden sus accesos reservados y se retira su custodia (si falla, no se desactiva).
+            // Reactivar no restaura nada: el acceso exige nueva confirmacion y la custodia una nueva designacion.
+            if (!cuerpo.Activo && usuario.Activo)
+                await custodia.SuspenderAsync(inst, id, "Desactivaci\u00f3n del usuario", ct);
+
             var anterior = $"{{\"nombre\":\"{Escapar(usuario.Nombre)}\",\"activo\":{(usuario.Activo ? "true" : "false")}}}";
             usuario.Nombre = nombre;
             usuario.Activo = cuerpo.Activo;
             await db.SaveChangesAsync(ct);
 
             await bitacora.Registrar("usuario_editado", "usuario", id.ToString(), anterior, ct);
+            await custodia.RevocarSinRespaldoAsync(inst, ct);
             return Results.NoContent();
         });
 
         g.MapPut("/{id:long}/roles", async (long id, AsignarRoles cuerpo, HttpContext http, Gente360DbContext db,
-            IBitacoraServicio bitacora, CancellationToken ct) =>
+            IBitacoraServicio bitacora, ICustodiaAccesos custodia, CancellationToken ct) =>
         {
             if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -180,17 +186,23 @@ public static class UsuariosEndpoints
             await db.SaveChangesAsync(ct);
 
             await bitacora.Registrar("usuario_roles", "usuario", id.ToString(), anterior, ct);
+            // Despues del commit: quitar el rol borra la confirmacion; devolverlo exige confirmar otra vez.
+            await custodia.RevocarSinRespaldoAsync(inst, ct);
             return Results.NoContent();
         });
 
         g.MapPost("/{id:long}/reset-clave", async (long id, HttpContext http, Gente360DbContext db,
-            IBitacoraServicio bitacora, CancellationToken ct) =>
+            IBitacoraServicio bitacora, ICustodiaAccesos custodia, CancellationToken ct) =>
         {
             if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
 
             var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.Id == id && u.InstitucionId == inst, ct);
             if (usuario is null) return Results.NotFound();
+
+            // ANTES de cambiar la clave: quien la restablece conoce la temporal; se suspenden sus accesos reservados
+            // y se retira su custodia (si falla, la clave no cambia).
+            await custodia.SuspenderAsync(inst, id, "Restablecimiento de clave", ct);
 
             var clave = GeneradorClaves.Nueva();
             usuario.ContrasenaHash = HashContrasena.Hash(clave);

@@ -2,6 +2,7 @@ import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { SesionStore } from '@core/auth/sesion.store';
 import { NotificacionesApi } from '@core/api/notificaciones.api';
+import { InstitucionActualService } from '@core/institucion/institucion-actual.service';
 import { ShellComponent } from './shell';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -257,5 +258,83 @@ describe('ShellComponent campana', () => {
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
     expect((fixture.nativeElement as HTMLElement).querySelector('.top-ico .pt')).toBeNull();
+  });
+});
+
+describe('ShellComponent menu de planillas', () => {
+  async function render(permisos: string[], modulos: string[]) {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [provideRouter([]), notifVacia,
+        { provide: InstitucionActualService, useValue: { modulos: signal(modulos), terminologia: signal({}), nombre: signal('') } }],
+    }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u', institucion_id: 'i1', role: 'admin', permisos }));
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    return {
+      grupos: [...el.querySelectorAll('.nav-grupo')].map((n) => (n.textContent ?? '').trim()),
+      enlaces: [...el.querySelectorAll('a.nav-i')].map((n) => n.getAttribute('href') ?? ''),
+    };
+  }
+
+  it('con_el_modulo_activo_y_planilla_ver_muestra_el_grupo', async () => {
+    const r = await render(['*', 'planilla.ver'], ['expediente', 'planillas']);
+    expect(r.grupos).toContain('Planillas');
+    expect(r.enlaces).toContain('/planillas');
+  });
+
+  it('con_el_modulo_inactivo_no_lo_muestra_aunque_tenga_el_permiso', async () => {
+    const r = await render(['*', 'planilla.ver'], ['expediente']);
+    expect(r.grupos).not.toContain('Planillas');
+    expect(r.enlaces).not.toContain('/planillas');
+  });
+
+  it('el_comodin_de_admin_no_basta_para_ver_planillas', async () => {
+    const r = await render(['*'], ['planillas']);
+    expect(r.grupos).not.toContain('Planillas');
+  });
+
+  it('los_demas_grupos_no_dependen_de_la_lista_de_modulos', async () => {
+    const r = await render(['*'], []);
+    for (const g of ['Trabajo', 'Gesti\u00f3n Humana', 'Autoservicio', 'Administraci\u00f3n']) expect(r.grupos).toContain(g);
+  });
+
+  it('las_opciones_del_grupo_dependen_de_los_permisos_de_planilla', async () => {
+    const soloVer = await render(['planilla.ver'], ['planillas']);
+    expect(soloVer.enlaces).toContain('/planillas/parametros');
+    expect(soloVer.enlaces).toContain('/planillas/conceptos');
+    expect(soloVer.enlaces).not.toContain('/planillas/configuracion');
+    const conConfigurar = await render(['planilla.ver', 'planilla.configurar'], ['planillas']);
+    expect(conConfigurar.enlaces).toContain('/planillas/configuracion');
+  });
+
+  it('accesos_de_planilla_solo_aparece_con_el_modulo_activo', async () => {
+    expect((await render([], ['planillas'])).enlaces).toContain('/planillas/accesos');
+    expect((await render([], ['expediente'])).enlaces).not.toContain('/planillas/accesos');
+  });
+
+  it('la_normativa_nacional_no_aparece_en_una_institucion', async () => {
+    const r = await render(['*', 'planilla.ver'], ['planillas']);
+    expect(r.enlaces).not.toContain('/planillas/normativa');
+  });
+});
+
+describe('ShellComponent menu de plataforma', () => {
+  it('la_plataforma_ve_la_normativa_nacional_de_planillas', async () => {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [provideRouter([]), notifVacia,
+        { provide: InstitucionActualService, useValue: { modulos: signal([]), terminologia: signal({}), nombre: signal('') } }],
+    }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: '1', role: 'admin_plataforma' }));
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    const enlaces = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a.nav-i')].map((n) => n.getAttribute('href') ?? '');
+    expect(enlaces).toContain('/planillas/normativa');
   });
 });

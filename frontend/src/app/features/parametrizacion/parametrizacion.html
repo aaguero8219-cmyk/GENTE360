@@ -90,6 +90,12 @@
             <span style="flex:1"><b>{{ m.texto }}</b>@if (m.nota) { <span class="muted" style="font-size:12px"> · {{ m.nota }}</span> }</span>
           </label>
         }
+        <!-- Planillas: solo lectura; lo activa o desactiva la plataforma (con sus personas custodias). -->
+        <label class="mod" for="mod-planillas" style="display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--color-borde);border-radius:12px">
+          <input type="checkbox" id="mod-planillas" [checked]="planillasActivo()" disabled aria-describedby="mod-planillas-nota">
+          <span style="flex:1"><b>Planillas</b> <span class="muted" style="font-size:12px"> · {{ planillasActivo() ? 'Activo' : 'Inactivo' }}</span>
+            <span id="mod-planillas-nota" class="muted" style="display:block;font-size:12px">Lo activa la administración de la plataforma.</span></span>
+        </label>
       </div>
       <div class="nota n-av" style="margin-bottom:14px">Un módulo desactivado desaparece de menús, permisos y API para esta institución; sus datos se conservan.</div>
       <button type="submit" class="btn" [disabled]="enviando()"><span>Guardar módulos</span></button>

@@ -33,6 +33,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<Usuario> Usuarios => Set<Usuario>();
     public DbSet<UsuarioRol> UsuarioRoles => Set<UsuarioRol>();
     public DbSet<RolPermiso> RolPermisos => Set<RolPermiso>();
+    public DbSet<AccesoReservado> AccesosReservados => Set<AccesoReservado>();
+    public DbSet<CustodioAcceso> CustodiosAcceso => Set<CustodioAcceso>();
     public DbSet<Bitacora> Bitacora => Set<Bitacora>();
     public DbSet<Pais> Paises => Set<Pais>();
     public DbSet<NivelAcademico> NivelesAcademicos => Set<NivelAcademico>();
@@ -2422,6 +2424,49 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasIndex(x => new { x.InstitucionId, x.Correo }).IsUnique().AreNullsDistinct(false);
             e.HasMany(x => x.Roles).WithOne(x => x.Usuario).HasForeignKey(x => x.UsuarioId);
+            e.HasMany(x => x.AccesosReservados).WithOne().HasForeignKey(x => x.UsuarioId);
+        });
+
+        // Recursos reservados (Inc 28): confirmacion de custodia por usuario y recurso.accion. En public: seguridad general
+        // (planilla hoy; judicial, dietas y viaticos despues). FK simple a usuario (como usuario_rol): usuario.institucion_id
+        // admite nulos, asi que el servicio valida que el usuario sea de la institucion.
+        mb.Entity<AccesoReservado>(e =>
+        {
+            e.ToTable("acceso_reservado", t =>
+            {
+                t.HasCheckConstraint("ck_acceso_reservado_no_autoconfirmado", "confirmado_por <> usuario_id");
+                t.HasCheckConstraint("ck_acceso_reservado_estado", "estado IN ('Confirmado','Suspendido')");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.UsuarioId).HasColumnName("usuario_id");
+            e.Property(x => x.Recurso).HasColumnName("recurso").HasMaxLength(50).IsRequired();
+            e.Property(x => x.Accion).HasColumnName("accion").HasMaxLength(50).IsRequired();
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.ConfirmadoPor).HasColumnName("confirmado_por");
+            e.Property(x => x.ConfirmadoEn).HasColumnName("confirmado_en");
+            e.Property(x => x.MotivoSuspension).HasColumnName("motivo_suspension").HasMaxLength(500);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasIndex(x => new { x.InstitucionId, x.UsuarioId, x.Recurso, x.Accion }).IsUnique();
+            e.HasIndex(x => x.UsuarioId);
+        });
+
+        mb.Entity<CustodioAcceso>(e =>
+        {
+            e.ToTable("custodio_acceso");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.UsuarioId).HasColumnName("usuario_id");
+            e.Property(x => x.Recurso).HasColumnName("recurso").HasMaxLength(50).IsRequired();
+            e.Property(x => x.DesignadoPor).HasColumnName("designado_por");
+            e.Property(x => x.DesignadoEn).HasColumnName("designado_en");
+            e.Property(x => x.RetiradoEn).HasColumnName("retirado_en");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId);
+            e.HasIndex(x => new { x.InstitucionId, x.UsuarioId, x.Recurso }).IsUnique()
+                .HasDatabaseName("ux_custodio_acceso_vigente").HasFilter("retirado_en IS NULL");
         });
 
         mb.Entity<UsuarioRol>(e =>

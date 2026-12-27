@@ -31,6 +31,10 @@ public sealed class PostgresFixture : IAsyncLifetime
         await using (var admin = new Gente360DbContext(opcionesAdmin))
             await admin.Database.MigrateAsync();
 
+        // Segundo contexto (esquema planilla), DESPUES del primero: este crea el rol gente360_app que aquel necesita.
+        await using (var adminPl = new PlanillasDbContext(OpcionesPlanillas(CadenaAdmin)))
+            await adminPl.Database.MigrateAsync();
+
         // La migracion crea el rol sin contrasena (nada secreto en el repo); aqui se le da una aleatoria.
         var clave = Guid.NewGuid().ToString("N");
         await using (var cn = new NpgsqlConnection(CadenaAdmin))
@@ -58,6 +62,16 @@ public sealed class PostgresFixture : IAsyncLifetime
             .Options;
         return new Gente360DbContext(opciones);
     }
+
+    private static DbContextOptions<PlanillasDbContext> OpcionesPlanillas(string cadena, IContextoInstitucion? contexto = null)
+    {
+        var b = new DbContextOptionsBuilder<PlanillasDbContext>()
+            .UseNpgsql(cadena, n => n.MigrationsHistoryTable(PlanillasDbContext.TablaHistorial, PlanillasDbContext.Esquema));
+        if (contexto is not null) b.AddInterceptors(new InstitucionConnectionInterceptor(contexto));
+        return b.Options;
+    }
+
+    public PlanillasDbContext CrearPlanillasApp(IContextoInstitucion contexto) => new(OpcionesPlanillas(CadenaApp, contexto));
 
     public async Task DisposeAsync() => await _pg.DisposeAsync();
 }
