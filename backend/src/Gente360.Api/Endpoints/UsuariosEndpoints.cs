@@ -179,6 +179,11 @@ public static class UsuariosEndpoints
             if (await QuedariaSinAdminAsync(db, inst, id, activoNuevo: usuario.Activo, rolIdsNuevos: rolIds, ct))
                 return Results.Conflict(new { error = "La instituci\u00f3n no puede quedar sin un administrador activo." });
 
+            // Una custodia vigente nunca recibe un rol que la haga inapta (admin, roles/usuarios.editar o un recurso reservado):
+            // dejaria de poder confirmar sin aviso.
+            if (await custodia.ConflictoRolesDeCustodiaAsync(inst, id, rolIds, ct) is { } conflicto)
+                return Results.Conflict(new { error = conflicto });
+
             var anterior = "[" + string.Join(",", usuario.Roles.Select(r => r.RolId).Order()) + "]";
             db.UsuarioRoles.RemoveRange(usuario.Roles);
             foreach (var rid in rolIds)

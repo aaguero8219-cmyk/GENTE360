@@ -115,6 +115,12 @@ public static class RolesEndpoints
             if (await QuedariaSinAdminAsync(db, inst, rol, cuerpo.EsAdmin, cuerpo.Activo, ct))
                 return Results.Conflict(new { error = ErrSinAdmin });
 
+            // Si una custodia vigente tiene el rol, la edicion no puede hacerla inapta: pasar a administracion o AGREGAR
+            // roles.editar, usuarios.editar o un permiso de recurso reservado.
+            var agregados = permisoIds.Except(rol.Permisos.Select(p => p.PermisoId)).ToArray();
+            if (await custodia.ConflictoEdicionRolAsync(inst, id, cuerpo.EsAdmin && !rol.EsAdmin, agregados, ct) is { } conflicto)
+                return Results.Conflict(new { error = conflicto });
+
             var anterior = $"{{\"nombre\":\"{Escapar(rol.Nombre)}\",\"esAdmin\":{Bool(rol.EsAdmin)},\"activo\":{Bool(rol.Activo)},"
                 + "\"permisos\":[" + string.Join(",", rol.Permisos.Select(p => p.PermisoId).Order()) + "]}";
 
