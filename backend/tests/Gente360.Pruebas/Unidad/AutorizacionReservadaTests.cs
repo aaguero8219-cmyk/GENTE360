@@ -40,6 +40,25 @@ public class AutorizacionReservadaTests
         AccesosReservados = accesos.ToList(),
     };
 
+    private static CustodioAcceso Custodia(string recurso = RecursosReservados.Planilla, long inst = Inst, DateTimeOffset? retirado = null) =>
+        new() { InstitucionId = inst, UsuarioId = 1, Recurso = recurso, RetiradoEn = retirado };
+
+    [Fact]
+    public void Custodia_vigente_del_recurso_no_puede_aunque_tenga_rol_y_confirmacion()
+    {
+        var u = Con(RolConPermiso(("planilla", "ver")), Acceso("ver"));
+        Assert.True(_auth.Puede(u, "planilla", "ver"));
+
+        u.CustodiasAcceso = [Custodia()];
+        Assert.False(_auth.Puede(u, "planilla", "ver"));
+        Assert.DoesNotContain("planilla.ver", PermisosEfectivos.De(u));
+
+        // Solo cuenta la custodia VIGENTE, del MISMO recurso y de SU institucion.
+        u.CustodiasAcceso = [Custodia(retirado: DateTimeOffset.UnixEpoch), Custodia(recurso: "judicial"), Custodia(inst: Inst + 1)];
+        Assert.True(_auth.Puede(u, "planilla", "ver"));
+        Assert.Contains("planilla.ver", PermisosEfectivos.De(u));
+    }
+
     [Fact]
     public void Planilla_es_reservado_y_personas_no()
     {

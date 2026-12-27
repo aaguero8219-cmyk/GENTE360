@@ -29,4 +29,9 @@ public class Usuario
     /// si no se carga queda vacia y los reservados se deniegan (falla cerrada).
     /// </summary>
     public List<AccesoReservado> AccesosReservados { get; set; } = [];
+    /// <summary>
+    /// Custodias VIGENTES de recursos reservados (se cargan filtradas por retirado_en null con IncluirAutorizacion()).
+    /// Quien custodia un recurso nunca tiene acceso efectivo a el (AutorizacionServicio.PuedeReservado).
+    /// </summary>
+    public List<CustodioAcceso> CustodiasAcceso { get; set; } = [];
 }

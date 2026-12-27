@@ -7546,7 +7546,7 @@ namespace Gente360.Infraestructura.Migraciones
                         .IsRequired();
 
                     b.HasOne("Gente360.Dominio.Seguridad.Usuario", null)
-                        .WithMany()
+                        .WithMany("CustodiasAcceso")
                         .HasForeignKey("UsuarioId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -7832,6 +7832,8 @@ namespace Gente360.Infraestructura.Migraciones
             modelBuilder.Entity("Gente360.Dominio.Seguridad.Usuario", b =>
                 {
                     b.Navigation("AccesosReservados");
+
+                    b.Navigation("CustodiasAcceso");
 
                     b.Navigation("Roles");
                 });

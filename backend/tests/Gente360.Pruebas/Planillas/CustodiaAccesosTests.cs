@@ -29,8 +29,7 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
     {
         await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
         var u = await db.Usuarios.AsNoTracking()
-            .Include(x => x.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
-            .Include(x => x.AccesosReservados)
+            .IncluirAutorizacion()
             .SingleAsync(x => x.Id == usuario);
         return new AutorizacionServicio().Puede(u, "planilla", accion) ? HttpStatusCode.OK : HttpStatusCode.Forbidden;
     }
@@ -465,6 +464,49 @@ public class CustodiaAccesosTests(PostgresFixture pg) : IClassFixture<PostgresFi
         var otro = await d.Usuario(inst, $"otro@{cod}.test");
         var rolOtro = (await RolesDe(d, otro)).Single();
         Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/roles/{rolOtro}", new Editar("Rol otro", true, true, []))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Custodia_vigente_con_rol_y_fila_confirmada_no_accede_y_al_retirarse_si()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("cust-carrera");
+        await using (var db = d.Admin())
+            await db.Database.ExecuteSqlRawAsync("UPDATE institucion SET modulos = '[\"planillas\"]'::jsonb WHERE id = {0}", inst);
+        var otra = await d.Usuario(inst, "otra@cust-carrera.test");
+        // Resultado de la carrera confirmacion/designacion, sembrado directo: custodia vigente de planilla, con un rol activo
+        // que da planilla.ver y una fila Confirmado (confirmada por otra persona).
+        var custodio = await d.Custodio(inst, "cus@cust-carrera.test", ("planilla", "ver"));
+        await using (var db = d.Admin())
+        {
+            db.AccesosReservados.Add(new AccesoReservado
+            {
+                InstitucionId = inst, UsuarioId = custodio, Recurso = RecursosReservados.Planilla, Accion = "ver",
+                Estado = EstadoAccesoReservado.Confirmado, ConfirmadoPor = otra, ConfirmadoEn = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        var c = d.Cliente(custodio, inst);
+
+        // Defensa en profundidad: quien custodia el recurso nunca accede, ni en el endpoint ni en /me/permisos (token/UI).
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/planillas/estado")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, await AccesoPlanilla(inst, custodio));
+        Assert.DoesNotContain("planilla.ver", await MisPermisos(d, custodio, inst));
+
+        // Retirada la custodia (p. ej. redesignacion, que no toca sus filas): la fila sigue Confirmado y el rol vigente,
+        // asi que vuelve a tener acceso. Es correcto: la confirmacion la hizo otra custodia con step-up; H3 solo suspende al
+        // ENTRAR como custodia, y el retiro por desactivacion o restablecimiento de clave ya suspende las filas (H1).
+        await using (var db = d.Admin())
+            await db.CustodiosAcceso.Where(x => x.UsuarioId == custodio)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.RetiradoEn, DateTimeOffset.UtcNow));
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/planillas/estado")).StatusCode);
+        Assert.Contains("planilla.ver", await MisPermisos(d, custodio, inst));
+
+        // Solo mientras siga Confirmado: suspendida, no accede.
+        await using (var db = d.Admin())
+            await db.AccesosReservados.Where(a => a.UsuarioId == custodio)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.Estado, EstadoAccesoReservado.Suspendido));
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/planillas/estado")).StatusCode);
     }
 
     [Fact]

@@ -30,11 +30,15 @@ public sealed class AutorizacionServicio : IAutorizacion
     /// Falla cerrada: si AccesosReservados no se cargo, la lista esta vacia y se deniega.
     /// Clave temporal (DebeCambiarClave): nunca. Quien administra la conoce (alta o restablecimiento); el servidor lo hace
     /// cumplir aqui, sin depender del claim debe_cambiar_clave ni del gate del front.
+    /// Custodia vigente del MISMO recurso en su institucion: nunca (defensa en profundidad: aunque una carrera entre una
+    /// confirmacion y la designacion dejara una fila Confirmado, quien custodia no accede). Requiere CustodiasAcceso
+    /// cargado (ConsultasAutorizacion.IncluirAutorizacion).
     /// </summary>
     internal static bool PuedeReservado(Usuario u, string recurso, string accion, long? institucionId)
     {
         if (u.InstitucionId is not { } inst || (institucionId ?? inst) != inst) return false;
         if (u.DebeCambiarClave) return false;
+        if (u.CustodiasAcceso.Any(c => c.InstitucionId == inst && c.Recurso == recurso && c.RetiradoEn == null)) return false;
         var enRol = u.Roles.Select(r => r.Rol)
             .Where(r => r.InstitucionId == inst && r.Activo)
             .Any(r => r.Permisos.Any(p => p.Permiso.Recurso == recurso && p.Permiso.Accion == accion));
