@@ -6,6 +6,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { BehaviorSubject } from 'rxjs';
 import { ExpedienteComponent } from './expediente';
 import { environment } from '@env/environment';
+import { atenderDatosFamiliares } from './expediente.testing';
 
 const api = environment.apiBase;
 const base = `${api}/personas/7`;
@@ -31,7 +32,7 @@ describe('Expediente: acciones y refresco', () => {
     });
     http = TestBed.inject(HttpTestingController);
   });
-  afterEach(() => http.verify());
+  afterEach(() => { atenderDatosFamiliares(http); http.verify(); });
 
   async function abrir(estado = 'Activo') {
     const f = TestBed.createComponent(ExpedienteComponent);
