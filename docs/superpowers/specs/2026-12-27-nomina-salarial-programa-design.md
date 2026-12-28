@@ -103,6 +103,8 @@ Ruta funcional: **Planilla > Mantenimiento > Pluses Salariales** (y su sub-panta
 
 **Invariante que se arrastra:** el porcentaje de un plus se calcula **sobre el salario base** del colaborador (08-18, observación). En #1 no hay cálculo todavía; se documenta como regla de dominio y se respeta al diseñar #3/#5.
 
+**Nota para el sub-incremento #3 (identidad de las columnas):** el `PUT .../estructura` borra todas las columnas del plus y las vuelve a insertar, por lo que el `Id` de cada columna cambia en cada guardado. Antes de que el sub-incremento #3 almacene valores por colaborador referenciados por columna, este PUT debe pasar a un diff por `id` (campo `id` opcional en cada entrada de columna: las que lo traen se actualizan, las que no lo traen se crean y las ausentes se eliminan). De lo contrario, el reemplazo total sumado a un eventual permiso DELETE provocaría fallas de llave foránea o la pérdida en cascada de datos salariales.
+
 ### 8.3. Esquema / migración
 
 Migración `Inc29Pluses` en `PlanillasDbContext`. Por **SQL dentro de la migración**: RLS `aislamiento_institucion` + GRANT `gente360_app` en ambas tablas, FK a `public.institucion`, FK compuesta hijo→padre, índice único `(institucion_id, codigo)` en el plus e índice único `(institucion_id, plus_id, orden)` en la columna. `UseIdentityAlwaysColumn`, enums como texto.
@@ -115,7 +117,7 @@ Migración `Inc29Pluses` en `PlanillasDbContext`. Por **SQL dentro de la migraci
 - `PUT /planillas/pluses/{id:long}` — edita descripción/tipo/activo. `planilla.configurar`.
 - `PUT /planillas/pluses/{id:long}/estructura` — **reemplaza de forma atómica** el conjunto completo de columnas (el front agrega/edita/elimina en memoria y guarda todo junto; el endpoint valida y sustituye en una transacción). `planilla.configurar`.
 
-DTOs con tipos anulables para distinguir "ausente" de un valor; `Tipo` y cada `TipoDato` ausente/ inválido → 400. Bitácora después del commit con `plus_salarial` / `columna_estructura_plus`, el id y el código (nunca montos).
+DTOs con tipos anulables para distinguir "ausente" de un valor; en `.../estructura`, una `columnas` ausente o nula es 400 (clave `columnas`) y solo una lista vacía explícita (`[]`) deja el plus sin estructura; `Tipo` y cada `TipoDato` ausente/ inválido → 400. Bitácora después del commit con `plus_salarial` / `columna_estructura_plus`, el id y el código (nunca montos).
 
 ### 8.5. Validaciones (08-18)
 
@@ -125,6 +127,8 @@ DTOs con tipos anulables para distinguir "ausente" de un valor; `Tipo` y cada `T
 - `Tipo` del plus obligatorio (08-17).
 - `Codigo` obligatorio, en MAYÚSCULAS, con la **misma regla de formato que los Conceptos** (`^[A-Z][A-Z0-9_]{1,59}$`), **único por institución** (alta/edición con código duplicado → 409). La `Descripcion` **no** necesita ser única (el código es la llave).
 - Orden de columnas estable y preservado en la lectura.
+- `columnas` es obligatoria en el PUT de estructura: ausente o nula → 400 (clave `columnas`); `[]` explícito la vacía.
+- La estructura admite como máximo **50 columnas**; más de 50 → 400 (clave `columnas`).
 
 ### 8.6. Frontend (Angular 22, standalone + signals)
 
