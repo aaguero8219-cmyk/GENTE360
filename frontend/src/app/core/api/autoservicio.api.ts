@@ -18,6 +18,10 @@ export interface AntiguedadMe extends Antiguedad { personaId: number; fechaBase:
 /** Constancia emitida (espejo de GET /me/constancias). */
 export interface ConstanciaMeta { id: number; numero: string; codigo: string; tipo: string; estado: string; fechaEmision: string }
 
+/** Respaldo (documento) de un atestado propio. */
+export type ClaseRespaldo = 'certificado' | 'comprobante';
+export interface Respaldo { id: number; nombre: string; tamanoBytes: number; fecha: string; clase: ClaseRespaldo }
+
 /** Campos de contacto que la persona puede actualizar por si misma. */
 export interface ContactoDto {
   correo?: string | null; telefono?: string | null; direccion?: string | null;
@@ -58,6 +62,14 @@ export class AutoservicioApi {
   }
   reenviarAtestado(tipo: string, id: number): Promise<void> {
     return this.api.post(`/me/atestados/${tipoPlural(tipo)}/${id}/reenviar`, null);
+  }
+
+  respaldos(tipo: string, id: number): Promise<Respaldo[]> { return this.api.get(`/me/atestados/${tipoPlural(tipo)}/${id}/documentos`); }
+  subirRespaldo(tipo: string, id: number, clase: ClaseRespaldo, archivo: File): Promise<unknown> {
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    datos.append('clase', clase);
+    return this.api.post(`/me/atestados/${tipoPlural(tipo)}/${id}/documentos`, datos);
   }
 
   emitirConstancia(tipo: string): Promise<{ id: number; numero: string; codigo: string; tipo: string; fechaEmision: string }> {

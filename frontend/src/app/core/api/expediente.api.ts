@@ -136,9 +136,15 @@ const PLURAL: Record<string, TipoAtestado> = {
 /** El GET devuelve el tipo en singular; las rutas de escritura usan el plural. */
 export function tipoPlural(tipo: string): string { return PLURAL[tipo] ?? tipo; }
 
+export interface JornadaOpcion { id: number; codigo: string; nombre: string; proporcion: number | null }
+/** Proporcion (0 a 1) como porcentaje con un decimal como maximo. */
+export const porcentajeJornada = (p: number): number => Math.round(p * 1000) / 10;
+export interface GrupoSinJornada { texto: string; nombramientos: number; plazas: number }
+
 export interface NombramientoAlta {
   puesto: string; clase: string; jornada: string; condicion: string; especialidad?: string; unidadId?: number;
   numeroAccionPersonal?: string; vigenciaDesde?: string; vigenciaHasta?: string; plazaId?: number;
+  jornadaId?: number;
 }
 
 export interface CeseAlta { motivo: string; fecha?: string; numeroAccionPersonal?: string }
@@ -156,6 +162,13 @@ export class ExpedienteAcciones {
   }
   reenviarAtestado(id: number, tipo: string, aid: number): Promise<void> {
     return this.api.post(`/personas/${id}/atestados/${tipoPlural(tipo)}/${aid}/reenviar`, null);
+  }
+  /** Jornadas activas del catalogo, con su proporcion (null = sin confirmar). */
+  jornadas(): Promise<JornadaOpcion[]> { return this.api.get('/nombramientos/jornadas'); }
+  /** Nombramientos y plazas sin jornada catalogada, agrupados por el texto de su jornada. */
+  sinJornada(): Promise<GrupoSinJornada[]> { return this.api.get('/nombramientos/sin-jornada'); }
+  asignarJornada(texto: string, jornadaId: number): Promise<{ nombramientos: number; plazas: number }> {
+    return this.api.post('/nombramientos/asignar-jornada', { texto, jornadaId });
   }
   crearNombramiento(id: number, dto: NombramientoAlta): Promise<unknown> { return this.api.post(`/personas/${id}/nombramientos`, dto); }
   cesar(id: number, dto: CeseAlta): Promise<unknown> { return this.api.post(`/personas/${id}/cese`, dto); }

@@ -1,0 +1,33 @@
+<div class="ph">
+  <div>
+    <h1>Jornada de nombramientos</h1>
+    <div class="sub">Indique qu&eacute; jornada del cat&aacute;logo corresponde a cada texto registrado. Sin ella no se puede aprobar carrera profesional</div>
+  </div>
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+
+<div class="card">
+  <table class="tbl">
+    <thead><tr><th>Jornada registrada</th><th>Nombramientos</th><th>Plazas</th><th>Jornada del cat&aacute;logo</th><th>Acciones</th></tr></thead>
+    <tbody>
+      @for (g of grupos(); track g.texto; let i = $index) {
+        <tr>
+          <td><b>{{ g.texto }}</b></td>
+          <td>{{ g.nombramientos }}</td>
+          <td>{{ g.plazas }}</td>
+          <td>
+            <select [id]="'jn-' + i" class="inp" [attr.aria-label]="'Jornada para ' + g.texto" [ngModel]="elegidas()[g.texto]" (ngModelChange)="elegir(g.texto, $event)">
+              <option value="">Seleccione&hellip;</option>
+              @for (j of jornadas(); track j.id) { <option [value]="'' + j.id" [disabled]="j.proporcion == null">{{ etiqueta(j) }}</option> }
+            </select>
+          </td>
+          <td><button type="button" class="btn btn-mini" name="asignar" [attr.aria-label]="'Asignar jornada a ' + g.texto" [disabled]="!elegidas()[g.texto] || enviando()" (click)="asignar(g)"><span>Asignar</span></button></td>
+        </tr>
+      } @empty {
+        <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'Todos los nombramientos vigentes tienen su jornada.' }}</td></tr>
+      }
+    </tbody>
+  </table>
+</div>

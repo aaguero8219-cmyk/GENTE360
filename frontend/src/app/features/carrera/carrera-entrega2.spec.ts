@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { environment } from '@env/environment';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { StepUpService } from '@shared/step-up/step-up.service';
@@ -17,7 +18,7 @@ const el = (f: { nativeElement: unknown }) => f.nativeElement as HTMLElement;
 
 function configurar(permiso: (p: string) => boolean = () => true) {
   TestBed.configureTestingModule({
-    providers: [provideHttpClient(), provideHttpClientTesting(), { provide: Autorizacion, useValue: { tienePermiso: permiso } }],
+    providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: Autorizacion, useValue: { tienePermiso: permiso } }],
   });
   return TestBed.inject(HttpTestingController);
 }
@@ -49,7 +50,7 @@ describe('SolicitudCarrera', () => {
     await f.whenStable();
     http.expectOne(`${api}/me/carrera`).flush(miCarrera);
     await tick(f);
-    http.expectOne(`${api}/personas/7/atestados`).flush(atestados);
+    http.expectOne(`${api}/me/atestados`).flush(atestados);
     await tick(f);
     f.detectChanges();
     return f;
@@ -68,11 +69,12 @@ describe('SolicitudCarrera', () => {
     el(f).querySelector<HTMLFormElement>('form[name="solicitud"]')!.dispatchEvent(new Event('submit'));
     const r = http.expectOne(`${api}/carrera/solicitudes`);
     expect(r.request.body.atestados).toEqual([{ tipo: 'Capacitacion', id: 10 }]);
-    r.flush({ id: 3, numero: 'SC-000003', estado: 'Recibida', fechaRecibo: '2026-12-20T10:00:00-06:00', rigeEstimado: '2027-01-01' });
+    r.flush({ id: 3, numero: 'SC-000003', estado: 'Recibida', fechaRecibo: '2026-12-20T10:00:00-06:00', rigeEstimado: '2027-01-01', advertencias: ['Falta el comprobante de pago'] });
     await tick(f);
     f.detectChanges();
     expect(el(f).textContent).toContain('SC-000003');
     expect(el(f).textContent).toContain('01/01/2027');
+    expect(el(f).querySelector('[data-aviso="advertencia"]')!.textContent).toContain('comprobante');
   });
 
   it('solicitud_avisa_fecha_limite_si_faltan_15_dias', async () => {
@@ -94,7 +96,7 @@ const estudio: Estudio = {
   solicitudId: 3, numero: 'SC-000003', personaId: 7, estado: 'EnEstudio', origenRequisitos: 'ManualPuestos', puedeAprobar: true, bloqueos: [], pendientes: [],
   items: [
     { codigo: 'GRADO', etiqueta: 'Grado requerido', resultado: 'Cumple', legal: true, detalle: 'Licenciatura', atestadoTipo: null, atestadoId: null },
-    { codigo: 'CAP-10', etiqueta: 'Curso Nuevo', resultado: 'PorRevisar', legal: false, detalle: 'Afinidad por revisar', atestadoTipo: 'Capacitacion', atestadoId: 10 },
+    { codigo: 'Afinidad', etiqueta: 'Curso Nuevo', resultado: 'PorRevisar', legal: false, detalle: 'Afinidad por revisar', atestadoTipo: 'Capacitacion', atestadoId: 10 },
     { codigo: 'EXP', etiqueta: 'Experiencia', resultado: 'NoCumple', legal: true, detalle: 'Faltan 6 meses', atestadoTipo: null, atestadoId: null },
   ],
   experiencia: { puntos: 0, norma: 'Art. 5' }, calculo: null,
@@ -125,7 +127,8 @@ describe('EstudioCarrera', () => {
     const fund = el(f).querySelector<HTMLTextAreaElement>('textarea[name="fundamento-Capacitacion-10"]')!;
     fund.value = 'El curso es afin al puesto'; fund.dispatchEvent(new Event('input'));
     await tick(f);
-    el(f).querySelector<HTMLButtonElement>('input[name="afin-Capacitacion-10"]')!.click();
+    const afin = el(f).querySelector<HTMLSelectElement>('select[name="afin-Capacitacion-10"]')!;
+    afin.value = 'true'; afin.dispatchEvent(new Event('change'));
     await tick(f);
     el(f).querySelector<HTMLButtonElement>('button[name="calcular"]')!.click();
     const r = http.expectOne(`${api}/carrera/solicitudes/3/estudio/calcular`);

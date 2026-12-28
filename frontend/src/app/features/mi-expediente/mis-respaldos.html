@@ -1,0 +1,22 @@
+<div style="padding:12px 0">
+  @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:10px">{{ error() }}</div> }
+  @if (aviso()) { <div class="nota n-ok" role="status" style="margin-bottom:10px">{{ aviso() }}</div> }
+  @for (c of clases(); track c.clase) {
+    <div class="campo" [attr.data-respaldo]="c.clase">
+      <label [for]="'rs-' + c.clase + '-' + atestadoId()"><b>{{ c.texto }}</b>
+        @if (c.falta) { <span class="badge b-av"><span class="dot"></span>Falta adjuntar</span> }</label>
+      @for (d of docs(); track d.id) {
+        @if (d.clase === c.clase) {
+          <div><button type="button" class="btn btn-sec btn-mini" name="descargar-respaldo" (click)="descargar(d)"><span>{{ d.nombre }}</span></button></div>
+        }
+      }
+      @if (editable()) {
+        <input [id]="'rs-' + c.clase + '-' + atestadoId()" class="inp" type="file" [accept]="accept" [disabled]="enviando()" (change)="subir(c.clase, $event)">
+      }
+    </div>
+  }
+  @if (editable()) {
+    <div class="hint">Formatos: {{ formatos }}. M&aacute;ximo 10 MB.
+      @if (pideComprobante()) { Sin el comprobante de pago, el curso no otorga puntos de carrera profesional. }</div>
+  }
+</div>

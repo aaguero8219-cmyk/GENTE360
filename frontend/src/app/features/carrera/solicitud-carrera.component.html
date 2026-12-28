@@ -23,7 +23,9 @@
 } @else if (creada()) {
   <div class="nota n-ok" role="status">
     Solicitud <strong>{{ creada()!.numero }}</strong> recibida el {{ fecha(creada()!.fechaRecibo) }}. Rige estimado: {{ fecha(creada()!.rigeEstimado) }}.
+    <a routerLink="/mi-expediente/carrera/solicitudes">Ver mis solicitudes</a>
   </div>
+  @for (a of creada()!.advertencias ?? []; track $index) { <div class="nota n-av" role="status" data-aviso="advertencia" style="margin-top:10px">{{ a }}</div> }
 } @else {
   <form name="solicitud" (submit)="$event.preventDefault(); enviar()" novalidate>
     <div class="card" style="margin-bottom:16px"><div class="card-pad">

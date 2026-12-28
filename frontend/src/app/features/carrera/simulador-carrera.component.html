@@ -62,6 +62,7 @@
 
 @if (resultado(); as r) {
   <div class="nota n-av" role="status" data-aviso="no-reconocimiento" style="margin:16px 0">{{ r.aviso }}</div>
+  @if (r.jornadaConfirmada === false) { <div class="nota n-av" role="status" data-aviso="jornada">Su jornada no est&aacute; confirmada en el sistema: el monto supone tiempo completo. Consulte con Gesti&oacute;n Humana.</div> }
   <div class="card" style="margin-bottom:16px"><div class="card-pad">
     <div class="row wrap-f" style="gap:32px">
       <div><div class="muted">Puntos estimados</div><b data-resultado="puntos">{{ num(r.puntos) }}</b></div>

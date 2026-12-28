@@ -58,6 +58,7 @@ describe('Jornadas', () => {
     poner(f, '#codigo', 'DIU');
     poner(f, '#tol-entrada', '10');
     poner(f, '#tol-salida', '5');
+    poner(f, '#porcentaje', '50');
     for (const d of ['Lunes', 'Martes']) {
       q(f, `#lab-${d}`).click();
       poner(f, `#ent-${d}`, '08:00');
@@ -70,6 +71,7 @@ describe('Jornadas', () => {
     const r = http.expectOne(`${C}/jornadas`);
     expect(r.request.method).toBe('POST');
     const b = r.request.body;
+    expect(b.proporcion).toBe(0.5);
     expect(b.nombre).toBe('Diurna');
     expect(b.codigo).toBe('DIU');
     expect(b.toleranciaEntradaMinutos).toBe(10);
@@ -103,6 +105,7 @@ describe('Jornadas', () => {
     expect(q(f, '#nombre').value).toBe('Diurna');
     expect(q(f, '#ent-Lunes').value).toBe('08:00');
     poner(f, '#nombre', 'Diurna 2');
+    poner(f, '#porcentaje', '100');
     poner(f, '#sal-Lunes', '16:00');
     enviar(f, 'form[name="jornada"]');
     const r = http.expectOne(`${C}/jornadas/1`);
@@ -267,6 +270,7 @@ describe('Jornadas', () => {
     const f = await abrir([]);
     poner(f, '#nombre', 'Corrida');
     poner(f, '#codigo', 'COR');
+    poner(f, '#porcentaje', '100');
     q(f, '#lab-Lunes').click();
     poner(f, '#alm-ini-Lunes', '12:00');
     poner(f, '#alm-fin-Lunes', '13:00');

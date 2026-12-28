@@ -55,7 +55,7 @@ export interface ResultadoConciliacion {
 }
 
 export interface AtestadoSolicitado { tipo: 'GradoAcademico' | 'Capacitacion'; id: number }
-export interface SolicitudCreada { id: number; numero: string; estado: string; fechaRecibo: string; rigeEstimado: string }
+export interface SolicitudCreada { id: number; numero: string; estado: string; fechaRecibo: string; rigeEstimado: string; advertencias?: string[] }
 export interface FilaBandeja { id: number; numero: string; personaId: number; persona: string; unidadId: number | null; unidad: string | null; tipo: string; estado: string; fechaRecibo: string }
 
 export interface Juicio { tipo: string; id: number; afin: boolean | null; fundamento: string | null }
@@ -78,13 +78,25 @@ export interface ResultadoCargaCsv { creados: number; existentes: number; omitid
 
 export interface RecursoPresentado { id: number; solicitudId: number; tipo: string; fecha: string; plazo: string; extemporaneo: boolean; resultado: string | null }
 
+export interface MiSolicitud {
+  id: number; numero: string; tipo: string; estado: string; fechaRecibo: string;
+  atestados: { tipo: string; id: number; nombre: string; estadoVerificacion: string }[];
+  motivoDevolucion: string | null; plazoDevolucion: string | null; motivoDenegacion: string | null; plazoRecurso: string | null;
+  recurso: { id: number; tipo: string; fecha: string; extemporaneo: boolean; resultado: string | null; fundamento: string | null } | null;
+  puntosOtorgados: number | null; rige: string | null;
+}
+export interface FilaRecurso {
+  id: number; solicitudId: number; numero: string; personaId: number; persona: string; tipo: string; fecha: string; plazo: string; extemporaneo: boolean;
+  motivo: string; motivoDenegacion: string | null; resultado: string | null; fundamento: string | null; puedeResolver: boolean; impedimento: string | null;
+}
+
 export interface CursoSim { modalidad: string; horas: number; nombre: string | null }
 export interface GradoSim { nivel: string; origen: string | null; esRequisitoDelPuesto: boolean; nombre: string | null }
 export interface SimularAlta { tipo: string; cursos: CursoSim[]; grados: GradoSim[] }
 export interface LineaSim { atestadoTipo: string; nombre: string; puntos: number; horasSobrantes: number; causa: string | null; rige: string | null; ultimoDiaPago: string | null; norma: string | null }
 export interface Simulacion {
   esSimulacion: boolean; noEsReconocimiento: boolean; aviso: string; personaId: number; tipo: string; fechaRecibo: string; puntos: number; valorPunto: number;
-  proporcion: number; montoReferenciaMensual: number; rige: string | null; vencimiento: string | null; saldo: { modalidad: string; horasSobrantes: number }[]; lineas: LineaSim[];
+  proporcion: number; montoReferenciaMensual: number; rige: string | null; vencimiento: string | null; saldo: { modalidad: string; horasSobrantes: number }[]; lineas: LineaSim[]; jornadaConfirmada?: boolean;
 }
 
 /** Carrera Profesional (Inc 27): consulta, configuracion, migracion y reportes. Lectura de parametros: autenticado; el resto por permiso. */
@@ -130,6 +142,10 @@ export class CarreraService {
   devolver(id: number, motivo: string, plazoDias: number | null): Promise<{ id: number; estado: string; plazo: string }> {
     return this.api.post(`/carrera/solicitudes/${id}/devolver`, { motivo, plazoDias });
   }
+  /** Reabre un atestado verificado de una solicitud devuelta para que la persona lo corrija (atestados.verificar). */
+  pedirCorreccion(personaId: number, tipo: string, id: number, motivo: string): Promise<unknown> {
+    return this.api.post(`/personas/${personaId}/atestados/${tipo === 'GradoAcademico' ? 'grados' : 'capacitaciones'}/${id}/subsanacion`, { motivo });
+  }
   reenviar(id: number): Promise<{ id: number; estado: string; fechaRecibo: string; reciboConservado: boolean }> { return this.api.post(`/carrera/solicitudes/${id}/reenviar`, {}); }
   /** Aprobar con clave (step-up: el dialogo adjunta X-StepUp-*). */
   resolverPorClave(id: number, a: CalcularAlta): Promise<Resuelta> { return this.stepUp.post(`/carrera/solicitudes/${id}/resolver`, { metodo: 'stepup', juicios: a.juicios, requisitoAMano: a.requisitoAMano }); }
@@ -144,6 +160,11 @@ export class CarreraService {
 
   // Entrega 3: recurso en linea, simulador y constancia
   presentarRecurso(solicitudId: number, tipo: string, motivo: string): Promise<RecursoPresentado> { return this.api.post(`/carrera/solicitudes/${solicitudId}/recurso`, { tipo, motivo }); }
+  misSolicitudes(): Promise<MiSolicitud[]> { return this.api.get('/me/carrera/solicitudes'); }
+  recursos(estado: 'pendiente' | 'resuelto'): Promise<FilaRecurso[]> { return this.api.get(`/carrera/recursos?estado=${estado}`); }
+  rechazarRecurso(id: number, fundamento: string): Promise<{ resultado: string }> { return this.api.post(`/carrera/recursos/${id}/resolver`, { resultado: 'Rechazado', fundamento }); }
+  /** Acoger consolida el reconocimiento: pide la clave (step-up). */
+  acogerRecurso(id: number, fundamento: string): Promise<{ resultado: string }> { return this.stepUp.post(`/carrera/recursos/${id}/resolver`, { resultado: 'Acogido', fundamento }); }
   simular(a: SimularAlta): Promise<Simulacion> { return this.api.post('/carrera/simular', a); }
 
   vigencia(fecha: string): Promise<Vigencia> { return this.api.get(`/carrera/reportes/vigencia?fecha=${encodeURIComponent(fecha)}`); }
