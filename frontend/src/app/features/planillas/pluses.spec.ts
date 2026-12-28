@@ -217,4 +217,23 @@ describe('Pluses salariales', () => {
     await esperar(f);
     expect(el.querySelector('[role="alert"]')).toBeNull();
   });
+
+  it('con_solo_planilla_ver_la_pantalla_es_de_consulta', async () => {
+    const f = await abrir([antiguedad], ['planilla.ver']);
+    const el = f.nativeElement as HTMLElement;
+    const botones = () => [...el.querySelectorAll('button')].map((b) => (b.textContent ?? '').trim());
+    expect(el.textContent).toContain('Consulta solamente');
+    expect(el.querySelector('tbody tr')?.textContent).toContain('ANUALIDAD');
+    expect(botones()).not.toContain('Nuevo plus');
+    expect(botones()).not.toContain('Editar');
+    pulsar(el, 'Estructura');
+    await esperar(f);
+    const nombre = el.querySelector('#es-nombre-0') as HTMLInputElement;
+    expect(nombre.value).toBe('Monto por a\u00f1o');
+    expect(nombre.disabled).toBe(true);
+    expect((el.querySelector('#es-tipo-0') as HTMLSelectElement).disabled).toBe(true);
+    expect(botones()).not.toContain('Guardar estructura');
+    expect(botones()).not.toContain('Agregar columna');
+    expect(botones()).toContain('Cerrar');
+  });
 });

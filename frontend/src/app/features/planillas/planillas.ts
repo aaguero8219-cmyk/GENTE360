@@ -38,7 +38,7 @@ export class PlanillasComponent implements OnInit {
     { ruta: '/planillas/configuracion', titulo: 'Configuraci\u00f3n', texto: 'Tipo de instituci\u00f3n, aguinaldo, frecuencia y pendientes.', permiso: 'planilla.configurar' },
     { ruta: '/planillas/parametros', titulo: 'Par\u00e1metros', texto: 'Excepciones de la instituci\u00f3n a los valores nacionales.', permiso: 'planilla.ver' },
     { ruta: '/planillas/conceptos', titulo: 'Conceptos', texto: 'Pagos, rebajos y cargas, con sus versiones.', permiso: 'planilla.ver' },
-    { ruta: '/planillas/pluses', titulo: 'Pluses salariales', texto: 'Tipos de plus y su tabla de estructura.', permiso: 'planilla.configurar' },
+    { ruta: '/planillas/pluses', titulo: 'Pluses salariales', texto: 'Tipos de plus y su tabla de estructura.', permiso: 'planilla.ver' },
     { ruta: '/planillas/accesos', titulo: 'Accesos', texto: 'Para las personas custodias: confirmar o suspender accesos.' },
   ];
 
