@@ -10,7 +10,7 @@ public interface ISolicitudAsistenciaRepositorio
     Task GuardarAsync(CancellationToken ct = default);
     Task<IReadOnlyList<SolicitudAsistencia>> DePersonaAsync(long inst, long personaId, CancellationToken ct = default);
     /// <summary>Solicitudes de la institucion (todas o de un estado) con la unidad de la persona, para que la bandeja filtre por alcance.</summary>
-    Task<IReadOnlyList<(SolicitudAsistencia Solicitud, long? UnidadId)>> BandejaAsync(long inst, EstadoSolicitudAsistencia? estado, CancellationToken ct = default);
+    Task<IReadOnlyList<(SolicitudAsistencia Solicitud, long? UnidadId, string PersonaNombre)>> BandejaAsync(long inst, EstadoSolicitudAsistencia? estado, CancellationToken ct = default);
     /// <summary>Aprueba o rechaza la solicitud (sella ResueltoPor/FechaResolucion/MotivoResolucion) y registra en la misma
     /// transaccion la bitacora <c>asistencia_solicitud_aprobada|rechazada</c>, de la que se deriva el aviso al solicitante.</summary>
     Task ResolverAsync(long inst, SolicitudAsistencia solicitud, bool aprobar, long actorId, string? motivo, CancellationToken ct = default);

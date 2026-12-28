@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { MisSolicitudesAsistenciaComponent } from './mis-solicitudes';
 import { environment } from '@env/environment';
 
@@ -19,8 +20,11 @@ const motivos = [
 
 describe('MisSolicitudesAsistencia', () => {
   let http: HttpTestingController;
+  let queryParams: Record<string, string>;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    queryParams = {};
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: ActivatedRoute, useFactory: () => ({ snapshot: { queryParamMap: convertToParamMap(queryParams) } }) }] });
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());
@@ -151,5 +155,42 @@ describe('MisSolicitudesAsistencia', () => {
     await tick(f);
     http.expectOne(B).flush([]);
     await tick(f);
+  });
+
+  it('Muestra_el_nombre_del_motivo_y_el_detalle_solo_si_es_distinto', async () => {
+    const f = await abrir([
+      { ...sol(1, 'Solicitada'), tipo: 'JustificacionAusencia', motivo: 'Control en el EBAIS', motivoId: 5, motivoNombre: 'Cita m\u00e9dica' },
+      { ...sol(2, 'Aprobada'), tipo: 'JustificacionAusencia', motivo: 'Tr\u00e1mite', motivoId: 6, motivoNombre: 'Tr\u00e1mite' },
+    ]);
+    const filas = el(f).querySelectorAll('tbody tr');
+    expect(filas[0].querySelector('b')?.textContent).toBe('Cita m\u00e9dica');
+    expect(filas[0].textContent).toContain('Control en el EBAIS');
+    expect(filas[1].textContent!.split('Tr\u00e1mite').length - 1).toBe(1);   // sin repetir
+  });
+
+  async function abrirCon(params: Record<string, string>) {
+    queryParams = params;
+    const f = TestBed.createComponent(MisSolicitudesAsistenciaComponent);
+    await f.whenStable();
+    http.expectOne(B).flush([]);
+    http.expectOne(M).flush(motivos);
+    await tick(f);
+    f.detectChanges();
+    return f;
+  }
+
+  it('Atajo_desde_mi_asistencia_preselecciona_tipo_y_fecha', async () => {
+    const f = await abrirCon({ tipo: 'JustificacionAusencia', fecha: '2026-12-01' });
+    expect(q(f, '#tipo-solicitud, select')!.value).toBe('JustificacionAusencia');
+    expect(q(f, 'input[type="date"]')!.value).toBe('2026-12-01');
+    // Solo los motivos que aplican a la ausencia.
+    expect(el(f).textContent).toContain('Cita m\u00e9dica');
+    expect(el(f).textContent).not.toContain('Tr\u00e1mite');
+  });
+
+  it('Atajo_con_valores_ajenos_se_ignora', async () => {
+    const f = await abrirCon({ tipo: 'Borrar', fecha: '1/12/2026' });
+    expect(q(f, 'select')!.value).toBe('CorreccionMarca');
+    expect(q(f, 'input[type="date"]')!.value).toBe('');
   });
 });

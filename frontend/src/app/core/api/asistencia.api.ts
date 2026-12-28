@@ -17,6 +17,8 @@ export interface ResultadoDia {
   minutosTarde?: number | null; minutosSalidaTemprana?: number | null; cobertura?: string | null;
   entradaEsperada?: string | null; salidaEsperada?: string | null;
   toleranciaEntradaMinutos?: number | null; toleranciaSalidaMinutos?: number | null;
+  /** True si la tardia/salida temprana del dia ya esta cubierta por una justificacion aprobada. */
+  justificado?: boolean;
 }
 export interface MiAsistencia { dias: ResultadoDia[]; marcas: Marca[] }
 
@@ -33,6 +35,8 @@ export interface AdjuntoSolicitud { id: number; nombre: string; tamanoBytes: num
 export interface SolicitudAsistencia {
   id: number; personaId: number; fecha: string; tipo: TipoSolicitudAsistencia;
   horaEntradaPropuesta: string | null; horaSalidaPropuesta: string | null; motivo: string; motivoId?: number | null;
+  /** Nombre del motivo del catalogo (aunque luego se haya desactivado). */
+  motivoNombre?: string | null;
   estado: EstadoSolicitudAsistencia; resueltoPor: string | null; fechaResolucion: string | null; motivoResolucion: string | null;
 }
 
@@ -44,6 +48,7 @@ export interface SolicitudBandeja {
   id: number; personaId: number; unidadId: number | null; fecha: string; tipo: TipoSolicitudAsistencia;
   horaEntradaPropuesta: string | null; horaSalidaPropuesta: string | null; motivo: string; estado: EstadoSolicitudAsistencia;
   resueltoPor: string | null; fechaResolucion: string | null; motivoResolucion: string | null;
+  motivoId?: number | null; motivoNombre?: string | null; personaNombre?: string | null;
 }
 /** Marca real del dia vista por quien resuelve: ubicacion, sitio y distancia en metros al centro del sitio (si hay dato). */
 export interface MarcaContexto {

@@ -27,12 +27,13 @@ public static class MisAsistenciaEndpoints
 
     public sealed record SolicitudDto(long Id, long PersonaId, DateOnly Fecha, TipoSolicitudAsistencia Tipo,
         TimeOnly? HoraEntradaPropuesta, TimeOnly? HoraSalidaPropuesta, string Motivo, EstadoSolicitudAsistencia Estado,
-        string? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion, long? MotivoId = null);
+        string? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion, long? MotivoId = null, string? MotivoNombre = null);
 
     public sealed record MotivoFuncionarioDto(long Id, string Nombre, IReadOnlyList<string> AplicaA);
 
-    private static SolicitudDto Dto(SolicitudAsistencia s) => new(s.Id, s.PersonaId, s.Fecha, s.Tipo,
-        s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion, s.MotivoId);
+    private static SolicitudDto Dto(SolicitudAsistencia s, IReadOnlyDictionary<long, string>? motivos = null) => new(s.Id, s.PersonaId, s.Fecha, s.Tipo,
+        s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion, s.MotivoId,
+        s.MotivoId is { } m && motivos is not null && motivos.TryGetValue(m, out var n) ? n : null);
 
     private const string EntidadSolicitud = "solicitudasistencia";
 
@@ -160,11 +161,13 @@ public static class MisAsistenciaEndpoints
         });
 
         g.MapGet("/solicitudes", async (HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAsistenciaRepositorio solicitudes, CancellationToken ct) =>
+            ISolicitudAsistenciaRepositorio solicitudes, IMotivoAsistenciaRepositorio motivosRepo, CancellationToken ct) =>
         {
             var (inst, _, personaId, error) = await ActorAsync(http, ctx, ct);
             if (error is not null) return error;
-            return Results.Ok((await solicitudes.DePersonaAsync(inst, personaId, ct)).Select(Dto));
+            // Incluye motivos inactivos: la solicitud conserva el nombre del motivo que se eligio.
+            var motivos = (await motivosRepo.ListarAsync(inst, ct)).ToDictionary(m => m.Id, m => m.Nombre);
+            return Results.Ok((await solicitudes.DePersonaAsync(inst, personaId, ct)).Select(s => Dto(s, motivos)));
         });
 
         g.MapPost("/solicitudes/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,

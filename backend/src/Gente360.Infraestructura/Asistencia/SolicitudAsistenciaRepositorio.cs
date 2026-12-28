@@ -46,15 +46,16 @@ public sealed class SolicitudAsistenciaRepositorio(Gente360DbContext db) : ISoli
             .Where(s => s.InstitucionId == inst && s.PersonaId == personaId)
             .OrderByDescending(s => s.Fecha).ThenByDescending(s => s.Id).ToListAsync(ct);
 
-    public async Task<IReadOnlyList<(SolicitudAsistencia Solicitud, long? UnidadId)>> BandejaAsync(long inst, EstadoSolicitudAsistencia? estado, CancellationToken ct = default)
+    public async Task<IReadOnlyList<(SolicitudAsistencia Solicitud, long? UnidadId, string PersonaNombre)>> BandejaAsync(long inst, EstadoSolicitudAsistencia? estado, CancellationToken ct = default)
     {
         var q = db.SolicitudesAsistencia.AsNoTracking().Where(s => s.InstitucionId == inst);
         if (estado is { } e) q = q.Where(s => s.Estado == e);
         var filas = await q
-            .Join(db.Personas.Where(p => p.InstitucionId == inst), s => s.PersonaId, p => p.Id, (s, p) => new { s, p.UnidadId })
+            .Join(db.Personas.Where(p => p.InstitucionId == inst), s => s.PersonaId, p => p.Id, (s, p) => new { s, p.UnidadId, p.Nombre, p.PrimerApellido, p.SegundoApellido })
             .OrderBy(x => x.s.Fecha).ThenBy(x => x.s.Id)
             .ToListAsync(ct);
-        return filas.Select(x => (x.s, x.UnidadId)).ToList();
+        return filas.Select(x => (x.s, x.UnidadId,
+            string.Join(' ', new[] { x.Nombre, x.PrimerApellido, x.SegundoApellido }.Where(n => !string.IsNullOrWhiteSpace(n))))).ToList();
     }
 
     public async Task ResolverAsync(long inst, SolicitudAsistencia solicitud, bool aprobar, long actorId, string? motivo, CancellationToken ct = default)
