@@ -7,6 +7,7 @@ import { BehaviorSubject } from 'rxjs';
 import { ExpedienteComponent } from './expediente';
 import { environment } from '@env/environment';
 import { Autorizacion } from '@core/auth/autorizacion';
+import { atenderDatosFamiliares } from './expediente.testing';
 
 const api = environment.apiBase;
 const base = `${api}/personas/7`;
@@ -35,7 +36,7 @@ describe('Expediente: pestana Vacaciones', () => {
     });
     http = TestBed.inject(HttpTestingController);
   });
-  afterEach(() => http.verify());
+  afterEach(() => { atenderDatosFamiliares(http); http.verify(); });
 
   const click = (el: HTMLElement, texto: string) =>
     [...el.querySelectorAll<HTMLElement>('button')].find(b => b.textContent?.includes(texto))!.click();

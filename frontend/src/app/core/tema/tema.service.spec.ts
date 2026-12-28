@@ -1,6 +1,10 @@
 import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TemaService } from './tema.service';
+// Import ESTATICO: cargar app.config (todas las rutas) dentro de la prueba con await import() tardaba mas de 5 s con la
+// suite completa; la prueba vencia pero seguia corriendo y configuraba TestBed en medio de OTROS archivos de spec,
+// contaminandolos ("Cannot configure the test module when the test module has already been instantiated").
+import { appConfig } from '../../app.config';
 
 const CLAVE = 'g360-prefs';
 
@@ -10,6 +14,8 @@ describe('TemaService', () => {
     document.body.className = '';
     TestBed.resetTestingModule();
   });
+
+  afterEach(() => TestBed.resetTestingModule());
 
   it('setear modo oscuro aplica la clase al body y persiste', () => {
     const svc = TestBed.inject(TemaService);
@@ -61,7 +67,6 @@ describe('TemaService', () => {
 
   it('app.config aplica el tema guardado al arrancar (antes del shell)', async () => {
     localStorage.setItem(CLAVE, JSON.stringify({ modo: 'oscuro' }));
-    const { appConfig } = await import('../../app.config');
     TestBed.configureTestingModule({ providers: appConfig.providers });
     TestBed.inject(TemaService);
     await TestBed.inject(ApplicationInitStatus).donePromise;
