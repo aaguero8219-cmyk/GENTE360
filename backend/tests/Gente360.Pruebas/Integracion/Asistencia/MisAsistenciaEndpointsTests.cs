@@ -124,11 +124,134 @@ public class MisAsistenciaEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes", Correccion(" "))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
             new { Tipo = "CorreccionMarca", Fecha, Motivo = "x" })).StatusCode);
-        var just = await c.PostAsJsonAsync("/me/asistencia/solicitudes",
-            new { Tipo = "JustificacionAusencia", Fecha, Motivo = "Cita m\u00e9dica" });
-        Assert.Equal(HttpStatusCode.OK, just.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
-            new { Tipo = "JustificacionAusencia", Fecha })).StatusCode);
+            new { Tipo = "CorreccionMarca", Fecha })).StatusCode);
+    }
+
+    private static async Task<long> Motivo(DatosTenant d, long inst, string nombre, string aplicaA, bool activo = true)
+    {
+        await using var db = d.Admin();
+        var m = new MotivoAsistencia { InstitucionId = inst, Nombre = nombre, AplicaA = aplicaA, Activo = activo };
+        db.MotivosAsistencia.Add(m);
+        await db.SaveChangesAsync();
+        return m.Id;
+    }
+
+    [Fact]
+    public async Task Justificacion_tardia_con_motivo_persiste_tipo_y_motivo_sin_horas()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("mia-jt");
+        var persona = await Persona(d, inst, "jt");
+        var motivo = await Motivo(d, inst, "Cita m\u00e9dica", "JustificacionTardia,JustificacionAusencia");
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "yo@mia-jt.test", persona, ("asistencia", "marcar")), inst);
+
+        var r = await c.PostAsJsonAsync("/me/asistencia/solicitudes", new { Tipo = "JustificacionTardia", Fecha, MotivoId = motivo });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var s = (await r.Content.ReadFromJsonAsync<SolicitudDto>())!;
+        Assert.Equal("JustificacionTardia", s.Tipo);
+        Assert.Null(s.HoraEntradaPropuesta);
+        Assert.Null(s.HoraSalidaPropuesta);
+
+        await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var g = await new SolicitudAsistenciaRepositorio(db).ObtenerAsync(inst, s.Id);
+        Assert.Equal(TipoSolicitudAsistencia.JustificacionTardia, g!.Tipo);
+        Assert.Equal(motivo, g.MotivoId);
+        Assert.Equal("Cita m\u00e9dica", g.Motivo);
+    }
+
+    [Theory]
+    [InlineData("JustificacionTardia")]
+    [InlineData("JustificacionSalidaTemprana")]
+    [InlineData("JustificacionAusencia")]
+    public async Task Justificaciones_sin_motivo_del_catalogo_son_400(string tipo)
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("mia-sm-" + tipo[13..16].ToLowerInvariant());
+        var persona = await Persona(d, inst, "sm-" + tipo);
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "yo@mia-sm-" + tipo[13..16].ToLowerInvariant() + ".test", persona, ("asistencia", "marcar")), inst);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
+            new { Tipo = tipo, Fecha, Motivo = "texto libre" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Motivo_que_no_aplica_al_tipo_inexistente_o_inactivo_es_400()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("mia-ma");
+        var persona = await Persona(d, inst, "ma");
+        var soloAusencia = await Motivo(d, inst, "Solo ausencia", "JustificacionAusencia");
+        var inactivo = await Motivo(d, inst, "Inactivo", "JustificacionTardia", activo: false);
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "yo@mia-ma.test", persona, ("asistencia", "marcar")), inst);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
+            new { Tipo = "JustificacionTardia", Fecha, MotivoId = soloAusencia })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
+            new { Tipo = "JustificacionTardia", Fecha, MotivoId = inactivo })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
+            new { Tipo = "JustificacionTardia", Fecha, MotivoId = 999999 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
+            new { Tipo = "JustificacionAusencia", Fecha, MotivoId = soloAusencia })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Motivos_para_el_funcionario_lista_solo_los_activos()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("mia-ml");
+        var persona = await Persona(d, inst, "ml");
+        await Motivo(d, inst, "Activo", "JustificacionTardia");
+        await Motivo(d, inst, "Inactivo", "JustificacionTardia", activo: false);
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "yo@mia-ml.test", persona, ("asistencia", "marcar")), inst);
+
+        var lista = (await (await c.GetAsync("/me/asistencia/motivos")).Content.ReadFromJsonAsync<List<MotivoDto>>())!;
+        Assert.Equal("Activo", Assert.Single(lista).Nombre);
+    }
+
+    private record MotivoDto(long Id, string Nombre, List<string> AplicaA);
+    private record AdjuntoDto(long Id, string Nombre, string? EntidadTipo, long? EntidadId);
+
+    private static MultipartFormDataContent Archivo(string nombre = "constancia.pdf")
+    {
+        var f = new MultipartFormDataContent();
+        var c = new ByteArrayContent([1, 2, 3, 4]);
+        c.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
+        f.Add(c, "archivo", nombre);
+        return f;
+    }
+
+    [Fact]
+    public async Task Adjunto_queda_ligado_a_la_solicitud_por_entidad_y_solo_su_dueno_lo_agrega()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("mia-adj");
+        var pa = await Persona(d, inst, "adj-a");
+        var pb = await Persona(d, inst, "adj-b");
+        var ca = d.Cliente(await d.UsuarioPoblacion(inst, "a@mia-adj.test", pa, ("asistencia", "marcar")), inst);
+        var cb = d.Cliente(await d.UsuarioPoblacion(inst, "b@mia-adj.test", pb, ("asistencia", "marcar")), inst);
+        var s = (await (await ca.PostAsJsonAsync("/me/asistencia/solicitudes", Correccion())).Content.ReadFromJsonAsync<SolicitudDto>())!;
+
+        // Ajena: 404 (no se revela la existencia).
+        Assert.Equal(HttpStatusCode.NotFound, (await cb.PostAsync($"/me/asistencia/solicitudes/{s.Id}/adjuntos", Archivo())).StatusCode);
+
+        var r = await ca.PostAsync($"/me/asistencia/solicitudes/{s.Id}/adjuntos", Archivo());
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var doc = (await r.Content.ReadFromJsonAsync<AdjuntoDto>())!;
+        Assert.Equal("solicitudasistencia", doc.EntidadTipo);
+        Assert.Equal(s.Id, doc.EntidadId);
+
+        var lista = (await (await ca.GetAsync($"/me/asistencia/solicitudes/{s.Id}/adjuntos")).Content.ReadFromJsonAsync<List<AdjuntoDto>>())!;
+        Assert.Equal(doc.Id, Assert.Single(lista).Id);
+
+        await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var enBd = await db.Documentos.AsNoTracking().SingleAsync(x => x.Id == doc.Id);
+        Assert.Equal(pa, enBd.PersonaId);
+        Assert.Equal("solicitudasistencia", enBd.EntidadTipo);
+        Assert.Equal(s.Id, enBd.EntidadId);
+
+        // Extension no permitida.
+        Assert.Equal(HttpStatusCode.BadRequest, (await ca.PostAsync($"/me/asistencia/solicitudes/{s.Id}/adjuntos", Archivo("virus.exe"))).StatusCode);
     }
 
     [Fact]

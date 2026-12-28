@@ -18,6 +18,7 @@ public static class CatalogoTiposNotificacion
 
     private static readonly CanalEntrega[] Ninguno = [];
     private static readonly CanalEntrega[] SoloCorreo = [CanalEntrega.Correo];
+    private static readonly CanalEntrega[] SoloPush = [CanalEntrega.Push];
 
     private static readonly IReadOnlyList<EspecTipo> _todos =
     [
@@ -61,6 +62,14 @@ public static class CatalogoTiposNotificacion
         new("solicitud_hora_extra_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
         // Inc 19: documento de ingreso por vencer; avisa a quienes gestionan el expediente.
         new("venc_documento_ingreso", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("expediente", "editar")], SoloCorreo),
+        // Asistencia (detector casi en tiempo real): avisos al FUNCIONARIO sobre su propio dia (entidad "diaasistencia").
+        new("asistencia_marca_entrada_faltante", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        new("asistencia_marca_salida_faltante", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        new("asistencia_tardia", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        new("asistencia_salida_temprana", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        new("asistencia_ausencia_injustificada", SeveridadNotificacion.Aviso, [Persona], SoloPush),
+        // Pase DIARIO: resumen agrupado a la jefatura con las excepciones NO justificadas de su equipo del dia cerrado.
+        new("asistencia_resumen_jefatura", SeveridadNotificacion.Info, [Jefe], SoloCorreo),
         // Inc 26 (Manual de Puestos, RQ 08-01 / 08-09): nueva version pendiente -> aprobador efectivo; resolucion -> redactor + grupo aprobador.
         new("manual_puesto_nueva_version", SeveridadNotificacion.Aviso, [new ReglaDestino.AprobadorManualPuestos()], SoloCorreo),
         new("manual_puesto_aprobado", SeveridadNotificacion.Info, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),

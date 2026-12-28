@@ -1,7 +1,7 @@
 <div class="ph">
   <div>
-    <h1>Jornadas de asistencia</h1>
-    <div class="sub">Catálogo de jornadas con su horario por día, y asignación a las personas</div>
+    <h1>Jornadas y sitios de asistencia</h1>
+    <div class="sub">Catálogo de jornadas con su horario por día, asignación a las personas y sitios de trabajo para la validación de ubicación</div>
   </div>
 </div>
 
@@ -60,8 +60,9 @@
         </div>
       }
 
+      <div class="sub" style="margin-bottom:8px">El almuerzo es opcional: déjelo vacío si la jornada es corrida (el descanso no se descuenta del horario). Use «Aplicar a L–V» para copiar el horario de un día a lunes–viernes.</div>
       <table class="tbl" style="margin-bottom:14px">
-        <thead><tr><th>Día</th><th>Laborable</th><th>Entrada</th><th>Salida</th><th>Inicio almuerzo</th><th>Fin almuerzo</th></tr></thead>
+        <thead><tr><th>Día</th><th>Laborable</th><th>Entrada</th><th>Salida</th><th>Inicio almuerzo</th><th>Fin almuerzo</th><th>Atajo</th></tr></thead>
         <tbody>
           @for (f of filas(); track f.dia) {
             <tr>
@@ -76,6 +77,9 @@
                 [ngModel]="f.almIni" (ngModelChange)="actualizarFila(f.dia, { almIni: $event })"></td>
               <td><input [id]="'alm-fin-' + f.dia" class="inp" type="time" [name]="'almFin' + f.dia" [attr.aria-label]="'Fin de almuerzo ' + f.nombre"
                 [ngModel]="f.almFin" (ngModelChange)="actualizarFila(f.dia, { almFin: $event })"></td>
+              <td>@if (f.dia === 'Lunes' || f.dia === 'Viernes') {
+                <button type="button" class="btn btn-sec" [name]="'aplicar-lv-' + f.dia" (click)="aplicarLV(f.dia)"><span>Aplicar a L–V</span></button>
+              }</td>
             </tr>
           }
         </tbody>
@@ -83,6 +87,7 @@
 
       <div class="row" style="gap:10px">
         <button type="submit" name="guardar" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar jornada' }}</span></button>
+        <button type="button" class="btn btn-sec" name="sin-almuerzo" (click)="sinAlmuerzo()"><span>Sin almuerzo (jornada corrida)</span></button>
         @if (editandoId() !== null) {
           <button type="button" class="btn btn-sec" name="nueva" (click)="nueva()"><span>Nueva jornada</span></button>
         }
@@ -128,6 +133,93 @@
         <input id="term-hasta" class="inp" type="date" name="termHasta" [ngModel]="termHasta()" (ngModelChange)="termHasta.set($event)">
       </div>
       <button type="submit" name="terminar" class="btn btn-sec" [disabled]="enviando()"><span>Terminar</span></button>
+    </form>
+  </div>
+
+  <div class="card" style="margin:16px 0" id="sitios">
+    <div class="card-h"><h3>Sitios de trabajo</h3></div>
+    <table class="tbl">
+      <thead><tr><th>Id</th><th>Nombre</th><th>Centro (lat, long)</th><th>Radio</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (s of sitios(); track s.id) {
+          <tr>
+            <td class="mono">{{ s.id }}</td>
+            <td>{{ s.nombre }}</td>
+            <td class="mono">{{ s.latitud }}, {{ s.longitud }}</td>
+            <td class="mono">{{ s.radioMetros }} m</td>
+            <td>{{ s.activo ? 'Activo' : 'Inactivo' }}</td>
+            <td><button type="button" class="btn btn-sec" name="editar-sitio" (click)="editarSitio(s)"><span>Editar</span></button></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando…' : 'Aún no hay sitios de trabajo registrados.' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <form name="sitio" class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); guardarSitio()" novalidate>
+      <div class="form-sec" style="margin-top:0">{{ editandoSitioId() === null ? 'Nuevo sitio de trabajo' : 'Editar sitio de trabajo' }}</div>
+      <div class="campo">
+        <label for="sitio-nombre">Nombre</label>
+        <input id="sitio-nombre" class="inp" type="text" name="sitioNombre" maxlength="200" [ngModel]="sitioNombre()" (ngModelChange)="sitioNombre.set($event)">
+      </div>
+      <div class="campo">
+        <label for="sitio-lat">Latitud del centro</label>
+        <input id="sitio-lat" class="inp" type="number" step="any" min="-90" max="90" name="sitioLat" [ngModel]="sitioLat()" (ngModelChange)="sitioLat.set($event)">
+      </div>
+      <div class="campo">
+        <label for="sitio-lon">Longitud del centro</label>
+        <input id="sitio-lon" class="inp" type="number" step="any" min="-180" max="180" name="sitioLon" [ngModel]="sitioLon()" (ngModelChange)="sitioLon.set($event)">
+      </div>
+      <div class="campo">
+        <label for="sitio-radio">Radio permitido (metros)</label>
+        <input id="sitio-radio" class="inp" type="number" min="1" step="1" name="sitioRadio" [ngModel]="sitioRadio()" (ngModelChange)="sitioRadio.set($event)">
+      </div>
+      @if (editandoSitioId() !== null) {
+        <div class="campo">
+          <label for="sitio-activo"><input id="sitio-activo" type="checkbox" name="sitioActivo" [ngModel]="sitioActivo()" (ngModelChange)="sitioActivo.set($event)"> Sitio activo</label>
+        </div>
+      }
+      <div class="row" style="gap:10px">
+        <button type="submit" name="guardar-sitio" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : 'Guardar sitio' }}</span></button>
+        @if (editandoSitioId() !== null) {
+          <button type="button" class="btn btn-sec" name="nuevo-sitio" (click)="nuevoSitio()"><span>Nuevo sitio</span></button>
+        }
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <form name="asignar-sitio" class="card-pad" style="padding:20px" (submit)="$event.preventDefault(); asignarSitio()" novalidate>
+      <div class="form-sec" style="margin-top:0">Asignar sitio a una unidad o a una persona</div>
+      <div class="campo">
+        <label for="sitio-asig-sitio">Sitio</label>
+        <select id="sitio-asig-sitio" class="inp" name="sitioAsigSitio" [ngModel]="sitioAsigSitio()" (ngModelChange)="sitioAsigSitio.set($event)">
+          <option value="">Seleccione…</option>
+          @for (s of sitios(); track s.id) { <option [value]="s.id">{{ s.nombre }}</option> }
+        </select>
+      </div>
+      <div class="campo">
+        <label for="sitio-asig-destino">Asignar a</label>
+        <select id="sitio-asig-destino" class="inp" name="sitioAsigDestino" [ngModel]="sitioAsigDestino()" (ngModelChange)="sitioAsigDestino.set($event)">
+          <option value="Unidad">Una unidad</option>
+          <option value="Persona">Una persona</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="sitio-asig-id">{{ sitioAsigDestino() === 'Unidad' ? 'Id de la unidad' : 'Id de la persona' }}</label>
+        <input id="sitio-asig-id" class="inp" type="number" min="1" name="sitioAsigId" [ngModel]="sitioAsigId()" (ngModelChange)="sitioAsigId.set($event)">
+      </div>
+      <div class="campo">
+        <label for="sitio-asig-desde">Vigente desde</label>
+        <input id="sitio-asig-desde" class="inp" type="date" name="sitioAsigDesde" [ngModel]="sitioAsigDesde()" (ngModelChange)="sitioAsigDesde.set($event)">
+      </div>
+      <div class="campo">
+        <label for="sitio-asig-hasta">Vigente hasta (opcional)</label>
+        <input id="sitio-asig-hasta" class="inp" type="date" name="sitioAsigHasta" [ngModel]="sitioAsigHasta()" (ngModelChange)="sitioAsigHasta.set($event)">
+      </div>
+      <button type="submit" name="asignar-sitio" class="btn" [disabled]="enviando()"><span>Asignar sitio</span></button>
     </form>
   </div>
 }

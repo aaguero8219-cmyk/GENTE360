@@ -380,6 +380,76 @@ public class CalculadoraAsistenciaTests(PostgresFixture pg) : IClassFixture<Post
     }
 
     [Fact]
+    public async Task Tardia_con_JustificacionTardia_aprobada_queda_justificada_sin_cambiar_estado()
+    {
+        var e = await Sembrar("jt-tardia");
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(8, 0), TipoMarca.Entrada);
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(16, 0), TipoMarca.Salida);
+        await SolicitudAsistencia(e.Inst, e.Persona, Lunes, TipoSolicitudAsistencia.JustificacionTardia);
+        var r = await Calcular(e.Inst, e.Persona, Lunes, Martes);
+        Assert.Equal(EstadoDia.Tardia, r.Estado);
+        Assert.True(r.Justificado);
+    }
+
+    [Fact]
+    public async Task SalidaTemprana_con_su_justificacion_queda_justificada()
+    {
+        var e = await Sembrar("jt-temprana");
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(7, 30), TipoMarca.Entrada);
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(15, 0), TipoMarca.Salida);
+        await SolicitudAsistencia(e.Inst, e.Persona, Lunes, TipoSolicitudAsistencia.JustificacionSalidaTemprana);
+        var r = await Calcular(e.Inst, e.Persona, Lunes, Martes);
+        Assert.Equal(EstadoDia.SalidaTemprana, r.Estado);
+        Assert.True(r.Justificado);
+    }
+
+    [Fact]
+    public async Task Tardia_sin_justificacion_no_queda_justificada()
+    {
+        var e = await Sembrar("jt-sin");
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(8, 0), TipoMarca.Entrada);
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(16, 0), TipoMarca.Salida);
+        var r = await Calcular(e.Inst, e.Persona, Lunes, Martes);
+        Assert.False(r.Justificado);
+    }
+
+    [Fact]
+    public async Task Tardia_con_justificacion_de_salida_temprana_no_queda_justificada()
+    {
+        var e = await Sembrar("jt-cruzada");
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(8, 0), TipoMarca.Entrada);
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(16, 0), TipoMarca.Salida);
+        await SolicitudAsistencia(e.Inst, e.Persona, Lunes, TipoSolicitudAsistencia.JustificacionSalidaTemprana);
+        var r = await Calcular(e.Inst, e.Persona, Lunes, Martes);
+        Assert.False(r.Justificado);
+    }
+
+    [Fact]
+    public async Task TardiaYSalidaTemprana_con_solo_una_justificacion_no_queda_justificada()
+    {
+        var e = await Sembrar("jt-una");
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(8, 0), TipoMarca.Entrada);
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(15, 0), TipoMarca.Salida);
+        await SolicitudAsistencia(e.Inst, e.Persona, Lunes, TipoSolicitudAsistencia.JustificacionTardia);
+        var r = await Calcular(e.Inst, e.Persona, Lunes, Martes);
+        Assert.Equal(EstadoDia.TardiaYSalidaTemprana, r.Estado);
+        Assert.False(r.Justificado);
+    }
+
+    [Fact]
+    public async Task TardiaYSalidaTemprana_con_ambas_justificaciones_queda_justificada()
+    {
+        var e = await Sembrar("jt-ambas");
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(8, 0), TipoMarca.Entrada);
+        await Marca(e.Inst, e.Persona, Lunes, new TimeOnly(15, 0), TipoMarca.Salida);
+        await SolicitudAsistencia(e.Inst, e.Persona, Lunes, TipoSolicitudAsistencia.JustificacionTardia);
+        await SolicitudAsistencia(e.Inst, e.Persona, Lunes, TipoSolicitudAsistencia.JustificacionSalidaTemprana);
+        var r = await Calcular(e.Inst, e.Persona, Lunes, Martes);
+        Assert.Equal(EstadoDia.TardiaYSalidaTemprana, r.Estado);
+        Assert.True(r.Justificado);
+    }
+
+    [Fact]
     public async Task Correccion_de_marca_aprobada_sustituye_las_marcas_en_el_calculo()
     {
         var e = await Sembrar("correccion");
