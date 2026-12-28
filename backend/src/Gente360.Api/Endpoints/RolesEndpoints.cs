@@ -121,6 +121,9 @@ public static class RolesEndpoints
             if (await custodia.ConflictoEdicionRolAsync(inst, id, cuerpo.EsAdmin && !rol.EsAdmin, agregados, ct) is { } conflicto)
                 return Results.Conflict(new { error = conflicto });
 
+            // ANTES de otorgar: una confirmacion huerfana (sin rol que la respalde) no debe revivir con el rol nuevo.
+            await custodia.RevocarSinRespaldoAsync(inst, ct);
+
             var anterior = $"{{\"nombre\":\"{Escapar(rol.Nombre)}\",\"esAdmin\":{Bool(rol.EsAdmin)},\"activo\":{Bool(rol.Activo)},"
                 + "\"permisos\":[" + string.Join(",", rol.Permisos.Select(p => p.PermisoId).Order()) + "]}";
 

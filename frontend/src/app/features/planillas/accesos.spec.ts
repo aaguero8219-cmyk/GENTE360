@@ -66,13 +66,23 @@ describe('Accesos de planilla (custodia)', () => {
     expect(el.textContent).toContain('clave temporal');
   });
 
-  it('confirmar_pasa_por_step_up_y_envia_usuario_y_accion', async () => {
+  it('confirmar_exige_declarar_la_verificacion_y_pasa_por_step_up', async () => {
     const f = await abrir();
     const el = f.nativeElement as HTMLElement;
     botones(el).find((b) => b.getAttribute('aria-label') === 'Confirmar ver de Ana Mora')!.click();
     await esperar(f);
+    // Sin declarar que lo verifico con la persona no se envia nada.
+    pulsar(el, 'Confirmar acceso');
+    await esperar(f);
+    http.expectNone(`${url}/confirmar`);
+    expect(el.querySelector('#ac-verificado')!.getAttribute('aria-invalid')).toBe('true');
+
+    el.querySelector<HTMLInputElement>('#ac-verificado')!.click();
+    await esperar(f);
+    pulsar(el, 'Confirmar acceso');
+    await esperar(f);
     const r = http.expectOne(`${url}/confirmar`);
-    expect(r.request.body).toEqual({ usuarioId: 20, accion: 'ver' });
+    expect(r.request.body).toEqual({ usuarioId: 20, accion: 'ver', verificado: true });
     r.flush(null, { status: 204, statusText: 'No Content' });
     await esperar(f);
     http.expectOne(url).flush({ pendientes: [], registrados });

@@ -184,6 +184,9 @@ public static class UsuariosEndpoints
             if (await custodia.ConflictoRolesDeCustodiaAsync(inst, id, rolIds, ct) is { } conflicto)
                 return Results.Conflict(new { error = conflicto });
 
+            // ANTES de otorgar: una confirmacion huerfana (sin rol que la respalde) no debe revivir con el rol nuevo.
+            await custodia.RevocarSinRespaldoAsync(inst, ct);
+
             var anterior = "[" + string.Join(",", usuario.Roles.Select(r => r.RolId).Order()) + "]";
             db.UsuarioRoles.RemoveRange(usuario.Roles);
             foreach (var rid in rolIds)

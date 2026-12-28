@@ -123,7 +123,7 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
                 && ur.Usuario!.InstitucionId == inst && ur.Usuario.Activo
             from rp in ur.Rol.Permisos
             where rp.Permiso.Recurso == recurso
-            select new { ur.UsuarioId, ur.Usuario!.Nombre, ur.Usuario.Correo, rp.Permiso.Accion, Rol = ur.Rol.Nombre })
+            select new { ur.UsuarioId, ur.Usuario!.Nombre, ur.Usuario.Correo, ur.Usuario.DebeCambiarClave, rp.Permiso.Accion, Rol = ur.Rol.Nombre })
             .ToListAsync(ct);
 
         var confirmados = (await db.AccesosReservados.AsNoTracking()
@@ -142,7 +142,7 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
             .Where(o => !confirmados.Contains((o.UsuarioId, o.Accion)) && !custodios.Contains(o.UsuarioId))
             .GroupBy(o => (o.UsuarioId, o.Accion))
             .Select(g => new AccesoPorConfirmar(g.Key.UsuarioId, g.First().Nombre, g.First().Correo, recurso, g.Key.Accion,
-                string.Join(", ", g.Select(x => x.Rol).Distinct().Order(StringComparer.Ordinal))))
+                string.Join(", ", g.Select(x => x.Rol).Distinct().Order(StringComparer.Ordinal)), g.First().DebeCambiarClave))
             .OrderBy(p => p.Nombre, StringComparer.Ordinal).ThenBy(p => p.UsuarioId).ThenBy(p => p.Accion, StringComparer.Ordinal)
             .ToList();
     }
@@ -161,7 +161,7 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
     }
 
     public async Task<ResultadoConfirmacion> ConfirmarAsync(long inst, long custodioId, long usuarioId, string recurso, string accion,
-        CancellationToken ct)
+        bool verificado, CancellationToken ct)
     {
         if (custodioId == usuarioId) return ResultadoConfirmacion.EsPropio;
         if (!RecursosReservados.Es(recurso)
@@ -169,15 +169,22 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
             || await ValidarCandidatoAsync(inst, custodioId, ct) is not null)
             return ResultadoConfirmacion.NoEsCustodio;
 
+        // Limpia confirmaciones que ningun rol respalda (proceso interrumpido entre guardar roles y limpiar).
+        await RevocarSinRespaldoAsync(inst, ct);
+
         // Usuario de OTRA institucion: mismo resultado que inexistente (no revela su existencia).
-        if (!await db.Usuarios.AsNoTracking().AnyAsync(u => u.Id == usuarioId && u.InstitucionId == inst && u.Activo, ct))
-            return ResultadoConfirmacion.UsuarioInactivo;
+        var claveTemporal = await db.Usuarios.AsNoTracking()
+            .Where(u => u.Id == usuarioId && u.InstitucionId == inst && u.Activo)
+            .Select(u => (bool?)u.DebeCambiarClave).FirstOrDefaultAsync(ct);
+        if (claveTemporal is null) return ResultadoConfirmacion.UsuarioInactivo;
         // La persona destino custodia este mismo recurso: nunca lo recibe (no se crea ni se reactiva la fila).
         if (await db.CustodiosAcceso.AsNoTracking().AnyAsync(c => c.InstitucionId == inst && c.UsuarioId == usuarioId
                 && c.Recurso == recurso && c.RetiradoEn == null, ct))
             return ResultadoConfirmacion.DestinoEsCustodio;
         if (!await OtorgadoPorRolAsync(inst, usuarioId, recurso, accion, ct))
             return ResultadoConfirmacion.SinPermisoEnRol;
+        // Quien administra conoce la clave temporal: si se confirmara ahora, podria cambiarla y quedarse con el acceso.
+        if (claveTemporal.Value) return ResultadoConfirmacion.ClaveTemporal;
 
         EstadoAccesoReservado? anterior;
         try
@@ -192,7 +199,7 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
         }
 
         await bitacora.Registrar("acceso_reservado_confirmado", "usuario", usuarioId.ToString(),
-            JsonSerializer.Serialize(new { recurso, accion, estadoAnterior = anterior?.ToString() }), ct);
+            JsonSerializer.Serialize(new { recurso, accion, estadoAnterior = anterior?.ToString(), verificadoConLaPersona = verificado }), ct);
         return ResultadoConfirmacion.Confirmado;
     }
 

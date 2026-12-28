@@ -11,7 +11,8 @@ namespace Gente360.Api.Endpoints;
 /// </summary>
 public static class AccesosReservadosEndpoints
 {
-    public sealed record ConfirmarAcceso(long UsuarioId, string Accion);
+    /// <param name="Verificado">La persona custodia declara que verifico con la persona usuaria que ella misma cambio su clave e ingreso.</param>
+    public sealed record ConfirmarAcceso(long UsuarioId, string Accion, bool Verificado = false);
     public sealed record RevocarAcceso(long UsuarioId, string? Accion, string? Motivo);
     public sealed record ListaAccesos(IReadOnlyList<AccesoPorConfirmar> Pendientes, IReadOnlyList<AccesoRegistrado> Registrados);
 
@@ -36,14 +37,19 @@ public static class AccesosReservadosEndpoints
             if (accion.Length == 0) return Results.BadRequest(new { error = "La acci\u00f3n es obligatoria." });
             if (cuerpo.UsuarioId == c.Actor.Id)
                 return Results.Json(new { error = "Nadie confirma su propio acceso." }, statusCode: StatusCodes.Status403Forbidden);
+            if (!cuerpo.Verificado)
+                return Results.BadRequest(new { error =
+                    "Debe declarar que verific\u00f3 con la persona que ella misma cambi\u00f3 su clave e ingres\u00f3." });
 
             if (await stepUp.VerificarAsync(http, c.Actor, c.Inst, "acceso_reservado", cuerpo.UsuarioId, ct) is { } fallo) return fallo;
 
-            return await custodia.ConfirmarAsync(c.Inst, c.Actor.Id, cuerpo.UsuarioId, recurso, accion, ct) switch
+            return await custodia.ConfirmarAsync(c.Inst, c.Actor.Id, cuerpo.UsuarioId, recurso, accion, cuerpo.Verificado, ct) switch
             {
                 ResultadoConfirmacion.Confirmado => Results.NoContent(),
                 ResultadoConfirmacion.UsuarioInactivo => Results.NotFound(),
                 ResultadoConfirmacion.SinPermisoEnRol => Results.Conflict(new { error = "Ning\u00fan rol activo del usuario otorga ese permiso." }),
+                ResultadoConfirmacion.ClaveTemporal => Results.Conflict(new { error =
+                    "La persona a\u00fan usa una clave temporal: debe cambiarla antes de confirmar el acceso." }),
                 ResultadoConfirmacion.DestinoEsCustodio => Results.Conflict(new { error =
                     "La persona es custodia de este recurso: quien custodia no puede recibir ese acceso." }),
                 ResultadoConfirmacion.EsPropio => Results.Json(new { error = "Nadie confirma su propio acceso." }, statusCode: StatusCodes.Status403Forbidden),

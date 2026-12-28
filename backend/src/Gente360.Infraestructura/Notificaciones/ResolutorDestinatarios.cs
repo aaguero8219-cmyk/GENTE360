@@ -1,5 +1,6 @@
 using Gente360.Dominio.ManualPuestos;
 using Gente360.Dominio.Notificaciones;
+using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 
@@ -160,10 +161,18 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db, IResolutorAprob
     /// <summary>
     /// Usuarios de la institucion cuyo rol ACTIVO tiene el permiso (recurso, accion). Espeja la resolucion de
     /// permisos de la app (usuario_rol -&gt; rol activo -&gt; rol_permiso -&gt; permiso). Sin bypass de admin.
+    /// Recurso reservado: ademas confirmacion vigente, sin clave temporal ni custodia del recurso (AutorizacionServicio.PuedeReservado).
     /// </summary>
-    private async Task<IReadOnlyList<long>> UsuariosConPermisoAsync(long inst, string recurso, string accion, CancellationToken ct) =>
-        await db.Usuarios.Where(u => u.InstitucionId == inst
+    private async Task<IReadOnlyList<long>> UsuariosConPermisoAsync(long inst, string recurso, string accion, CancellationToken ct)
+    {
+        var reservado = RecursosReservados.Es(recurso);
+        return await db.Usuarios.Where(u => u.InstitucionId == inst
                 && u.Roles.Any(ur => ur.Rol.Activo
-                    && ur.Rol.Permisos.Any(rp => rp.Permiso.Recurso == recurso && rp.Permiso.Accion == accion)))
+                    && ur.Rol.Permisos.Any(rp => rp.Permiso.Recurso == recurso && rp.Permiso.Accion == accion))
+                && (!reservado || (!u.DebeCambiarClave
+                    && u.AccesosReservados.Any(a => a.InstitucionId == inst && a.Recurso == recurso && a.Accion == accion
+                        && a.Estado == EstadoAccesoReservado.Confirmado)
+                    && !u.CustodiasAcceso!.Any(c => c.InstitucionId == inst && c.Recurso == recurso && c.RetiradoEn == null))))
             .Select(u => u.Id).ToListAsync(ct);
+    }
 }

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Gente360.Dominio.Notificaciones;
 using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Notificaciones;
 using Gente360.Pruebas.Integracion;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,6 +23,10 @@ public class ClaveTemporalPlanillaTests(PostgresFixture pg) : IClassFixture<Post
     private record CrearUsuario(string Correo, string Nombre, long[] RolIds);
     private record UsuarioCreado(long Id, string ClaveTemporal);
     private record ClaveReseteada(string ClaveTemporal);
+    private record AsignarRoles(long[] RolIds);
+    private record Confirmacion(long UsuarioId, string Accion, bool Verificado);
+    private record Pendiente(long UsuarioId, string Accion, bool ClaveTemporal);
+    private record Lista(List<Pendiente> Pendientes);
     private record CambiarClave(string ClaveActual, string ClaveNueva);
     private record Activacion(bool Activo, string[]? Custodios);
     private record Fallo(string? Correo, string? Motivo);
@@ -67,8 +73,20 @@ public class ClaveTemporalPlanillaTests(PostgresFixture pg) : IClassFixture<Post
     private static async Task<string[]> MisPermisos(DatosTenant d, long usuario, long inst) =>
         (await d.Cliente(usuario, inst).GetFromJsonAsync<string[]>("/me/permisos"))!;
 
+    private static Task<HttpResponseMessage> Confirmar(DatosTenant d, long custodio, long inst, long usuario, bool verificado = true) =>
+        d.Cliente(custodio, inst).PostAprobarJsonAsync("/accesos-reservados/planilla/confirmar", new Confirmacion(usuario, "ver", verificado));
+
+    private static async Task<Pendiente> UnicoPendiente(DatosTenant d, long custodio, long inst) =>
+        Assert.Single((await d.Cliente(custodio, inst).GetFromJsonAsync<Lista>("/accesos-reservados/planilla"))!.Pendientes);
+
+    private static async Task<AccesoReservado?> Fila(DatosTenant d, long usuario)
+    {
+        await using var db = d.Admin();
+        return await db.AccesosReservados.AsNoTracking().SingleOrDefaultAsync(a => a.UsuarioId == usuario && a.Accion == "ver");
+    }
+
     [Fact]
-    public async Task Usuario_creado_con_clave_temporal_y_acceso_confirmado_recibe_403_hasta_cambiarla()
+    public async Task Confirmar_cuenta_con_clave_temporal_da_409_y_cambiar_la_clave_no_da_acceso()
     {
         var d = new DatosTenant(pg);
         var inst = await d.Institucion("ctp-crear");
@@ -83,20 +101,24 @@ public class ClaveTemporalPlanillaTests(PostgresFixture pg) : IClassFixture<Post
         var alta = await c.PostAsJsonAsync("/usuarios", new CrearUsuario("nuevo@ctp-crear.test", "Nuevo", [rol]));
         Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
         var creado = (await alta.Content.ReadFromJsonAsync<UsuarioCreado>())!;
-        await Confirmado(d, inst, creado.Id, custodio);
 
-        // Quien administra conoce la clave temporal: con ella no se entra a planilla, aunque haya rol y confirmacion.
-        Assert.Equal(HttpStatusCode.Forbidden, (await Estado(d, creado.Id, inst)).StatusCode);
-        Assert.DoesNotContain(await MisPermisos(d, creado.Id, inst), p => p.StartsWith("planilla.", StringComparison.Ordinal));
+        // Quien administra conoce la clave temporal: la custodia ve el aviso y no puede confirmar.
+        Assert.True((await UnicoPendiente(d, custodio, inst)).ClaveTemporal);
+        Assert.Equal(HttpStatusCode.Conflict, (await Confirmar(d, custodio, inst, creado.Id)).StatusCode);
+        Assert.Null(await Fila(d, creado.Id));
 
-        // La persona cambia su clave (/me/clave): ahora si.
+        // Cambiar la clave (la persona o quien conociera la temporal) no da acceso por si solo.
         await CambiarClaveReal("ctp-crear", "nuevo@ctp-crear.test", creado.ClaveTemporal);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Estado(d, creado.Id, inst)).StatusCode);
+        Assert.False((await UnicoPendiente(d, custodio, inst)).ClaveTemporal);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Confirmar(d, custodio, inst, creado.Id)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Estado(d, creado.Id, inst)).StatusCode);
         Assert.Contains("planilla.ver", await MisPermisos(d, creado.Id, inst));
     }
 
     [Fact]
-    public async Task Reconfirmar_tras_restablecer_clave_no_habilita_mientras_deba_cambiarla()
+    public async Task Tras_restablecer_clave_no_se_reconfirma_y_una_confirmacion_en_carrera_se_suspende_al_cambiarla()
     {
         var d = new DatosTenant(pg);
         var inst = await d.Institucion("ctp-reset");
@@ -109,14 +131,88 @@ public class ClaveTemporalPlanillaTests(PostgresFixture pg) : IClassFixture<Post
         var reset = await d.Cliente(admin, inst).PostAsync($"/usuarios/{analista}/reset-clave", null);
         Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
         var temporal = (await reset.Content.ReadFromJsonAsync<ClaveReseteada>())!.ClaveTemporal;
+        Assert.Equal(HttpStatusCode.Conflict, (await Confirmar(d, custodio, inst, analista)).StatusCode);
+        Assert.Equal(EstadoAccesoReservado.Suspendido, (await Fila(d, analista))!.Estado);
 
-        // Una custodia reconfirma de inmediato (sembrado directo: aisla la regla de autorizacion del endpoint de custodia).
+        // Fila vigente pese a la clave temporal (carrera, o dato anterior a esta regla): no habilita ni antes ni despues del cambio.
         await Confirmado(d, inst, analista, custodio);
         Assert.Equal(HttpStatusCode.Forbidden, (await Estado(d, analista, inst)).StatusCode);
         Assert.DoesNotContain(await MisPermisos(d, analista, inst), p => p.StartsWith("planilla.", StringComparison.Ordinal));
-
         await CambiarClaveReal("ctp-reset", "ana@ctp-reset.test", temporal);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Estado(d, analista, inst)).StatusCode);
+        Assert.Equal(EstadoAccesoReservado.Suspendido, (await Fila(d, analista))!.Estado);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Confirmar(d, custodio, inst, analista)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Estado(d, analista, inst)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Confirmar_exige_haber_verificado_con_la_persona_y_queda_en_bitacora()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ctp-verif");
+        var analista = await d.Usuario(inst, "ana@ctp-verif.test", permisos: ("planilla", "ver"));
+        var custodio = await d.Custodio(inst, "cus@ctp-verif.test");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Confirmar(d, custodio, inst, analista, verificado: false)).StatusCode);
+        Assert.Null(await Fila(d, analista));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Confirmar(d, custodio, inst, analista)).StatusCode);
+        await using var db = d.Admin();
+        var b = await db.Bitacora.AsNoTracking().SingleAsync(x => x.InstitucionId == inst && x.Accion == "acceso_reservado_confirmado");
+        Assert.Contains("verificadoConLaPersona", b.ValorAnterior);
+    }
+
+    [Fact]
+    public async Task Cambio_de_clave_ordinario_conserva_el_acceso_confirmado()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ctp-ordin");
+        await ActivarModulo(d, inst);
+        var analista = await d.UsuarioPlanilla(inst, "ana@ctp-ordin.test", "ver");
+
+        await CambiarClaveReal("ctp-ordin", "ana@ctp-ordin.test", StepUpHttp.Clave);
+
+        Assert.Equal(HttpStatusCode.OK, (await Estado(d, analista, inst)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Aviso_de_planilla_solo_llega_a_quien_tiene_el_acceso_confirmado()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ctp-aviso");
+        var confirmado = await d.UsuarioPlanilla(inst, "conf@ctp-aviso.test", "configurar");
+        await d.Usuario(inst, "sin@ctp-aviso.test", permisos: ("planilla", "configurar"));
+        var temporal = await d.UsuarioPlanilla(inst, "tmp@ctp-aviso.test", "configurar");
+        await using (var a = d.Admin())
+            await a.Usuarios.Where(u => u.Id == temporal).ExecuteUpdateAsync(s => s.SetProperty(u => u.DebeCambiarClave, true));
+
+        await using var db = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = inst });
+        var destinos = await new ResolutorDestinatarios(db).ResolverAsync(inst, new ReglaDestino.RolConPermiso("planilla", "configurar"), "parametro_nacional", "1");
+
+        Assert.Equal([confirmado], destinos);
+    }
+
+    [Fact]
+    public async Task Confirmacion_huerfana_no_revive_al_devolver_el_rol()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ctp-huerf");
+        await ActivarModulo(d, inst);
+        var admin = await d.Usuario(inst, "adm@ctp-huerf.test", admin: true);
+        var custodio = await d.Custodio(inst, "cus@ctp-huerf.test");
+        var persona = await d.Usuario(inst, "per@ctp-huerf.test");
+        // El proceso cayo entre guardar los roles y limpiar: queda una confirmacion sin rol que la respalde.
+        await Confirmado(d, inst, persona, custodio);
+        var c = d.Cliente(admin, inst);
+        var rolR = await c.PostAsJsonAsync("/roles", new CrearRol("Planilla", false, ["planilla.ver"]));
+        var rol = (await rolR.Content.ReadFromJsonAsync<CreadoDto>())!.Id;
+        await Confirmado(d, inst, persona, custodio);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/usuarios/{persona}/roles", new AsignarRoles([rol]))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Estado(d, persona, inst)).StatusCode);
+        Assert.Null(await Fila(d, persona));
     }
 
     [Fact]
