@@ -47,6 +47,24 @@ public static class TiposDocumentalesPersona
         return nuevo.Id;
     }
 
+    public const string AdjuntoAsistencia = "adjunto-asistencia";
+
+    /// <summary>Asegura (idempotente) el tipo documental de los adjuntos de solicitudes de asistencia y devuelve su id.</summary>
+    public static async Task<long> AsegurarAdjuntoAsistenciaAsync(Gente360DbContext db, long inst, CancellationToken ct = default)
+    {
+        var existente = await db.TiposDocumentales
+            .FirstOrDefaultAsync(t => t.InstitucionId == inst && t.Codigo == AdjuntoAsistencia, ct);
+        if (existente is not null)
+        {
+            if (!existente.Activo) { existente.Activo = true; await db.SaveChangesAsync(ct); }
+            return existente.Id;
+        }
+        var nuevo = new TipoDocumental { InstitucionId = inst, Codigo = AdjuntoAsistencia, Nombre = "Adjunto de solicitud de asistencia", Activo = true };
+        db.TiposDocumentales.Add(nuevo);
+        await db.SaveChangesAsync(ct);
+        return nuevo.Id;
+    }
+
     /// <summary>Ultima foto de la persona (la de mayor fecha/id del tipo foto-persona), o null.</summary>
     public static Task<Documento?> UltimaFotoAsync(Gente360DbContext db, long inst, long personaId, CancellationToken ct = default) =>
         db.Documentos.AsNoTracking()

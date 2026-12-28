@@ -1,7 +1,7 @@
 <div class="ph">
   <div>
     <h1>Asistencia del equipo</h1>
-    <div class="sub">Estado diario de las personas de su alcance en el rango elegido (máximo 31 días)</div>
+    <div class="sub">Estado diario de las personas de su alcance en el rango elegido (máximo 31 días). Pulse una celda para ver el detalle del día.</div>
   </div>
 </div>
 
@@ -32,28 +32,110 @@
     <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
   }
 
+  <div class="row" id="leyenda" aria-label="Leyenda de colores" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
+    <span class="muted">Leyenda:</span>
+    @for (e of leyenda; track e) {
+      <span class="nota {{ clase(e) }}">{{ etiqueta(e) }}</span>
+    }
+    <span class="muted">· <strong>J</strong> = justificado · <strong>!</strong> = marcó fuera del sitio · <strong>*</strong> = calculado en vivo (hoy)</span>
+  </div>
+
+  @if (!cargando() && sinPersonas()) {
+    <div class="nota n-in" id="vacio" style="margin-bottom:16px">
+      No hay personas para mostrar en su alcance. Verifique el filtro de unidad o que su unidad tenga personas activas.
+    </div>
+  } @else if (!cargando() && sinJornadas()) {
+    <div class="nota n-in" id="vacio" style="margin-bottom:16px">
+      Aún no hay jornadas procesadas en este rango. Para que aparezca la asistencia, cada persona debe tener una jornada asignada
+      (Asistencia &gt; Jornadas) y el día debe haber cerrado. Pruebe ampliando el rango o consulte de nuevo más tarde.
+    </div>
+  }
+
   <div class="card" style="margin-bottom:16px;overflow-x:auto">
     <table class="tbl" id="grilla">
       <thead>
         <tr>
           <th>Persona</th>
-          @for (f of fechas(); track f) { <th class="dia mono">{{ dd(f) }}</th> }
+          @for (f of fechas(); track f) {
+            <th class="dia mono" [style.opacity]="esFinDeSemana(f) ? 0.65 : 1">
+              <div>{{ diaCorto(f) }}</div>
+              <div>{{ dd(f) }}</div>
+            </th>
+          }
+          <th class="tot" title="Tardías">Tard.</th>
+          <th class="tot" title="Salidas tempranas">S. temp.</th>
+          <th class="tot" title="Ausencias justificadas">Aus. just.</th>
+          <th class="tot" title="Ausencias injustificadas">Aus. inj.</th>
+          <th class="tot" title="Marcas incompletas">M. inc.</th>
         </tr>
       </thead>
       <tbody>
         @for (p of equipo()?.items ?? []; track p.personaId) {
           <tr class="fila-persona">
             <td>{{ p.nombre }}</td>
-            @for (d of p.dias; track d.fecha) {
-              <td class="celda"><span class="nota {{ clase(d.estado) }}" [title]="d.fecha">{{ etiqueta(d.estado) }}</span></td>
+            @for (f of fechas(); track f) {
+              <td class="celda">
+                @if (celda(p, f); as d) {
+                  <button type="button" class="nota {{ clase(d.estado) }}" style="border:0;cursor:pointer;font:inherit" [title]="diaLargo(f) + ' ' + dd(f) + ' · ' + etiqueta(d.estado)"
+                    (click)="abrirDetalle(p, d)">{{ etiqueta(d.estado) }}@if (d.justificado) { <b> J</b> }@if (d.ubicacion === 'Fuera') { <b> !</b> }@if (d.enVivo) { <b> *</b> }</button>
+                } @else {
+                  <span class="muted">—</span>
+                }
+              </td>
             }
+            <td class="tot" style="text-align:center">{{ p.totales.tardias }}</td>
+            <td class="tot" style="text-align:center">{{ p.totales.salidasTempranas }}</td>
+            <td class="tot" style="text-align:center">{{ p.totales.ausenciasJustificadas }}</td>
+            <td class="tot" style="text-align:center">{{ p.totales.ausenciasInjustificadas }}</td>
+            <td class="tot" style="text-align:center">{{ p.totales.marcasIncompletas }}</td>
           </tr>
         } @empty {
-          <tr><td [attr.colspan]="fechas().length + 1" class="muted">{{ cargando() ? 'Cargando…' : 'No hay personas para mostrar en su alcance.' }}</td></tr>
+          <tr><td [attr.colspan]="fechas().length + 6" class="muted">{{ cargando() ? 'Cargando…' : 'Sin personas.' }}</td></tr>
         }
       </tbody>
     </table>
   </div>
+
+  @if (detalle(); as det) {
+    <div class="card" id="detalle" style="margin-bottom:16px">
+      <div class="card-h row" style="justify-content:space-between">
+        <h3>{{ det.persona.nombre }} · {{ diaLargo(det.dia.fecha) }} {{ dd(det.dia.fecha) }}</h3>
+        <button type="button" class="btn btn-sec" id="cerrar-detalle" (click)="cerrarDetalle()">Cerrar</button>
+      </div>
+      <div class="card-pad" style="padding:16px 20px">
+        <p>
+          <span class="nota {{ clase(det.dia.estado) }}">{{ etiqueta(det.dia.estado) }}</span>
+          @if (det.dia.enVivo) { <span class="muted"> · calculado en vivo (el día aún no se procesa)</span> }
+        </p>
+        <p id="detalle-justificacion">
+          Justificación:
+          @if (det.dia.justificado) { <strong>Sí, el día tiene una justificación aprobada.</strong> } @else { <span class="muted">No tiene justificación aprobada.</span> }
+        </p>
+        <p id="detalle-ubicacion">Ubicación: <strong>{{ textoUbicacion(det.dia.ubicacion) }}</strong></p>
+        <p>
+          Entrada efectiva: <strong>{{ hora(det.dia.horaEntradaEfectiva) || '—' }}</strong> ·
+          Salida efectiva: <strong>{{ hora(det.dia.horaSalidaEfectiva) || '—' }}</strong>
+          @if (det.dia.minutosTarde) { · {{ det.dia.minutosTarde }} min de tardía }
+          @if (det.dia.minutosSalidaTemprana) { · {{ det.dia.minutosSalidaTemprana }} min de salida temprana }
+        </p>
+        <table class="tbl" id="detalle-marcas">
+          <thead><tr><th>Hora</th><th>Tipo</th><th>Origen</th><th>Ubicación</th></tr></thead>
+          <tbody>
+            @for (m of det.dia.marcas; track m.id) {
+              <tr>
+                <td class="mono">{{ horaMarca(m) }}</td>
+                <td>{{ m.tipo }}</td>
+                <td>{{ m.origen }}</td>
+                <td>{{ m.dentroDelSitio === true ? 'Dentro del sitio' : m.dentroDelSitio === false ? 'Fuera del sitio' : 'Sin dato' }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="4" class="muted">No hay marcas registradas este día.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
 
   <div class="row" style="justify-content:space-between;margin-bottom:16px">
     <span class="muted">Página {{ pagina() }} · {{ equipo()?.total ?? 0 }} personas</span>

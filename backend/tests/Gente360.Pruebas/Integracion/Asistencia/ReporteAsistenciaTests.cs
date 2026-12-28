@@ -173,6 +173,95 @@ public class ReporteAsistenciaTests(PostgresFixture pg) : IClassFixture<Postgres
         Assert.Equal(HttpStatusCode.BadRequest, (await cli.GetAsync("/asistencia/reportes/resumen?desde=2025-01-01&hasta=2025-03-03")).StatusCode);
     }
 
+    private record MarcaEqDto(long Id, string Tipo, bool? DentroDelSitio, double? Latitud);
+    private record DiaEqDto(DateOnly Fecha, string DiaSemana, string Estado, bool Justificado, string Ubicacion, bool EnVivo, List<MarcaEqDto> Marcas);
+    private record TotalesEqDto(int Tardias, int SalidasTempranas, int AusenciasJustificadas, int AusenciasInjustificadas, int MarcasIncompletas);
+    private record PersonaEqDto(long PersonaId, string Nombre, long? UnidadId, List<DiaEqDto> Dias, TotalesEqDto Totales);
+    private record PaginaEqDto(List<PersonaEqDto> Items, int Total);
+
+    private static async Task Snapshot(DatosTenant d, long inst, long persona, DateOnly f, EstadoDia estado, bool justificado = false)
+    {
+        await using var db = d.Admin();
+        db.DiasAsistencia.Add(new DiaAsistencia
+        {
+            InstitucionId = inst, PersonaId = persona, Fecha = f, Estado = estado, Justificado = justificado,
+            MinutosTarde = estado is EstadoDia.Tardia ? 30 : null, Procesado = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Equipo_sirve_el_estado_desde_el_snapshot_con_dia_de_semana_justificado_y_totales()
+    {
+        var (inst, a, b, c, u1, u2, d) = await Sembrar("equipo");
+        // Snapshot (fuente de verdad de los dias cerrados): distinto de lo que daria la calculadora con las marcas sembradas.
+        await Snapshot(d, inst, a, new(2025, 3, 3), EstadoDia.Completo);
+        await Snapshot(d, inst, a, new(2025, 3, 4), EstadoDia.Tardia);
+        await Snapshot(d, inst, a, new(2025, 3, 10), EstadoDia.AusenteJustificado, justificado: true);
+        await Snapshot(d, inst, a, new(2025, 3, 11), EstadoDia.AusenteInjustificado);
+        // Marca con ubicacion fuera del sitio el 04: el dia reporta "Fuera" y lleva la marca para el detalle.
+        await using (var db = d.Admin())
+        {
+            var m = await db.Marcas.SingleAsync(x => x.PersonaId == a && x.Fecha == new DateOnly(2025, 3, 4) && x.Tipo == TipoMarca.Entrada);
+            m.DentroDelSitio = false; m.Latitud = 9.93; m.Longitud = -84.08;
+            await db.SaveChangesAsync();
+        }
+        var cli = d.Cliente(await d.UsuarioPoblacion(inst, "rh@rep-equipo.test", null, Rh), inst);
+
+        var r = await cli.GetAsync($"/asistencia/equipo?desde={Desde:yyyy-MM-dd}&hasta={Hasta:yyyy-MM-dd}");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var pag = (await r.Content.ReadFromJsonAsync<PaginaEqDto>())!;
+        var fa = Assert.Single(pag.Items, x => x.PersonaId == a);
+
+        // Solo dias con snapshot (los dias cerrados no se recalculan en vivo).
+        Assert.Equal(4, fa.Dias.Count);
+        var lunes = Assert.Single(fa.Dias, x => x.Fecha == new DateOnly(2025, 3, 3));
+        Assert.Equal(("Lunes", "Completo", false, "Sin", false), (lunes.DiaSemana, lunes.Estado, lunes.Justificado, lunes.Ubicacion, lunes.EnVivo));
+        var martes = Assert.Single(fa.Dias, x => x.Fecha == new DateOnly(2025, 3, 4));
+        Assert.Equal(("Martes", "Tardia", "Fuera"), (martes.DiaSemana, martes.Estado, martes.Ubicacion));
+        Assert.Equal(2, martes.Marcas.Count);
+        Assert.Contains(martes.Marcas, x => x.DentroDelSitio == false && x.Latitud == 9.93);
+        var justif = Assert.Single(fa.Dias, x => x.Fecha == new DateOnly(2025, 3, 10));
+        Assert.True(justif.Justificado);
+        Assert.Equal("Lunes", justif.DiaSemana);
+
+        // Totales por persona calculados sobre lo servido.
+        Assert.Equal((1, 0, 1, 1, 0), (fa.Totales.Tardias, fa.Totales.SalidasTempranas, fa.Totales.AusenciasJustificadas,
+            fa.Totales.AusenciasInjustificadas, fa.Totales.MarcasIncompletas));
+        // B no tiene snapshots: sin dias ni totales.
+        var fb = Assert.Single(pag.Items, x => x.PersonaId == b);
+        Assert.Empty(fb.Dias);
+        Assert.Equal((0, 0, 0, 0, 0), (fb.Totales.Tardias, fb.Totales.SalidasTempranas, fb.Totales.AusenciasJustificadas,
+            fb.Totales.AusenciasInjustificadas, fb.Totales.MarcasIncompletas));
+    }
+
+    [Fact]
+    public async Task Equipo_calcula_en_vivo_solo_hoy_si_su_snapshot_aun_no_existe()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("rep-hoyvivo");
+        var u = await Unidad(d, inst, "H1");
+        var a = await Persona(d, inst, "hoyvivo-a", u);
+        await Jornada(d, inst, a);
+        var hoy = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-6));
+        var ayer = hoy.AddDays(-1);
+        var cli = d.Cliente(await d.UsuarioPoblacion(inst, "rh@rep-hoyvivo.test", null, Rh), inst);
+
+        var pag = (await (await cli.GetAsync($"/asistencia/equipo?desde={ayer:yyyy-MM-dd}&hasta={hoy:yyyy-MM-dd}")).Content.ReadFromJsonAsync<PaginaEqDto>())!;
+        var dias = Assert.Single(pag.Items).Dias;
+        // Ayer (cerrado) sin snapshot: no se inventa. Hoy: cae a la calculadora en vivo.
+        Assert.DoesNotContain(dias, x => x.Fecha == ayer);
+        var delHoy = Assert.Single(dias, x => x.Fecha == hoy);
+        Assert.True(delHoy.EnVivo);
+
+        // Con el snapshot de hoy ya procesado, se sirve ese (no en vivo).
+        await Snapshot(d, inst, a, hoy, EstadoDia.Completo);
+        pag = (await (await cli.GetAsync($"/asistencia/equipo?desde={hoy:yyyy-MM-dd}&hasta={hoy:yyyy-MM-dd}")).Content.ReadFromJsonAsync<PaginaEqDto>())!;
+        var snap = Assert.Single(Assert.Single(pag.Items).Dias);
+        Assert.False(snap.EnVivo);
+        Assert.Equal("Completo", snap.Estado);
+    }
+
     [Fact]
     public async Task Resumen_respeta_el_alcance_del_actor()
     {
