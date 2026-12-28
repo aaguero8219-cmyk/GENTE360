@@ -67,6 +67,15 @@ export interface Concepto {
 
 export interface ModuloPlanillas { activo: boolean; modulosJson: string }
 
+/** Pluses salariales (RQ 08-17 / 08-18): tipo y Tabla de Estructura de Plus. */
+export type TipoPlus = 'Anios' | 'Cantidad' | 'Puntos';
+export type TipoDatoColumna = 'Numerico' | 'Monetario' | 'Texto' | 'MontoOPorcentaje' | 'CantidadDeMontoOPorcentaje';
+export interface ColumnaPlus { id: number; nombre: string; tipoDato: TipoDatoColumna; orden: number }
+export interface Plus { id: number; codigo: string; descripcion: string; tipo: TipoPlus; activo: boolean; columnas: ColumnaPlus[] }
+export interface AltaPlus { codigo: string; descripcion: string; tipo: TipoPlus }
+export interface EdicionPlus { descripcion: string; tipo: TipoPlus; activo: boolean }
+export interface ColumnaEstructura { nombre: string; tipoDato: TipoDatoColumna }
+
 /** Cimientos de planilla (Inc 28): normativa nacional (plataforma), configuracion, excepciones y conceptos (institucion). */
 @Injectable({ providedIn: 'root' })
 export class PlanillasApi {
@@ -111,4 +120,14 @@ export class PlanillasApi {
   }
   aprobarVersion(id: number): Promise<VersionConcepto> { return this.api.post(`/planillas/conceptos/versiones/${id}/aprobar`, null); }
   rechazarVersion(id: number): Promise<VersionConcepto> { return this.api.post(`/planillas/conceptos/versiones/${id}/rechazar`, null); }
+
+  // Pluses salariales y su estructura.
+  pluses(): Promise<Plus[]> { return this.api.get('/planillas/pluses'); }
+  plus(id: number): Promise<Plus> { return this.api.get(`/planillas/pluses/${id}`); }
+  crearPlus(body: AltaPlus): Promise<Plus> { return this.api.post('/planillas/pluses', body); }
+  editarPlus(id: number, body: EdicionPlus): Promise<Plus> { return this.api.put(`/planillas/pluses/${id}`, body); }
+  /** Reemplaza TODA la estructura; el servidor asigna el orden segun la posicion. [] la vacia. */
+  guardarEstructura(id: number, columnas: ColumnaEstructura[]): Promise<Plus> {
+    return this.api.put(`/planillas/pluses/${id}/estructura`, { columnas });
+  }
 }
