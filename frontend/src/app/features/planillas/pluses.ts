@@ -68,6 +68,7 @@ export class PlusesComponent implements OnInit {
   protected textoTipo(t: string): string { return this.tipos.find((x) => x.v === t)?.t ?? t; }
 
   private async cargar(): Promise<void> {
+    this.error.set('');
     try {
       this.items.set(await this.api.pluses());
     } catch (e) {
@@ -86,6 +87,8 @@ export class PlusesComponent implements OnInit {
     this.descripcion.set(p.descripcion);
     this.tipo.set(p.tipo);
     this.activo.set(p.activo);
+    // El codigo no se edita, pero el titulo del formulario lo muestra.
+    this.codigo.set(p.codigo);
   }
 
   private abrirForm(id: number | null): void {
@@ -150,6 +153,7 @@ export class PlusesComponent implements OnInit {
 
   protected agregarColumna(): void {
     this.columnas.update((c) => [...c, { nombre: '', tipoDato: '' }]);
+    this.pendientes.set([]);
   }
 
   protected quitarColumna(i: number): void {
@@ -165,10 +169,12 @@ export class PlusesComponent implements OnInit {
       [r[i], r[j]] = [r[j], r[i]];
       return r;
     });
+    this.pendientes.set([]);
   }
 
   protected cambiarColumna(i: number, campo: keyof ColumnaEdit, valor: string): void {
     this.columnas.update((c) => c.map((x, j) => (j === i ? { ...x, [campo]: valor } : x)));
+    this.pendientes.set([]);
   }
 
   /** Enumera TODO lo pendiente (no solo el primer faltante). */

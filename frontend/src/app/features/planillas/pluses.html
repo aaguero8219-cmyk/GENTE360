@@ -19,7 +19,7 @@
 @if (formAbierto()) {
   <div class="card" style="margin-bottom:16px">
     <form class="card-pad" (submit)="$event.preventDefault(); guardar()" novalidate>
-      <div class="form-sec" style="margin-top:0">{{ editando() === null ? 'Nuevo plus' : 'Editar plus' }}</div>
+      <div class="form-sec" style="margin-top:0">{{ editando() === null ? 'Nuevo plus' : 'Editar plus ' + codigo() }}</div>
       <div class="fila f3">
         @if (editando() === null) {
           <div class="campo">

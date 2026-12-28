@@ -128,4 +128,93 @@ describe('Pluses salariales', () => {
     http.expectOne(url).flush([antiguedad]);
     await esperar(f);
   });
+
+  it('editar_envia_put_sin_codigo_y_el_titulo_muestra_el_codigo', async () => {
+    const f = await abrir([antiguedad]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Editar');
+    await esperar(f);
+    expect(el.querySelector('.form-sec')?.textContent).toContain('Editar plus ANUALIDAD');
+    expect(el.querySelector('#pl-codigo')).toBeNull();
+    llenar(el, 'pl-descripcion', 'Anualidad corregida');
+    llenar(el, 'pl-tipo', 'Cantidad');
+    pulsar(el, 'Guardar plus');
+    const req = http.expectOne(`${url}/1`);
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ descripcion: 'Anualidad corregida', tipo: 'Cantidad', activo: true });
+    expect('codigo' in req.request.body).toBe(false);
+    req.flush({ ...antiguedad, descripcion: 'Anualidad corregida', tipo: 'Cantidad' });
+    await esperar(f);
+    http.expectOne(url).flush([antiguedad]);
+    await esperar(f);
+  });
+
+  it('guardar_una_estructura_vacia_envia_columnas_vacias', async () => {
+    const f = await abrir([antiguedad]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Estructura');
+    await esperar(f);
+    pulsar(el, 'Quitar');
+    await esperar(f);
+    pulsar(el, 'Guardar estructura');
+    const req = http.expectOne(`${url}/1/estructura`);
+    expect(req.request.body).toEqual({ columnas: [] });
+    req.flush({ ...antiguedad, columnas: [] });
+    await esperar(f);
+    http.expectOne(url).flush([{ ...antiguedad, columnas: [] }]);
+    await esperar(f);
+  });
+
+  it('un_409_al_crear_muestra_el_mensaje_del_servidor', async () => {
+    const f = await abrir([]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Nuevo plus');
+    await esperar(f);
+    llenar(el, 'pl-codigo', 'ANUALIDAD');
+    llenar(el, 'pl-descripcion', 'Repetido');
+    llenar(el, 'pl-tipo', 'Anios');
+    pulsar(el, 'Crear plus');
+    http.expectOne(url).flush({ mensaje: 'Ya existe un plus con ese c\u00f3digo en la instituci\u00f3n.' }, { status: 409, statusText: 'Conflict' });
+    await esperar(f);
+    expect(el.querySelector('form [role="alert"]')?.textContent).toContain('Ya existe un plus con ese c\u00f3digo');
+    // Lo escrito se conserva.
+    expect((el.querySelector('#pl-codigo') as HTMLInputElement).value).toBe('ANUALIDAD');
+  });
+
+  it('un_error_de_carga_desaparece_tras_una_recarga_exitosa', async () => {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: '7', institucion_id: '1', role: 'th', permisos: ['planilla.ver', 'planilla.configurar'] }));
+    const f = TestBed.createComponent(PlusesComponent);
+    await f.whenStable();
+    http.expectOne(url).flush({}, { status: 500, statusText: 'Server Error' });
+    await esperar(f);
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('.nota.n-er')).not.toBeNull();
+
+    pulsar(el, 'Nuevo plus');
+    await esperar(f);
+    llenar(el, 'pl-codigo', 'BONO_X');
+    llenar(el, 'pl-descripcion', 'Bono');
+    llenar(el, 'pl-tipo', 'Cantidad');
+    pulsar(el, 'Crear plus');
+    http.expectOne(url).flush({ ...sinEstructura, id: 3, codigo: 'BONO_X' }, { status: 201, statusText: 'Created' });
+    await esperar(f);
+    http.expectOne(url).flush([antiguedad]);
+    await esperar(f);
+    expect(el.querySelector('.nota.n-er')).toBeNull();
+  });
+
+  it('corregir_una_columna_pendiente_quita_el_aviso_de_pendientes', async () => {
+    const f = await abrir([antiguedad]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Estructura');
+    await esperar(f);
+    pulsar(el, 'Agregar columna');
+    await esperar(f);
+    pulsar(el, 'Guardar estructura');
+    await esperar(f);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Columna 2');
+    llenar(el, 'es-nombre-1', 'Tope');
+    await esperar(f);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
 });
