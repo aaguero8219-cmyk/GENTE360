@@ -342,7 +342,7 @@ Estas precisiones mandan sobre el texto anterior cuando difieren.
    su propio mapeo. Resultados nuevos, todos 409 con mensaje propio: sustituto traslapado,
    sustituto con condición distinta de Interino, ordinario nuevo con sustituto vigente,
    reintegro con sustituto vigente.
-7. **Pluses y módulo de Planillas (PENDIENTE DE CONFIRMAR POR EL USUARIO):** los endpoints
+7. **Pluses y módulo de Planillas (aprobado por el usuario el 2026-12-28):** los endpoints
    de resolución legal viven bajo `/manual-puestos`, leen `PlanillasDbContext` y no pasan
    por la custodia de `planilla.*`. Propuesta: con `manual-puestos.ver` se ven código y
    nombre de los pluses del puesto (nunca montos) y con `manual-puestos.gestionar` se
