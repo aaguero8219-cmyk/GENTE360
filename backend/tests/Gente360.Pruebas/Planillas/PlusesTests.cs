@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Gente360.Pruebas.Integracion;
 using Npgsql;
 
@@ -111,5 +114,126 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             cmd.Parameters.AddWithValue("p", plusB);
             Assert.Equal(1, await cmd.ExecuteNonQueryAsync());
         }
+    }
+
+    // ---------------------------------------------------------------- API (Task 2)
+
+    private sealed record ColumnaDto(long Id, string Nombre, string TipoDato, int Orden);
+    private sealed record PlusDto(long Id, string Codigo, string Descripcion, string Tipo, bool Activo, List<ColumnaDto> Columnas);
+
+    private async Task<(DatosTenant D, long Inst, HttpClient Cfg, HttpClient Ver)> Escenario(string codigo)
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion(codigo);
+        await using (var db = d.Admin())
+            await db.Database.ExecuteSqlRawAsync("UPDATE institucion SET modulos = '[\"planillas\"]'::jsonb WHERE id = {0}", inst);
+        var cfg = await d.UsuarioPlanilla(inst, $"cfg@{codigo}.test", "ver", "configurar");
+        var ver = await d.UsuarioPlanilla(inst, $"ver@{codigo}.test", "ver");
+        return (d, inst, d.Cliente(cfg, inst), d.Cliente(ver, inst));
+    }
+
+    private static async Task<PlusDto> Crear(HttpClient c, string codigo, string tipo = "Anios")
+    {
+        var r = await c.PostAsJsonAsync("/planillas/pluses", new { codigo, descripcion = "Anualidad", tipo });
+        Assert.True(r.StatusCode == HttpStatusCode.Created, $"{(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+        return (await r.Content.ReadFromJsonAsync<PlusDto>())!;
+    }
+
+    [Fact]
+    public async Task Alta_exige_tipo_valido()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-api-tipo");
+        var sin = await cfg.PostAsJsonAsync("/planillas/pluses", new { codigo = Codigo("T"), descripcion = "X" });
+        Assert.Equal(HttpStatusCode.BadRequest, sin.StatusCode);
+        var malo = await cfg.PostAsJsonAsync("/planillas/pluses", new { codigo = Codigo("T"), descripcion = "X", tipo = "X" });
+        Assert.Equal(HttpStatusCode.BadRequest, malo.StatusCode);
+    }
+
+    [Fact]
+    public async Task Alta_exige_codigo_con_formato()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-api-cod");
+        foreach (var codigo in new[] { "mins", "" })
+        {
+            var r = await cfg.PostAsJsonAsync("/planillas/pluses", new { codigo, descripcion = "X", tipo = "Anios" });
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Alta_crea_plus_con_tipo()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-api-alta");
+        var codigo = Codigo("ANU");
+        var creado = await Crear(cfg, codigo, "Puntos");
+        Assert.Equal(codigo, creado.Codigo);
+        Assert.Equal("Puntos", creado.Tipo);
+        Assert.True(creado.Activo);
+
+        var r = await cfg.GetAsync($"/planillas/pluses/{creado.Id}");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var leido = (await r.Content.ReadFromJsonAsync<PlusDto>())!;
+        Assert.Equal(codigo, leido.Codigo);
+        Assert.Empty(leido.Columnas);
+    }
+
+    [Fact]
+    public async Task Codigo_duplicado_en_la_institucion_da_409()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-api-dup");
+        var codigo = Codigo("DUP");
+        await Crear(cfg, codigo);
+        var r = await cfg.PostAsJsonAsync("/planillas/pluses", new { codigo, descripcion = "Otro", tipo = "Cantidad" });
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Listar_solo_trae_los_de_la_institucion()
+    {
+        var (_, _, cfgA, _) = await Escenario("plus-api-lis-a");
+        var (_, _, cfgB, _) = await Escenario("plus-api-lis-b");
+        var a = await Crear(cfgA, Codigo("LA"));
+        var b = await Crear(cfgB, Codigo("LB"));
+
+        var deA = (await cfgA.GetFromJsonAsync<List<PlusDto>>("/planillas/pluses"))!;
+        Assert.Contains(deA, x => x.Id == a.Id);
+        Assert.DoesNotContain(deA, x => x.Id == b.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await cfgA.GetAsync($"/planillas/pluses/{b.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Editar_cambia_descripcion_tipo_activo_pero_no_codigo()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-api-edit");
+        var codigo = Codigo("ED");
+        var p = await Crear(cfg, codigo);
+
+        var r = await cfg.PutAsJsonAsync($"/planillas/pluses/{p.Id}",
+            new { codigo = Codigo("OTRO"), descripcion = "Nueva", tipo = "Cantidad", activo = false });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var leido = (await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!;
+        Assert.Equal(codigo, leido.Codigo);
+        Assert.Equal("Nueva", leido.Descripcion);
+        Assert.Equal("Cantidad", leido.Tipo);
+        Assert.False(leido.Activo);
+
+        // Activo ausente conserva el valor actual; tipo ausente es 400.
+        var sinActivo = await cfg.PutAsJsonAsync($"/planillas/pluses/{p.Id}", new { descripcion = "Otra", tipo = "Anios" });
+        Assert.Equal(HttpStatusCode.OK, sinActivo.StatusCode);
+        Assert.False((await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!.Activo);
+        var sinTipo = await cfg.PutAsJsonAsync($"/planillas/pluses/{p.Id}", new { descripcion = "Otra" });
+        Assert.Equal(HttpStatusCode.BadRequest, sinTipo.StatusCode);
+    }
+
+    [Fact]
+    public async Task Requiere_configurar_para_alta_y_edicion()
+    {
+        var (_, _, cfg, ver) = await Escenario("plus-api-perm");
+        var p = await Crear(cfg, Codigo("PM"));
+        var alta = await ver.PostAsJsonAsync("/planillas/pluses", new { codigo = Codigo("PM"), descripcion = "X", tipo = "Anios" });
+        Assert.Equal(HttpStatusCode.Forbidden, alta.StatusCode);
+        var edit = await ver.PutAsJsonAsync($"/planillas/pluses/{p.Id}", new { descripcion = "X", tipo = "Anios" });
+        Assert.Equal(HttpStatusCode.Forbidden, edit.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ver.GetAsync("/planillas/pluses")).StatusCode);
     }
 }
