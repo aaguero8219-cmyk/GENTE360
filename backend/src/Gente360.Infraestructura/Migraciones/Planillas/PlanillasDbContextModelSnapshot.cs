@@ -429,6 +429,69 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     b.ToTable("columna_estructura_plus", "planilla");
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Pluses.PlusPuesto", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("AsignadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("asignado_en");
+
+                    b.Property<long?>("AsignadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("asignado_por");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("ObservacionAsignacion")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion_asignacion");
+
+                    b.Property<string>("ObservacionRetiro")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion_retiro");
+
+                    b.Property<long>("PlazaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plaza_id");
+
+                    b.Property<long>("PlusId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plus_id");
+
+                    b.Property<DateTimeOffset?>("RetiradoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retirado_en");
+
+                    b.Property<long?>("RetiradoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("retirado_por");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId", "PlazaId")
+                        .HasDatabaseName("ix_plus_puesto_plaza");
+
+                    b.HasIndex("PlusId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PlazaId", "PlusId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_plus_puesto_vigente")
+                        .HasFilter("retirado_en IS NULL");
+
+                    b.ToTable("plus_puesto", "planilla");
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Planillas.Pluses.PlusSalarial", b =>
                 {
                     b.Property<long>("Id")
@@ -501,6 +564,17 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_columna_estructura_plus_plus");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Pluses.PlusPuesto", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Planillas.Pluses.PlusSalarial", null)
+                        .WithMany()
+                        .HasForeignKey("PlusId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_plus_puesto_plus");
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Planillas.Conceptos.Concepto", b =>

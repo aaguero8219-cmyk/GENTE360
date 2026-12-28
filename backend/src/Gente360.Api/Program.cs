@@ -400,6 +400,7 @@ app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();
 app.MapManualPuestosEstructura();
+app.MapManualPuestosResoluciones();
 app.MapOrganigrama();
 app.MapParametrizacion();
 app.MapInstitucionActual();

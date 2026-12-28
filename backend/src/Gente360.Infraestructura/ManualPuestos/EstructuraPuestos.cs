@@ -2,6 +2,7 @@ using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.ManualPuestos;
 using Gente360.Dominio.Plazas;
+using Gente360.Dominio.Planillas.Pluses;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,7 +15,7 @@ namespace Gente360.Infraestructura.ManualPuestos;
 /// ausente es quien tiene el nombramiento ordinario vigente al corte, <c>Desde &lt;= corte</c> y (<c>Hasta</c> nulo o
 /// <c>corte &lt;= Hasta</c>). Toda consulta filtra por institución además de la RLS.
 /// </summary>
-public sealed class EstructuraPuestos(Gente360DbContext db) : IEstructuraPuestos
+public sealed class EstructuraPuestos(Gente360DbContext db, PlanillasDbContext planillas) : IEstructuraPuestos
 {
     public async Task<EstructuraClase?> PorClaseAsync(long inst, long claseId, DateOnly corte, CancellationToken ct = default)
     {
@@ -101,6 +102,16 @@ public sealed class EstructuraPuestos(Gente360DbContext db) : IEstructuraPuestos
             .Where(u => u.InstitucionId == inst && padreIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.Nombre, ct);
 
+        // Pluses vigentes (resolucion legal §6.5): una sola lectura para todas las plazas, solo identificacion del plus.
+        var idsPlaza = plazas.Select(p => p.Id).ToList();
+        var pluses = (await (from pp in planillas.PlusesPuesto.AsNoTracking()
+                             join pl in planillas.Pluses.AsNoTracking() on new { Id = pp.PlusId, pp.InstitucionId } equals new { pl.Id, pl.InstitucionId }
+                             where pp.InstitucionId == inst && idsPlaza.Contains(pp.PlazaId) && pp.RetiradoEn == null
+                             orderby pl.Codigo
+                             select new { pp.PlazaId, Ref = new PlusRef(pl.Id, pl.Codigo, pl.Descripcion) })
+                .ToListAsync(ct))
+            .ToLookup(x => x.PlazaId, x => x.Ref);
+
         var filas = new List<PuestoFila>(plazas.Count);
         foreach (var plaza in plazas)
         {
@@ -136,7 +147,8 @@ public sealed class EstructuraPuestos(Gente360DbContext db) : IEstructuraPuestos
             var dependencia = dependenciaId is { } d ? padres.GetValueOrDefault(d) : null;
             filas.Add(new PuestoFila(plaza.Id, $"{plaza.Numero} {nombreClase}", dependencia is null ? null : dependenciaId, dependencia,
                 unidad is null ? null : plaza.UnidadId, unidad?.Nombre, estado, plaza.Estado == EstadoPlaza.Congelada, titular, condicion,
-                propietarioAusente, ausencia is null ? null : new AusenciaVista(ausencia.Id, ausencia.Desde, ausencia.Hasta, ausencia.Motivo, ausencia.Observacion)));
+                propietarioAusente, ausencia is null ? null : new AusenciaVista(ausencia.Id, ausencia.Desde, ausencia.Hasta, ausencia.Motivo, ausencia.Observacion),
+                pluses[plaza.Id].ToList()));
         }
         return filas;
     }

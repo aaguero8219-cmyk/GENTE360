@@ -23,6 +23,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<ConceptoVersion> ConceptoVersiones => Set<ConceptoVersion>();
     public DbSet<PlusSalarial> Pluses => Set<PlusSalarial>();
     public DbSet<ColumnaEstructuraPlus> ColumnasEstructuraPlus => Set<ColumnaEstructuraPlus>();
+    public DbSet<PlusPuesto> PlusesPuesto => Set<PlusPuesto>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -192,6 +193,33 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.TipoDato).HasColumnName("tipo_dato").HasConversion<string>().HasMaxLength(40).IsRequired();
             e.Property(x => x.Orden).HasColumnName("orden").IsRequired();
             e.HasIndex(x => new { x.InstitucionId, x.PlusId, x.Orden }).HasDatabaseName("ux_columna_estructura_plus_orden").IsUnique();
+        });
+
+        // Resolucion legal del puesto (Inc30PlusPuesto): CHECK, FK a public.plaza (id, institucion_id) y a public.institucion,
+        // RLS aislamiento_institucion y GRANT van por SQL en la migracion. El plus cuelga por FK COMPUESTA (plus_id, institucion_id).
+        mb.Entity<PlusPuesto>(e =>
+        {
+            e.ToTable("plus_puesto");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.PlazaId).HasColumnName("plaza_id").IsRequired();
+            e.Property(x => x.PlusId).HasColumnName("plus_id").IsRequired();
+            e.Property(x => x.AsignadoEn).HasColumnName("asignado_en").IsRequired();
+            e.Property(x => x.AsignadoPor).HasColumnName("asignado_por");
+            e.Property(x => x.ObservacionAsignacion).HasColumnName("observacion_asignacion").HasMaxLength(1000).IsRequired();
+            e.Property(x => x.RetiradoEn).HasColumnName("retirado_en");
+            e.Property(x => x.RetiradoPor).HasColumnName("retirado_por");
+            e.Property(x => x.ObservacionRetiro).HasColumnName("observacion_retiro").HasMaxLength(1000);
+            // Un plus vigente a lo sumo una vez por puesto: la BD es la ultima guarda contra duplicados concurrentes.
+            e.HasIndex(x => new { x.InstitucionId, x.PlazaId, x.PlusId }).HasDatabaseName("ux_plus_puesto_vigente")
+                .IsUnique().HasFilter("retirado_en IS NULL");
+            e.HasIndex(x => new { x.InstitucionId, x.PlazaId }).HasDatabaseName("ix_plus_puesto_plaza");
+            e.HasOne<PlusSalarial>().WithMany()
+                .HasForeignKey(x => new { x.PlusId, x.InstitucionId })
+                .HasPrincipalKey(p => new { p.Id, p.InstitucionId })
+                .HasConstraintName("fk_plus_puesto_plus")
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
