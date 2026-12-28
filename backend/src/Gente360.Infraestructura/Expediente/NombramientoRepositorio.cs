@@ -46,9 +46,10 @@ public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevis
             datos.JornadaId ??= plaza.JornadaId;
 
             // Inc 30: con el titular ausente el alta se deriva como sustitucion (nadie la marca a mano). Bloquea la plaza.
-            switch (await ReglaSustitucion.EvaluarAsync(db, institucionId, plazaId, datos.PersonaId, datos.VigenciaDesde, datos.Condicion, ct))
+            switch (await ReglaSustitucion.EvaluarAsync(db, institucionId, plazaId, datos.PersonaId, datos.VigenciaDesde, datos.VigenciaHasta, datos.Condicion, ct))
             {
                 case VeredictoSustitucion.CondicionNoInterina: return (ResultadoNombramiento.SustitutoNoInterino, null);
+                case VeredictoSustitucion.ExcedeAusencia: return (ResultadoNombramiento.SustitutoExcedeAusencia, null);
                 case VeredictoSustitucion.SustitutoSinRespaldo: return (ResultadoNombramiento.PlazaConSustituto, null);
                 case var v: datos.EsSustitucion = v == VeredictoSustitucion.Sustitucion; break;
             }

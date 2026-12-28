@@ -1,7 +1,7 @@
 namespace Gente360.Dominio.Expediente;
 
 public enum ResultadoNombramiento { Creado, PersonaInexistente, UnidadInvalida, Solapado, PlazaInvalida, PlazaOcupada, JornadaInvalida,
-    SustitutoNoInterino, PlazaConSustituto, SustitutoTraslapado }
+    SustitutoNoInterino, PlazaConSustituto, SustitutoTraslapado, SustitutoExcedeAusencia }
 
 public enum ResultadoCese { Cesada, PersonaInexistente, SinNombramientoVigente, FechaInvalida }
 

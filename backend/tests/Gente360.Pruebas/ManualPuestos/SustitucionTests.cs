@@ -67,13 +67,40 @@ public class SustitucionTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
     }
 
     /// <summary>Alta por el repositorio real (aplica la regla de sustitucion).</summary>
-    private async Task<(ResultadoNombramiento, Nombramiento?)> Crear(long inst, long persona, long plaza, DateOnly desde, Condicion condicion)
+    private async Task<(ResultadoNombramiento, Nombramiento?)> Crear(long inst, long persona, long plaza, DateOnly desde, Condicion condicion,
+        DateOnly? hasta = null)
     {
         await using var db = App(inst);
         return await new NombramientoRepositorio(db).CrearAsync(inst, null, new Nombramiento
         {
             PersonaId = persona, Puesto = "P", Clase = "C", Jornada = "TC", Condicion = condicion, PlazaId = plaza, VigenciaDesde = desde,
+            VigenciaHasta = hasta,
         });
+    }
+
+    [Fact]
+    public async Task sustituto_retroactivo_en_ausencia_cerrada_no_queda_abierto()
+    {
+        // ausencia 2025-01-01 .. 2025-06-01 (inclusive), ya cerrada por reintegro sin sustituto
+        var m = await PlazaConAusencia("sus-retro");
+        var reintegro = new DateOnly(2025, 6, 1);
+        await using (var db = App(m.Inst))
+            Assert.Equal(ResultadoAusencia.Ok, await new AusenciaTitular(db).ReintegrarAsync(m.Inst, null, m.Plaza, m.Ausencia, reintegro));
+        var interino = await Persona(m.D, m.Inst, "sre-int");
+        var inicio = new DateOnly(2025, 3, 1);
+
+        // abierto o terminando despues del reintegro: no puede sobrevivir a la ausencia que lo respalda
+        Assert.Equal(ResultadoNombramiento.SustitutoExcedeAusencia, (await Crear(m.Inst, interino, m.Plaza, inicio, Condicion.Interino)).Item1);
+        Assert.Equal(ResultadoNombramiento.SustitutoExcedeAusencia,
+            (await Crear(m.Inst, interino, m.Plaza, inicio, Condicion.Interino, reintegro.AddDays(1))).Item1);
+        await using (var adm = m.D.Admin())
+            Assert.False(await adm.Nombramientos.AnyAsync(n => n.PersonaId == interino));
+
+        // terminando a mas tardar el dia del reintegro (la misma frontera que exige ReintegrarAsync): se acepta como sustitucion
+        var (r, creado) = await Crear(m.Inst, interino, m.Plaza, inicio, Condicion.Interino, reintegro);
+        Assert.Equal(ResultadoNombramiento.Creado, r);
+        Assert.True(creado!.EsSustitucion);
+        Assert.Equal(reintegro, creado.VigenciaHasta);
     }
 
     private async Task<(ResultadoAusencia, AusenciaTitularPlaza?)> Registrar(long inst, long plaza, DateOnly desde, string motivo = "Incapacidad")
@@ -236,7 +263,11 @@ public class SustitucionTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
 
         Assert.Equal(ResultadoAusencia.YaHayAusenciaAbierta, r);
         await using (var db = App(m.Inst))
-            Assert.Equal(ResultadoAusencia.Ok, await new AusenciaTitular(db).EditarAsync(m.Inst, null, m.Plaza, m.Ausencia, "Permiso con goce", "obs"));
+        {
+            var servicio = new AusenciaTitular(db);
+            Assert.Equal(ResultadoAusencia.AusenciaInexistente, await servicio.EditarAsync(m.Inst, null, m.Plaza, long.MaxValue, "x", null));
+            Assert.Equal(ResultadoAusencia.Ok, await servicio.EditarAsync(m.Inst, null, m.Plaza, m.Ausencia, "Permiso con goce", "obs"));
+        }
         await using var adm = m.D.Admin();
         var unica = await adm.AusenciasTitularPlaza.SingleAsync(a => a.InstitucionId == m.Inst);
         Assert.Equal("Permiso con goce", unica.Motivo);
@@ -422,6 +453,38 @@ public class SustitucionTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
         var noms = await db.Nombramientos.Where(n => n.PersonaId == m.Sub).ToListAsync();
         var vigente = Assert.Single(noms);
         Assert.Null(vigente.VigenciaHasta); // la tx se revirtio: el vigente sigue abierto
+    }
+
+    [Fact]
+    public async Task accion_de_personal_hacia_plaza_con_sustituto_sin_respaldo_es_409_y_revierte()
+    {
+        var m = await Preparar("sus-accsinresp");
+        var origen = await Plaza(m.D, m.Inst, "ORIG", m.Hija, "P1", "Tiempo completo");
+        await Sembrar(m.D, m.Inst, m.Sub, origen, Origen, null, unidad: m.Hija, clase: "P1", jornada: "Tiempo completo");
+        // destino: el propietario ceso con la ausencia abierta y el sustituto sigue vigente (sin ausencia activa que lo respalde)
+        var destino = await Plaza(m.D, m.Inst, "DEST-SR", m.Otra, "P2", "Medio tiempo");
+        var titular = await Persona(m.D, m.Inst, "tit-sr", m.Otra);
+        await Sembrar(m.D, m.Inst, titular, destino, Origen, new DateOnly(2025, 6, 1), unidad: m.Otra, clase: "P2", jornada: "Medio tiempo");
+        await using (var db = m.D.Admin())
+        {
+            db.AusenciasTitularPlaza.Add(new AusenciaTitularPlaza
+            {
+                InstitucionId = m.Inst, PlazaId = destino, PersonaId = titular, Desde = InicioAusencia, Motivo = "Incapacidad",
+                FechaRegistro = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        var interino = await Persona(m.D, m.Inst, "int-sr", m.Otra);
+        await Sembrar(m.D, m.Inst, interino, destino, InicioSustituto, null, Condicion.Interino, sustitucion: true,
+            unidad: m.Otra, clase: "P2", jornada: "Medio tiempo");
+
+        var resp = await ProponerYAprobar(m, destino, "Interino");
+
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+        Assert.Contains("sustituto vigente sin ausencia", await resp.Content.ReadAsStringAsync());
+        await using var adm = m.D.Admin();
+        var vigente = Assert.Single(await adm.Nombramientos.Where(n => n.PersonaId == m.Sub).ToListAsync());
+        Assert.Null(vigente.VigenciaHasta); // la tx se revirtio
     }
 
     [Fact]

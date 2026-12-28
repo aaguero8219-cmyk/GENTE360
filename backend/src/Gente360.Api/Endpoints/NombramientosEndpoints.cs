@@ -62,6 +62,7 @@ public static class NombramientosEndpoints
                 ResultadoNombramiento.SustitutoNoInterino => Results.Conflict(new { error = "La plaza tiene al titular ausente: solo admite un nombramiento Interino como sustituci\u00f3n." }),
                 ResultadoNombramiento.PlazaConSustituto => Results.Conflict(new { error = "La plaza tiene un sustituto vigente sin ausencia que lo respalde: primero se cierra al interino." }),
                 ResultadoNombramiento.SustitutoTraslapado => Results.Conflict(new { error = "La plaza ya tiene un sustituto vigente en esas fechas." }),
+                ResultadoNombramiento.SustitutoExcedeAusencia => Results.Conflict(new { error = "La ausencia del titular ya tiene fecha de reintegro: el sustituto debe terminar a m\u00e1s tardar ese d\u00eda." }),
                 _ => Results.Conflict(new { error = "El nombramiento se traslapa con otro nombramiento de la persona." }),
             };
         });

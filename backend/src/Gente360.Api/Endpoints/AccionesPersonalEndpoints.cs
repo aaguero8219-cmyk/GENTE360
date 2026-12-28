@@ -448,6 +448,8 @@ public static class AccionesPersonalEndpoints
                 "No se pudo aplicar la acci\u00f3n: la plaza destino tiene un sustituto vigente sin ausencia que lo respalde; primero se cierra al interino." }),
             ResultadoResolucionAccion.SustitutoTraslapadoAlAplicar => Results.Conflict(new { error =
                 "No se pudo aplicar la acci\u00f3n: la plaza destino ya tiene un sustituto vigente en esas fechas." }),
+            ResultadoResolucionAccion.SustitutoExcedeAusenciaAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la ausencia del titular ya tiene fecha de reintegro y el sustituto debe terminar a m\u00e1s tardar ese d\u00eda." }),
             _ => Results.Conflict(new { error = "La acci\u00f3n de personal no permite esta operaci\u00f3n en su estado actual." }),
         };
 

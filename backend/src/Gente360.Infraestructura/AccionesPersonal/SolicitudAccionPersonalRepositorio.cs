@@ -221,6 +221,12 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             || plaza.UnidadId != sol.UnidadId || plaza.Clase != sol.Clase || plaza.Jornada != sol.Jornada)
             return ResultadoResolucionAccion.PlazaInvalidaAlAplicar;
 
+        // Inc 30, orden de bloqueo: TODAS las plazas que esta aplicacion toca (destino y la del vigente) se bloquean FOR UPDATE,
+        // en orden de id, ANTES de escribir cualquier nombramiento. Asi ninguna transaccion espera un bloqueo de plaza
+        // teniendo ya filas de nombramiento escritas, y no hay ciclo con CrearAsync (plaza primero) ni con otra aplicacion.
+        foreach (var pid in new[] { plazaId, vigente.PlazaId ?? plazaId }.Distinct().Order())
+            await ReglaSustitucion.BloquearPlazaAsync(db, inst, pid, ct);
+
         var original = vigente.VigenciaHasta;
         // cierre CONDICIONAL: solo prospera si el vigente sigue como lo leimos (gana el primero ante aplicaciones concurrentes)
         var cerrados = await db.Nombramientos
@@ -229,9 +235,10 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         if (cerrados == 0) return ResultadoResolucionAccion.SinVigenteAlAplicar;                         // perdio la carrera
 
         // Inc 30: evaluada DESPUES de cerrar el vigente de la propia persona (su nombramiento no cuenta) y antes del alta.
-        // Bloquea la plaza destino. En los rechazos el llamador revierte la tx (incluido el cierre del vigente).
-        var veredicto = await ReglaSustitucion.EvaluarAsync(db, inst, plazaId, sol.PersonaId, sol.FechaEfectiva, sol.Condicion, ct);
+        // La plaza destino ya quedo bloqueada arriba. En los rechazos el llamador revierte la tx (incluido el cierre del vigente).
+        var veredicto = await ReglaSustitucion.EvaluarAsync(db, inst, plazaId, sol.PersonaId, sol.FechaEfectiva, sol.VigenciaHastaDestino, sol.Condicion, ct);
         if (veredicto == VeredictoSustitucion.CondicionNoInterina) return ResultadoResolucionAccion.SustitutoNoInterinoAlAplicar;
+        if (veredicto == VeredictoSustitucion.ExcedeAusencia) return ResultadoResolucionAccion.SustitutoExcedeAusenciaAlAplicar;
         if (veredicto == VeredictoSustitucion.SustitutoSinRespaldo) return ResultadoResolucionAccion.PlazaConSustitutoAlAplicar;
 
         var nuevo = new Nombramiento
@@ -517,6 +524,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         ResultadoResolucionAccion.SustitutoNoInterinoAlAplicar => "La plaza destino tiene al titular ausente: solo admite un nombramiento Interino como sustituci\u00f3n.",
         ResultadoResolucionAccion.PlazaConSustitutoAlAplicar => "La plaza destino tiene un sustituto vigente sin ausencia que lo respalde: primero se cierra al interino.",
         ResultadoResolucionAccion.SustitutoTraslapadoAlAplicar => "La plaza destino ya tiene un sustituto vigente en esas fechas.",
+        ResultadoResolucionAccion.SustitutoExcedeAusenciaAlAplicar => "La ausencia del titular ya tiene fecha de reintegro: el sustituto debe terminar a m\u00e1s tardar ese d\u00eda.",
         _ => "No se pudo aplicar el nombramiento.",
     };
 

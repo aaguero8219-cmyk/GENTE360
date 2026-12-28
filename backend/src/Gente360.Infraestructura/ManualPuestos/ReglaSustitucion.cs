@@ -1,10 +1,11 @@
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.ManualPuestos;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Infraestructura.ManualPuestos;
 
-public enum VeredictoSustitucion { Ordinario, Sustitucion, CondicionNoInterina, SustitutoSinRespaldo }
+public enum VeredictoSustitucion { Ordinario, Sustitucion, CondicionNoInterina, SustitutoSinRespaldo, ExcedeAusencia }
 
 /// <summary>
 /// Regla de derivación de <see cref="Nombramiento.EsSustitucion"/> (spec Inc 30 §6.3 y §12.2–12.5). Se llama DENTRO de la
@@ -20,19 +21,25 @@ internal static class ReglaSustitucion
             .ToListAsync(ct)).Count == 1;
 
     /// <summary>
-    /// Ausencia activa en <paramref name="fecha"/> de <paramref name="personaId"/> sobre la plaza (desde &lt;= F &lt;= hasta,
-    /// hasta nulo = abierta). La condición "la persona tiene ordinario vigente" la verifica el llamador cuando aplica.
+    /// Ausencia en <paramref name="fecha"/> de <paramref name="personaId"/> sobre la plaza (desde &lt;= F &lt;= hasta, hasta nulo
+    /// = abierta), o null. La condición "la persona tiene ordinario vigente" la verifica el llamador cuando aplica.
     /// </summary>
-    internal static Task<bool> AusenciaEnFechaAsync(Gente360DbContext db, long inst, long plazaId, long personaId, DateOnly fecha, CancellationToken ct) =>
-        db.AusenciasTitularPlaza.AsNoTracking().AnyAsync(a => a.InstitucionId == inst && a.PlazaId == plazaId && a.PersonaId == personaId
+    internal static Task<AusenciaTitularPlaza?> AusenciaEnFechaAsync(Gente360DbContext db, long inst, long plazaId, long personaId, DateOnly fecha, CancellationToken ct) =>
+        db.AusenciasTitularPlaza.AsNoTracking().FirstOrDefaultAsync(a => a.InstitucionId == inst && a.PlazaId == plazaId && a.PersonaId == personaId
             && a.Desde <= fecha && (a.Hasta == null || fecha <= a.Hasta), ct);
 
+    /// <summary>
+    /// Veredicto para un nombramiento nuevo [<paramref name="desde"/>, <paramref name="hasta"/>) de <paramref name="personaId"/>
+    /// sobre la plaza. Si cubre una ausencia ya cerrada (con <c>Hasta</c>), el sustituto debe terminar a más tardar ese día:
+    /// <c>hasta</c> no nulo y <c>hasta &lt;= ausencia.Hasta</c>, la misma frontera que exige el reintegro (un sustituto con
+    /// <c>VigenciaHasta &gt; fecha</c> bloquea el reintegro en <c>fecha</c>); si no, <see cref="VeredictoSustitucion.ExcedeAusencia"/>.
+    /// </summary>
     internal static async Task<VeredictoSustitucion> EvaluarAsync(Gente360DbContext db, long inst, long plazaId, long personaId,
-        DateOnly desde, Condicion condicion, CancellationToken ct)
+        DateOnly desde, DateOnly? hasta, Condicion condicion, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("ReglaSustitucion.EvaluarAsync requiere una transacci\u00f3n abierta.");
-        await BloquearPlazaAsync(db, inst, plazaId, ct);
+        await BloquearPlazaAsync(db, inst, plazaId, ct); // idempotente si el llamador ya la bloqueo en esta transaccion
 
         // Vigentes en 'desde' sobre la plaza, de OTRAS personas: el propio nombramiento de la persona nunca cuenta (§12.2).
         var vigentes = await db.Nombramientos.AsNoTracking()
@@ -43,12 +50,16 @@ internal static class ReglaSustitucion
 
         // Ordinario de otra persona con ausencia activa: el nuevo cubre esa ausencia y solo puede ser Interino.
         foreach (var ordinario in vigentes.Where(v => !v.EsSustitucion))
-            if (await AusenciaEnFechaAsync(db, inst, plazaId, ordinario.PersonaId, desde, ct))
-                return condicion == Condicion.Interino ? VeredictoSustitucion.Sustitucion : VeredictoSustitucion.CondicionNoInterina;
+        {
+            if (await AusenciaEnFechaAsync(db, inst, plazaId, ordinario.PersonaId, desde, ct) is not { } ausencia) continue;
+            if (condicion != Condicion.Interino) return VeredictoSustitucion.CondicionNoInterina;
+            if (ausencia.Hasta is { } fin && (hasta is null || hasta > fin)) return VeredictoSustitucion.ExcedeAusencia;
+            return VeredictoSustitucion.Sustitucion;
+        }
 
         // La propia persona es el propietario ausente que se re-nombra en su plaza: sigue siendo ordinario, y su ausencia
         // (ligada a persona + plaza, §12.1) sigue respaldando al sustituto vigente.
-        if (await AusenciaEnFechaAsync(db, inst, plazaId, personaId, desde, ct)) return VeredictoSustitucion.Ordinario;
+        if (await AusenciaEnFechaAsync(db, inst, plazaId, personaId, desde, ct) is not null) return VeredictoSustitucion.Ordinario;
 
         // Sustituto vigente sin ausencia activa que lo respalde: no entra un ordinario nuevo (§12.3).
         if (vigentes.Any(v => v.EsSustitucion)) return VeredictoSustitucion.SustitutoSinRespaldo;

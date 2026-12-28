@@ -51,8 +51,13 @@ public sealed class AusenciaTitular(Gente360DbContext db) : IAusenciaTitular
             if (propia is not null) await propia.CommitAsync(ct);
             return (ResultadoAusencia.Ok, ausencia);
         }
-        catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.UniqueViolation })
+        // Solo con transaccion propia (que se revierte al disponerla) se traduce el 23505. Unida a la transaccion de un llamador
+        // se relanza: esa transaccion ya quedo abortada en Postgres y el llamador debe revertirla, no seguir como si nada.
+        catch (Exception ex) when (propia is not null && Pg(ex) is { SqlState: PostgresErrorCodes.UniqueViolation })
         {
+            // La fila rechazada no debe quedar en el tracker del contexto (scoped) para un SaveChanges posterior.
+            foreach (var e in db.ChangeTracker.Entries<AusenciaTitularPlaza>().Where(e => e.State == EntityState.Added).ToList())
+                e.State = EntityState.Detached;
             return (ResultadoAusencia.YaHayAusenciaAbierta, null);
         }
         finally
