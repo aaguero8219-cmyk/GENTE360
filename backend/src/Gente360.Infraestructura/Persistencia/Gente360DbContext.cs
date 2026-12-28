@@ -2464,7 +2464,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.DesignadoEn).HasColumnName("designado_en");
             e.Property(x => x.RetiradoEn).HasColumnName("retirado_en");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
-            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId);
+            e.HasOne<Usuario>().WithMany(u => u.CustodiasAcceso).HasForeignKey(x => x.UsuarioId);
             e.HasIndex(x => new { x.InstitucionId, x.UsuarioId, x.Recurso }).IsUnique()
                 .HasDatabaseName("ux_custodio_acceso_vigente").HasFilter("retirado_en IS NULL");
         });
