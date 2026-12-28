@@ -1,0 +1,81 @@
+<div class="card">
+  <div class="card-pad">
+    @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+    @if (cargando()) { <div class="muted" role="status">Cargando&hellip;</div> }
+
+    @if (datos(); as d) {
+      @if (d.plazasSinClase > 0) {
+        <div class="nota n-in" style="margin-bottom:14px" data-testid="sin-clase">
+          Hay {{ d.plazasSinClase }} plaza(s) sin clase de puesto que no aparecen en ninguna estructura.
+          <a routerLink="/plazas">Ir a Plazas</a>
+        </div>
+      }
+      @if (d.puestos.length === 0) {
+        <div class="muted">Esta clase no tiene plazas asignadas.</div>
+      } @else {
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Puesto</th><th>Dependencia organizacional</th><th>Unidad funcional</th><th>Estado</th><th>Titular</th>
+              <th>Resoluci&oacute;n legal</th><th>Historial</th>
+              @if (puedeAusencia()) { <th>Acciones</th> }
+            </tr>
+          </thead>
+          <tbody>
+            @for (f of d.puestos; track f.plazaId) {
+              <tr>
+                <td>{{ f.puesto }}</td>
+                <td>{{ f.dependencia ?? '' }}</td>
+                <td>{{ f.unidad ?? '' }}</td>
+                <td>
+                  <span class="chip" data-testid="estado">{{ estado(f) }}</span>
+                  @if (f.congelada) { <span class="chip" data-testid="congelada">Congelada</span> }
+                </td>
+                <td>
+                  @if (f.titular) { {{ f.titular.nombre }} }
+                  @if (f.titular && f.condicionTitular) { <span class="muted sec">{{ f.condicionTitular }}</span> }
+                  @if (f.propietarioAusente) { <span class="muted sec">Propietario ausente: {{ f.propietarioAusente.nombre }}</span> }
+                </td>
+                <td>
+                  <div class="chips">
+                    @for (p of f.pluses; track p.plusId) { <span class="chip">{{ p.codigo }} &middot; {{ p.nombre }}</span> }
+                  </div>
+                  <div class="acc">
+                    @if (puedePluses()) {
+                      <button type="button" class="btn btn-sec" (click)="abrir({ tipo: 'editar-res', fila: f })"><span>Editar</span></button>
+                    }
+                    <button type="button" class="btn btn-sec" aria-label="Historial de resoluciones" (click)="abrir({ tipo: 'historial-res', fila: f })"><span>Resoluciones</span></button>
+                  </div>
+                </td>
+                <td>
+                  <button type="button" class="btn btn-sec" aria-label="Historial de titulares" (click)="abrir({ tipo: 'titulares', fila: f })"><span>Titulares</span></button>
+                </td>
+                @if (puedeAusencia()) {
+                  <td>
+                    <div class="acc">
+                      @if (f.estado === 'Propiedad') {
+                        <button type="button" class="btn btn-sec" (click)="abrir({ tipo: 'ausencia', fila: f })"><span>Registrar ausencia</span></button>
+                      }
+                      @if (f.ausenciaActiva) {
+                        <button type="button" class="btn btn-sec" (click)="abrir({ tipo: 'reintegro', fila: f, ausenciaId: f.ausenciaActiva.id })"><span>Registrar reintegro</span></button>
+                      }
+                    </div>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    }
+  </div>
+</div>
+
+@if (dialogo(); as dl) {
+  @switch (dl.tipo) {
+    @case ('titulares') { <g360-titulares-modal [plazaId]="plazaDe(dl)" [puesto]="dl.fila.puesto" (cerrar)="cerrar()" /> }
+    @case ('historial-res') { <g360-resolucion-modal modo="historial" [plazaId]="plazaDe(dl)" [puesto]="dl.fila.puesto" (cerrar)="cerrar()" /> }
+    @case ('editar-res') { <g360-resolucion-modal modo="editar" [plazaId]="plazaDe(dl)" [puesto]="dl.fila.puesto" (cerrar)="cerrar()" (guardado)="guardado()" /> }
+    @default { <g360-ausencia-modal [plazaId]="plazaDe(dl)" [puesto]="dl.fila.puesto" [ausenciaId]="ausenciaDe(dl)" (cerrar)="cerrar()" (guardado)="guardado()" /> }
+  }
+}
