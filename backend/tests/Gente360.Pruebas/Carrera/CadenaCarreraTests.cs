@@ -68,6 +68,26 @@ public class CadenaCarreraTests(PostgresFixture pg) : IClassFixture<PostgresFixt
     }
 
     [Fact]
+    public async Task Los_pasos_quedan_aislados_por_institucion_en_la_base()
+    {
+        var a = await Armar("rls-a");
+        var b = await Armar("rls-b");
+        async Task<(int Visibles, int Alteradas)> Como(long inst, long solicitud)
+        {
+            await using var cn = new Npgsql.NpgsqlConnection(pg.CadenaApp);
+            await cn.OpenAsync();
+            await using (var set = new Npgsql.NpgsqlCommand("SELECT set_config('app.institucion_id', @i, false)", cn)) { set.Parameters.AddWithValue("i", inst.ToString()); await set.ExecuteScalarAsync(); }
+            await using var ver = new Npgsql.NpgsqlCommand("SELECT count(*)::int FROM aprobacion_carrera WHERE solicitud_id = @s", cn);
+            ver.Parameters.AddWithValue("s", solicitud);
+            await using var cambiar = new Npgsql.NpgsqlCommand("UPDATE aprobacion_carrera SET motivo = 'x' WHERE solicitud_id = @s", cn);
+            cambiar.Parameters.AddWithValue("s", solicitud);
+            return ((int)(await ver.ExecuteScalarAsync())!, await cambiar.ExecuteNonQueryAsync());
+        }
+        Assert.Equal((2, 2), await Como(a.M.Inst, a.M.SolicitudId));
+        Assert.Equal((0, 0), await Como(a.M.Inst, b.M.SolicitudId));
+    }
+
+    [Fact]
     public async Task Sin_cadena_resuelve_como_antes()
     {
         var m = await new ResolucionCarreraTests(pg).Armar("cad-sin");
