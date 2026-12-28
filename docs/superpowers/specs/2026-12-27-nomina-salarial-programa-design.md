@@ -103,7 +103,7 @@ Ruta funcional: **Planilla > Mantenimiento > Pluses Salariales** (y su sub-panta
 
 **Invariante que se arrastra:** el porcentaje de un plus se calcula **sobre el salario base** del colaborador (08-18, observación). En #1 no hay cálculo todavía; se documenta como regla de dominio y se respeta al diseñar #3/#5.
 
-**Nota para el sub-incremento #3 (identidad de las columnas):** el `PUT .../estructura` borra todas las columnas del plus y las vuelve a insertar, por lo que el `Id` de cada columna cambia en cada guardado. Antes de que el sub-incremento #3 almacene valores por colaborador referenciados por columna, este PUT debe pasar a un diff por `id` (campo `id` opcional en cada entrada de columna: las que lo traen se actualizan, las que no lo traen se crean y las ausentes se eliminan). De lo contrario, el reemplazo total sumado a un eventual permiso DELETE provocaría fallas de llave foránea o la pérdida en cascada de datos salariales.
+**Nota para el sub-incremento #3 (identidad de las columnas):** el `PUT .../estructura` retira todas las columnas del plus (`retirada_en`, sin borrarlas) e inserta las nuevas, por lo que el `Id` de cada columna cambia en cada guardado. Antes de que el sub-incremento #3 almacene valores por colaborador referenciados por columna, este PUT debe pasar a un diff por `id` (campo `id` opcional en cada entrada de columna: las que lo traen se actualizan, las que no lo traen se crean y las ausentes se retiran). De lo contrario, los valores por colaborador quedarían ligados a columnas ya retiradas.
 
 ### 8.3. Esquema / migración
 
