@@ -401,6 +401,7 @@ app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();
 app.MapManualPuestosEstructura();
 app.MapManualPuestosResoluciones();
+app.MapManualPuestosEspecifico();
 app.MapOrganigrama();
 app.MapParametrizacion();
 app.MapInstitucionActual();
