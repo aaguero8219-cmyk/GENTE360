@@ -159,6 +159,7 @@ export const rutas: Routes = [
       { path: 'planillas/configuracion', loadComponent: () => import('@features/planillas/configuracion').then((m) => m.ConfiguracionPlanillaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.configurar')] },
       { path: 'planillas/parametros', loadComponent: () => import('@features/planillas/parametros').then((m) => m.ParametrosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/conceptos', loadComponent: () => import('@features/planillas/conceptos').then((m) => m.ConceptosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/pluses', loadComponent: () => import('@features/planillas/pluses').then((m) => m.PlusesComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.configurar')] },
       // Accesos: la custodia no es un permiso (ser custodia no da acceso a planilla): la API valida la custodia vigente.
       { path: 'planillas/accesos', loadComponent: () => import('@features/planillas/accesos').then((m) => m.AccesosPlanillaComponent), canActivate: [moduloGuard('planillas')] },
     ],
