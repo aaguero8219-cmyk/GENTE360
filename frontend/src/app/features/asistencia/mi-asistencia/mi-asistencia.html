@@ -19,7 +19,7 @@
       <button type="button" class="btn btn-sec" name="siguiente" [disabled]="cargando()" (click)="cambiarMes(1)"><span>Siguiente &raquo;</span></button>
     </div>
     <table class="tbl">
-      <thead><tr><th>Fecha</th><th>Estado</th><th>Entrada</th><th>Salida</th><th>Detalle</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Estado</th><th>Entrada</th><th>Salida</th><th>Detalle</th><th></th></tr></thead>
       <tbody>
         @for (d of dias(); track d.fecha) {
           <tr>
@@ -32,9 +32,14 @@
               @if (d.minutosSalidaTemprana) { <div>Salida temprana: {{ d.minutosSalidaTemprana }} min</div> }
               @if (d.cobertura) { <div class="muted">{{ d.cobertura }}</div> }
             </td>
+            <td>
+              @for (a of acciones(d); track a.tipo) {
+                <a class="btn btn-sec btn-mini" routerLink="/mis-solicitudes-asistencia" [queryParams]="{ tipo: a.tipo, fecha: d.fecha }"><span>{{ a.texto }}</span></a>
+              }
+            </td>
           </tr>
         } @empty {
-          <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'No hay días para mostrar en este mes.' }}</td></tr>
+          <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando…' : 'No hay días para mostrar en este mes.' }}</td></tr>
         }
       </tbody>
     </table>

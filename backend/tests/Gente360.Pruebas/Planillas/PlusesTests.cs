@@ -324,7 +324,35 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     }
 
     [Fact]
-    public async Task Estructura_vacia_borra_todas_las_columnas()
+    public async Task Reemplazar_la_estructura_retira_las_columnas_sin_borrarlas()
+    {
+        var (_, inst, cfg, _) = await Escenario("plus-est-ret");
+        var (_, otra, _, _) = await Escenario("plus-est-ret-b");
+        var p = await Crear(cfg, Codigo("RT"));
+        foreach (var nombre in new[] { "A", "B", "A" })
+            Assert.Equal(HttpStatusCode.OK, (await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre, tipoDato = "Numerico" } } })).StatusCode);
+
+        async Task<(long Vigentes, long Retiradas)> Contar(long institucion)
+        {
+            await using var cn = await ConexionApp(institucion);
+            await using var cmd = new NpgsqlCommand("SELECT count(*) FILTER (WHERE retirada_en IS NULL), count(*) FILTER (WHERE retirada_en IS NOT NULL) FROM planilla.columna_estructura_plus WHERE plus_id = @p", cn);
+            cmd.Parameters.AddWithValue("p", p.Id);
+            await using var rd = await cmd.ExecuteReaderAsync();
+            await rd.ReadAsync();
+            return (rd.GetInt64(0), rd.GetInt64(1));
+        }
+        Assert.Equal((1L, 2L), await Contar(inst));
+        Assert.Equal((0L, 0L), await Contar(otra)); // la RLS tambien aisla las columnas
+
+        // La consulta solo muestra la vigente y la app no puede borrar.
+        Assert.Equal("A", Assert.Single((await cfg.GetFromJsonAsync<List<PlusDto>>("/planillas/pluses"))!.Single(x => x.Id == p.Id).Columnas).Nombre);
+        await using var app = await ConexionApp(inst);
+        await using var borrar = new NpgsqlCommand("DELETE FROM planilla.columna_estructura_plus", app);
+        Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => borrar.ExecuteNonQueryAsync())).SqlState);
+    }
+
+    [Fact]
+    public async Task Estructura_vacia_deja_el_plus_sin_columnas()
     {
         var (_, _, cfg, _) = await Escenario("plus-est-vac");
         var p = await Crear(cfg, Codigo("EV"));
@@ -437,7 +465,7 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             Assert.Equal(0, await upd.ExecuteNonQueryAsync());
             await using var del = new NpgsqlCommand("DELETE FROM planilla.columna_estructura_plus WHERE id = @id", cn);
             del.Parameters.AddWithValue("id", col);
-            Assert.Equal(0, await del.ExecuteNonQueryAsync());
+            Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => del.ExecuteNonQueryAsync())).SqlState);
         }
         await using (var cn = await ConexionApp(a))
         {
@@ -566,7 +594,7 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     }
 
     [Fact]
-    public async Task Rol_app_no_puede_borrar_pluses()
+    public async Task Rol_app_no_puede_borrar_pluses_ni_columnas()
     {
         var d = new DatosTenant(pg);
         var inst = await d.Institucion("plus-nodel");
@@ -581,6 +609,6 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         }
         await using var del = new NpgsqlCommand("DELETE FROM planilla.columna_estructura_plus WHERE id = @id", cn);
         del.Parameters.AddWithValue("id", col);
-        Assert.Equal(1, await del.ExecuteNonQueryAsync());
+        Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => del.ExecuteNonQueryAsync())).SqlState);
     }
 }

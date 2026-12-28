@@ -198,4 +198,17 @@ describe('BandejaAsistencia', () => {
     expect(el(f).querySelector('[role="alert"]')).not.toBeNull();
     expect(el(f).querySelector('.ctx-card')).toBeNull();
   });
+
+  it('Muestra_nombre_de_la_persona_y_del_motivo', async () => {
+    const f = await abrir([
+      { ...sol(1), tipo: 'JustificacionAusencia', motivo: 'Control en el EBAIS', motivoId: 5, motivoNombre: 'Cita m\u00e9dica', personaNombre: 'Ana P\u00e9rez Mora' },
+      sol(2),
+    ]);
+    const filas = el(f).querySelectorAll('tbody tr');
+    expect(filas[0].textContent).toContain('Ana P\u00e9rez Mora');
+    expect(filas[0].textContent).not.toContain('#7');
+    expect(filas[0].querySelector('b')?.textContent).toBe('Cita m\u00e9dica');
+    expect(filas[0].textContent).toContain('Control en el EBAIS');
+    expect(filas[1].textContent).toContain('#7');   // sin nombre (respuesta vieja) cae al id
+  });
 });

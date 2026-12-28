@@ -71,7 +71,10 @@
         @for (x of solicitudes(); track x.id) {
           <tr>
             <td class="mono">{{ x.fecha }}</td>
-            <td>{{ nombreTipo(x.tipo) }}<div class="muted">{{ x.motivo }}</div></td>
+            <td>{{ nombreTipo(x.tipo) }}
+              @if (x.motivoNombre) { <div><b>{{ x.motivoNombre }}</b></div> }
+              @if (x.motivo && x.motivo !== x.motivoNombre) { <div class="muted">{{ x.motivo }}</div> }
+            </td>
             <td class="mono">
               @if (x.horaEntradaPropuesta) { <div>Entrada {{ hhmm(x.horaEntradaPropuesta) }}</div> }
               @if (x.horaSalidaPropuesta) { <div>Salida {{ hhmm(x.horaSalidaPropuesta) }}</div> }
