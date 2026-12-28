@@ -13,7 +13,7 @@ public record AusenciaVista(long Id, DateOnly Desde, DateOnly? Hasta, string Mot
 public record PuestoFila(long PlazaId, string Puesto, long? DependenciaId, string? Dependencia,
     long? UnidadId, string? Unidad, EstadoPuesto Estado, bool Congelada, PersonaRef? Titular,
     string? CondicionTitular, PersonaRef? PropietarioAusente, AusenciaVista? AusenciaActiva,
-    IReadOnlyList<PlusRef> Pluses);
+    IReadOnlyList<PlusRef> Pluses, bool ManualFinalizado = false);
 
 public record EstructuraClase(IReadOnlyList<PuestoFila> Puestos, int PlazasSinClase);
 

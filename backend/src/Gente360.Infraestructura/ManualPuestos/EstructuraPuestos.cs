@@ -112,6 +112,9 @@ public sealed class EstructuraPuestos(Gente360DbContext db, PlanillasDbContext p
                 .ToListAsync(ct))
             .ToLookup(x => x.PlazaId, x => x.Ref);
 
+        var finalizados = (await db.ManualesPuestoEspecifico.AsNoTracking()
+            .Where(m => m.InstitucionId == inst && m.Finalizado && idsPlaza.Contains(m.PlazaId)).Select(m => m.PlazaId).ToListAsync(ct)).ToHashSet();
+
         var filas = new List<PuestoFila>(plazas.Count);
         foreach (var plaza in plazas)
         {
@@ -148,7 +151,7 @@ public sealed class EstructuraPuestos(Gente360DbContext db, PlanillasDbContext p
             filas.Add(new PuestoFila(plaza.Id, $"{plaza.Numero} {nombreClase}", dependencia is null ? null : dependenciaId, dependencia,
                 unidad is null ? null : plaza.UnidadId, unidad?.Nombre, estado, plaza.Estado == EstadoPlaza.Congelada, titular, condicion,
                 propietarioAusente, ausencia is null ? null : new AusenciaVista(ausencia.Id, ausencia.Desde, ausencia.Hasta, ausencia.Motivo, ausencia.Observacion),
-                pluses[plaza.Id].ToList()));
+                pluses[plaza.Id].ToList(), finalizados.Contains(plaza.Id)));
         }
         return filas;
     }

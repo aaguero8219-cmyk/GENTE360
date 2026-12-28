@@ -77,21 +77,30 @@ public static class ManualPuestosEspecificoEndpoints
 
             var existentes = manual is null ? [] : await db.RequisitosPuestoEspecifico
                 .Where(r => r.InstitucionId == inst && r.ManualPuestoEspecificoId == manual.Id).ToDictionaryAsync(r => r.Id, ct);
-
             var errores = new Dictionary<string, string[]>();
             var gradosPedidos = lineas.Where(l => l.Tipo == TipoRequisitoEspecifico.Academico).Select(l => l.Grado!.Value).Distinct().ToList();
-            var gradosValidos = await db.CatalogoGradosAcademicos.AsNoTracking()
-                .Where(g => g.InstitucionId == inst && g.Activo && gradosPedidos.Contains(g.Id)).Select(g => g.Id).ToListAsync(ct);
+            var grados = await db.CatalogoGradosAcademicos.AsNoTracking()
+                .Where(g => g.InstitucionId == inst && gradosPedidos.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Activo, ct);
+            var posicion = new Dictionary<TipoRequisitoEspecifico, int>();
             for (var i = 0; i < lineas.Count; i++)
             {
                 var l = lineas[i];
-                if (l.Tipo == TipoRequisitoEspecifico.Academico && !gradosValidos.Contains(l.Grado!.Value))
-                    errores[$"requisitos[{i}].gradoAcademicoId"] = ["El grado acad\u00e9mico no existe o est\u00e1 inactivo."];
+                var n = posicion.GetValueOrDefault(l.Tipo) + 1;
+                posicion[l.Tipo] = n;
+                var etiqueta = $"L\u00ednea {n} de {l.Tipo}";
+                RequisitoPuestoEspecifico? fila = null;
                 if (l.Id is { } id)
                 {
-                    if (!existentes.TryGetValue(id, out var fila)) errores[$"requisitos[{i}].id"] = ["La l\u00ednea no pertenece a este manual."];
-                    else if (fila.Tipo != l.Tipo) errores[$"requisitos[{i}].tipo"] = ["El tipo de una l\u00ednea existente no se puede cambiar."];
+                    if (!existentes.TryGetValue(id, out fila)) errores[$"requisitos[{i}].id"] = [$"{etiqueta}: la l\u00ednea no pertenece a este manual."];
+                    else if (fila.Tipo != l.Tipo) errores[$"requisitos[{i}].tipo"] = [$"{etiqueta}: el tipo de una l\u00ednea existente no se puede cambiar."];
                 }
+                if (l.Tipo != TipoRequisitoEspecifico.Academico) continue;
+                // El grado debe existir en la institucion; debe estar activo solo si la linea es nueva o cambia de grado: una linea
+                // guardada que conserva su grado se acepta aunque el grado se haya desactivado despues.
+                if (!grados.TryGetValue(l.Grado!.Value, out var activo))
+                    errores[$"requisitos[{i}].gradoAcademicoId"] = [$"{etiqueta}: el grado acad\u00e9mico no existe."];
+                else if (!activo && (fila is null || fila.GradoAcademicoId != l.Grado))
+                    errores[$"requisitos[{i}].gradoAcademicoId"] = [$"{etiqueta}: el grado acad\u00e9mico est\u00e1 inactivo."];
             }
             if (errores.Count > 0) return Results.ValidationProblem(errores);
 

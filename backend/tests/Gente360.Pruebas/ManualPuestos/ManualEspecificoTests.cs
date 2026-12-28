@@ -337,4 +337,50 @@ public class ManualEspecificoTests(PostgresFixture pg) : IClassFixture<PostgresF
         Assert.Equal(HttpStatusCode.NotFound, (await b.Gestor.GetAsync(Url(long.MaxValue - 3))).StatusCode);
         Assert.Equal(0, await ContarManuales(a.Inst, a.Plaza));
     }
+
+    private static async Task Desactivar(DatosTenant d, long grado)
+    {
+        await using var db = d.Admin();
+        var g = await db.CatalogoGradosAcademicos.SingleAsync(x => x.Id == grado);
+        g.Activo = false;
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task linea_existente_con_grado_inactivado_se_puede_volver_a_guardar()
+    {
+        var m = await Preparar("me-ina-ok");
+        Assert.Equal(HttpStatusCode.NoContent, (await Put(m.Gestor, m.Plaza, [L("Academico", "enf", grado: m.Grado)])).StatusCode);
+        var id = Reqs(await Leer(m.Gestor, m.Plaza)).Single().GetProperty("id").GetInt64();
+        await Desactivar(m.D, m.Grado);
+        Assert.Equal(HttpStatusCode.NoContent, (await Put(m.Gestor, m.Plaza, [L("Academico", "enf editado", id, m.Grado), L("Otro", "nuevo")], colegio: true)).StatusCode);
+        var rs = Reqs(await Leer(m.Gestor, m.Plaza));
+        Assert.Equal(id, rs[0].GetProperty("id").GetInt64());
+        Assert.Equal(m.Grado, rs[0].GetProperty("gradoAcademicoId").GetInt64());
+        Assert.Equal("enf editado", rs[0].GetProperty("texto").GetString());
+    }
+
+    [Fact]
+    public async Task linea_nueva_con_grado_inactivo_400()
+    {
+        var m = await Preparar("me-ina-new");
+        var inactivo = await NuevoGrado(m.D, m.Inst, "Inactivo", activo: false);
+        var r = await Put(m.Gestor, m.Plaza, [L("Academico", "a", grado: m.Grado), L("Academico", "b", grado: inactivo)]);
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        var texto = await r.Content.ReadAsStringAsync();
+        Assert.Contains("L\u00ednea 2 de Academico", texto.Replace("\\u00ED", "\u00ed"));
+        Assert.Equal(0, await ContarManuales(m.Inst, m.Plaza));
+        // Una linea existente tampoco puede reutilizar el id para "colar" un grado inactivo distinto: ver cambiar_a_un_grado_inactivo_400.
+    }
+
+    [Fact]
+    public async Task cambiar_a_un_grado_inactivo_400()
+    {
+        var m = await Preparar("me-ina-chg");
+        var inactivo = await NuevoGrado(m.D, m.Inst, "Inactivo", activo: false);
+        Assert.Equal(HttpStatusCode.NoContent, (await Put(m.Gestor, m.Plaza, [L("Academico", "enf", grado: m.Grado)])).StatusCode);
+        var id = Reqs(await Leer(m.Gestor, m.Plaza)).Single().GetProperty("id").GetInt64();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put(m.Gestor, m.Plaza, [L("Academico", "enf", id, inactivo)])).StatusCode);
+        Assert.Equal(m.Grado, Reqs(await Leer(m.Gestor, m.Plaza)).Single().GetProperty("gradoAcademicoId").GetInt64());
+    }
 }

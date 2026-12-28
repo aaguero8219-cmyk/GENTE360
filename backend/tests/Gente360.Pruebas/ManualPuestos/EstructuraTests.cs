@@ -639,4 +639,29 @@ public class EstructuraTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         Assert.Contains("sustituto", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("mensaje").GetString(),
             StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task estructura_indica_manual_finalizado()
+    {
+        var m = await Preparar("est-mfin");
+        var plaza = await Plaza(m.D, m.Inst, "MF-1", m.Clase);
+        var otra = await Plaza(m.D, m.Inst, "MF-2", m.Clase);
+        var g = await m.D.Usuario(m.Inst, "g@est-mfin.test", false, ("manual-puestos", "ver"), ("manual-puestos", "gestionar"));
+        var gestor = m.D.Cliente(g, m.Inst);
+        var url = $"/manual-puestos/puestos/{plaza}/especifico";
+
+        var e0 = await Estructura(m.C, m.Clase);
+        Assert.False(Fila(e0, plaza).GetProperty("manualFinalizado").GetBoolean());
+        Assert.False(Fila(e0, otra).GetProperty("manualFinalizado").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await gestor.PostAsync(url + "/finalizar", null)).StatusCode);
+        var e1 = await Estructura(m.C, m.Clase);
+        Assert.True(Fila(e1, plaza).GetProperty("manualFinalizado").GetBoolean());
+        Assert.False(Fila(e1, otra).GetProperty("manualFinalizado").GetBoolean());
+        var det = await (await m.C.GetAsync(url)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(det.GetProperty("puesto").GetProperty("manualFinalizado").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await gestor.PostAsync(url + "/reabrir", null)).StatusCode);
+        Assert.False(Fila(await Estructura(m.C, m.Clase), plaza).GetProperty("manualFinalizado").GetBoolean());
+    }
 }
