@@ -39,6 +39,8 @@ Quien estudia una solicitud no puede aprobarla ni resolverla. Quien la denegó n
 4. **Cadena de aprobación (opcional).** Definirla en la configuración de acciones de personal y elegirla en la de carrera. El último paso es la resolución: esa persona necesita `carrera.resolver`; la pantalla avisa si no lo tiene.
 5. **Plazo de devolución.** Confirmar el de la institución.
 6. **Modo «Solo histórico».** Cargar los puntos existentes, las evaluaciones y los salarios de referencia.
+   - Para los puntos anteriores al 4 de diciembre de 2018 que siguen pagándose, indicar en el archivo su `ultimo_dia_pago` real o uno futuro. Si se omite, el sistema lo calcula con los años de la regla, los da por vencidos y ya no se pueden marcar «sin vencimiento».
+   - Después de cargarlos, marcarlos en la pestaña «Carrera profesional» del expediente, con la resolución y el documento de continuidad.
 7. **Conciliación.** Comparar los puntos cargados con lo que paga la planilla y corregir las diferencias.
 8. **Modo «Completo».** Activarlo cuando la conciliación no tenga diferencias sin explicar.
 

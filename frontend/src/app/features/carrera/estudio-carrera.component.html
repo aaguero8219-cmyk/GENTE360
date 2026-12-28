@@ -85,7 +85,7 @@
         </table>
         @if (puedeGestionar() && e.estado === 'EnEstudio') { <div class="hint" style="margin-top:8px">Si vuelve a calcular o devuelve la solicitud, los pasos ya aprobados se reinician.</div> }
         @if (c.meCorresponde) {
-          <div class="nota n-in" role="status" style="margin:12px 0"><div>Le corresponde aprobar este paso@if (e.calculo; as k) { : {{ num(k.puntosNuevos) }} puntos, {{ colones(k.montoReferencia) }} al mes }.</div></div>
+          <div class="nota n-in" role="status" style="margin:12px 0"><div>{{ textoPaso(e) }}</div></div>
           <div class="row" style="gap:10px;flex-wrap:wrap">
             <button type="button" name="aprobar-paso" class="btn" [disabled]="!e.puedeAprobar || ocupado()" (click)="aprobarPaso()"><span>Aprobar paso</span></button>
             <button type="button" name="rechazar-paso" class="btn btn-sec" [disabled]="ocupado()" (click)="rechazando.set(true)"><span>Rechazar paso</span></button>
@@ -119,7 +119,9 @@
       }
     </div>
   </div>
+  @if (muestraResolucion(e)) {
   <g360-resolucion-carrera [estudio]="e" [juicios]="juicios()" [requisitoMano]="requisito()" (resuelta)="tras()" />
+  }
 } @else {
   <div class="card"><div class="card-pad">
     @if (cargando()) { <div class="muted">Cargando&hellip;</div> } @else {

@@ -96,6 +96,12 @@ export class EstudioCarreraComponent implements OnInit {
       this.abrirCaso(await this.api.estudio(id)); }, 'consultar el estudio');
   }
 
+  protected textoPaso(e: Estudio): string {
+    return 'Le corresponde aprobar este paso' + (e.calculo ? `: ${numeroCR(e.calculo.puntosNuevos)} puntos, ${colonesCR(e.calculo.montoReferencia)} al mes.` : '.');
+  }
+  /** La tarjeta de resolucion solo dice algo a quien resuelve o cuando ya hay resolucion que descargar. */
+  protected muestraResolucion(e: Estudio): boolean { return this.auth.tienePermiso('carrera.resolver') || e.estado === 'Resuelta'; }
+
   private abrirCaso(e: Estudio): void {
     this.estudio.set(e);
     this.plazoDias.set(e.plazoDevolucionDias ?? null); // propone el plazo de la institucion; se puede ajustar por caso
