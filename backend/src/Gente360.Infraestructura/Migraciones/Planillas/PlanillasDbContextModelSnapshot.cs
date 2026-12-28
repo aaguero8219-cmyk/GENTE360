@@ -385,6 +385,102 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     b.ToTable("parametro_nacional", "planilla");
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Pluses.ColumnaEstructuraPlus", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("nombre");
+
+                    b.Property<int>("Orden")
+                        .HasColumnType("integer")
+                        .HasColumnName("orden");
+
+                    b.Property<long>("PlusId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plus_id");
+
+                    b.Property<string>("TipoDato")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tipo_dato");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlusId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PlusId", "Orden")
+                        .IsUnique()
+                        .HasDatabaseName("ux_columna_estructura_plus_orden");
+
+                    b.ToTable("columna_estructura_plus", "planilla");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Pluses.PlusSalarial", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activo");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("codigo");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<long>("CreadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creado_por");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId", "Codigo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_plus_salarial_institucion_codigo");
+
+                    b.ToTable("plus_salarial", "planilla");
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Planillas.Conceptos.ConceptoVersion", b =>
                 {
                     b.HasOne("Gente360.Dominio.Planillas.Conceptos.Concepto", null)
@@ -396,9 +492,25 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasConstraintName("fk_concepto_version_concepto");
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Pluses.ColumnaEstructuraPlus", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Planillas.Pluses.PlusSalarial", null)
+                        .WithMany("Columnas")
+                        .HasForeignKey("PlusId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_columna_estructura_plus_plus");
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Planillas.Conceptos.Concepto", b =>
                 {
                     b.Navigation("Versiones");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Pluses.PlusSalarial", b =>
+                {
+                    b.Navigation("Columnas");
                 });
 #pragma warning restore 612, 618
         }

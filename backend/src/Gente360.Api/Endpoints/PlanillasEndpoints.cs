@@ -34,5 +34,8 @@ public static class PlanillasEndpoints
 
         // Conceptos versionados: proponer con planilla.configurar; aprobar o rechazar con planilla.revisar.
         g.MapPlanillasConceptos();
+
+        // Pluses salariales (RQ 08-17): catalogo de mantenimiento; alta y edicion con planilla.configurar.
+        g.MapPlanillasPluses();
     }
 }
