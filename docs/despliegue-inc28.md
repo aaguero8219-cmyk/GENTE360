@@ -153,10 +153,20 @@ en este orden, los pasos siguientes. Ninguno se siembra ni se automatiza.
 
 ### Parámetros nacionales: prerrequisito operativo pendiente
 
-La aprobación de un parámetro nacional exige **dos cuentas de plataforma distintas** (quien propone no aprueba). Hoy QA y
-producción cuentan con **una sola** cuenta de plataforma, y no existe un endpoint para crear una segunda. Es un
-**prerrequisito operativo pendiente de definir** por la institución; esta guía no establece ni propone un procedimiento
-para resolverlo, y no se debe sembrar la cuenta.
+La aprobación de un parámetro nacional exige **dos cuentas de plataforma distintas** (quien propone no aprueba). Una
+cuenta de plataforma crea otra con `POST /plataforma/usuarios` (`{ "correo", "nombre" }`), con estas garantías:
+
+- Exige *step-up* de quien crea (`X-StepUp-Metodo`: `clave` o `totp`, y `X-StepUp-Codigo`).
+- La clave temporal **nunca** se devuelve a quien crea: se envía solo al correo de la cuenta nueva y obliga a
+  cambiarla en el primer ingreso. Sin la sección `Correo` configurada (Host y remitente) responde **503** y no crea
+  nada; si el correo no sale, responde **502** y la cuenta no queda creada.
+- El alta queda en bitácora (`usuario_plataforma_creado`, con el correo destino) y se avisa por correo, sin clave, a
+  todas las demás cuentas de plataforma activas.
+
+**Riesgo residual:** quien crea elige el correo destino. Si escribe un correo propio, recibe la clave y controla las dos
+cuentas, y la doble aprobación queda en una sola persona. Con una sola cuenta previa, el aviso le llega solo a quien
+crea. Quién recibe la segunda cuenta y cómo se verifica que el correo pertenece a otra persona es una **decisión
+operativa de la institución**; no se debe sembrar la cuenta.
 
 ### Producción
 
