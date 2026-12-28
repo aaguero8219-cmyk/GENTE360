@@ -412,6 +412,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("bigint")
                         .HasColumnName("plus_id");
 
+                    b.Property<DateTimeOffset?>("RetiradaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retirada_en");
+
                     b.Property<string>("TipoDato")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -424,7 +428,8 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
 
                     b.HasIndex("InstitucionId", "PlusId", "Orden")
                         .IsUnique()
-                        .HasDatabaseName("ux_columna_estructura_plus_orden");
+                        .HasDatabaseName("ux_columna_estructura_plus_orden")
+                        .HasFilter("retirada_en IS NULL");
 
                     b.ToTable("columna_estructura_plus", "planilla");
                 });

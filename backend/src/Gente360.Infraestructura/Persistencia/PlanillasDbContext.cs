@@ -191,7 +191,8 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(100).IsRequired();
             e.Property(x => x.TipoDato).HasColumnName("tipo_dato").HasConversion<string>().HasMaxLength(40).IsRequired();
             e.Property(x => x.Orden).HasColumnName("orden").IsRequired();
-            e.HasIndex(x => new { x.InstitucionId, x.PlusId, x.Orden }).HasDatabaseName("ux_columna_estructura_plus_orden").IsUnique();
+            e.Property(x => x.RetiradaEn).HasColumnName("retirada_en");
+            e.HasIndex(x => new { x.InstitucionId, x.PlusId, x.Orden }).HasDatabaseName("ux_columna_estructura_plus_orden").IsUnique().HasFilter("retirada_en IS NULL");
         });
     }
 }

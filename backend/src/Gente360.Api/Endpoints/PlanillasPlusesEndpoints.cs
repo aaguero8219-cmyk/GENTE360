@@ -58,7 +58,7 @@ public static partial class PlanillasPlusesEndpoints
         var inst = ctx.InstitucionId!.Value;
         var lista = await db.Pluses.AsNoTracking()
             .Where(x => x.InstitucionId == inst)
-            .Include(x => x.Columnas.Where(c => c.InstitucionId == inst))
+            .Include(x => x.Columnas.Where(c => c.InstitucionId == inst && c.RetiradaEn == null))
             .OrderBy(x => x.Codigo)
             .ToListAsync(ct);
         return Results.Ok(lista.Select(Mapear));
@@ -69,7 +69,7 @@ public static partial class PlanillasPlusesEndpoints
         var inst = ctx.InstitucionId!.Value;
         var p = await db.Pluses.AsNoTracking()
             .Where(x => x.Id == id && x.InstitucionId == inst)
-            .Include(x => x.Columnas.Where(c => c.InstitucionId == inst))
+            .Include(x => x.Columnas.Where(c => c.InstitucionId == inst && c.RetiradaEn == null))
             .FirstOrDefaultAsync(ct);
         return p is null ? Results.NotFound() : Results.Ok(Mapear(p));
     }
@@ -115,7 +115,7 @@ public static partial class PlanillasPlusesEndpoints
     {
         if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
-        var p = await db.Pluses.Include(x => x.Columnas.Where(c => c.InstitucionId == inst))
+        var p = await db.Pluses.Include(x => x.Columnas.Where(c => c.InstitucionId == inst && c.RetiradaEn == null))
             .FirstOrDefaultAsync(x => x.Id == id && x.InstitucionId == inst, ct);
         if (p is null) return Results.NotFound();
 
@@ -135,11 +135,11 @@ public static partial class PlanillasPlusesEndpoints
 
     /// <summary>
     /// Tabla de estructura (RQ 08-18): reemplaza el conjunto completo de columnas. El orden lo asigna el servidor por posicion.
-    /// La validacion acumula todos los pendientes en un solo 400. El borrado y el alta van en UNA transaccion, con el borrado
-    /// escrito antes del alta para no chocar con el indice unico (institucion, plus, orden).
+    /// La validacion acumula todos los pendientes en un solo 400. Las columnas anteriores quedan retiradas (no se borran) y las nuevas
+    /// se agregan en UNA transaccion, con el retiro escrito antes del alta para no chocar con el indice unico de las vigentes.
     /// </summary>
     private static async Task<IResult> GuardarEstructuraAsync(long id, EstructuraEntrada? cuerpo, IContextoInstitucion ctx,
-        PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, CancellationToken ct)
+        PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
     {
         if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -189,8 +189,10 @@ public static partial class PlanillasPlusesEndpoints
             if (p is null) return Results.NotFound();
             codigo = p.Codigo;
 
-            // Se borra DESPUES del bloqueo y antes del alta, para no chocar con el indice unico (institucion, plus, orden).
-            await db.ColumnasEstructuraPlus.Where(c => c.PlusId == id && c.InstitucionId == inst).ExecuteDeleteAsync(ct);
+            // Se retiran DESPUES del bloqueo y antes del alta, para no chocar con el indice unico de las vigentes (institucion, plus, orden).
+            var ahora = reloj.GetUtcNow();
+            await db.ColumnasEstructuraPlus.Where(c => c.PlusId == id && c.InstitucionId == inst && c.RetiradaEn == null)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.RetiradaEn, (DateTimeOffset?)ahora), ct);
             db.ColumnasEstructuraPlus.AddRange(nuevas);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -201,7 +203,7 @@ public static partial class PlanillasPlusesEndpoints
 
         var actualizado = await db.Pluses.AsNoTracking()
             .Where(x => x.Id == id && x.InstitucionId == inst)
-            .Include(x => x.Columnas.Where(c => c.InstitucionId == inst))
+            .Include(x => x.Columnas.Where(c => c.InstitucionId == inst && c.RetiradaEn == null))
             .FirstAsync(ct);
         return Results.Ok(Mapear(actualizado));
     }
