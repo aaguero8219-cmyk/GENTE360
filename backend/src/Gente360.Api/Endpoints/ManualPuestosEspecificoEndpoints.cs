@@ -42,10 +42,11 @@ public static class ManualPuestosEspecificoEndpoints
     }
 
     private static async Task<IResult> LeerAsync(long plazaId, ContextoInstitucionPeticion ctx, IEstructuraPuestos estructura,
-        Gente360DbContext db, IReloj reloj, CancellationToken ct)
+        Gente360DbContext db, IReloj reloj, HttpContext http, CancellationToken ct)
     {
         var inst = ctx.InstitucionId!.Value;
         if (await estructura.PuestoAsync(inst, plazaId, reloj.HoyCR(), ct) is not { } puesto) return Results.NotFound();
+        if (!await ManualPuestosEstructuraEndpoints.VeMotivoAsync(http, ct)) puesto = ManualPuestosEstructuraEndpoints.Reservar(puesto);
 
         var manual = await db.ManualesPuestoEspecifico.AsNoTracking().SingleOrDefaultAsync(m => m.InstitucionId == inst && m.PlazaId == plazaId, ct);
         if (manual is null) return Results.Ok(new ManualEspecificoVista(puesto, false, false, []));

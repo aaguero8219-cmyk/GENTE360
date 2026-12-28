@@ -21,18 +21,23 @@ internal static class ReglaSustitucion
             .ToListAsync(ct)).Count == 1;
 
     /// <summary>
-    /// Ausencia en <paramref name="fecha"/> de <paramref name="personaId"/> sobre la plaza (desde &lt;= F &lt;= hasta, hasta nulo
-    /// = abierta), o null. La condición "la persona tiene ordinario vigente" la verifica el llamador cuando aplica.
+    /// Ausencia en <paramref name="fecha"/> de <paramref name="personaId"/> sobre la plaza (desde &lt;= F &lt;= hasta, ambos
+    /// inclusivos; hasta nulo = abierta), o null. Si hubiera más de una (datos previos a la regla de no traslape) gana la de
+    /// inicio más reciente. La condición "la persona tiene ordinario vigente en F" la verifica el llamador cuando aplica.
     /// </summary>
     internal static Task<AusenciaTitularPlaza?> AusenciaEnFechaAsync(Gente360DbContext db, long inst, long plazaId, long personaId, DateOnly fecha, CancellationToken ct) =>
-        db.AusenciasTitularPlaza.AsNoTracking().FirstOrDefaultAsync(a => a.InstitucionId == inst && a.PlazaId == plazaId && a.PersonaId == personaId
-            && a.Desde <= fecha && (a.Hasta == null || fecha <= a.Hasta), ct);
+        db.AusenciasTitularPlaza.AsNoTracking()
+            .Where(a => a.InstitucionId == inst && a.PlazaId == plazaId && a.PersonaId == personaId
+                && a.Desde <= fecha && (a.Hasta == null || fecha <= a.Hasta))
+            .OrderByDescending(a => a.Desde).ThenByDescending(a => a.Id)
+            .FirstOrDefaultAsync(ct);
 
     /// <summary>
     /// Veredicto para un nombramiento nuevo [<paramref name="desde"/>, <paramref name="hasta"/>) de <paramref name="personaId"/>
-    /// sobre la plaza. Si cubre una ausencia ya cerrada (con <c>Hasta</c>), el sustituto debe terminar a más tardar ese día:
-    /// <c>hasta</c> no nulo y <c>hasta &lt;= ausencia.Hasta</c>, la misma frontera que exige el reintegro (un sustituto con
-    /// <c>VigenciaHasta &gt; fecha</c> bloquea el reintegro en <c>fecha</c>); si no, <see cref="VeredictoSustitucion.ExcedeAusencia"/>.
+    /// sobre la plaza. Si cubre una ausencia ya cerrada (<c>Hasta</c> = último día ausente; el titular regresa el día
+    /// siguiente), el sustituto debe terminar a más tardar el día de regreso: <c>hasta</c> no nulo y
+    /// <c>hasta &lt;= ausencia.Hasta + 1</c> (vigencia semiabierta), la misma frontera que exige el reintegro (un sustituto con
+    /// <c>VigenciaHasta &gt; fecha de regreso</c> bloquea el reintegro); si no, <see cref="VeredictoSustitucion.ExcedeAusencia"/>.
     /// </summary>
     internal static async Task<VeredictoSustitucion> EvaluarAsync(Gente360DbContext db, long inst, long plazaId, long personaId,
         DateOnly desde, DateOnly? hasta, Condicion condicion, CancellationToken ct)
@@ -53,7 +58,7 @@ internal static class ReglaSustitucion
         {
             if (await AusenciaEnFechaAsync(db, inst, plazaId, ordinario.PersonaId, desde, ct) is not { } ausencia) continue;
             if (condicion != Condicion.Interino) return VeredictoSustitucion.CondicionNoInterina;
-            if (ausencia.Hasta is { } fin && (hasta is null || hasta > fin)) return VeredictoSustitucion.ExcedeAusencia;
+            if (ausencia.Hasta is { } fin && (hasta is null || hasta > fin.AddDays(1))) return VeredictoSustitucion.ExcedeAusencia;
             return VeredictoSustitucion.Sustitucion;
         }
 

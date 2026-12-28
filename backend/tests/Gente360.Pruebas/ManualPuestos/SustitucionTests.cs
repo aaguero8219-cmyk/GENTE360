@@ -81,7 +81,7 @@ public class SustitucionTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
     [Fact]
     public async Task sustituto_retroactivo_en_ausencia_cerrada_no_queda_abierto()
     {
-        // ausencia 2025-01-01 .. 2025-06-01 (inclusive), ya cerrada por reintegro sin sustituto
+        // ausencia 2025-01-01 .. 2025-05-31 (inclusive): el titular regresa el 2025-06-01, ya cerrada sin sustituto
         var m = await PlazaConAusencia("sus-retro");
         var reintegro = new DateOnly(2025, 6, 1);
         await using (var db = App(m.Inst))
@@ -96,7 +96,8 @@ public class SustitucionTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
         await using (var adm = m.D.Admin())
             Assert.False(await adm.Nombramientos.AnyAsync(n => n.PersonaId == interino));
 
-        // terminando a mas tardar el dia del reintegro (la misma frontera que exige ReintegrarAsync): se acepta como sustitucion
+        // terminando a mas tardar el dia de regreso (vigencia semiabierta: trabaja hasta el ultimo dia ausente, la misma
+        // frontera que exige ReintegrarAsync): se acepta como sustitucion
         var (r, creado) = await Crear(m.Inst, interino, m.Plaza, inicio, Condicion.Interino, reintegro);
         Assert.Equal(ResultadoNombramiento.Creado, r);
         Assert.True(creado!.EsSustitucion);
@@ -302,6 +303,8 @@ public class SustitucionTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
         {
             var servicio = new AusenciaTitular(db);
             Assert.Equal(ResultadoAusencia.FechaInvalida, await servicio.ReintegrarAsync(m.Inst, 7, m.Plaza, m.Ausencia, InicioAusencia.AddDays(-1)));
+            // la fecha es el primer dia de regreso: regresar el mismo dia en que inicia la ausencia no deja dia ausente
+            Assert.Equal(ResultadoAusencia.FechaInvalida, await servicio.ReintegrarAsync(m.Inst, 7, m.Plaza, m.Ausencia, InicioAusencia));
             Assert.Equal(ResultadoAusencia.AusenciaInexistente, await servicio.ReintegrarAsync(m.Inst, 7, m.Plaza, long.MaxValue, new DateOnly(2025, 6, 1)));
             Assert.Equal(ResultadoAusencia.Ok, await servicio.ReintegrarAsync(m.Inst, 7, m.Plaza, m.Ausencia, new DateOnly(2025, 6, 1)));
             Assert.Equal(ResultadoAusencia.AusenciaCerrada, await servicio.ReintegrarAsync(m.Inst, 7, m.Plaza, m.Ausencia, new DateOnly(2025, 7, 1)));
@@ -310,7 +313,7 @@ public class SustitucionTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
 
         await using var adm = m.D.Admin();
         var cerrada = await adm.AusenciasTitularPlaza.SingleAsync(a => a.Id == m.Ausencia);
-        Assert.Equal(new DateOnly(2025, 6, 1), cerrada.Hasta);
+        Assert.Equal(new DateOnly(2025, 5, 31), cerrada.Hasta); // ultimo dia ausente; el titular regresa el 2025-06-01
         Assert.Equal(7, cerrada.CerradaPor);
         Assert.NotNull(cerrada.FechaCierre);
         Assert.True(await adm.Bitacora.AnyAsync(b => b.InstitucionId == m.Inst && b.Accion == "plaza_reintegro_registrado"));
@@ -320,6 +323,73 @@ public class SustitucionTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
     }
 
     // ------------------------------------------------------------------ Consumidores del ocupante
+
+    [Fact]
+    public async Task ausencia_de_titular_anterior_no_bloquea_al_nuevo_titular()
+    {
+        var m = await PlazaConAusencia("sus-huerf");
+        // el propietario ausente cesa el 2025-06-01 (exclusivo) sin reintegro; un nuevo propietario entra ese dia
+        await using (var adm = m.D.Admin())
+        {
+            var n = await adm.Nombramientos.SingleAsync(x => x.PersonaId == m.Titular && x.PlazaId == m.Plaza);
+            n.VigenciaHasta = new DateOnly(2025, 6, 1);
+            await adm.SaveChangesAsync();
+        }
+        var nuevo = await Persona(m.D, m.Inst, "sh-nuevo");
+        await Sembrar(m.D, m.Inst, nuevo, m.Plaza, new DateOnly(2025, 6, 1), null);
+
+        (ResultadoAusencia R, AusenciaTitularPlaza? A) registro;
+        await using (var db = App(m.Inst))
+            registro = await new AusenciaTitular(db).RegistrarAsync(m.Inst, 9, m.Plaza, new DateOnly(2025, 8, 1), "Permiso", null);
+
+        Assert.Equal(ResultadoAusencia.Ok, registro.R);
+        Assert.Equal(nuevo, registro.A!.PersonaId);
+        await using var adm2 = m.D.Admin();
+        var vieja = await adm2.AusenciasTitularPlaza.SingleAsync(a => a.Id == m.Ausencia);
+        Assert.Equal(new DateOnly(2025, 5, 31), vieja.Hasta); // ultimo dia del nombramiento ordinario del titular anterior
+        Assert.Equal(9, vieja.CerradaPor);
+        Assert.NotNull(vieja.FechaCierre);
+        Assert.True(await adm2.Bitacora.AnyAsync(b => b.InstitucionId == m.Inst && b.Accion == "plaza_ausencia_cerrada_por_cese"));
+        Assert.Equal(1, await adm2.AusenciasTitularPlaza.CountAsync(a => a.PlazaId == m.Plaza && a.Hasta == null));
+    }
+
+    [Fact]
+    public async Task ausencia_con_fecha_anterior_al_titular_actual_se_rechaza()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("sus-antetit");
+        var plaza = await Plaza(d, inst, "AT-1");
+        var anterior = await Persona(d, inst, "at-ant");
+        var actual = await Persona(d, inst, "at-act");
+        await Sembrar(d, inst, anterior, plaza, Origen, new DateOnly(2025, 6, 1));
+        await Sembrar(d, inst, actual, plaza, new DateOnly(2025, 6, 1), null);
+
+        // 'desde' cae en el nombramiento del titular anterior, que ya no es titular: no se registra contra el
+        Assert.Equal(ResultadoAusencia.SinTitularEnPropiedad, (await Registrar(inst, plaza, new DateOnly(2025, 3, 1))).Item1);
+        await using (var adm = d.Admin())
+            Assert.False(await adm.AusenciasTitularPlaza.AnyAsync(a => a.PlazaId == plaza));
+
+        // desde el inicio del titular actual si procede
+        var (r, a) = await Registrar(inst, plaza, new DateOnly(2025, 6, 1));
+        Assert.Equal(ResultadoAusencia.Ok, r);
+        Assert.Equal(actual, a!.PersonaId);
+    }
+
+    [Fact]
+    public async Task ausencia_que_traslapa_una_cerrada_se_rechaza()
+    {
+        var m = await PlazaConAusencia("sus-trasl");
+        await using (var db = App(m.Inst)) // regresa el 2025-06-01: la ausencia cubre hasta el 2025-05-31
+            Assert.Equal(ResultadoAusencia.Ok, await new AusenciaTitular(db).ReintegrarAsync(m.Inst, null, m.Plaza, m.Ausencia, new DateOnly(2025, 6, 1)));
+
+        Assert.Equal(ResultadoAusencia.FechaInvalida, (await Registrar(m.Inst, m.Plaza, new DateOnly(2025, 3, 1))).Item1);
+        Assert.Equal(ResultadoAusencia.FechaInvalida, (await Registrar(m.Inst, m.Plaza, new DateOnly(2025, 5, 31))).Item1);
+        Assert.Equal(ResultadoAusencia.FechaInvalida, (await Registrar(m.Inst, m.Plaza, new DateOnly(2024, 6, 1))).Item1);
+        await using (var adm = m.D.Admin())
+            Assert.Equal(1, await adm.AusenciasTitularPlaza.CountAsync(a => a.PlazaId == m.Plaza));
+
+        Assert.Equal(ResultadoAusencia.Ok, (await Registrar(m.Inst, m.Plaza, new DateOnly(2025, 6, 1))).Item1);
+    }
 
     [Fact]
     public async Task listado_de_plazas_con_ordinario_y_sustituto_no_falla_y_muestra_al_ordinario()

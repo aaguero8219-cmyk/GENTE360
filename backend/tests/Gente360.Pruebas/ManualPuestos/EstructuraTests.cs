@@ -326,8 +326,9 @@ public class EstructuraTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         // Reintegro del propietario -> Propiedad
         var rei = await m.C.PostAsJsonAsync($"/manual-puestos/puestos/{plaza}/ausencias/{ausenciaId}/reintegro", new { fecha = "2025-04-10" });
         Assert.Equal(HttpStatusCode.NoContent, rei.StatusCode);
-        Assert.Equal("Propiedad", (await Ver("2025-04-11")).GetProperty("estado").GetString());
-        Assert.Equal("VacanteInterina", (await Ver("2025-04-10")).GetProperty("estado").GetString()); // Hasta es inclusivo
+        // la fecha del reintegro es el primer dia de regreso: ese dia ya es Propiedad; el anterior sigue ausente
+        Assert.Equal("Propiedad", (await Ver("2025-04-10")).GetProperty("estado").GetString());
+        Assert.Equal("VacanteInterina", (await Ver("2025-04-09")).GetProperty("estado").GetString());
 
         // Cese o traslado del propietario -> Vacante en propiedad
         await using (var db = App(m.Inst))
@@ -614,8 +615,9 @@ public class EstructuraTests(PostgresFixture pg) : IClassFixture<PostgresFixture
             Assert.Null(a.Observacion);
         }
 
-        // reintegro: fecha anterior al inicio -> 400; inexistente -> 404; ok -> 204; ya cerrada -> 409 (editar tambien)
+        // reintegro: regreso no posterior al inicio -> 400; inexistente -> 404; ok -> 204; ya cerrada -> 409 (editar tambien)
         Assert.Equal(HttpStatusCode.BadRequest, (await m.C.PostAsJsonAsync(Ruta(plaza, $"/{id}/reintegro"), new { fecha = "2024-12-31" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await m.C.PostAsJsonAsync(Ruta(plaza, $"/{id}/reintegro"), new { fecha = "2025-01-01" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await m.C.PostAsJsonAsync(Ruta(plaza, $"/{id}/reintegro"), new { })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await m.C.PostAsJsonAsync(Ruta(plaza, "/999999999/reintegro"), new { fecha = "2025-02-01" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await m.C.PostAsJsonAsync(Ruta(plaza, $"/{id}/reintegro"), new { fecha = "2025-02-01" })).StatusCode);
@@ -638,6 +640,104 @@ public class EstructuraTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
         Assert.Contains("sustituto", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("mensaje").GetString(),
             StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Hoy en Costa Rica (UTC-6), la misma fecha que usa el endpoint sin corte.</summary>
+    private static DateOnly HoyCR() => DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-6)).DateTime);
+
+    [Fact]
+    public async Task reintegro_con_fecha_de_hoy_deja_la_plaza_en_propiedad_hoy()
+    {
+        var m = await Preparar("est-reihoy");
+        var plaza = await Plaza(m.D, m.Inst, "RH-1", m.Clase);
+        var prop = await Persona(m.D, m.Inst, "rh");
+        await Sembrar(m.D, m.Inst, prop, plaza, Origen, null);
+        var aus = await AusenciaDirecta(m.D, m.Inst, plaza, prop, Ausencia);
+        var hoy = HoyCR();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await m.C.PostAsJsonAsync($"/manual-puestos/puestos/{plaza}/ausencias/{aus}/reintegro",
+            new { fecha = hoy.ToString("yyyy-MM-dd") })).StatusCode);
+
+        var f = Fila(await Estructura(m.C, m.Clase), plaza);
+        Assert.Equal("Propiedad", f.GetProperty("estado").GetString());
+        Assert.Equal(prop, f.GetProperty("titular").GetProperty("id").GetInt64());
+        Assert.True(EsNulo(f, "ausenciaActiva"));
+        await using var adm = m.D.Admin();
+        Assert.Equal(hoy.AddDays(-1), (await adm.AusenciasTitularPlaza.SingleAsync(a => a.Id == aus)).Hasta);
+    }
+
+    [Fact]
+    public async Task reintegro_futuro_mantiene_la_ausencia_activa_con_hasta()
+    {
+        var m = await Preparar("est-reifut");
+        var plaza = await Plaza(m.D, m.Inst, "RF-1", m.Clase);
+        var prop = await Persona(m.D, m.Inst, "rf");
+        await Sembrar(m.D, m.Inst, prop, plaza, Origen, null);
+        var aus = await AusenciaDirecta(m.D, m.Inst, plaza, prop, Ausencia);
+        var regreso = HoyCR().AddDays(10);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await m.C.PostAsJsonAsync($"/manual-puestos/puestos/{plaza}/ausencias/{aus}/reintegro",
+            new { fecha = regreso.ToString("yyyy-MM-dd") })).StatusCode);
+
+        var f = Fila(await Estructura(m.C, m.Clase), plaza);
+        Assert.Equal("VacanteInterina", f.GetProperty("estado").GetString());
+        var a = f.GetProperty("ausenciaActiva");
+        Assert.Equal(aus, a.GetProperty("id").GetInt64());
+        Assert.Equal(regreso.AddDays(-1).ToString("yyyy-MM-dd"), a.GetProperty("hasta").GetString());
+        // el dia de regreso ya es Propiedad
+        Assert.Equal("Propiedad", Fila(await Estructura(m.C, m.Clase, regreso.ToString("yyyy-MM-dd")), plaza).GetProperty("estado").GetString());
+    }
+
+    [Fact]
+    public async Task motivo_de_ausencia_solo_para_plazas_gestionar()
+    {
+        var m = await Preparar("est-motres");
+        var plaza = await Plaza(m.D, m.Inst, "MR-1", m.Clase);
+        var prop = await Persona(m.D, m.Inst, "mr");
+        await Sembrar(m.D, m.Inst, prop, plaza, Origen, null);
+        var aus = await AusenciaDirecta(m.D, m.Inst, plaza, prop, Ausencia);
+        var soloVer = m.D.Cliente(await m.D.Usuario(m.Inst, "sv@est-motres.test", false, ("manual-puestos", "ver")), m.Inst);
+        var especifico = $"/manual-puestos/puestos/{plaza}/especifico";
+
+        // con plazas.gestionar: motivo y observacion visibles en la estructura y en el especifico
+        var conPermiso = Fila(await Estructura(m.C, m.Clase), plaza).GetProperty("ausenciaActiva");
+        Assert.Equal("Incapacidad", conPermiso.GetProperty("motivo").GetString());
+        Assert.Equal("obs", conPermiso.GetProperty("observacion").GetString());
+        var detCon = await (await m.C.GetAsync(especifico)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Incapacidad", detCon.GetProperty("puesto").GetProperty("ausenciaActiva").GetProperty("motivo").GetString());
+
+        // solo manual-puestos.ver: id, desde y hasta si; motivo y observacion nulos
+        var sinPermiso = Fila(await Estructura(soloVer, m.Clase), plaza).GetProperty("ausenciaActiva");
+        Assert.Equal(aus, sinPermiso.GetProperty("id").GetInt64());
+        Assert.Equal("2025-01-01", sinPermiso.GetProperty("desde").GetString());
+        Assert.True(EsNulo(sinPermiso, "hasta"));
+        Assert.True(EsNulo(sinPermiso, "motivo"));
+        Assert.True(EsNulo(sinPermiso, "observacion"));
+        var rDet = await soloVer.GetAsync(especifico);
+        Assert.Equal(HttpStatusCode.OK, rDet.StatusCode);
+        var aDet = (await rDet.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("puesto").GetProperty("ausenciaActiva");
+        Assert.Equal(aus, aDet.GetProperty("id").GetInt64());
+        Assert.True(EsNulo(aDet, "motivo"));
+        Assert.True(EsNulo(aDet, "observacion"));
+    }
+
+    [Fact]
+    public async Task rutas_de_ausencia_en_plaza_eliminada_son_404()
+    {
+        var m = await Preparar("est-auselim");
+        var plaza = await Plaza(m.D, m.Inst, "AE-1", m.Clase, estado: EstadoPlaza.Eliminada);
+        var prop = await Persona(m.D, m.Inst, "ae");
+        await Sembrar(m.D, m.Inst, prop, plaza, Origen, null);
+        var aus = await AusenciaDirecta(m.D, m.Inst, plaza, prop, Ausencia);
+        var ruta = $"/manual-puestos/puestos/{plaza}/ausencias";
+
+        Assert.Equal(HttpStatusCode.NotFound, (await m.C.PostAsJsonAsync(ruta, new { desde = "2025-06-01", motivo = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await m.C.PutAsJsonAsync($"{ruta}/{aus}", new { motivo = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await m.C.PostAsJsonAsync($"{ruta}/{aus}/reintegro", new { fecha = "2025-06-01" })).StatusCode);
+        await using var adm = m.D.Admin();
+        var a = await adm.AusenciasTitularPlaza.SingleAsync(x => x.Id == aus);
+        Assert.Null(a.Hasta);
+        Assert.Equal("Incapacidad", a.Motivo);
     }
 
     [Fact]

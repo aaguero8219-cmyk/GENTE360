@@ -2,6 +2,7 @@ using System.Globalization;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.ManualPuestos;
+using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
@@ -30,13 +31,15 @@ public static class ManualPuestosEstructuraEndpoints
             .RequierePermiso(PlazasEndpoints.Recurso, "gestionar");
 
         lectura.MapGet("/clases/{claseId:long}/estructura", async (long claseId, string? corte, ContextoInstitucionPeticion ctx,
-            IEstructuraPuestos estructura, IReloj reloj, CancellationToken ct) =>
+            IEstructuraPuestos estructura, IReloj reloj, HttpContext http, CancellationToken ct) =>
         {
             DateOnly fecha;
             if (string.IsNullOrWhiteSpace(corte)) fecha = reloj.HoyCR();
             else if (!DateOnly.TryParseExact(corte.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out fecha))
                 return CatalogosEndpoints.Invalido("corte", "El corte debe tener el formato yyyy-MM-dd.");
-            return await estructura.PorClaseAsync(ctx.InstitucionId!.Value, claseId, fecha, ct) is { } e ? Results.Ok(e) : Results.NotFound();
+            if (await estructura.PorClaseAsync(ctx.InstitucionId!.Value, claseId, fecha, ct) is not { } e) return Results.NotFound();
+            if (await VeMotivoAsync(http, ct)) return Results.Ok(e);
+            return Results.Ok(e with { Puestos = e.Puestos.Select(Reservar).ToList() });
         });
 
         lectura.MapGet("/puestos/{plazaId:long}/titulares", async (long plazaId, ContextoInstitucionPeticion ctx,
@@ -73,9 +76,28 @@ public static class ManualPuestosEstructuraEndpoints
         });
     }
 
-    /// <summary>Toda ruta por plaza responde 404 si la plaza no existe en la institución (RLS) o no tiene clase (§6.9).</summary>
+    /// <summary>
+    /// Las rutas de ausencia responden 404 si la plaza no existe en la institución (RLS), no tiene clase (§6.9) o está
+    /// Eliminada, igual que la lectura de la estructura y del puesto.
+    /// </summary>
     private static Task<bool> TieneClase(Gente360DbContext db, long inst, long plazaId, CancellationToken ct) =>
-        db.Plazas.AsNoTracking().AnyAsync(p => p.Id == plazaId && p.InstitucionId == inst && p.ClaseDePuestoId != null, ct);
+        db.Plazas.AsNoTracking().AnyAsync(p => p.Id == plazaId && p.InstitucionId == inst && p.ClaseDePuestoId != null
+            && p.Estado != EstadoPlaza.Eliminada, ct);
+
+    /// <summary>
+    /// Motivo y observación de una ausencia pueden ser datos de salud: solo los ve quien tiene plazas.gestionar (el mismo
+    /// permiso que registra ausencias). Se verifica con la autorización de BD, como los filtros de permiso.
+    /// </summary>
+    internal static async Task<bool> VeMotivoAsync(HttpContext http, CancellationToken ct)
+    {
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        return actor is { InstitucionId: not null }
+            && http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, PlazasEndpoints.Recurso, "gestionar");
+    }
+
+    /// <summary>Anula motivo y observación de la ausencia activa; conserva id, desde y hasta.</summary>
+    internal static PuestoFila Reservar(PuestoFila f) =>
+        f.AusenciaActiva is null ? f : f with { AusenciaActiva = f.AusenciaActiva with { Motivo = null, Observacion = null } };
 
     /// <summary>El servicio lanza ArgumentException con motivo en blanco o largo: se valida antes para responder 400.</summary>
     private static IResult? Validar(string? motivo, string? observacion)
@@ -92,7 +114,8 @@ public static class ManualPuestosEstructuraEndpoints
     {
         ResultadoAusencia.Ok => Results.NoContent(),
         ResultadoAusencia.PlazaInexistente or ResultadoAusencia.AusenciaInexistente => Results.NotFound(),
-        ResultadoAusencia.FechaInvalida => CatalogosEndpoints.Invalido("fecha", "La fecha no puede ser anterior al inicio de la ausencia."),
+        ResultadoAusencia.FechaInvalida => CatalogosEndpoints.Invalido("fecha",
+            "La fecha no es v\u00e1lida: el regreso debe ser posterior al inicio de la ausencia y una ausencia nueva debe iniciar despu\u00e9s del fin de la anterior."),
         ResultadoAusencia.SinTitularEnPropiedad => Results.Conflict(new { mensaje = "La plaza no tiene un titular en propiedad vigente en esa fecha." }),
         ResultadoAusencia.YaHayAusenciaAbierta => Results.Conflict(new { mensaje = "La plaza ya tiene una ausencia abierta; reintegre al titular antes de registrar otra." }),
         ResultadoAusencia.AusenciaCerrada => Results.Conflict(new { mensaje = "La ausencia ya fue cerrada con el reintegro y no admite cambios." }),

@@ -8,7 +8,11 @@ public record PersonaRef(long Id, string Nombre);
 /// <summary>Plus vigente del puesto (resolución legal §6.5): solo identificación; nunca montos ni estructura.</summary>
 public record PlusRef(long PlusId, string Codigo, string Nombre);
 
-public record AusenciaVista(long Id, DateOnly Desde, DateOnly? Hasta, string Motivo, string? Observacion);
+/// <summary>
+/// Ausencia activa del titular. <c>Hasta</c> es el último día ausente (inclusivo; nulo = abierta). Motivo y observación pueden
+/// ser datos de salud: los endpoints los devuelven solo a quien tiene plazas.gestionar y los anulan para los demás.
+/// </summary>
+public record AusenciaVista(long Id, DateOnly Desde, DateOnly? Hasta, string? Motivo, string? Observacion);
 
 public record PuestoFila(long PlazaId, string Puesto, long? DependenciaId, string? Dependencia,
     long? UnidadId, string? Unidad, EstadoPuesto Estado, bool Congelada, PersonaRef? Titular,

@@ -13,7 +13,8 @@ namespace Gente360.Infraestructura.ManualPuestos;
 /// de los nombramientos y las ausencias; nada se almacena. Carga todo en bloque (una consulta por tabla, sin N+1) y resuelve
 /// plaza por plaza en memoria. La ausencia activa sigue la misma definición que <see cref="ReglaSustitucion"/>: la persona
 /// ausente es quien tiene el nombramiento ordinario vigente al corte, <c>Desde &lt;= corte</c> y (<c>Hasta</c> nulo o
-/// <c>corte &lt;= Hasta</c>). Toda consulta filtra por institución además de la RLS.
+/// <c>corte &lt;= Hasta</c>), con <c>Hasta</c> = último día ausente (el reintegro guarda el día anterior al regreso). Toda
+/// consulta filtra por institución además de la RLS.
 /// </summary>
 public sealed class EstructuraPuestos(Gente360DbContext db, PlanillasDbContext planillas) : IEstructuraPuestos
 {
@@ -122,7 +123,7 @@ public sealed class EstructuraPuestos(Gente360DbContext db, PlanillasDbContext p
             var ordinario = delPuesto.FirstOrDefault(n => !n.EsSustitucion);
             var sustituto = delPuesto.FirstOrDefault(n => n.EsSustitucion);
             // Ausencia activa solo si la persona ausente aun tiene su nombramiento ordinario vigente (§12.1).
-            var ausencia = ordinario is null ? null : ausencias[(plaza.Id, ordinario.PersonaId)].OrderByDescending(a => a.Desde).FirstOrDefault();
+            var ausencia = ordinario is null ? null : ausencias[(plaza.Id, ordinario.PersonaId)].OrderByDescending(a => a.Desde).ThenByDescending(a => a.Id).FirstOrDefault();
 
             EstadoPuesto estado;
             PersonaRef? titular = null;

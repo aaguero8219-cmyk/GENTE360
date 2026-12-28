@@ -1,7 +1,9 @@
 using System.Globalization;
+using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.ManualPuestos;
 using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Comun;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -14,11 +16,17 @@ namespace Gente360.Infraestructura.ManualPuestos;
 /// ausencia, un reintegro y un alta sobre la misma plaza se serializan. La bitácora se escribe dentro de la misma
 /// transacción (patrón de <c>PlazaRepositorio</c>) y lleva solo ids y fechas. Si ya hay una transacción abierta (enganche
 /// futuro desde la aplicación de acciones, 08-33) se une a ella y no hace commit.
+/// <para>
+/// Convención de fechas: <c>Desde</c> y <c>Hasta</c> son inclusivos (<c>Hasta</c> = último día ausente). Una ausencia está
+/// activa en F si <c>Desde &lt;= F</c> y (<c>Hasta</c> nulo o <c>F &lt;= Hasta</c>) y la persona aún tiene su nombramiento
+/// ordinario vigente en F sobre la plaza. El reintegro recibe el PRIMER día de regreso y guarda <c>Hasta = fecha - 1</c>.
+/// </para>
 /// </summary>
-public sealed class AusenciaTitular(Gente360DbContext db) : IAusenciaTitular
+public sealed class AusenciaTitular(Gente360DbContext db, IReloj? reloj = null) : IAusenciaTitular
 {
     private const int MotivoMax = 120;
     private const int ObservacionMax = 1000;
+    private readonly IReloj reloj = reloj ?? new RelojCR(TimeProvider.System);
 
     public async Task<(ResultadoAusencia, AusenciaTitularPlaza?)> RegistrarAsync(long inst, long? usuarioId, long plazaId,
         DateOnly desde, string motivo, string? observacion, CancellationToken ct = default)
@@ -29,15 +37,49 @@ public sealed class AusenciaTitular(Gente360DbContext db) : IAusenciaTitular
         {
             if (!await ReglaSustitucion.BloquearPlazaAsync(db, inst, plazaId, ct)) return (ResultadoAusencia.PlazaInexistente, null);
 
-            // Titular = ordinario vigente en 'desde' con condicion Propiedad.
-            var titular = await db.Nombramientos.AsNoTracking()
-                .Where(n => n.InstitucionId == inst && n.PlazaId == plazaId && !n.EsSustitucion && n.Condicion == Condicion.Propiedad
-                    && n.VigenciaDesde <= desde && (n.VigenciaHasta == null || n.VigenciaHasta > desde))
-                .Select(n => (long?)n.PersonaId).FirstOrDefaultAsync(ct);
-            if (titular is not { } personaId) return (ResultadoAusencia.SinTitularEnPropiedad, null);
+            var hoy = reloj.HoyCR();
+            // Ordinarios de la plaza (pocos por plaza): se resuelven en memoria titular, vigencia actual y cierres.
+            var ordinarios = await db.Nombramientos.AsNoTracking()
+                .Where(n => n.InstitucionId == inst && n.PlazaId == plazaId && !n.EsSustitucion)
+                .Select(n => new { n.PersonaId, n.Condicion, n.VigenciaDesde, n.VigenciaHasta })
+                .ToListAsync(ct);
+            // Sigue siendo titular hoy: tiene un ordinario en Propiedad sobre la plaza que no ha terminado (abierto o con fin
+            // posterior a hoy). Un 'desde' anterior al inicio del titular actual cae sobre un titular anterior y se rechaza.
+            bool TitularHoy(long persona) => ordinarios.Any(n => n.PersonaId == persona && n.Condicion == Condicion.Propiedad
+                && (n.VigenciaHasta == null || n.VigenciaHasta > hoy));
 
-            if (await db.AusenciasTitularPlaza.AnyAsync(a => a.InstitucionId == inst && a.PlazaId == plazaId && a.Hasta == null, ct))
-                return (ResultadoAusencia.YaHayAusenciaAbierta, null);
+            // Titular = ordinario vigente en 'desde' con condicion Propiedad, que ademas siga siendo el titular hoy.
+            var titular = ordinarios.Where(n => n.Condicion == Condicion.Propiedad && n.VigenciaDesde <= desde
+                    && (n.VigenciaHasta == null || n.VigenciaHasta > desde))
+                .Select(n => (long?)n.PersonaId).FirstOrDefault();
+            if (titular is not { } personaId || !TitularHoy(personaId)) return (ResultadoAusencia.SinTitularEnPropiedad, null);
+
+            // Ausencias abiertas de quien ya no es titular (cese o traslado sin reintegro): se cierran el ultimo dia de su
+            // ultimo nombramiento ordinario en la plaza (VigenciaHasta es exclusiva), nunca antes de su inicio. Asi una
+            // ausencia huerfana no bloquea la plaza para siempre.
+            var ahora = DateTimeOffset.UtcNow;
+            var abiertas = await db.AusenciasTitularPlaza
+                .Where(a => a.InstitucionId == inst && a.PlazaId == plazaId && a.Hasta == null).ToListAsync(ct);
+            var huerfanas = abiertas.Where(a => !ordinarios.Any(n => n.PersonaId == a.PersonaId && (n.VigenciaHasta == null || n.VigenciaHasta > hoy))).ToList();
+            foreach (var h in huerfanas)
+            {
+                var ultimoFin = ordinarios.Where(n => n.PersonaId == h.PersonaId && n.VigenciaHasta != null)
+                    .Select(n => n.VigenciaHasta!.Value).DefaultIfEmpty(h.Desde.AddDays(1)).Max();
+                var fin = ultimoFin.AddDays(-1);
+                h.Hasta = fin < h.Desde ? h.Desde : fin;
+                h.CerradaPor = usuarioId;
+                h.FechaCierre = ahora;
+                db.Bitacora.Add(Auditoria(inst, usuarioId, "plaza_ausencia_cerrada_por_cese", plazaId, h));
+            }
+            if (huerfanas.Count > 0) await db.SaveChangesAsync(ct); // antes del alta: el indice unico es por plaza
+
+            // Solo bloquea la ausencia abierta del titular actual.
+            if (abiertas.Any(a => a.PersonaId == personaId && a.Hasta == null)) return (ResultadoAusencia.YaHayAusenciaAbierta, null);
+
+            // Sin traslapes con ausencias anteriores de la misma persona en la plaza: 'desde' debe ser posterior a su Hasta.
+            if (await db.AusenciasTitularPlaza.AnyAsync(a => a.InstitucionId == inst && a.PlazaId == plazaId && a.PersonaId == personaId
+                    && a.Hasta != null && desde <= a.Hasta, ct))
+                return (ResultadoAusencia.FechaInvalida, null);
 
             var ausencia = new AusenciaTitularPlaza
             {
@@ -103,14 +145,16 @@ public sealed class AusenciaTitular(Gente360DbContext db) : IAusenciaTitular
                 .FirstOrDefaultAsync(a => a.Id == ausenciaId && a.InstitucionId == inst && a.PlazaId == plazaId, ct);
             if (ausencia is null) return ResultadoAusencia.AusenciaInexistente;
             if (ausencia.Hasta is not null) return ResultadoAusencia.AusenciaCerrada;
-            if (fecha < ausencia.Desde) return ResultadoAusencia.FechaInvalida;
+            // 'fecha' es el primer dia de regreso: debe haber al menos un dia ausente (fecha > Desde).
+            if (fecha <= ausencia.Desde) return ResultadoAusencia.FechaInvalida;
 
-            // Un sustituto cuya vigencia pasa de la fecha del reintegro bloquea: primero se cierra al interino.
+            // Un sustituto cuya vigencia pasa del dia de regreso bloquea: primero se cierra al interino. Con la vigencia
+            // semiabierta, un sustituto con VigenciaHasta = fecha trabaja hasta el ultimo dia ausente y no bloquea.
             if (await db.Nombramientos.AnyAsync(n => n.InstitucionId == inst && n.PlazaId == plazaId && n.EsSustitucion
                     && (n.VigenciaHasta == null || n.VigenciaHasta > fecha), ct))
                 return ResultadoAusencia.SustitutoVigente;
 
-            ausencia.Hasta = fecha;
+            ausencia.Hasta = fecha.AddDays(-1); // ultimo dia ausente (inclusivo)
             ausencia.CerradaPor = usuarioId;
             ausencia.FechaCierre = DateTimeOffset.UtcNow;
             db.Bitacora.Add(Auditoria(inst, usuarioId, "plaza_reintegro_registrado", plazaId, ausencia));
