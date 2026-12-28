@@ -54,6 +54,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<SalarioReferencia> SalariosReferencia => Set<SalarioReferencia>();
     public DbSet<SolicitudCarreraAtestado> SolicitudesCarreraAtestados => Set<SolicitudCarreraAtestado>();
     public DbSet<JuicioAfinidadCarrera> JuiciosCarrera => Set<JuicioAfinidadCarrera>();
+    public DbSet<AprobacionCarrera> AprobacionesCarrera => Set<AprobacionCarrera>();
     public DbSet<LineaResolucionCarrera> LineasResolucionCarrera => Set<LineaResolucionCarrera>();
     public DbSet<RecursoCarrera> RecursosCarrera => Set<RecursoCarrera>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
@@ -1380,7 +1381,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     {
         mb.Entity<ParametrosCarrera>(e =>
         {
-            e.ToTable("parametros_carrera");
+            e.ToTable("parametros_carrera", t => t.HasCheckConstraint("ck_parametros_carrera_plazo_devolucion", "plazo_devolucion_dias BETWEEN 1 AND 90"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
@@ -1391,6 +1392,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.FechaCorteLey9635).HasColumnName("fecha_corte_ley_9635");
             e.Property(x => x.MesesValidezSalarioReferencia).HasColumnName("meses_validez_salario_referencia");
             e.Property(x => x.ConservarReciboEnDevolucion).HasColumnName("conservar_recibo_en_devolucion").HasDefaultValue(true);
+            e.Property(x => x.PlazoDevolucionDias).HasColumnName("plazo_devolucion_dias").HasDefaultValue(Gente360.Dominio.Carrera.ParametrosCarrera.PlazoDevolucionInicial);
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasIndex(x => x.InstitucionId).IsUnique().HasDatabaseName("ux_parametros_carrera_institucion");
@@ -1670,6 +1672,33 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.SolicitudId, x.AtestadoTipo, x.AtestadoId }).IsUnique().HasDatabaseName("ux_solicitud_carrera_juicio");
+        });
+
+        // Inc 27.1: pasos de aprobacion de la solicitud, copiados al presentarla (mismo patron que aprobacion_accion).
+        mb.Entity<AprobacionCarrera>(e =>
+        {
+            e.ToTable("aprobacion_carrera");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.SolicitudId).HasColumnName("solicitud_id");
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.Property(x => x.AprobadorPersonaId).HasColumnName("aprobador_persona_id");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.Fecha).HasColumnName("fecha");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(2000);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<SolicitudCarrera>().WithMany()
+                .HasForeignKey(x => new { x.SolicitudId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.AprobadorPersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SolicitudId, x.Orden, x.AprobadorPersonaId }).IsUnique().HasDatabaseName("ux_aprobacion_carrera");
         });
 
         // T19: plan congelado de la resolucion aprobada (lo que se firma y luego se materializa).

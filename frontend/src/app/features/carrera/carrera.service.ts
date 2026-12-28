@@ -7,11 +7,13 @@ export type Regimen = 'AutoridadPresupuestaria' | 'ServicioCivil' | 'ReglamentoP
 
 export interface ParametrosCarrera {
   modoActivacion: ModoActivacion; regimen: Regimen | null; tipoAprobacionId: number | null; diasAviso: number[];
-  fechaCorteLey9635: string; mesesValidezSalarioReferencia: number;
+  fechaCorteLey9635: string; mesesValidezSalarioReferencia: number; conservarReciboEnDevolucion?: boolean; plazoDevolucionDias?: number;
 }
+/** Cadena de aprobacion disponible. niveles 0 = sin pasos; ultimoPuedeResolver = alguien del ultimo nivel tiene carrera.resolver. */
+export interface CadenaDisponible { id: number; nombre: string; niveles: number; ultimoPuedeResolver: boolean }
 export interface ParametrosAlta {
   modoActivacion: string; regimen: string | null; tipoAprobacionId: number | null; diasAviso: number[];
-  fechaCorteLey9635: string | null; mesesValidezSalarioReferencia: number | null;
+  fechaCorteLey9635: string | null; mesesValidezSalarioReferencia: number | null; conservarReciboEnDevolucion: boolean; plazoDevolucionDias: number;
 }
 
 export interface ReglaCarrera {
@@ -56,7 +58,7 @@ export interface ResultadoConciliacion {
 
 export interface AtestadoSolicitado { tipo: 'GradoAcademico' | 'Capacitacion'; id: number }
 export interface SolicitudCreada { id: number; numero: string; estado: string; fechaRecibo: string; rigeEstimado: string; advertencias?: string[] }
-export interface FilaBandeja { id: number; numero: string; personaId: number; persona: string; unidadId: number | null; unidad: string | null; tipo: string; estado: string; fechaRecibo: string }
+export interface FilaBandeja { id: number; numero: string; personaId: number; persona: string; unidadId: number | null; unidad: string | null; tipo: string; estado: string; fechaRecibo: string; leCorresponde?: boolean }
 
 export interface Juicio { tipo: string; id: number; afin: boolean | null; fundamento: string | null }
 export interface RequisitoMano { gradoRequerido: string | null; capacitaciones: string[] | null; fuente: string | null }
@@ -68,7 +70,16 @@ export interface CalculoEstudio { lineas: LineaCalculo[]; puntosNuevos: number; 
 export interface Estudio {
   solicitudId: number; numero: string; personaId: number; estado: string; origenRequisitos: string; puedeAprobar: boolean;
   bloqueos: string[]; pendientes: string[]; items: ItemEstudio[]; experiencia: { puntos: number; norma: string }; calculo: CalculoEstudio | null;
+  plazoDevolucionDias?: number; cadena?: CadenaEstudio | null;
 }
+export interface PasoCadena { orden: number; aprobador: string; estado: string; fecha: string | null; motivo: string | null; esResolucion: boolean }
+export interface CadenaEstudio { pasos: PasoCadena[]; meCorresponde: boolean; listaParaResolver: boolean; puedoResolver: boolean }
+
+export interface FilaNovedad {
+  id: number; cedula: string; nombre: string; tipo: string; puntos: number; valorPunto: number; proporcion: number; monto: number; fechaEfectiva: string;
+  retroactivo: boolean; estadoEntrega: string; fechaEntrega: string | null;
+}
+export interface ConciliacionPlanilla { diferencias: { cedula: string; puntosEsperados: number; puntosPagados: number; diferencia: number }[]; errores: ErrorFila[] }
 export interface CalcularAlta { juicios: Juicio[]; requisitoAMano: RequisitoMano | null }
 
 export type MetodoResolucion = 'stepup' | 'firma';
@@ -114,8 +125,24 @@ export class CarreraService {
   }
 
   miCarrera(): Promise<MiCarrera> { return this.api.get('/me/carrera'); }
+  /** Carrera de otra persona (carrera.ver + alcance de poblacion). */
+  carreraDe(personaId: number): Promise<MiCarrera> { return this.api.get(`/personas/${personaId}/carrera`); }
+  marcarSinVencimiento(reconocimientoId: number, normaSustento: string, documentoSustentoId: number): Promise<{ estado: 'Marcado' | 'EnRevision' }> {
+    return this.api.post(`/carrera/reconocimientos/${reconocimientoId}/marcar-sin-vencimiento`, { normaSustento, documentoSustentoId });
+  }
+
+  // Novedades para planilla (carrera.gestionar). Consultar no marca nada; exportar entrega las filas.
+  novedades(periodo: string, incluirEntregadas: boolean): Promise<FilaNovedad[]> { return this.api.get(`/carrera/novedades${this.filtroNovedades(periodo, incluirEntregadas)}`); }
+  exportarNovedades(periodo: string, incluirEntregadas: boolean): Promise<void> {
+    return this.api.descargar(`/carrera/novedades/export${this.filtroNovedades(periodo, incluirEntregadas)}`, `novedades-carrera-${periodo || 'todas'}.csv`);
+  }
+  conciliarNovedades(datos: FormData): Promise<ConciliacionPlanilla> { return this.api.post('/carrera/novedades/conciliar', datos); }
+  private filtroNovedades(periodo: string, incluirEntregadas: boolean): string {
+    return `?incluirEntregadas=${incluirEntregadas}${periodo ? `&periodo=${encodeURIComponent(periodo)}` : ''}`;
+  }
 
   parametros(): Promise<ParametrosCarrera> { return this.api.get('/carrera/parametros'); }
+  cadenas(): Promise<CadenaDisponible[]> { return this.api.get('/carrera/parametros/cadenas'); }
   async guardarParametros(a: ParametrosAlta): Promise<ParametrosCarrera> {
     const p = await this.api.put<ParametrosCarrera>('/carrera/parametros', a);
     this.modo.set(p.modoActivacion);
@@ -151,6 +178,8 @@ export class CarreraService {
   resolverPorClave(id: number, a: CalcularAlta): Promise<Resuelta> { return this.stepUp.post(`/carrera/solicitudes/${id}/resolver`, { metodo: 'stepup', juicios: a.juicios, requisitoAMano: a.requisitoAMano }); }
   /** Aprobar por firma digital RUBRICA: la solicitud pasa a EnFirma y trae urlFirma. */
   resolverPorFirma(id: number, a: CalcularAlta): Promise<Resuelta> { return this.api.post(`/carrera/solicitudes/${id}/resolver`, { metodo: 'firma', juicios: a.juicios, requisitoAMano: a.requisitoAMano }); }
+  aprobarPaso(id: number, puntosVistos: number | null): Promise<{ orden: number; listaParaResolver: boolean }> { return this.api.post(`/carrera/solicitudes/${id}/pasos/aprobar`, { puntosVistos }); }
+  rechazarPaso(id: number, motivo: string): Promise<{ orden: number }> { return this.api.post(`/carrera/solicitudes/${id}/pasos/rechazar`, { motivo }); }
   denegar(id: number, motivo: string): Promise<Denegada> { return this.api.post(`/carrera/solicitudes/${id}/denegar`, { motivo }); }
   /** PDF de la resolucion archivado en el expediente del beneficiario (se baja por /personas/{id}/documentos/{docId}). */
   descargarDocumento(personaId: number, docId: number, nombre: string): Promise<void> { return this.api.descargar(`/personas/${personaId}/documentos/${docId}`, nombre); }

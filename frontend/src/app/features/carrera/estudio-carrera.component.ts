@@ -31,6 +31,10 @@ export class EstudioCarreraComponent implements OnInit {
   protected readonly motivoDevolucion = signal('');
   protected readonly plazoDias = signal<number | null>(null);
   protected readonly mensaje = signal('');
+  // Cadena de aprobacion
+  protected readonly rechazando = signal(false);
+  protected readonly motivoPaso = signal('');
+  protected readonly estadoPaso: Record<string, string> = { Pendiente: 'Pendiente', Aprobado: 'Aprobado', Rechazado: 'Rechazado', Omitido: 'No aplica (es quien solicita)' };
   /** Quien solo resuelve ve el caso, pero no lo calcula ni lo devuelve (la API tambien lo impide). */
   protected readonly puedeGestionar = computed(() => this.auth.tienePermiso('carrera.gestionar'));
 
@@ -88,7 +92,41 @@ export class EstudioCarreraComponent implements OnInit {
   }
 
   protected async estudiar(id: number): Promise<void> {
-    await this.correr(async () => { this.capturas.set({}); this.reqGrado.set(''); this.reqCapacitaciones.set(''); this.reqFuente.set(''); this.reabrir.set(new Set()); this.estudio.set(await this.api.estudio(id)); }, 'consultar el estudio');
+    await this.correr(async () => { this.capturas.set({}); this.reqGrado.set(''); this.reqCapacitaciones.set(''); this.reqFuente.set(''); this.reabrir.set(new Set()); this.motivoDevolucion.set('');
+      this.abrirCaso(await this.api.estudio(id)); }, 'consultar el estudio');
+  }
+
+  private abrirCaso(e: Estudio): void {
+    this.estudio.set(e);
+    this.plazoDias.set(e.plazoDevolucionDias ?? null); // propone el plazo de la institucion; se puede ajustar por caso
+    this.rechazando.set(false);
+    this.motivoPaso.set('');
+  }
+
+  protected async aprobarPaso(): Promise<void> {
+    const e = this.estudio();
+    if (!e) return;
+    await this.correr(async () => {
+      const r = await this.api.aprobarPaso(e.solicitudId, e.calculo?.puntosNuevos ?? null);
+      this.mensaje.set(`Paso aprobado. ${r.listaParaResolver ? 'La solicitud qued\u00f3 lista para la resoluci\u00f3n.' : 'Contin\u00faa la siguiente persona de la cadena.'}`);
+      await this.trasPaso(e);
+    }, 'aprobar el paso');
+  }
+
+  protected async rechazarPaso(): Promise<void> {
+    const e = this.estudio();
+    const m = this.motivoPaso().trim();
+    if (!e || !m) return;
+    await this.correr(async () => {
+      await this.api.rechazarPaso(e.solicitudId, m);
+      this.mensaje.set('Paso rechazado. La persona analista revisar\u00e1 el estudio.');
+      await this.trasPaso(e);
+    }, 'rechazar el paso');
+  }
+
+  private async trasPaso(e: Estudio): Promise<void> {
+    await this.cargarBandeja();
+    this.abrirCaso(await this.api.estudio(e.solicitudId));
   }
 
   protected async calcular(): Promise<void> {

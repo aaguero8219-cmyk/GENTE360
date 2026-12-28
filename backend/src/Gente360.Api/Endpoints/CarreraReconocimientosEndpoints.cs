@@ -21,11 +21,20 @@ public static class CarreraReconocimientosEndpoints
         var g = app.MapGroup("/carrera/reconocimientos").RequireAuthorization().RequierePermiso(CarreraConfiguracionEndpoints.Recurso, "gestionar");
 
         g.MapPost("/{id:long}/marcar-sin-vencimiento", async (long id, MarcaSinVencimientoAlta a, ContextoInstitucionPeticion ctx, IReloj reloj,
-            MarcadorSinVencimientoCarrera marcador, Gente360DbContext db, IBitacoraServicio bitacora, CancellationToken ct) =>
+            HttpContext http, IAlcancePoblacion alcance, MarcadorSinVencimientoCarrera marcador, Gente360DbContext db, IBitacoraServicio bitacora, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var previo = await db.Reconocimientos.AsNoTracking().Where(x => x.Id == id)
-                .Select(x => new { x.SinVencimiento, x.SinVencimientoEnRevision }).FirstOrDefaultAsync(ct);
+                .Select(x => new { x.PersonaId, x.SinVencimiento, x.SinVencimientoEnRevision }).FirstOrDefaultAsync(ct);
+            if (previo is null) return Results.NotFound();
+            var actor = await ActorHelper.CargarAsync(http, ct);
+            if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var visible = await alcance.ResolverAsync(actor, inst, ct);
+            if (!visible.EsTotal && !visible.Permite(await db.Personas.AsNoTracking().Where(p => p.Id == previo.PersonaId && p.InstitucionId == inst).Select(p => p.UnidadId).FirstOrDefaultAsync(ct)))
+                return Results.NotFound(); // fuera de alcance: no revela existencia
+            // El sustento debe ser un documento del expediente de la misma persona, no un numero cualquiera.
+            if (a.DocumentoSustentoId is > 0 && !await db.Documentos.AsNoTracking().AnyAsync(x => x.Id == a.DocumentoSustentoId && x.InstitucionId == inst && x.PersonaId == previo.PersonaId, ct))
+                return Results.UnprocessableEntity(new { error = "El documento de continuidad no est\u00e1 en el expediente de la persona.", campo = "documentoSustentoId" });
             var r = await marcador.MarcarAsync(inst, id, a.NormaSustento, a.DocumentoSustentoId, reloj.HoyCR(), ct);
             switch (r.Resultado)
             {
@@ -47,7 +56,7 @@ public static class CarreraReconocimientosEndpoints
             };
             if (despues is not null)
                 await bitacora.Registrar("carrera_sin_vencimiento_" + r.Resultado.ToString().ToLowerInvariant(), "reconocimiento_carrera", id.ToString(),
-                    previo is null ? null : Estado(previo.SinVencimiento, previo.SinVencimientoEnRevision), despues, ct);
+                    Estado(previo.SinVencimiento, previo.SinVencimientoEnRevision), despues, ct);
             return Results.Ok(new { estado = r.Resultado.ToString() });
         });
     }

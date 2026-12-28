@@ -13,4 +13,8 @@ public class ParametrosCarrera
     public int MesesValidezSalarioReferencia { get; set; } = 6;
     /// <summary>Si una solicitud devuelta y reenviada dentro del plazo conserva su FechaRecibo original (HU-CAR-14). Si es false, el recibo se reinicia al reenviar.</summary>
     public bool ConservarReciboEnDevolucion { get; set; } = true;
+    /// <summary>Dias que tiene la persona para corregir una solicitud devuelta cuando el analista no indica otro plazo (Inc 27.1).</summary>
+    public int PlazoDevolucionDias { get; set; } = PlazoDevolucionInicial;
+    public const int PlazoDevolucionInicial = 10;
+    public const int PlazoDevolucionMaximo = 90;
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Gente360.Dominio.Carrera;
+using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
@@ -188,6 +189,16 @@ public sealed class ResolucionCarrera(Gente360DbContext db, IEstudioCarrera estu
             {
                 await tx.RollbackAsync(ct);
                 return new(ResultadoConsolidacion.EstadoInvalido);
+            }
+            // Cadena (Inc 27.1): un recalculo simultaneo pudo reiniciar los pasos; con el estado ya reclamado se vuelve a comprobar. El recurso acogido (Denegada) no la usa.
+            if (desde.Contains(EstadoSolicitud.EnEstudio) || desde.Contains(EstadoSolicitud.EnFirma))
+            {
+                var cadena = await CadenaCarrera.LeerAsync(db, inst, solicitudId, ct);
+                if (!cadena.ListaParaResolver && desde.Contains(EstadoSolicitud.EnEstudio)) { await tx.RollbackAsync(ct); return new(ResultadoConsolidacion.EstadoInvalido); }
+                var persona = resolutor is { } uid && cadena.Existe ? await db.Usuarios.AsNoTracking().Where(u => u.Id == uid).Select(u => u.PersonaId).FirstOrDefaultAsync(ct) : null;
+                if (persona is { } pid)
+                    await db.AprobacionesCarrera.Where(a => a.InstitucionId == inst && a.SolicitudId == solicitudId && a.Orden == cadena.UltimoNivel && a.AprobadorPersonaId == pid && a.Estado == EstadoPasoAprobacion.Pendiente)
+                        .ExecuteUpdateAsync(u => u.SetProperty(a => a.Estado, EstadoPasoAprobacion.Aprobado).SetProperty(a => a.ResueltoPor, resolutor).SetProperty(a => a.Fecha, (DateTimeOffset?)ahora), ct);
             }
             if (enTx is not null)
             {

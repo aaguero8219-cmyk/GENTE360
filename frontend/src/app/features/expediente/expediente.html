@@ -234,6 +234,14 @@
         </div>
       }
     }
+    @case ('carrera') {
+      @if (carrera().cargando) { <div class="card card-pad" role="status">Cargando&hellip;</div> }
+      @else if (carrera().error) {
+        <div class="nota n-er" role="alert">{{ carrera().error }} <button type="button" class="btn btn-sec btn-mini" (click)="reintentar()">Reintentar</button></div>
+      } @else if (carrera().datos; as c) {
+        <g360-carrera-persona [datos]="c.datos" [fechaCorte]="c.corte" [gestiona]="auth.tienePermiso('carrera.gestionar')" (cambiada)="recargarCarrera()" />
+      }
+    }
     @case ('documentos-ingreso') {
       <g360-documentos-ingreso [personaId]="idPersona()" (cambiado)="recargarIngreso()" />
     }

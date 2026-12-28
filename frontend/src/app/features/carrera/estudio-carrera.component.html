@@ -74,6 +74,30 @@
         </table>
       }
 
+      @if (e.cadena; as c) {
+        <div class="form-sec">Cadena de aprobaci&oacute;n</div>
+        <table class="tbl">
+          <thead><tr><th>Paso</th><th>Persona</th><th>Estado</th><th>Fecha</th><th>Motivo</th></tr></thead>
+          <tbody>@for (p of c.pasos; track $index) {
+            <tr><td>{{ p.orden }}@if (p.esResolucion) { <span class="legal">(resoluci&oacute;n)</span> }</td><td>{{ p.aprobador }}</td><td>{{ estadoPaso[p.estado] ?? p.estado }}</td>
+              <td>{{ p.fecha ? fecha(p.fecha) : '\u2014' }}</td><td>{{ p.motivo || '\u2014' }}</td></tr>
+          }</tbody>
+        </table>
+        @if (puedeGestionar() && e.estado === 'EnEstudio') { <div class="hint" style="margin-top:8px">Si vuelve a calcular o devuelve la solicitud, los pasos ya aprobados se reinician.</div> }
+        @if (c.meCorresponde) {
+          <div class="nota n-in" role="status" style="margin:12px 0"><div>Le corresponde aprobar este paso@if (e.calculo; as k) { : {{ num(k.puntosNuevos) }} puntos, {{ colones(k.montoReferencia) }} al mes }.</div></div>
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <button type="button" name="aprobar-paso" class="btn" [disabled]="!e.puedeAprobar || ocupado()" (click)="aprobarPaso()"><span>Aprobar paso</span></button>
+            <button type="button" name="rechazar-paso" class="btn btn-sec" [disabled]="ocupado()" (click)="rechazando.set(true)"><span>Rechazar paso</span></button>
+          </div>
+          @if (rechazando()) {
+            <div class="campo" style="margin-top:12px"><label for="paso-motivo">Motivo del rechazo</label>
+              <textarea id="paso-motivo" name="paso-motivo" class="inp" rows="2" maxlength="2000" [ngModel]="motivoPaso()" (ngModelChange)="motivoPaso.set($event)"></textarea></div>
+            <button type="button" name="confirmar-rechazo" class="btn" [disabled]="!motivoPaso().trim() || ocupado()" (click)="rechazarPaso()"><span>Confirmar rechazo</span></button>
+          }
+        }
+      }
+
       @if (puedeGestionar() && ['Recibida', 'EnEstudio'].includes(e.estado)) {
       <div class="form-sec">Devolver al solicitante</div>
       @if (puedeReabrir()) {
@@ -88,8 +112,8 @@
       <div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
         <div class="campo"><label for="dev-motivo">Motivo</label>
           <input id="dev-motivo" name="dev-motivo" class="inp" type="text" [ngModel]="motivoDevolucion()" (ngModelChange)="motivoDevolucion.set($event)"></div>
-        <div class="campo"><label for="dev-plazo">Plazo (d&iacute;as, opcional)</label>
-          <input id="dev-plazo" name="dev-plazo" class="inp" type="number" min="1" [ngModel]="plazoDias()" (ngModelChange)="plazoDias.set($event)"></div>
+        <div class="campo"><label for="dev-plazo">Plazo (d&iacute;as)</label>
+          <input id="dev-plazo" name="dev-plazo" class="inp" type="number" min="1" max="90" [ngModel]="plazoDias()" (ngModelChange)="plazoDias.set($event)"></div>
         <button type="button" name="devolver" class="btn btn-sec" [disabled]="!motivoDevolucion().trim() || ocupado()" (click)="devolver()"><span>Devolver</span></button>
       </div>
       }
@@ -104,8 +128,8 @@
         <tbody>
           @for (f of filas(); track f.id) {
             <tr>
-              <td>{{ f.numero }}</td><td>{{ f.persona }}</td><td>{{ f.unidad || '\u2014' }}</td><td>{{ f.tipo }}</td><td>{{ f.estado }}</td><td>{{ fecha(f.fechaRecibo) }}</td>
-              <td><button type="button" name="estudiar" class="btn btn-sec" (click)="estudiar(f.id)"><span>Estudiar</span></button></td>
+              <td>{{ f.numero }}@if (f.leCorresponde) { <span class="badge b-av">Le corresponde</span> }</td><td>{{ f.persona }}</td><td>{{ f.unidad || '\u2014' }}</td><td>{{ f.tipo }}</td><td>{{ f.estado }}</td><td>{{ fecha(f.fechaRecibo) }}</td>
+              <td><button type="button" name="estudiar" class="btn btn-sec" (click)="estudiar(f.id)"><span>{{ puedeGestionar() ? 'Estudiar' : 'Ver' }}</span></button></td>
             </tr>
           } @empty {
             <tr><td colspan="7" class="muted">No hay solicitudes.</td></tr>

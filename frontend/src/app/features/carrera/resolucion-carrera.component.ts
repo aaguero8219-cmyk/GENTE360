@@ -25,7 +25,9 @@ export class ResolucionCarreraComponent {
   readonly requisitoMano = input<RequisitoMano | null>(null);
   readonly resuelta = output<void>();
 
-  protected readonly puedeResolver = computed(() => this.auth.tienePermiso('carrera.resolver'));
+  /** Con cadena de aprobacion, la resolucion es de las personas del ultimo paso (la API tambien lo exige). */
+  protected readonly puedeResolver = computed(() => this.auth.tienePermiso('carrera.resolver') && this.estudio().cadena?.puedoResolver !== false);
+  protected readonly faltanPasos = computed(() => this.estudio().cadena?.listaParaResolver === false);
   protected readonly abierta = computed(() => ['Recibida', 'EnEstudio'].includes(this.estudio().estado));
   protected readonly enviando = signal(false);
   protected readonly error = signal('');

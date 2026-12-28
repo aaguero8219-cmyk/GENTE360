@@ -1,6 +1,7 @@
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Carrera;
 using Gente360.Dominio.Comun;
+using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Carrera;
@@ -27,7 +28,7 @@ public static class CarreraSolicitudesEndpoints
     /// <summary>Solicitud vista por su propia persona: sin nombres de quienes la estudian o resuelven.</summary>
     public sealed record MiSolicitudDto(long Id, string Numero, string Tipo, string Estado, DateTimeOffset FechaRecibo, IReadOnlyList<MiAtestadoDto> Atestados,
         string? MotivoDevolucion, DateOnly? PlazoDevolucion, string? MotivoDenegacion, DateOnly? PlazoRecurso, MiRecursoDto? Recurso, decimal? PuntosOtorgados, DateOnly? Rige);
-    public sealed record FilaBandejaDto(long Id, string Numero, long PersonaId, string Persona, long? UnidadId, string? Unidad, string Tipo, string Estado, DateTimeOffset FechaRecibo);
+    public sealed record FilaBandejaDto(long Id, string Numero, long PersonaId, string Persona, long? UnidadId, string? Unidad, string Tipo, string Estado, DateTimeOffset FechaRecibo, bool LeCorresponde = false);
 
     private static readonly string[] TiposAtestado = ["GradoAcademico", "Capacitacion"];
 
@@ -75,6 +76,7 @@ public static class CarreraSolicitudesEndpoints
                 await db.SaveChangesAsync(ct);
                 foreach (var (tipoAt, id) in distintos)
                     db.SolicitudesCarreraAtestados.Add(new SolicitudCarreraAtestado { InstitucionId = inst, SolicitudId = solicitud.Id, AtestadoTipo = tipoAt, AtestadoId = id });
+                await CadenaCarrera.CopiarAsync(db, solicitud, ct);
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
             }
@@ -103,9 +105,14 @@ public static class CarreraSolicitudesEndpoints
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var actor = await ActorHelper.CargarAsync(http, ct);
-            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst
-                || !http.RequestServices.GetRequiredService<IAutorizacion>().PuedeConsultar(actor))
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var autorizacion = http.RequestServices.GetRequiredService<IAutorizacion>();
+            var consulta = autorizacion.PuedeConsultar(actor);
+            // Quien aprueba un paso ve las solicitudes donde participa, aunque no gestione carrera ni tenga a la persona en su alcance.
+            var asignadas = actor.PersonaId is { } yo
+                ? await db.AprobacionesCarrera.AsNoTracking().Where(a => a.InstitucionId == inst && a.AprobadorPersonaId == yo && a.Estado != EstadoPasoAprobacion.Omitido).Select(a => a.SolicitudId).Distinct().ToListAsync(ct)
+                : [];
+            if (!consulta && asignadas.Count == 0 && !autorizacion.Puede(actor, CarreraConfiguracionEndpoints.Recurso, "ver")) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var visible = await alcance.ResolverAsync(actor, inst, ct);
             var q = from s in db.Solicitudes.AsNoTracking()
                     join p in db.Personas.AsNoTracking() on s.PersonaId equals p.Id
@@ -113,15 +120,20 @@ public static class CarreraSolicitudesEndpoints
                     from u in us.DefaultIfEmpty()
                     where s.InstitucionId == inst
                     select new { s.Id, s.PersonaId, p.Nombre, p.PrimerApellido, p.SegundoApellido, p.UnidadId, Unidad = u != null ? u.Nombre : null, s.Tipo, s.Estado, s.FechaRecibo };
-            if (!visible.EsTotal)
+            if (!consulta) q = q.Where(x => asignadas.Contains(x.Id));
+            else if (!visible.EsTotal)
             {
                 var unidades = visible.UnidadIds!;
-                q = q.Where(x => x.UnidadId != null && unidades.Contains(x.UnidadId.Value));
+                q = q.Where(x => (x.UnidadId != null && unidades.Contains(x.UnidadId.Value)) || asignadas.Contains(x.Id));
             }
+            var cadenas = (await db.AprobacionesCarrera.AsNoTracking().Where(a => a.InstitucionId == inst && asignadas.Contains(a.SolicitudId)).ToListAsync(ct))
+                .GroupBy(a => a.SolicitudId).ToDictionary(x => x.Key, x => new EstadoCadenaCarrera(x.ToList()));
+            bool LeToca(long id, EstadoSolicitud estado) => estado == EstadoSolicitud.EnEstudio && cadenas.TryGetValue(id, out var c)
+                && (c.TocaAprobar(actor.PersonaId) || (c.ListaParaResolver && c.PuedeResolver(actor.PersonaId)));
             var filas = (await q.ToListAsync(ct)).OrderByDescending(x => x.FechaRecibo).ThenByDescending(x => x.Id)
                 .Select(x => new FilaBandejaDto(x.Id, Numero(x.Id), x.PersonaId,
                     string.Join(" ", new[] { x.Nombre, x.PrimerApellido, x.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s))),
-                    x.UnidadId, x.Unidad, x.Tipo.ToString(), x.Estado.ToString(), x.FechaRecibo.ToOffset(OffsetCR))).ToList();
+                    x.UnidadId, x.Unidad, x.Tipo.ToString(), x.Estado.ToString(), x.FechaRecibo.ToOffset(OffsetCR), LeToca(x.Id, x.Estado))).ToList();
             return Results.Ok(filas);
         }).RequireAuthorization();
     }
