@@ -1,5 +1,5 @@
 @if (seleccion(); as s) {
-  <g360-puesto-especifico-detalle [fila]="s.fila" [editarAlAbrir]="s.editar" (volver)="seleccion.set(null)" />
+  <g360-puesto-especifico-detalle [fila]="s.fila" [editarAlAbrir]="s.editar" (volver)="volver()" />
 } @else {
   <div class="card">
     <div class="card-pad">

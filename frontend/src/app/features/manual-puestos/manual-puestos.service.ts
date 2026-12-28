@@ -42,7 +42,8 @@ export interface GradoAcademico { id: number; nombre: string; tipoCategoria: str
 export type EstadoPuesto = 'VacanteEnPropiedad' | 'VacanteInterina' | 'Propiedad' | 'Interino';
 export interface PersonaRef { id: number; nombre: string }
 export interface PlusRef { plusId: number; codigo: string; nombre: string }
-export interface AusenciaActiva { id: number; desde: string; hasta: string | null; motivo: string; observacion: string | null }
+/** hasta = ultimo dia ausente (null = abierta). motivo/observacion llegan null sin plazas.gestionar (posibles datos de salud). */
+export interface AusenciaActiva { id: number; desde: string; hasta: string | null; motivo: string | null; observacion: string | null }
 export interface PuestoFila {
   plazaId: number; puesto: string; dependenciaId: number | null; dependencia: string | null; unidadId: number | null; unidad: string | null;
   estado: EstadoPuesto; congelada: boolean; titular: PersonaRef | null; condicionTitular: string | null;

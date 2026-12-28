@@ -322,6 +322,56 @@ describe('PuestosEspecificos', () => {
     expect([...e.querySelectorAll<HTMLInputElement>('input[data-testid="texto"]')].map((i) => i.value)).toContain('Curso X');
   });
 
+  it('si_la_recarga_tras_guardar_falla_no_se_edita_hasta_reintentar', async () => {
+    const f = await indice(PERMISOS.gestionar);
+    await detalle(f, 'Editar');
+    boton(el(f), 'Guardar')!.click();
+    await f.whenStable();
+    http.expectOne((r) => r.method === 'PUT').flush(null, { status: 204, statusText: 'No Content' });
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/1/especifico`).flush({ mensaje: 'x' }, { status: 500, statusText: 'Server Error' });
+    await esperar(f);
+    const e = el(f);
+    // las lineas en pantalla pueden no tener id: un segundo guardado las duplicaria
+    for (const t of ['Editar', 'Guardar', 'Finalizar', 'Reabrir']) expect(boton(e, t)).toBeUndefined();
+    // un reintento que vuelve a fallar sigue bloqueando
+    boton(e, 'Reintentar')!.click();
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/1/especifico`).flush({ mensaje: 'x' }, { status: 500, statusText: 'Server Error' });
+    await esperar(f);
+    expect(boton(e, 'Editar')).toBeUndefined();
+    expect(boton(e, 'Reintentar')).toBeTruthy();
+    // el reintento exitoso devuelve las acciones
+    boton(e, 'Reintentar')!.click();
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/1/especifico`).flush(especifico());
+    await esperar(f);
+    expect(boton(e, 'Reintentar')).toBeUndefined();
+    expect(boton(e, 'Editar')).toBeTruthy();
+    expect(e.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('finalizar_en_el_detalle_y_volver_refresca_el_indice', async () => {
+    const f = await indice(PERMISOS.gestionar);
+    await detalle(f, 'Ver detalle');
+    const e = el(f);
+    boton(e, 'Finalizar')!.click();
+    await esperar(f);
+    boton(e.querySelector<HTMLElement>('[role="dialog"]')!, 'Finalizar')!.click();
+    await f.whenStable();
+    http.expectOne((r) => r.method === 'POST' && r.url === `${base}/puestos/1/especifico/finalizar`).flush(null, { status: 204, statusText: 'No Content' });
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/1/especifico`).flush(especifico({ finalizado: true }));
+    await esperar(f);
+    boton(e, 'Volver')!.click();
+    await f.whenStable();
+    http.expectOne(`${base}/clases/7/estructura`).flush({ ...estructura, puestos: [fila({ plazaId: 1, manualFinalizado: true }), estructura.puestos[1]] });
+    await esperar(f);
+    const filas = [...e.querySelectorAll('tbody tr')];
+    expect(filas[0].querySelector('[data-testid="manual-finalizado"]')).toBeTruthy();
+    expect([...filas[0].querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual(['Ver detalle']);
+  });
+
   it('una_respuesta_vieja_no_pisa_el_detalle_cuando_cambia_el_puesto', async () => {
     TestBed.inject(SesionStore).entrar(jwt({ sub: 'u1', institucion_id: 'i1', role: ['rrhh'], permisos: PERMISOS.ver }));
     const f = TestBed.createComponent(PuestoEspecificoDetalleComponent);

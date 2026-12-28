@@ -165,6 +165,8 @@ describe('EstructuraOrganizacional', () => {
     boton(el(f), 'Registrar ausencia')!.click();
     await esperar(f);
     const m = el(f).querySelector<HTMLInputElement>('#aus-motivo')!;
+    expect(m.maxLength).toBe(120);    // limite del API
+    expect(el(f).querySelector<HTMLTextAreaElement>('#aus-obs')!.maxLength).toBe(1000);
     m.value = 'Incapacidad';
     m.dispatchEvent(new Event('input'));
     await esperar(f);
@@ -195,6 +197,46 @@ describe('EstructuraOrganizacional', () => {
     r.flush({ mensaje: 'Primero cierre al sustituto.' }, { status: 409, statusText: 'Conflict' });
     await esperar(f);
     expect(el(f).textContent).toContain('Primero cierre al sustituto.');
+  });
+
+  it('reintegro_programado_muestra_la_fecha_de_regreso_y_oculta_el_boton', async () => {
+    const programado = {
+      ...estructura,
+      puestos: estructura.puestos.map((p) => p.plazaId === 3
+        ? { ...p, ausenciaActiva: { id: 5, desde: '2026-01-01', hasta: '2027-01-09', motivo: null, observacion: null } } : p),
+    };
+    const f = await abrir(PERMISOS.todo, programado);
+    expect(boton(el(f), 'Registrar reintegro')).toBeUndefined();
+    // hasta es el ultimo dia ausente: el titular regresa el dia siguiente
+    expect(el(f).querySelector('[data-testid="reintegro-programado"]')!.textContent).toContain('Reintegro programado: 2027-01-10');
+  });
+
+  it('reintegro_pide_la_fecha_de_regreso_posterior_al_inicio', async () => {
+    const f = await abrir(PERMISOS.todo);
+    expect(el(f).querySelector('[data-testid="reintegro-programado"]')).toBeNull();
+    boton(el(f), 'Registrar reintegro')!.click();
+    await esperar(f);
+    const dialogo = el(f).querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialogo.querySelector('label[for="aus-fecha"]')!.textContent).toContain('Fecha de regreso del titular');
+    const fecha = dialogo.querySelector<HTMLInputElement>('#aus-fecha')!;
+    expect(fecha.getAttribute('min')).toBe('2026-01-02');
+    fecha.value = '2026-01-01';
+    fecha.dispatchEvent(new Event('input'));
+    await esperar(f);
+    boton(el(f), 'Guardar')!.click();
+    await esperar(f);
+    http.expectNone((r) => r.method === 'POST');
+    expect(dialogo.textContent).toContain('posterior al inicio');
+    fecha.value = '2026-01-02';
+    fecha.dispatchEvent(new Event('input'));
+    await esperar(f);
+    boton(el(f), 'Guardar')!.click();
+    const r = http.expectOne(`${base}/puestos/3/ausencias/5/reintegro`);
+    expect(r.request.body).toEqual({ fecha: '2026-01-02' });
+    r.flush(null, { status: 204, statusText: 'No Content' });
+    await esperar(f);
+    http.expectOne(`${base}/clases/7/estructura`).flush(estructura);
+    await esperar(f);
   });
 
   it('una_respuesta_vieja_no_pisa_la_estructura_cuando_cambia_la_clase', async () => {

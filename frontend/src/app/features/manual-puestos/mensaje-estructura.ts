@@ -16,3 +16,10 @@ export function hoyIso(): string {
   const dos = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 }
+
+/** Dia siguiente de una fecha yyyy-MM-dd (aritmetica de calendario, sin zona horaria). */
+export function diaSiguienteIso(iso: string): string {
+  const [a, m, d] = iso.split('-').map(Number);
+  const x = new Date(Date.UTC(a, m - 1, d + 1));
+  return x.toISOString().slice(0, 10);
+}

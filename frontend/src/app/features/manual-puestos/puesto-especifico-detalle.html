@@ -37,7 +37,11 @@
                                [grados]="gradosActivos()" [error]="errores()[t.tipo] ?? ''" (cambio)="cambioTabla(t.tipo, $event)" />
       }
 
-      @if (puedeGestionar()) {
+      @if (desactualizado() !== null) {
+        <div class="mp-acc">
+          <button type="button" class="btn" [disabled]="cargando()" (click)="reintentar()"><span>Reintentar</span></button>
+        </div>
+      } @else if (puedeGestionar()) {
         <div class="mp-acc">
           @if (editando()) {
             <button type="button" class="btn btn-sec" [disabled]="guardando()" (click)="cancelar()"><span>Cancelar</span></button>

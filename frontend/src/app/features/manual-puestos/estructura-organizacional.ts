@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { AusenciaModalComponent } from './ausencia-modal';
 import { EstadoPuesto, EstructuraClase, ManualPuestosApi, PuestoFila } from './manual-puestos.service';
-import { mensajeEstructura } from './mensaje-estructura';
+import { diaSiguienteIso, mensajeEstructura } from './mensaje-estructura';
 import { ResolucionModalComponent } from './resolucion-modal';
 import { TitularesModalComponent } from './titulares-modal';
 
@@ -13,7 +13,7 @@ export const TEXTO_ESTADO: Record<EstadoPuesto, string> = {
 
 type Dialogo =
   | { tipo: 'titulares' | 'historial-res' | 'editar-res' | 'ausencia'; fila: PuestoFila }
-  | { tipo: 'reintegro'; fila: PuestoFila; ausenciaId: number };
+  | { tipo: 'reintegro'; fila: PuestoFila; ausenciaId: number; desde: string };
 
 /** Pestana "Estructura organizacional": puestos (plazas) de la clase con estado, titular, resolucion legal e historiales. */
 @Component({
@@ -65,4 +65,7 @@ export class EstructuraOrganizacionalComponent {
   protected guardado(): void { this.dialogo.set(null); void this.cargar(this.claseId()); }
   protected plazaDe(d: Dialogo): number { return d.fila.plazaId; }
   protected ausenciaDe(d: Dialogo): number | null { return d.tipo === 'reintegro' ? d.ausenciaId : null; }
+  protected desdeDe(d: Dialogo): string | null { return d.tipo === 'reintegro' ? d.desde : null; }
+  /** Dia de regreso programado: el API guarda en hasta el ultimo dia ausente. */
+  protected regreso(hasta: string): string { return diaSiguienteIso(hasta); }
 }

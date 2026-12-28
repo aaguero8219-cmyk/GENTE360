@@ -48,6 +48,11 @@ export class PuestoEspecificoDetalleComponent {
   protected readonly estado = computed(() => TEXTO_ESTADO[this.fila().estado]);
   protected readonly gradosFallo = signal(false);
   protected readonly aviso = signal('');
+  /**
+   * Texto de la accion exitosa cuya recarga fallo: lo que se ve puede estar desactualizado (lineas nuevas sin id), asi que
+   * no se permite editar, finalizar ni reabrir hasta que una recarga ("Reintentar") salga bien.
+   */
+  protected readonly desactualizado = signal<string | null>(null);
   private token = 0;
 
   constructor() {
@@ -79,13 +84,16 @@ export class PuestoEspecificoDetalleComponent {
     try {
       const d = await this.api.especifico(plazaId);
       if (t !== this.token) return;
+      this.desactualizado.set(null);
       this.aplicar(d);
       this.editando.set(editar && this.puedeGestionar() && !d.finalizado && !this.gradosFallo());
     } catch (e) {
       if (t !== this.token) return;
       this.editando.set(false);
-      if (tras !== undefined) this.error.set(`${tras} correctamente, pero no se pudo actualizar la vista. ${mensajeEstructura(e, 'ver el manual del puesto')}`);
-      else { this.datos.set(null); this.error.set(mensajeEstructura(e, 'ver el manual del puesto')); }
+      if (tras !== undefined) {
+        this.desactualizado.set(tras);
+        this.error.set(`${tras} correctamente, pero no se pudo actualizar la vista. ${mensajeEstructura(e, 'ver el manual del puesto')}`);
+      } else { this.datos.set(null); this.error.set(mensajeEstructura(e, 'ver el manual del puesto')); }
     } finally {
       if (t === this.token) this.cargando.set(false);
     }
@@ -100,6 +108,12 @@ export class PuestoEspecificoDetalleComponent {
     this.lineas.set(l);
     this.colegio.set(d.colegioProfesional);
     this.errores.set({});
+  }
+
+  /** Recarga tras una recarga fallida; conserva lo que se ve si vuelve a fallar. */
+  protected reintentar(): void {
+    const tras = this.desactualizado();
+    if (tras !== null) void this.cargar(this.fila().plazaId, false, tras);
   }
 
   protected editar(): void { this.error.set(''); this.editando.set(true); }

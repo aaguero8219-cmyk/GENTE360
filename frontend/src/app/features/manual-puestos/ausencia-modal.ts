@@ -1,10 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ModalFocoDirective } from './modal-foco.directive';
 import { ManualPuestosApi } from './manual-puestos.service';
-import { hoyIso, mensajeEstructura } from './mensaje-estructura';
+import { diaSiguienteIso, hoyIso, mensajeEstructura } from './mensaje-estructura';
 
-/** Registro de la ausencia del propietario o reintegro (cierre de la ausencia activa). Muestra el 409 del API tal cual. */
+/**
+ * Registro de la ausencia del propietario o reintegro (cierre de la ausencia activa). En el reintegro la fecha es el dia en
+ * que el titular regresa (el API guarda como ultimo dia ausente el anterior), asi que debe ser posterior al inicio de la
+ * ausencia. Muestra el 409 del API tal cual. Limites del API: motivo 120, observacion 1000.
+ */
 @Component({
   selector: 'g360-ausencia-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -15,17 +19,18 @@ import { hoyIso, mensajeEstructura } from './mensaje-estructura';
         <h3 id="aus-titulo">{{ ausenciaId() === null ? 'Registrar ausencia' : 'Registrar reintegro' }} &middot; {{ puesto() }}</h3>
         @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:12px">{{ error() }}</div> }
         <div class="campo">
-          <label for="aus-fecha">{{ ausenciaId() === null ? 'Desde' : 'Fecha de reintegro' }}</label>
-          <input class="inp" id="aus-fecha" type="date" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" name="fecha">
+          <label for="aus-fecha">{{ ausenciaId() === null ? 'Desde' : 'Fecha de regreso del titular' }}</label>
+          <input class="inp" id="aus-fecha" type="date" [attr.min]="minimo()" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" name="fecha">
+          @if (ausenciaId() !== null) { <span class="muted" style="font-size:12px">Primer d\u00eda en que el titular vuelve a la plaza.</span> }
         </div>
         @if (ausenciaId() === null) {
           <div class="campo">
             <label for="aus-motivo">Motivo</label>
-            <input class="inp" id="aus-motivo" maxlength="200" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" name="motivo">
+            <input class="inp" id="aus-motivo" maxlength="120" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" name="motivo">
           </div>
           <div class="campo">
             <label for="aus-obs">Observaci&oacute;n <span class="muted">(opcional)</span></label>
-            <textarea class="inp" rows="2" id="aus-obs" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" name="obs"></textarea>
+            <textarea class="inp" rows="2" id="aus-obs" maxlength="1000" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" name="obs"></textarea>
           </div>
         }
         <div class="mp-acc">
@@ -42,6 +47,8 @@ export class AusenciaModalComponent {
   readonly puesto = input.required<string>();
   /** null = registrar ausencia; con id = reintegro de esa ausencia. */
   readonly ausenciaId = input<number | null>(null);
+  /** Inicio (yyyy-MM-dd) de la ausencia que se cierra: el regreso debe ser al menos el dia siguiente. */
+  readonly ausenciaDesde = input<string | null>(null);
   readonly cerrar = output<void>();
   readonly guardado = output<void>();
 
@@ -50,12 +57,18 @@ export class AusenciaModalComponent {
   protected readonly observacion = signal('');
   protected readonly enviando = signal(false);
   protected readonly error = signal('');
+  protected readonly minimo = computed(() => {
+    const d = this.ausenciaDesde();
+    return this.ausenciaId() !== null && d ? diaSiguienteIso(d) : null;
+  });
 
   protected async guardar(): Promise<void> {
     if (this.enviando()) return;
     const id = this.ausenciaId();
     if (!this.fecha()) { this.error.set('La fecha es obligatoria.'); return; }
     if (id === null && !this.motivo().trim()) { this.error.set('El motivo es obligatorio.'); return; }
+    const minimo = this.minimo();
+    if (minimo && this.fecha() < minimo) { this.error.set('El regreso debe ser posterior al inicio de la ausencia.'); return; }
     this.enviando.set(true);
     this.error.set('');
     try {

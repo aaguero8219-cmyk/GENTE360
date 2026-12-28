@@ -48,4 +48,6 @@ export class PuestosEspecificosComponent {
 
   protected estado(f: PuestoFila): string { return TEXTO_ESTADO[f.estado]; }
   protected abrir(fila: PuestoFila, editar: boolean): void { this.seleccion.set({ fila, editar }); }
+  /** Al volver del detalle se recarga el indice: guardar, finalizar o reabrir cambian la marca y las acciones de la fila. */
+  protected volver(): void { this.seleccion.set(null); void this.cargar(this.claseId()); }
 }
