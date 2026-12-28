@@ -40,11 +40,12 @@ public sealed class SincronizadorReclutamiento(Gente360DbContext db, ContextoIns
                                   join pe in db.Personas.AsNoTracking() on n.PersonaId equals pe.Id
                                   where n.InstitucionId == inst && n.PlazaId != null && n.VigenciaDesde <= hoy
                                         && (n.VigenciaHasta == null || n.VigenciaHasta > hoy)
-                                  select new { PlazaId = n.PlazaId!.Value, n.VigenciaDesde, pe.Nombre, pe.PrimerApellido, pe.SegundoApellido })
+                                  select new { PlazaId = n.PlazaId!.Value, n.VigenciaDesde, n.EsSustitucion, pe.Nombre, pe.PrimerApellido, pe.SegundoApellido })
                 .ToListAsync(ct);
+            // Inc 30: con propietario ausente cubierto hay ordinario + sustituto; se envia el ordinario si existe.
             var ocupantes = vigentes.GroupBy(v => v.PlazaId).ToDictionary(g => g.Key, g =>
             {
-                var v = g.OrderByDescending(x => x.VigenciaDesde).First();
+                var v = g.OrderBy(x => x.EsSustitucion).ThenByDescending(x => x.VigenciaDesde).First();
                 return string.Join(' ', new[] { v.Nombre, v.PrimerApellido, v.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s)));
             });
 

@@ -210,7 +210,11 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
         return new PlazaDetalle(plaza, ocupante, movimientos);
     }
 
-    /// <summary>Ocupante vigente al corte por plaza (plaza_id -> persona del nombramiento + su vigencia).</summary>
+    /// <summary>
+    /// Ocupante vigente al corte por plaza (plaza_id -> persona del nombramiento + su vigencia). Las exclusiones garantizan a lo
+    /// sumo un ordinario y un sustituto por plaza al corte (Inc 30): el ocupante es el ordinario si existe, si no el sustituto;
+    /// cuando coexisten (propietario ausente cubierto) el sustituto va aparte en <see cref="PlazaOcupante.Sustituto"/>.
+    /// </summary>
     private async Task<Dictionary<long, PlazaOcupante>> OcupantesEnAsync(long inst, DateOnly corte, CancellationToken ct)
     {
         var filas = await (
@@ -218,11 +222,17 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
             join p in db.Personas.AsNoTracking() on n.PersonaId equals p.Id
             where n.InstitucionId == inst && n.PlazaId != null
                 && n.VigenciaDesde <= corte && (n.VigenciaHasta == null || n.VigenciaHasta > corte)
-            select new { PlazaId = n.PlazaId!.Value, p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido, n.VigenciaDesde, n.VigenciaHasta })
+            select new { PlazaId = n.PlazaId!.Value, n.EsSustitucion, p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido, n.VigenciaDesde, n.VigenciaHasta })
             .ToListAsync(ct);
-        // La exclusion ex_nombramiento_plaza_ocupacion garantiza a lo sumo un ocupante por plaza al corte.
-        return filas.ToDictionary(x => x.PlazaId,
-            x => new PlazaOcupante(x.Id, NombreCompleto(x.Nombre, x.PrimerApellido, x.SegundoApellido), x.VigenciaDesde, x.VigenciaHasta));
+        return filas.GroupBy(x => x.PlazaId).ToDictionary(g => g.Key, g =>
+        {
+            var o = g.FirstOrDefault(x => !x.EsSustitucion);
+            var s = g.FirstOrDefault(x => x.EsSustitucion);
+            var sustituto = s is null ? null
+                : new PlazaOcupante(s.Id, NombreCompleto(s.Nombre, s.PrimerApellido, s.SegundoApellido), s.VigenciaDesde, s.VigenciaHasta);
+            return o is null ? sustituto!
+                : new PlazaOcupante(o.Id, NombreCompleto(o.Nombre, o.PrimerApellido, o.SegundoApellido), o.VigenciaDesde, o.VigenciaHasta, sustituto);
+        });
     }
 
     // ------------------------------------------------------------------ Dotacion

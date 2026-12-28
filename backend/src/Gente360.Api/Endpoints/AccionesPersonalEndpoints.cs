@@ -442,6 +442,12 @@ public static class AccionesPersonalEndpoints
                 "No se pudo aplicar la acci\u00f3n: la plaza destino no existe, no est\u00e1 activa o no calza con el nombramiento." }),
             ResultadoResolucionAccion.PlazaOcupadaAlAplicar => Results.Conflict(new { error =
                 "No se pudo aplicar la acci\u00f3n: la plaza destino ya est\u00e1 ocupada por un nombramiento vigente." }),
+            ResultadoResolucionAccion.SustitutoNoInterinoAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la plaza destino tiene al titular ausente y solo admite un nombramiento Interino como sustituci\u00f3n." }),
+            ResultadoResolucionAccion.PlazaConSustitutoAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la plaza destino tiene un sustituto vigente sin ausencia que lo respalde; primero se cierra al interino." }),
+            ResultadoResolucionAccion.SustitutoTraslapadoAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la plaza destino ya tiene un sustituto vigente en esas fechas." }),
             _ => Results.Conflict(new { error = "La acci\u00f3n de personal no permite esta operaci\u00f3n en su estado actual." }),
         };
 
