@@ -368,4 +368,29 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal("Puntos", leido.Tipo);
         Assert.Equal(new[] { ("A", "Monetario", 0), ("B", "Texto", 1) }, leido.Columnas.Select(c => (c.Nombre, c.TipoDato, c.Orden)));
     }
+
+    private async Task GuardadosSimultaneos(string inst, bool conColumnas)
+    {
+        var (_, _, cfg, _) = await Escenario(inst);
+        var p = await Crear(cfg, Codigo("CC"));
+        if (conColumnas)
+            Assert.Equal(HttpStatusCode.OK, (await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[]
+                { new { nombre = "S0", tipoDato = "Numerico" }, new { nombre = "S1", tipoDato = "Texto" } } })).StatusCode);
+
+        var respuestas = await Task.WhenAll(Enumerable.Range(0, 6).Select(i =>
+            cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = "C" + i, tipoDato = "Numerico" } } })));
+        foreach (var r in respuestas)
+            Assert.True(r.StatusCode == HttpStatusCode.OK, $"{(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+
+        var leido = (await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!;
+        var c = Assert.Single(leido.Columnas);
+        Assert.Contains(c.Nombre, Enumerable.Range(0, 6).Select(i => "C" + i));
+        Assert.Equal(0, c.Orden);
+    }
+
+    [Fact]
+    public Task Estructura_guardados_simultaneos_no_fallan() => GuardadosSimultaneos("plus-est-conc", true);
+
+    [Fact]
+    public Task Estructura_guardados_simultaneos_sobre_plus_vacio_no_fallan() => GuardadosSimultaneos("plus-est-conc-vac", false);
 }

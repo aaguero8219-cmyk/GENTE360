@@ -141,9 +141,8 @@ public static partial class PlanillasPlusesEndpoints
     {
         if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
-        var p = await db.Pluses.Include(x => x.Columnas.Where(c => c.InstitucionId == inst))
-            .FirstOrDefaultAsync(x => x.Id == id && x.InstitucionId == inst, ct);
-        if (p is null) return Results.NotFound();
+        if (!await db.Pluses.AsNoTracking().AnyAsync(x => x.Id == id && x.InstitucionId == inst, ct))
+            return Results.NotFound();
 
         var entrada = cuerpo?.Columnas ?? [];
         var errores = new Dictionary<string, string[]>();
@@ -165,21 +164,29 @@ public static partial class PlanillasPlusesEndpoints
                     [$"Columna {i + 1}: el tipo de dato es obligatorio y debe ser Numerico, Monetario, Texto, MontoOPorcentaje o CantidadDeMontoOPorcentaje."];
 
             if (tipoDato is { } t)
-                nuevas.Add(new ColumnaEstructuraPlus { InstitucionId = inst, PlusId = p.Id, Nombre = nombre, TipoDato = t, Orden = i });
+                nuevas.Add(new ColumnaEstructuraPlus { InstitucionId = inst, PlusId = id, Nombre = nombre, TipoDato = t, Orden = i });
         }
         if (errores.Count > 0) return Results.ValidationProblem(errores);
 
+        string codigo;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
-            db.ColumnasEstructuraPlus.RemoveRange(p.Columnas);
-            await db.SaveChangesAsync(ct);
+            // Bloqueo de la fila del plus: los guardados simultaneos se serializan y gana el ultimo, sin 500.
+            var p = (await db.Pluses
+                .FromSql($"SELECT * FROM planilla.plus_salarial WHERE id = {id} AND institucion_id = {inst} FOR UPDATE")
+                .AsNoTracking().ToListAsync(ct)).SingleOrDefault();
+            if (p is null) return Results.NotFound();
+            codigo = p.Codigo;
+
+            // Se borra DESPUES del bloqueo y antes del alta, para no chocar con el indice unico (institucion, plus, orden).
+            await db.ColumnasEstructuraPlus.Where(c => c.PlusId == id && c.InstitucionId == inst).ExecuteDeleteAsync(ct);
             db.ColumnasEstructuraPlus.AddRange(nuevas);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
 
-        await bitacora.Registrar("plus_estructura_actualizada", EntidadPlus, Id(p.Id),
-            JsonSerializer.Serialize(new { codigo = p.Codigo, columnas = nuevas.Count }), ct);
+        await bitacora.Registrar("plus_estructura_actualizada", EntidadPlus, Id(id),
+            JsonSerializer.Serialize(new { codigo, columnas = nuevas.Count }), ct);
 
         var actualizado = await db.Pluses.AsNoTracking()
             .Where(x => x.Id == id && x.InstitucionId == inst)
