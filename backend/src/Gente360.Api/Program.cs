@@ -104,6 +104,7 @@ builder.Services.AddScoped<Gente360.Dominio.Expediente.ICondicionDiscapacidadRep
 builder.Services.AddScoped<INombramientoRepositorio, NombramientoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Plazas.IPlazaRepositorio, Gente360.Infraestructura.Plazas.PlazaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.IAusenciaTitular, Gente360.Infraestructura.ManualPuestos.AusenciaTitular>();
+builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.IEstructuraPuestos, Gente360.Infraestructura.ManualPuestos.EstructuraPuestos>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.IJornadaRepositorio, Gente360.Infraestructura.Asistencia.JornadaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.IAsignacionJornadaRepositorio, Gente360.Infraestructura.Asistencia.AsignacionJornadaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.IMarcaRepositorio, Gente360.Infraestructura.Asistencia.MarcaRepositorio>();
@@ -398,6 +399,7 @@ app.MapCarreraRecursos();
 app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();
+app.MapManualPuestosEstructura();
 app.MapOrganigrama();
 app.MapParametrizacion();
 app.MapInstitucionActual();
