@@ -25,7 +25,8 @@ public static class AsistenciaEndpoints
 
     public sealed record SolicitudBandejaDto(long Id, long PersonaId, long? UnidadId, DateOnly Fecha, TipoSolicitudAsistencia Tipo,
         TimeOnly? HoraEntradaPropuesta, TimeOnly? HoraSalidaPropuesta, string Motivo, EstadoSolicitudAsistencia Estado,
-        string? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion);
+        string? ResueltoPor, DateTimeOffset? FechaResolucion, string? MotivoResolucion,
+        long? MotivoId = null, string? MotivoNombre = null, string? PersonaNombre = null);
 
     /// <summary>Marca del dia para el detalle (drill-down): hora, tipo, origen y ubicacion.</summary>
     public sealed record MarcaEquipoDto(long Id, TipoMarca Tipo, OrigenMarca Origen, DateTimeOffset Momento,
@@ -92,8 +93,10 @@ public static class AsistenciaEndpoints
     private const string EntidadSolicitud = "solicitudasistencia";
     private const int MaxHistorico = 200;
 
-    private static SolicitudBandejaDto Dto(SolicitudAsistencia s, long? unidadId) => new(s.Id, s.PersonaId, unidadId, s.Fecha, s.Tipo,
-        s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion);
+    private static SolicitudBandejaDto Dto(SolicitudAsistencia s, long? unidadId, IReadOnlyDictionary<long, string>? motivos = null,
+        string? personaNombre = null) => new(s.Id, s.PersonaId, unidadId, s.Fecha, s.Tipo,
+        s.HoraEntradaPropuesta, s.HoraSalidaPropuesta, s.Motivo, s.Estado, s.ResueltoPor, s.FechaResolucion, s.MotivoResolucion,
+        s.MotivoId, s.MotivoId is { } m && motivos is not null && motivos.TryGetValue(m, out var n) ? n : null, personaNombre);
 
     /// <summary>Actor autenticado de la institucion actual (doble verificacion contra el contexto); null si no.</summary>
     private static async Task<(long Inst, Usuario? Actor)> ActorAsync(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
@@ -217,7 +220,7 @@ public static class AsistenciaEndpoints
         // Pendientes (estado=Solicitada) o HISTORICO (historico=true: aprobadas y rechazadas, la mas reciente primero, tope 200).
         // Mismo alcance y separacion de deberes en ambas vistas.
         g.MapGet("/solicitudes", async (EstadoSolicitudAsistencia? estado, bool? historico, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAsistenciaRepositorio solicitudes, IAlcancePoblacion alcance, CancellationToken ct) =>
+            ISolicitudAsistenciaRepositorio solicitudes, IAlcancePoblacion alcance, IMotivoAsistenciaRepositorio motivosRepo, CancellationToken ct) =>
         {
             var (inst, actor) = await ActorAsync(http, ctx, ct);
             var aut = http.RequestServices.GetRequiredService<IAutorizacion>();
@@ -228,19 +231,21 @@ public static class AsistenciaEndpoints
             var visible = await alcance.ResolverAsync(actor, inst, ct);
             var filas = await solicitudes.BandejaAsync(inst, historico == true ? null : estado, ct);
             var visibles = filas.Where(f => f.Solicitud.InstitucionId == inst && visible.Permite(f.UnidadId) && !EsPropia(actor, f.Solicitud));
+            // Incluye motivos inactivos: una solicitud vieja conserva el nombre del motivo que se eligio.
+            var motivos = (await motivosRepo.ListarAsync(inst, ct)).ToDictionary(m => m.Id, m => m.Nombre);
             if (historico == true)
                 return Results.Ok(visibles
                     .Where(f => f.Solicitud.Estado is EstadoSolicitudAsistencia.Aprobada or EstadoSolicitudAsistencia.Rechazada)
                     .OrderByDescending(f => f.Solicitud.FechaResolucion).ThenByDescending(f => f.Solicitud.Id)
-                    .Take(MaxHistorico).Select(f => Dto(f.Solicitud, f.UnidadId)).ToList());
-            return Results.Ok(visibles.Select(f => Dto(f.Solicitud, f.UnidadId)).ToList());
+                    .Take(MaxHistorico).Select(f => Dto(f.Solicitud, f.UnidadId, motivos, f.PersonaNombre)).ToList());
+            return Results.Ok(visibles.Select(f => Dto(f.Solicitud, f.UnidadId, motivos, f.PersonaNombre)).ToList());
         });
 
         // Contexto del dia para resolver: mismas barreras que resolver (institucion, no propia, alcance o delegado vigente).
         g.MapGet("/solicitudes/{id:long}/contexto", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudAsistenciaRepositorio solicitudes, IPersonaRepositorio personas, IAlcancePoblacion alcance,
             CalculadoraAsistencia calculadora, IDiaAsistenciaRepositorio diasRepo, IMarcaRepositorio marcasRepo,
-            ISitioTrabajoRepositorio sitios, IDocumentoRepositorio documentos, CancellationToken ct) =>
+            ISitioTrabajoRepositorio sitios, IDocumentoRepositorio documentos, IMotivoAsistenciaRepositorio motivosRepo, CancellationToken ct) =>
         {
             var acceso = await AccesoSolicitudAsync(id, http, ctx, solicitudes, personas, alcance, ct);
             if (acceso.Error is not null) return acceso.Error;
@@ -275,7 +280,8 @@ public static class AsistenciaEndpoints
             var nombre = string.Join(' ', new[] { solicitante.Nombre, solicitante.PrimerApellido, solicitante.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x)));
             var ubicacion = marcasDto.Any(m => m.DentroDelSitio == false) ? "Fuera" : marcasDto.Any(m => m.DentroDelSitio == true) ? "Dentro" : "Sin";
             var sitioDto = sitio is null ? null : new SitioContextoDto(sitio.Id, sitio.Nombre, sitio.Latitud, sitio.Longitud, sitio.RadioMetros);
-            return Results.Ok(new ContextoSolicitudDto(Dto(s, solicitante.UnidadId), nombre, dia, jornada, marcasDto, sitioDto, ubicacion, adjuntos));
+            var motivoNombre = s.MotivoId is { } mid ? (await motivosRepo.ObtenerAsync(inst, mid, ct))?.Nombre : null;
+            return Results.Ok(new ContextoSolicitudDto(Dto(s, solicitante.UnidadId, null, nombre) with { MotivoNombre = motivoNombre }, nombre, dia, jornada, marcasDto, sitioDto, ubicacion, adjuntos));
         });
 
         // Descarga de un adjunto de la solicitud por quien la puede resolver (el endpoint de documentos del expediente exige

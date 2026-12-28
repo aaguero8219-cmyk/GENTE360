@@ -20,6 +20,7 @@ public class MisAsistenciaEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
     private record MarcaDto(long Id, string Tipo);
     private record SolicitudDto(long Id, long PersonaId, DateOnly Fecha, string Tipo, TimeOnly? HoraEntradaPropuesta,
         TimeOnly? HoraSalidaPropuesta, string Motivo, string Estado);
+    private record SolicitudMotivoDto(long Id, long? MotivoId, string? MotivoNombre);
 
     private static async Task<long> Persona(DatosTenant d, long inst, string clave, long? unidad = null)
     {
@@ -193,6 +194,26 @@ public class MisAsistenciaEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
             new { Tipo = "JustificacionTardia", Fecha, MotivoId = 999999 })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
             new { Tipo = "JustificacionAusencia", Fecha, MotivoId = soloAusencia })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Mis_solicitudes_traen_el_nombre_del_motivo_aunque_luego_se_desactive()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("mia-mn");
+        var persona = await Persona(d, inst, "mn");
+        var motivo = await Motivo(d, inst, "Diligencia institucional", "JustificacionAusencia");
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "yo@mia-mn.test", persona, ("asistencia", "marcar")), inst);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/me/asistencia/solicitudes",
+            new { Tipo = "JustificacionAusencia", Fecha, MotivoId = motivo })).StatusCode);
+        await using (var db = d.Admin())
+        {
+            await db.MotivosAsistencia.Where(x => x.Id == motivo).ExecuteUpdateAsync(u => u.SetProperty(x => x.Activo, false));
+        }
+
+        var s = Assert.Single((await (await c.GetAsync("/me/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudMotivoDto>>())!);
+        Assert.Equal(motivo, s.MotivoId);
+        Assert.Equal("Diligencia institucional", s.MotivoNombre);
     }
 
     [Fact]

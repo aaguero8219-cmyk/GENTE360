@@ -46,7 +46,7 @@
         <header class="ctx-cab">
           <div>
             <div class="ctx-tit">Solicitud #{{ s.id }} · {{ nombreTipo(s.tipo) }}</div>
-            <div class="muted">{{ contexto()?.personaNombre || ('Persona #' + s.personaId) }} · Día {{ s.fecha }}</div>
+            <div class="muted">{{ contexto()?.personaNombre || s.personaNombre || ('Persona #' + s.personaId) }} · Día {{ s.fecha }}</div>
           </div>
           <button type="button" class="btn btn-sec" name="cerrar-contexto" (click)="cerrarContexto()"><span>Cerrar</span></button>
         </header>
@@ -146,8 +146,11 @@
           @for (x of items(); track x.id) {
             <tr [class.ba-fila-abierta]="abierta()?.id === x.id">
               <td class="mono">{{ x.fecha }}</td>
-              <td class="mono">#{{ x.personaId }}</td>
-              <td>{{ nombreTipo(x.tipo) }}<div class="muted">{{ x.motivo }}</div></td>
+              <td>{{ x.personaNombre || ('#' + x.personaId) }}</td>
+              <td>{{ nombreTipo(x.tipo) }}
+                @if (x.motivoNombre) { <div><b>{{ x.motivoNombre }}</b></div> }
+                @if (x.motivo && x.motivo !== x.motivoNombre) { <div class="muted">{{ x.motivo }}</div> }
+              </td>
               <td class="mono">
                 @if (x.horaEntradaPropuesta) { <div>Entrada {{ hhmm(x.horaEntradaPropuesta) }}</div> }
                 @if (x.horaSalidaPropuesta) { <div>Salida {{ hhmm(x.horaSalidaPropuesta) }}</div> }

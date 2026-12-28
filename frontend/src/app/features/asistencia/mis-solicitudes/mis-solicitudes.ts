@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { AltaSolicitudAsistencia, AsistenciaApi, MotivoAsistenciaFuncionario, SolicitudAsistencia, TipoSolicitudAsistencia } from '@core/api/asistencia.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
@@ -23,6 +24,7 @@ const NOMBRES_TIPO: Record<TipoSolicitudAsistencia, string> = {
 export class MisSolicitudesAsistenciaComponent implements OnInit {
   private readonly api = inject(AsistenciaApi);
   private readonly shell = inject(ShellService);
+  private readonly ruta = inject(ActivatedRoute, { optional: true });
 
   protected readonly solicitudes = signal<SolicitudAsistencia[]>([]);
   protected readonly cargando = signal(true);
@@ -48,6 +50,12 @@ export class MisSolicitudesAsistenciaComponent implements OnInit {
 
   ngOnInit(): void {
     this.shell.migas.set(['Autoservicio', 'Mis solicitudes de asistencia']);
+    // Atajo desde "Mi asistencia": ?tipo=...&fecha=yyyy-MM-dd preseleccionan el formulario (valores ajenos se ignoran).
+    const q = this.ruta?.snapshot.queryParamMap;
+    const tipo = q?.get('tipo') as TipoSolicitudAsistencia | null;
+    if (tipo && tipo in NOMBRES_TIPO) this.cambiarTipo(tipo);
+    const fecha = q?.get('fecha');
+    if (fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha)) this.fecha.set(fecha);
     void this.cargar();
     void this.cargarMotivos();
   }

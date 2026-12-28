@@ -15,6 +15,8 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
 {
     private record SolicitudDto(long Id, long PersonaId, long? UnidadId, string Estado, string? ResueltoPor,
         DateTimeOffset? FechaResolucion, string? MotivoResolucion);
+    private record SolicitudNombresDto(long Id, long? MotivoId, string? MotivoNombre, string? PersonaNombre);
+    private record ContextoNombresDto(SolicitudNombresDto Solicitud, string PersonaNombre);
     private record DiaDto(DateOnly Fecha, string Estado);
     private record EquipoItem(long PersonaId, string Nombre, long? UnidadId, List<DiaDto> Dias);
     private record EquipoPagina(List<EquipoItem> Items, int Total);
@@ -129,6 +131,44 @@ public class ResolucionAsistenciaTests(PostgresFixture pg) : IClassFixture<Postg
         var ajena = (await (await c.GetAsync($"/asistencia/equipo?desde={Fecha:yyyy-MM-dd}&hasta={Fecha:yyyy-MM-dd}&unidadId={uB}"))
             .Content.ReadFromJsonAsync<EquipoPagina>())!;
         Assert.Empty(ajena.Items);
+    }
+
+    [Fact]
+    public async Task Bandeja_trae_nombre_de_la_persona_y_del_motivo_aun_inactivo()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("res-nombres");
+        var rh = await Persona(d, inst, "nm-rh");
+        var solicitante = await Persona(d, inst, "nm-sol");
+        var sinMotivo = await Solicitud(d, inst, solicitante);
+        long conMotivo, motivo;
+        await using (var db = d.Admin())
+        {
+            var m = new MotivoAsistencia { InstitucionId = inst, Nombre = "Cita m\u00e9dica", AplicaA = "JustificacionAusencia", Activo = false };
+            db.MotivosAsistencia.Add(m);
+            await db.SaveChangesAsync();
+            motivo = m.Id;
+            var s = new SolicitudAsistencia
+            {
+                InstitucionId = inst, PersonaId = solicitante, Fecha = Fecha, Tipo = TipoSolicitudAsistencia.JustificacionAusencia,
+                Motivo = "Control", MotivoId = motivo, Estado = EstadoSolicitudAsistencia.Solicitada, SolicitadoPor = "0",
+            };
+            db.SolicitudesAsistencia.Add(s);
+            await db.SaveChangesAsync();
+            conMotivo = s.Id;
+        }
+        var c = d.Cliente(await d.UsuarioPoblacion(inst, "rh@res-nombres.test", rh, Rh), inst);
+
+        var lista = (await (await c.GetAsync("/asistencia/solicitudes")).Content.ReadFromJsonAsync<List<SolicitudNombresDto>>())!;
+        Assert.All(lista, x => Assert.Equal("Nnm-sol A", x.PersonaNombre));
+        var fila = lista.Single(x => x.Id == conMotivo);
+        Assert.Equal(motivo, fila.MotivoId);
+        Assert.Equal("Cita m\u00e9dica", fila.MotivoNombre);   // el motivo esta inactivo y aun asi se nombra
+        Assert.Null(lista.Single(x => x.Id == sinMotivo).MotivoNombre);
+
+        var ctx = (await (await c.GetAsync($"/asistencia/solicitudes/{conMotivo}/contexto")).Content.ReadFromJsonAsync<ContextoNombresDto>())!;
+        Assert.Equal("Cita m\u00e9dica", ctx.Solicitud.MotivoNombre);
+        Assert.Equal("Nnm-sol A", ctx.Solicitud.PersonaNombre);
     }
 
     [Fact]
