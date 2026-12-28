@@ -13,6 +13,12 @@ namespace Gente360.Api.Seguridad;
 public interface IVerificadorStepUp
 {
     Task<IResult?> VerificarAsync(HttpContext http, Usuario actor, long inst, string entidad, long entidadId, CancellationToken ct);
+
+    /// <summary>
+    /// Step-up de una cuenta de PLATAFORMA (sin institucion, sin parametros de step-up propios): clave siempre; TOTP
+    /// solo si la cuenta tiene MFA habilitado. Mismas respuestas y bitacora que <see cref="VerificarAsync"/>.
+    /// </summary>
+    Task<IResult?> VerificarPlataformaAsync(HttpContext http, Usuario actor, string entidad, long entidadId, CancellationToken ct);
 }
 
 public sealed class VerificadorStepUp(IParametrosStepUpRepositorio parametros, IProtectorSecretos protector,
@@ -24,6 +30,15 @@ public sealed class VerificadorStepUp(IParametrosStepUpRepositorio parametros, I
     public async Task<IResult?> VerificarAsync(HttpContext http, Usuario actor, long inst, string entidad, long entidadId, CancellationToken ct)
     {
         var cfg = await parametros.ObtenerOEfimeroAsync(inst, ct);
+        return await VerificarConAsync(http, actor, entidad, entidadId, totpPermitido: cfg.Modo == ModoStepUp.ClaveOTotp, ct);
+    }
+
+    public Task<IResult?> VerificarPlataformaAsync(HttpContext http, Usuario actor, string entidad, long entidadId, CancellationToken ct) =>
+        VerificarConAsync(http, actor, entidad, entidadId, totpPermitido: true, ct);
+
+    private async Task<IResult?> VerificarConAsync(HttpContext http, Usuario actor, string entidad, long entidadId, bool totpPermitido,
+        CancellationToken ct)
+    {
         var metodo = http.Request.Headers[CabeceraMetodo].ToString().Trim().ToLowerInvariant();
         var codigo = http.Request.Headers[CabeceraCodigo].ToString();
         var id = entidadId.ToString();
@@ -44,7 +59,7 @@ public sealed class VerificadorStepUp(IParametrosStepUpRepositorio parametros, I
         }
         else if (metodo == "totp")
         {
-            if (cfg.Modo != ModoStepUp.ClaveOTotp)
+            if (!totpPermitido)
             {
                 await bitacora.Registrar("stepup_fallido", entidad, id, Detalle(), ct);
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "step_up_invalido",

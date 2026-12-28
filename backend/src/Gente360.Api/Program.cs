@@ -106,6 +106,11 @@ builder.Services.AddScoped<Gente360.Dominio.Plazas.IPlazaRepositorio, Gente360.I
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.IJornadaRepositorio, Gente360.Infraestructura.Asistencia.JornadaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.IAsignacionJornadaRepositorio, Gente360.Infraestructura.Asistencia.AsignacionJornadaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.IMarcaRepositorio, Gente360.Infraestructura.Asistencia.MarcaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Asistencia.ISitioTrabajoRepositorio, Gente360.Infraestructura.Asistencia.SitioTrabajoRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Asistencia.IMotivoAsistenciaRepositorio, Gente360.Infraestructura.Asistencia.MotivoAsistenciaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Asistencia.IDiaAsistenciaRepositorio, Gente360.Infraestructura.Asistencia.DiaAsistenciaRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Asistencia.IAsignacionSitioRepositorio, Gente360.Infraestructura.Asistencia.AsignacionSitioRepositorio>();
+builder.Services.AddScoped<Gente360.Dominio.Asistencia.IResolutorSitio, Gente360.Infraestructura.Asistencia.ResolutorSitio>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.ISolicitudAsistenciaRepositorio, Gente360.Infraestructura.Asistencia.SolicitudAsistenciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.ICoberturasAsistencia, Gente360.Infraestructura.Asistencia.CoberturasAsistencia>();
 builder.Services.AddScoped<Gente360.Dominio.Asistencia.CalculadoraAsistencia>();
@@ -119,6 +124,7 @@ builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IGeneradorNotificacio
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientos>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientosCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorDigest>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorAsistencia>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorNormativaPlanillas>();
 // Inc 28: parametros legales nacionales (solo aprobados, por vigencia) para planillas.
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Parametros.IParametrosLegales, Gente360.Infraestructura.Planillas.ParametrosLegales>();
@@ -248,6 +254,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IContextoUsuario, ContextoUsuarioHttp>();
 builder.Services.AddScoped<IBitacoraServicio, BitacoraServicio>();
 builder.Services.AddScoped<Gente360.Api.Seguridad.IVerificadorStepUp, Gente360.Api.Seguridad.VerificadorStepUp>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.IEnvioClaveTemporal, Gente360.Infraestructura.Notificaciones.EnvioClaveTemporalSmtp>();
 builder.Services.AddScoped<Gente360.Infraestructura.Clasificacion.ImportadorRelacionPuestos>();
 builder.Services.AddScoped<IBitacoraConsulta, BitacoraConsulta>();
 builder.Services.AddSingleton<IAutorizacion, AutorizacionServicio>();
@@ -448,6 +455,7 @@ app.MapRoles();
 app.MapAccesosReservados();
 app.MapPlanillas();
 app.MapPlanillasNormativa();
+app.MapPlataformaUsuarios();
 
 app.Run();
 

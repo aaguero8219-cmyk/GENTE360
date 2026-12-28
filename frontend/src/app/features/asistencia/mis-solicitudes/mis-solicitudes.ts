@@ -1,10 +1,17 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { AltaSolicitudAsistencia, AsistenciaApi, SolicitudAsistencia, TipoSolicitudAsistencia } from '@core/api/asistencia.api';
+import { AltaSolicitudAsistencia, AsistenciaApi, MotivoAsistenciaFuncionario, SolicitudAsistencia, TipoSolicitudAsistencia } from '@core/api/asistencia.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
 import { hhmm } from '../asistencia-util';
+
+const NOMBRES_TIPO: Record<TipoSolicitudAsistencia, string> = {
+  CorreccionMarca: 'Correcci\u00f3n de marca',
+  JustificacionTardia: 'Justificaci\u00f3n de tard\u00eda',
+  JustificacionSalidaTemprana: 'Justificaci\u00f3n de salida temprana',
+  JustificacionAusencia: 'Justificaci\u00f3n de ausencia',
+};
 
 /** Mis solicitudes de asistencia: correccion de marcas y justificacion de ausencias, con seguimiento y cancelacion. */
 @Component({
@@ -29,22 +36,43 @@ export class MisSolicitudesAsistenciaComponent implements OnInit {
   protected readonly horaEntrada = signal('');
   protected readonly horaSalida = signal('');
   protected readonly motivo = signal('');
+  protected readonly motivoId = signal<number | null>(null);
+  protected readonly archivo = signal<File | null>(null);
+  protected readonly catalogoMotivos = signal<MotivoAsistenciaFuncionario[]>([]);
+  /** Motivos del catalogo que aplican al tipo elegido. */
+  protected readonly motivosDelTipo = computed(() => this.catalogoMotivos().filter(m => m.aplicaA.includes(this.tipo())));
+  protected readonly esCorreccion = computed(() => this.tipo() === 'CorreccionMarca');
 
   protected readonly hhmm = hhmm;
-  protected readonly nombreTipo = (t: TipoSolicitudAsistencia) => (t === 'CorreccionMarca' ? 'Correcci\u00f3n de marca' : 'Justificaci\u00f3n de ausencia');
+  protected readonly nombreTipo = (t: TipoSolicitudAsistencia) => NOMBRES_TIPO[t] ?? t;
 
   ngOnInit(): void {
     this.shell.migas.set(['Autoservicio', 'Mis solicitudes de asistencia']);
     void this.cargar();
+    void this.cargarMotivos();
+  }
+
+  protected cambiarTipo(t: TipoSolicitudAsistencia): void {
+    this.tipo.set(t);
+    this.motivoId.set(null);
+  }
+
+  protected elegirArchivo(ev: Event): void {
+    this.archivo.set((ev.target as HTMLInputElement).files?.[0] ?? null);
   }
 
   protected async solicitar(): Promise<void> {
     if (this.enviando()) return;
     this.error.set('');
     this.exito.set('');
-    const alta: AltaSolicitudAsistencia = { tipo: this.tipo(), fecha: this.fecha(), motivo: this.motivo().trim() };
+    const alta: AltaSolicitudAsistencia = { tipo: this.tipo(), fecha: this.fecha() };
+    const texto = this.motivo().trim();
     if (!alta.fecha) { this.error.set('Indique la fecha.'); return; }
-    if (!alta.motivo) { this.error.set('El motivo es obligatorio.'); return; }
+    if (texto) alta.motivo = texto;
+    if (alta.tipo !== 'CorreccionMarca') {
+      if (this.motivoId() === null) { this.error.set('Seleccione el motivo de la justificaci\u00f3n.'); return; }
+      alta.motivoId = this.motivoId()!;
+    } else if (!texto) { this.error.set('El motivo es obligatorio.'); return; }
     if (alta.tipo === 'CorreccionMarca') {
       if (!this.horaEntrada() && !this.horaSalida()) { this.error.set('Indique al menos una hora propuesta (entrada o salida).'); return; }
       if (this.horaEntrada() && this.horaSalida() && this.horaSalida() <= this.horaEntrada()) {
@@ -56,9 +84,22 @@ export class MisSolicitudesAsistenciaComponent implements OnInit {
     }
     this.enviando.set(true);
     try {
-      await this.api.crearSolicitud(alta);
+      const creada = await this.api.crearSolicitud(alta);
+      const adjunto = this.archivo();
+      let aviso = '';
+      if (adjunto) {
+        try {
+          const datos = new FormData();
+          datos.append('archivo', adjunto, adjunto.name);
+          await this.api.subirAdjunto(creada.id, datos);
+        } catch (e) {
+          aviso = ' ' + mensajeAccion(e, 'adjuntar el archivo') + ' La solicitud s\u00ed se registr\u00f3.';
+        }
+      }
       for (const s of [this.fecha, this.horaEntrada, this.horaSalida, this.motivo]) s.set('');
-      this.exito.set('Su solicitud fue registrada y qued\u00f3 pendiente de resoluci\u00f3n.');
+      this.motivoId.set(null);
+      this.archivo.set(null);
+      this.exito.set('Su solicitud fue registrada y qued\u00f3 pendiente de resoluci\u00f3n.' + aviso);
       this.enviando.set(false);
       await this.cargar();
     } catch (e) {
@@ -79,6 +120,15 @@ export class MisSolicitudesAsistenciaComponent implements OnInit {
     } catch (e) {
       this.error.set(mensajeAccion(e, 'cancelar la solicitud'));
       this.enviando.set(false);
+    }
+  }
+
+  private async cargarMotivos(): Promise<void> {
+    try {
+      this.catalogoMotivos.set(await this.api.motivos());
+    } catch {
+      // Sin catalogo no se pueden justificar, pero la correccion de marca sigue disponible.
+      this.catalogoMotivos.set([]);
     }
   }
 

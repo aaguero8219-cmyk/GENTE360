@@ -14,6 +14,8 @@ public class SolicitudAsistencia
     public TimeOnly? HoraEntradaPropuesta { get; set; }
     public TimeOnly? HoraSalidaPropuesta { get; set; }
     public string Motivo { get; set; } = "";
+    /// <summary>Motivo del catalogo (opcional); <see cref="Motivo"/> sigue siendo el texto libre.</summary>
+    public long? MotivoId { get; set; }
     public EstadoSolicitudAsistencia Estado { get; set; } = EstadoSolicitudAsistencia.Solicitada;
     public string SolicitadoPor { get; set; } = "";
     public string? ResueltoPor { get; set; }

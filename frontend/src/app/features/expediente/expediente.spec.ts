@@ -7,6 +7,7 @@ import { BehaviorSubject } from 'rxjs';
 import { ExpedienteComponent } from './expediente';
 import { environment } from '@env/environment';
 import { Autorizacion } from '@core/auth/autorizacion';
+import { atenderDatosFamiliares } from './expediente.testing';
 
 const base = `${environment.apiBase}/personas/7`;
 const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promise(r => setTimeout(r)); await f.whenStable(); };
@@ -37,7 +38,7 @@ describe('Expediente 360', () => {
     });
     http = TestBed.inject(HttpTestingController);
   });
-  afterEach(() => http.verify());
+  afterEach(() => { atenderDatosFamiliares(http); http.verify(); });
 
   async function abrir() {
     const f = TestBed.createComponent(ExpedienteComponent);

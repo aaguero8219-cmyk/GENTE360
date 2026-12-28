@@ -45,6 +45,56 @@ public static class AsistenciaConfigEndpoints
 
     private static bool DiasConEnumValido(IEnumerable<DiaAlta> dias) => dias.All(d => Enum.IsDefined(d.DiaSemana));
 
+    public sealed record SitioAlta(string? Nombre, double Latitud, double Longitud, int RadioMetros);
+
+    public sealed record SitioCambio(string? Nombre, double Latitud, double Longitud, int RadioMetros, bool? Activo);
+
+    public sealed record SitioAsignar(long? UnidadId, long? PersonaId, DateOnly VigenciaDesde, DateOnly? VigenciaHasta);
+
+    public sealed record MotivoAlta(string? Nombre, List<string>? AplicaA);
+
+    public sealed record MotivoCambio(string? Nombre, List<string>? AplicaA, bool? Activo);
+
+    public sealed record MotivoDto(long Id, string Nombre, IReadOnlyList<string> AplicaA, bool Activo);
+
+    private static readonly TipoSolicitudAsistencia[] TiposJustificacion =
+        [TipoSolicitudAsistencia.JustificacionAusencia, TipoSolicitudAsistencia.JustificacionTardia, TipoSolicitudAsistencia.JustificacionSalidaTemprana];
+
+    private static MotivoDto Dto(MotivoAsistencia m) =>
+        new(m.Id, m.Nombre, m.AplicaA.Split(',', StringSplitOptions.RemoveEmptyEntries), m.Activo);
+
+    /// <summary>Valida nombre y tipos; devuelve el error o null, y el CSV normalizado.</summary>
+    private static string? MotivoInvalido(string? nombre, List<string>? aplicaA, out string csv)
+    {
+        csv = "";
+        var n = nombre?.Trim();
+        if (string.IsNullOrEmpty(n) || n.Length > 200) return "El nombre es obligatorio (m\u00e1x. 200).";
+        if (aplicaA is not { Count: > 0 }) return "Indique al menos un tipo de justificaci\u00f3n.";
+        var tipos = new List<string>();
+        foreach (var t in aplicaA)
+        {
+            if (!Enum.TryParse<TipoSolicitudAsistencia>(t, out var tipo) || !TiposJustificacion.Contains(tipo)) return "Tipo de justificaci\u00f3n inv\u00e1lido.";
+            if (!tipos.Contains(tipo.ToString())) tipos.Add(tipo.ToString());
+        }
+        csv = string.Join(",", tipos);
+        return null;
+    }
+
+    public sealed record SitioDto(long Id, string Nombre, double Latitud, double Longitud, int RadioMetros, bool Activo);
+
+    public sealed record SitioAsignacionDto(long Id, long SitioTrabajoId, long? UnidadId, long? PersonaId, DateOnly VigenciaDesde, DateOnly? VigenciaHasta);
+
+    private static SitioDto Dto(SitioTrabajo s) => new(s.Id, s.Nombre, s.Latitud, s.Longitud, s.RadioMetros, s.Activo);
+
+    private static string? SitioInvalido(string? nombre, double lat, double lng, int radio)
+    {
+        var n = nombre?.Trim();
+        if (string.IsNullOrEmpty(n) || n.Length > 200) return "El nombre es obligatorio (m\u00e1x. 200).";
+        if (double.IsNaN(lat) || lat is < -90 or > 90 || double.IsNaN(lng) || lng is < -180 or > 180) return "Coordenadas inv\u00e1lidas.";
+        if (radio is < 1 or > 100000) return "El radio debe estar entre 1 y 100000 metros.";
+        return null;
+    }
+
     /// <summary>Institucion del contexto si el actor autenticado es de ella y puede configurar; null si no (403).</summary>
     private static async Task<long?> ConfiguradorAsync(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
     {
@@ -150,6 +200,79 @@ public static class AsistenciaConfigEndpoints
                 ResultadoTerminar.NoEncontrada => Results.NotFound(),
                 _ => Results.BadRequest(new { error = "La fecha de fin debe ser posterior al inicio de la asignaci\u00f3n." }),
             };
+        });
+
+        g.MapGet("/motivos", async (HttpContext http, ContextoInstitucionPeticion ctx, IMotivoAsistenciaRepositorio motivos, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            return Results.Ok((await motivos.ListarAsync(inst, ct)).Select(Dto).ToList());
+        });
+
+        g.MapPost("/motivos", async (MotivoAlta cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, IMotivoAsistenciaRepositorio motivos, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            if (MotivoInvalido(cuerpo.Nombre, cuerpo.AplicaA, out var csv) is { } error) return Results.BadRequest(new { error });
+            var m = await motivos.CrearAsync(inst, new MotivoAsistencia { Nombre = cuerpo.Nombre!.Trim(), AplicaA = csv, Activo = true }, ct);
+            return Results.Created($"/asistencia/config/motivos/{m.Id}", Dto(m));
+        });
+
+        g.MapPut("/motivos/{id:long}", async (long id, MotivoCambio cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, IMotivoAsistenciaRepositorio motivos, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            if (MotivoInvalido(cuerpo.Nombre, cuerpo.AplicaA, out var csv) is { } error) return Results.BadRequest(new { error });
+            if (!await motivos.ActualizarAsync(inst, id, cuerpo.Nombre!.Trim(), csv, cuerpo.Activo ?? true, ct)) return Results.NotFound();
+            return Results.Ok(Dto((await motivos.ObtenerAsync(inst, id, ct))!));
+        });
+
+        g.MapGet("/sitios", async (HttpContext http, ContextoInstitucionPeticion ctx, ISitioTrabajoRepositorio sitios, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            return Results.Ok((await sitios.ListarAsync(inst, ct)).Select(Dto).ToList());
+        });
+
+        g.MapPost("/sitios", async (SitioAlta cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, ISitioTrabajoRepositorio sitios, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            if (SitioInvalido(cuerpo.Nombre, cuerpo.Latitud, cuerpo.Longitud, cuerpo.RadioMetros) is { } error) return Results.BadRequest(new { error });
+            var s = await sitios.CrearAsync(inst, new SitioTrabajo
+            {
+                Nombre = cuerpo.Nombre!.Trim(), Latitud = cuerpo.Latitud, Longitud = cuerpo.Longitud, RadioMetros = cuerpo.RadioMetros, Activo = true,
+            }, ct);
+            return Results.Created($"/asistencia/config/sitios/{s.Id}", Dto(s));
+        });
+
+        g.MapPut("/sitios/{id:long}", async (long id, SitioCambio cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, ISitioTrabajoRepositorio sitios, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            if (SitioInvalido(cuerpo.Nombre, cuerpo.Latitud, cuerpo.Longitud, cuerpo.RadioMetros) is { } error) return Results.BadRequest(new { error });
+            if (!await sitios.ActualizarAsync(inst, id, cuerpo.Nombre!.Trim(), cuerpo.Latitud, cuerpo.Longitud, cuerpo.RadioMetros, cuerpo.Activo ?? true, ct))
+                return Results.NotFound();
+            return Results.Ok(Dto((await sitios.ObtenerAsync(inst, id, ct))!));
+        });
+
+        g.MapPost("/sitios/{id:long}/asignar", async (long id, SitioAsignar cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISitioTrabajoRepositorio sitios, IAsignacionSitioRepositorio asignaciones, CancellationToken ct) =>
+        {
+            if (await ConfiguradorAsync(http, ctx, ct) is not { } inst) return Prohibido();
+            if ((cuerpo.UnidadId is null) == (cuerpo.PersonaId is null))
+                return Results.BadRequest(new { error = "Indique la unidad o la persona (exactamente una)." });
+            if (cuerpo.VigenciaHasta is { } h && h <= cuerpo.VigenciaDesde)
+                return Results.BadRequest(new { error = "Rango de vigencia inv\u00e1lido: el fin debe ser posterior al inicio." });
+            if (await sitios.ObtenerAsync(inst, id, ct) is null) return Results.NotFound();
+            try
+            {
+                var a = await asignaciones.AsignarAsync(inst, new AsignacionSitio
+                {
+                    SitioTrabajoId = id, UnidadId = cuerpo.UnidadId, PersonaId = cuerpo.PersonaId,
+                    VigenciaDesde = cuerpo.VigenciaDesde, VigenciaHasta = cuerpo.VigenciaHasta,
+                }, ct);
+                return Results.Ok(new SitioAsignacionDto(a.Id, a.SitioTrabajoId, a.UnidadId, a.PersonaId, a.VigenciaDesde, a.VigenciaHasta));
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+            {
+                // FK compuesta: la unidad/persona no existe en la institucion.
+                return Results.NotFound();
+            }
         });
     }
 }

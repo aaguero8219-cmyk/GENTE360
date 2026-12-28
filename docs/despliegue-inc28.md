@@ -140,21 +140,33 @@ en este orden, los pasos siguientes. Ninguno se siembra ni se automatiza.
    administrador de la institución ni la plataforma entran sin confirmación.
 3. **Confirmación de cada acceso por un custodio**, con *step-up* (recurso `acceso_reservado`): el custodio consulta
    `GET /accesos-reservados/planilla` y confirma cada par usuario/acción con `POST …/confirmar` y los encabezados
-   `X-StepUp-Metodo` (por ejemplo, `clave`) y `X-StepUp-Codigo`. **Un custodio no confirma su propio acceso.** Ser
+   `X-StepUp-Metodo` (por ejemplo, `clave`) y `X-StepUp-Codigo`. El cuerpo lleva `"verificado": true`: el custodio declara que
+   verificó con la persona que ella misma cambió su clave e ingresó (queda en bitácora). **Un custodio no confirma su propio acceso.** Ser
    custodio tampoco otorga acceso a planillas.
 4. **Restablecimiento de contraseña.** Cuando se restablece la clave de un usuario (`POST /usuarios/{id}/reset-clave`), sus
    accesos quedan **suspendidos** y un custodio debe confirmarlos de nuevo. Mientras una cuenta use una clave temporal
-   (recién creada o restablecida), el servidor le niega todo acceso a planillas aunque tenga rol y confirmación; lo
-   recupera al cambiar su clave.
+   (recién creada o restablecida), el servidor le niega todo acceso a planillas y **no permite confirmarla**
+   (409). Cambiar la clave no devuelve el acceso: primero la persona cambia su clave e ingresa; después, un custodio
+   confirma.
 5. **Desactivar y reactivar** el módulo cierra el acceso (el servicio responde 403) sin borrar datos; al reactivar con las
    mismas custodias, los accesos ya confirmados siguen vigentes.
 
 ### Parámetros nacionales: prerrequisito operativo pendiente
 
-La aprobación de un parámetro nacional exige **dos cuentas de plataforma distintas** (quien propone no aprueba). Hoy QA y
-producción cuentan con **una sola** cuenta de plataforma, y no existe un endpoint para crear una segunda. Es un
-**prerrequisito operativo pendiente de definir** por la institución; esta guía no establece ni propone un procedimiento
-para resolverlo, y no se debe sembrar la cuenta.
+La aprobación de un parámetro nacional exige **dos cuentas de plataforma distintas** (quien propone no aprueba). Una
+cuenta de plataforma crea otra con `POST /plataforma/usuarios` (`{ "correo", "nombre" }`), con estas garantías:
+
+- Exige *step-up* de quien crea (`X-StepUp-Metodo`: `clave` o `totp`, y `X-StepUp-Codigo`).
+- La clave temporal **nunca** se devuelve a quien crea: se envía solo al correo de la cuenta nueva y obliga a
+  cambiarla en el primer ingreso. Sin la sección `Correo` configurada (Host y remitente) responde **503** y no crea
+  nada; si el correo no sale, responde **502** y la cuenta no queda creada.
+- El alta queda en bitácora (`usuario_plataforma_creado`, con el correo destino) y se avisa por correo, sin clave, a
+  todas las demás cuentas de plataforma activas.
+
+**Riesgo residual:** quien crea elige el correo destino. Si escribe un correo propio, recibe la clave y controla las dos
+cuentas, y la doble aprobación queda en una sola persona. Con una sola cuenta previa, el aviso le llega solo a quien
+crea. Quién recibe la segunda cuenta y cómo se verifica que el correo pertenece a otra persona es una **decisión
+operativa de la institución**; no se debe sembrar la cuenta.
 
 ### Producción
 

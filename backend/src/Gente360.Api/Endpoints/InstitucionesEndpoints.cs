@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Seguridad;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Endpoints;
@@ -189,24 +190,14 @@ public static partial class InstitucionesEndpoints
 
     /// <summary>
     /// Dentro de la transaccion de la activacion: pone en Suspendido los accesos Confirmado a planilla de quienes entran
-    /// como custodia (quien custodia nunca recibe el recurso). No escribe bitacora: devuelve las filas para registrarlas
-    /// despues del commit.
+    /// como custodia (quien custodia nunca recibe el recurso). Usa la misma mutacion que CustodiaAccesos
+    /// (SuspensionAccesosReservados, que no escribe bitacora): devuelve las filas para registrarlas despues del commit.
     /// </summary>
     private static async Task<List<(long UsuarioId, string Accion)>> SuspenderAccesosDeDesignadosAsync(Gente360DbContext db, long inst,
         List<long> designados, string motivo, CancellationToken ct)
     {
-        if (designados.Count == 0) return [];
-        var filas = await db.AccesosReservados
-            .Where(a => a.InstitucionId == inst && designados.Contains(a.UsuarioId) && a.Recurso == RecursosReservados.Planilla
-                && a.Estado == EstadoAccesoReservado.Confirmado)
-            .ToListAsync(ct);
-        if (filas.Count == 0) return [];
-        foreach (var f in filas)
-        {
-            f.Estado = EstadoAccesoReservado.Suspendido;
-            f.MotivoSuspension = motivo;
-        }
-        await db.SaveChangesAsync(ct);
+        var filas = await SuspensionAccesosReservados.SuspenderConfirmadosAsync(db, inst, designados, RecursosReservados.Planilla,
+            null, motivo, ct);
         return [.. filas.Select(f => (f.UsuarioId, f.Accion))];
     }
 

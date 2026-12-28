@@ -1,4 +1,5 @@
 using Gente360.Dominio.Asistencia;
+using Gente360.Dominio.Expediente;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -11,6 +12,13 @@ public sealed class AsignacionJornadaRepositorio(Gente360DbContext db) : IAsigna
     public Task<AsignacionJornada?> VigenteAsync(long inst, long personaId, DateOnly fecha, CancellationToken ct = default) =>
         db.AsignacionesJornada.AsNoTracking().FirstOrDefaultAsync(a => a.InstitucionId == inst && a.PersonaId == personaId
             && a.VigenciaDesde <= fecha && (a.VigenciaHasta == null || a.VigenciaHasta > fecha), ct);
+
+    public async Task<IReadOnlyList<long>> PersonasConJornadaAsync(long inst, DateOnly fecha, CancellationToken ct = default) =>
+        await (from a in db.AsignacionesJornada.AsNoTracking()
+               join p in db.Personas.AsNoTracking() on a.PersonaId equals p.Id
+               where a.InstitucionId == inst && p.InstitucionId == inst && p.Estado == EstadoPersona.Activo
+                   && a.VigenciaDesde <= fecha && (a.VigenciaHasta == null || a.VigenciaHasta > fecha)
+               select a.PersonaId).Distinct().ToListAsync(ct);
 
     public async Task<(ResultadoAsignacion, AsignacionJornada?)> AsignarAsync(long inst, AsignacionJornada datos, CancellationToken ct = default)
     {
