@@ -28,7 +28,7 @@ public static class CarreraSimuladorEndpoints
     public sealed record SaldoSimDto(string Modalidad, decimal HorasSobrantes);
     public sealed record SimulacionDto(bool EsSimulacion, bool NoEsReconocimiento, string Aviso, long PersonaId, string Tipo, DateOnly FechaRecibo,
         decimal Puntos, decimal ValorPunto, decimal Proporcion, decimal MontoReferenciaMensual, DateOnly? Rige, DateOnly? Vencimiento,
-        IReadOnlyList<SaldoSimDto> Saldo, IReadOnlyList<LineaSimDto> Lineas);
+        IReadOnlyList<SaldoSimDto> Saldo, IReadOnlyList<LineaSimDto> Lineas, bool JornadaConfirmada);
 
     private const int MaxItems = 50;
     private const decimal MaxHoras = 10_000m;
@@ -115,18 +115,18 @@ public static class CarreraSimuladorEndpoints
             var saldoPorModalidad = cursos.Select(c => c.Mod).Distinct().ToDictionary(m => m, m => saldos.GetValueOrDefault(m));
 
             var valor = (await reglas.ValorPuntoVigenteAsync(hoy, ct))?.Monto ?? 0m;
-            decimal proporcion = 1m;
             var nombramiento = await db.Nombramientos.AsNoTracking()
                 .Where(n => n.InstitucionId == inst && n.PersonaId == personaId && n.VigenciaDesde <= hoy && (n.VigenciaHasta == null || n.VigenciaHasta > hoy))
                 .OrderByDescending(n => n.VigenciaDesde).FirstOrDefaultAsync(ct);
-            if (nombramiento?.JornadaId is { } jId)
-                proporcion = await db.Jornadas.AsNoTracking().Where(j => j.InstitucionId == inst && j.Id == jId).Select(j => (decimal?)j.Proporcion).FirstOrDefaultAsync(ct) ?? 1m;
+            // Sin jornada confirmada el monto se muestra a tiempo completo, pero se ADVIERTE (JornadaConfirmada = false): es una simulacion.
+            var confirmada = await ProporcionJornada.ResolverAsync(db, inst, nombramiento, ct);
+            var proporcion = confirmada ?? 1m;
 
             var puntosTotal = lineas.Sum(l => l.Puntos);
             var conVencimiento = lineas.Where(l => l.Puntos > 0m && l.UltimoDiaPago is not null).Select(l => l.UltimoDiaPago!.Value).ToList();
             return Results.Ok(new SimulacionDto(true, true, AvisoNoEsReconocimiento, personaId, tipo.ToString(), recibo, puntosTotal, valor, proporcion,
                 puntosTotal * valor * proporcion, puntosTotal > 0m ? rige : null, conVencimiento.Count > 0 ? conVencimiento.Min() : null,
-                saldoPorModalidad.Select(kv => new SaldoSimDto(kv.Key.ToString(), kv.Value)).ToList(), lineas));
+                saldoPorModalidad.Select(kv => new SaldoSimDto(kv.Key.ToString(), kv.Value)).ToList(), lineas, confirmada is not null));
         }).RequireAuthorization();
     }
 }

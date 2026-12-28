@@ -18,8 +18,11 @@ public sealed record RequisitoPuesto(OrigenRequisitoPuesto Origen, NivelGrado? G
 public sealed record JuicioAfinidad(bool? Afin, string? Fundamento);
 
 /// <summary>Atestado de la solicitud, ya resuelto a los datos que necesita el estudio (Nivel solo en grados; Modalidad/Financiamiento/FechaInicio solo en cursos).</summary>
+/// <param name="TieneComprobantePago">Cursos: hay un comprobante de pago amarrado al atestado. Falla segura: sin dato, no.</param>
+/// <param name="Verificado">El atestado sigue verificado al estudiar (pudo reabrirse tras presentar la solicitud). Falla segura: sin dato, no.</param>
 public sealed record AtestadoEstudio(string Tipo, long Id, string Nombre, NivelGrado? Nivel, ModalidadCapacitacion? Modalidad,
-    OrigenFinanciamiento Financiamiento, DateOnly? FechaInicio, bool ReconocidoPreviamente, JuicioAfinidad? Afinidad);
+    OrigenFinanciamiento Financiamiento, DateOnly? FechaInicio, bool ReconocidoPreviamente, JuicioAfinidad? Afinidad,
+    bool TieneComprobantePago = false, bool Verificado = false);
 
 /// <param name="Esquema">Decision del control de salario global (null = no evaluada).</param>
 /// <param name="Condicion">Condicion del nombramiento vigente (null si no hay).</param>
@@ -84,12 +87,15 @@ public static class EvaluadorRequisitos
         };
         foreach (var a in e.Atestados)
         {
+            if (!a.Verificado)
+                items.Add(Item("Verificacion", "Verificaci\u00f3n del atestado", ResultadoRequisito.PorRevisar, false, $"'{a.Nombre}' ya no est\u00e1 verificado: verif\u00edquelo de nuevo antes de resolver.", a));
             items.Add(Titulo(e.RequisitoPuesto, a));
             if (a.Tipo == "Capacitacion")
             {
                 if (a.Modalidad is ModalidadCapacitacion.Asistencia or ModalidadCapacitacion.Impartido)
                     items.Add(Item("Modalidad", "Modalidad del curso", ResultadoRequisito.NoCumple, false, $"El curso '{a.Nombre}' es de asistencia o impartido: no genera puntos.", a));
                 items.Add(Financiamiento(a));
+                if (a.Financiamiento == OrigenFinanciamiento.Propio) items.Add(Comprobante(a));
                 items.Add(FechaCurso(e.FechaBachillerato, a));
             }
             items.Add(Unico(a));
@@ -191,6 +197,14 @@ public static class EvaluadorRequisitos
             OrigenFinanciamiento.SinDeclarar => Item("Financiamiento", et, ResultadoRequisito.PorRevisar, false, $"El curso '{a.Nombre}' no declara qui\u00e9n lo pag\u00f3.", a),
             _ => Item("Financiamiento", et, ResultadoRequisito.NoCumple, false, $"El curso '{a.Nombre}' lo financi\u00f3 una instituci\u00f3n p\u00fablica o fue gratuito: no otorga puntos.", a),
         };
+    }
+
+    private static ItemSemaforo Comprobante(AtestadoEstudio a)
+    {
+        const string et = "Comprobante de pago";
+        return a.TieneComprobantePago
+            ? Item("ComprobantePago", et, ResultadoRequisito.Cumple, false, "Consta el comprobante de pago del curso.", a)
+            : Item("ComprobantePago", et, ResultadoRequisito.NoCumple, false, $"Falta el comprobante de pago del curso '{a.Nombre}': sin \u00e9l no otorga puntos. Devuelva la solicitud para que lo adjunte.", a);
     }
 
     private static ItemSemaforo FechaCurso(DateOnly? bachillerato, AtestadoEstudio a)

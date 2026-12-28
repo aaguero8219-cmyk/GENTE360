@@ -66,6 +66,8 @@ public static class CarreraConfiguracionEndpoints
             {
                 return Results.Conflict(new { error = "Los par\u00e1metros ya fueron creados por otra petici\u00f3n; reintente." });
             }
+            // RH debe poder clasificar un comprobante de pago desde el expediente en cuanto el modulo se activa.
+            if (modo != ModoActivacionCarrera.Inactivo) await Gente360.Infraestructura.Expediente.TiposDocumentalesCarrera.AsegurarComprobantePagoAsync(db, inst, ct);
             await bitacora.Registrar("carrera_parametros_guardados", "parametros_carrera", x.Id.ToString(), anterior, $"{x.ModoActivacion}/{x.Regimen}", ct);
             return Results.Ok(A(x));
         });

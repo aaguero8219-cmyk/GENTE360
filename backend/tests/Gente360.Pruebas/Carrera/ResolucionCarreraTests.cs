@@ -107,6 +107,7 @@ public class ResolucionCarreraTests(PostgresFixture pg) : IClassFixture<Postgres
             db.Capacitaciones.Add(cap);
             await db.SaveChangesAsync();
             grado = maestria.Id; curso = cap.Id;
+            await ComprobantePruebas.SembrarAsync(db, inst, personaId, curso);
         }
         var uSol = await d.UsuarioPoblacion(inst, $"s{sufijo}@res.test", personaId);
         var uAnalista = await d.Usuario(inst, $"a{sufijo}@res.test", false, ("personas", "ver"), ("carrera", "gestionar"));

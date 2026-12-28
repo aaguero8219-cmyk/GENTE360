@@ -1,8 +1,12 @@
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
+using Gente360.Dominio.Documentos;
+using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Expediente;
 using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Endpoints;
 
@@ -63,6 +67,44 @@ public static class MisAtestadosEndpoints
                 $"{{\"personaId\":{atestado.PersonaId},\"estado\":\"Pendiente\"}}", ct);
             return Results.NoContent();
         });
+
+        // Respaldos de un atestado propio (Inc 27.1): certificado o titulo, y comprobante de pago. Solo mientras se pueda corregir.
+        g.MapGet("/{tipo}/{aid:long}/documentos", async (string tipo, long aid, HttpContext http, ContextoInstitucionPeticion ctx,
+            IAtestadoRepositorio repo, IDocumentoRepositorio documentos, Gente360DbContext db, CancellationToken ct) =>
+        {
+            var p = await Propia(http, ctx, ct);
+            if (p.Error is { } fallo) return fallo;
+            tipo = tipo.ToLowerInvariant();
+            if (await repo.ObtenerAsync(p.Inst, tipo, aid, ct) is not { } atestado || atestado.PersonaId != p.PersonaId) return Results.NotFound();
+            var comprobante = await db.TiposDocumentales.AsNoTracking().Where(t => t.InstitucionId == p.Inst && t.Codigo == TiposDocumentalesCarrera.ComprobantePago)
+                .Select(t => (long?)t.Id).FirstOrDefaultAsync(ct);
+            var docs = await documentos.ListarAsync(p.Inst, p.PersonaId, tipo, aid, ct);
+            return Results.Ok(docs.Where(d => d.Confidencialidad == NivelConfidencialidad.Normal)
+                .Select(d => new { d.Id, d.Nombre, d.TamanoBytes, d.Fecha, clase = comprobante is { } c && d.TipoDocumentalId == c ? "comprobante" : "certificado" }));
+        });
+
+        g.MapPost("/{tipo}/{aid:long}/documentos", async (string tipo, long aid, HttpContext http, ContextoInstitucionPeticion ctx, IConfiguration config,
+            IAtestadoRepositorio repo, IPersonaRepositorio personas, IDocumentoRepositorio documentos, IAlmacenObjetos almacen, IContextoUsuario usuario,
+            Gente360DbContext db, CancellationToken ct) =>
+        {
+            var p = await Propia(http, ctx, ct);
+            if (p.Error is { } fallo) return fallo;
+            tipo = tipo.ToLowerInvariant();
+            if (await repo.ObtenerAsync(p.Inst, tipo, aid, ct) is not { } atestado || atestado.PersonaId != p.PersonaId) return Results.NotFound();
+            if (atestado.EstadoVerificacion is not (EstadoVerificacion.Pendiente or EstadoVerificacion.RequiereSubsanacion))
+                return Results.Conflict(new { error = $"Solo se pueden adjuntar respaldos a un atestado pendiente o en subsanaci\u00f3n (estado actual: {atestado.EstadoVerificacion})." });
+            return await DocumentosEndpoints.CargarAsync(http, p.Inst, p.PersonaId, config, personas, documentos, almacen, usuario, async form =>
+            {
+                long tipoDoc;
+                switch (form["clase"].ToString().Trim().ToLowerInvariant())
+                {
+                    case "certificado": tipoDoc = await TiposDocumentalesCarrera.AsegurarCertificadoAsync(db, p.Inst, ct); break;
+                    case "comprobante" when tipo == "capacitaciones": tipoDoc = await TiposDocumentalesCarrera.AsegurarComprobantePagoAsync(db, p.Inst, ct); break;
+                    default: return (null, AtestadosEndpoints.Invalido("clase", "Indique si el archivo es el certificado o, en una capacitaci\u00f3n, el comprobante de pago."));
+                }
+                return (new DocumentosEndpoints.DestinoCarga(tipoDoc, tipo, aid), null);
+            }, ct);
+        }).DisableAntiforgery();
     }
 
     /// <summary>

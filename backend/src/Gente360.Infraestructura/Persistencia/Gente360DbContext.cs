@@ -349,7 +349,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.ToleranciaEntradaMinutos).HasColumnName("tolerancia_entrada_minutos");
             e.Property(x => x.ToleranciaSalidaMinutos).HasColumnName("tolerancia_salida_minutos");
             e.Property(x => x.Activo).HasColumnName("activo");
-            e.Property(x => x.Proporcion).HasColumnName("proporcion").HasColumnType("numeric(4,3)").HasDefaultValue(1m);
+            e.Property(x => x.Proporcion).HasColumnName("proporcion").HasColumnType("numeric(4,3)");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasIndex(x => new { x.InstitucionId, x.Codigo }).IsUnique().HasDatabaseName("ux_jornada_institucion_codigo");

@@ -22,13 +22,13 @@ public static class PlazasEndpoints
         string? Numero, string? Clase, string? Jornada, long? UnidadId, string? Condicion,
         string? CategoriaSalarial, decimal? MontoBase, string? Partida, string? Justificacion, DateOnly? Fecha,
         long? ClaseDePuestoId = null, long? EspecialidadId = null, long? CategoriaSalarialId = null, string? Programa = null,
-        string? Subprograma = null, string? Actividad = null, string? Subpartida = null, string? FuenteFinanciamiento = null);
+        string? Subprograma = null, string? Actividad = null, string? Subpartida = null, string? FuenteFinanciamiento = null, long? JornadaId = null);
 
     public sealed record TrasladoSolicitud(long? UnidadId, string? Justificacion, DateOnly? Fecha);
 
     public sealed record ReclasificacionSolicitud(string? Clase, string? Jornada, string? Condicion, string? Justificacion, DateOnly? Fecha,
         long? ClaseDePuestoId = null, long? EspecialidadId = null, long? CategoriaSalarialId = null, string? Programa = null,
-        string? Subprograma = null, string? Actividad = null, string? Subpartida = null, string? FuenteFinanciamiento = null);
+        string? Subprograma = null, string? Actividad = null, string? Subpartida = null, string? FuenteFinanciamiento = null, long? JornadaId = null);
 
     public sealed record PresupuestoSolicitud(string? CategoriaSalarial, decimal? MontoBase, string? Partida, string? Justificacion, DateOnly? Fecha,
         long? ClaseDePuestoId = null, long? EspecialidadId = null, long? CategoriaSalarialId = null, string? Programa = null,
@@ -83,7 +83,7 @@ public static class PlazasEndpoints
 
             var datos = new PlazaAltaDatos(numero, clase, jornada, s.UnidadId, condicion, Vacio(s.CategoriaSalarial), s.MontoBase,
                 Vacio(s.Partida), just, s.Fecha ?? reloj.HoyCR(),
-                Clasif(s.ClaseDePuestoId, s.EspecialidadId, s.CategoriaSalarialId, s.Programa, s.Subprograma, s.Actividad, s.Subpartida, s.FuenteFinanciamiento));
+                Clasif(s.ClaseDePuestoId, s.EspecialidadId, s.CategoriaSalarialId, s.Programa, s.Subprograma, s.Actividad, s.Subpartida, s.FuenteFinanciamiento), s.JornadaId);
             var (res, plaza) = await repo.CrearAsync(ctx.InstitucionId!.Value, usuario.UsuarioId, datos, ct);
             return res == ResultadoPlaza.Ok
                 ? Results.Created($"/plazas/{plaza!.Id}", plaza)
@@ -102,7 +102,7 @@ public static class PlazasEndpoints
             if (!TryCondicion(s.Condicion, out var condicion))
                 return Task.FromResult(Results.BadRequest(new { error = "La condici\u00f3n no es v\u00e1lida." }));
             return Mover(s.Justificacion, j => repo.ReclasificarAsync(ctx.InstitucionId!.Value, usuario.UsuarioId, id, clase, jornada, condicion, j, s.Fecha ?? reloj.HoyCR(),
-                Clasif(s.ClaseDePuestoId, s.EspecialidadId, s.CategoriaSalarialId, s.Programa, s.Subprograma, s.Actividad, s.Subpartida, s.FuenteFinanciamiento), ct));
+                Clasif(s.ClaseDePuestoId, s.EspecialidadId, s.CategoriaSalarialId, s.Programa, s.Subprograma, s.Actividad, s.Subpartida, s.FuenteFinanciamiento), ct, s.JornadaId));
         });
 
         escritura.MapPost("/{id:long}/presupuesto", (long id, PresupuestoSolicitud s, ContextoInstitucionPeticion ctx, IPlazaRepositorio repo,
@@ -141,6 +141,7 @@ public static class PlazasEndpoints
         ResultadoPlaza.Ok => Results.Ok(),
         ResultadoPlaza.NoEncontrada => Results.NotFound(),
         ResultadoPlaza.UnidadInvalida => Results.BadRequest(new { error = "La unidad indicada no existe." }),
+        ResultadoPlaza.JornadaInvalida => Results.BadRequest(new { error = "La jornada no existe en el cat\u00e1logo de esta instituci\u00f3n o est\u00e1 inactiva." }),
         ResultadoPlaza.ClasificacionInvalida => Results.BadRequest(new { error = "La clase, especialidad o categor\u00eda salarial indicada no existe en la instituci\u00f3n." }),
         ResultadoPlaza.NumeroDuplicado => Results.Conflict(new { error = "Ya existe una plaza con ese n\u00famero." }),
         ResultadoPlaza.PlazaEliminada => Results.Conflict(new { error = "La plaza est\u00e1 eliminada y no admite movimientos." }),

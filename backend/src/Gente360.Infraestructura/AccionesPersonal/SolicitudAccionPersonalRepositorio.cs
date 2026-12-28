@@ -233,6 +233,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             Especialidad = sol.Especialidad, UnidadId = sol.UnidadId, Jornada = sol.Jornada, Condicion = sol.Condicion,
             NumeroAccionPersonal = sol.NumeroAccionPersonal, VigenciaDesde = sol.FechaEfectiva, VigenciaHasta = sol.VigenciaHastaDestino,
             PlazaId = sol.PlazaIdDestino, FechaCreacion = DateTimeOffset.UtcNow,
+            // La jornada catalogada es la de la plaza destino; si no la tiene y el texto no cambia, se conserva la del nombramiento anterior.
+            JornadaId = plaza.JornadaId ?? (vigente.Jornada == sol.Jornada ? vigente.JornadaId : null),
         };
         db.Nombramientos.Add(nuevo);
         try

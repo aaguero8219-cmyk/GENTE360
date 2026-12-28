@@ -405,6 +405,7 @@ app.MapMfaEnrolamiento();
 app.MapCuenta();
 app.MapPersonas();
 app.MapNombramientos();
+app.MapJornadasNombramientos();
 app.MapAtestados();
 app.MapDiscapacidad();
 app.MapDependientes();

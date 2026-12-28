@@ -21,7 +21,12 @@ public static class CarreraSolicitudesEndpoints
 {
     public sealed record AtestadoSolicitadoDto(string Tipo, long Id);
     public sealed record CrearSolicitudDto(string? Tipo, List<AtestadoSolicitadoDto>? Atestados);
-    public sealed record SolicitudCreadaDto(long Id, string Numero, string Estado, DateTimeOffset FechaRecibo, DateOnly RigeEstimado);
+    public sealed record SolicitudCreadaDto(long Id, string Numero, string Estado, DateTimeOffset FechaRecibo, DateOnly RigeEstimado, IReadOnlyList<string> Advertencias);
+    public sealed record MiAtestadoDto(string Tipo, long Id, string Nombre, string EstadoVerificacion);
+    public sealed record MiRecursoDto(long Id, string Tipo, DateOnly Fecha, bool Extemporaneo, string? Resultado, string? Fundamento);
+    /// <summary>Solicitud vista por su propia persona: sin nombres de quienes la estudian o resuelven.</summary>
+    public sealed record MiSolicitudDto(long Id, string Numero, string Tipo, string Estado, DateTimeOffset FechaRecibo, IReadOnlyList<MiAtestadoDto> Atestados,
+        string? MotivoDevolucion, DateOnly? PlazoDevolucion, string? MotivoDenegacion, DateOnly? PlazoRecurso, MiRecursoDto? Recurso, decimal? PuntosOtorgados, DateOnly? Rige);
     public sealed record FilaBandejaDto(long Id, string Numero, long PersonaId, string Persona, long? UnidadId, string? Unidad, string Tipo, string Estado, DateTimeOffset FechaRecibo);
 
     private static readonly string[] TiposAtestado = ["GradoAcademico", "Capacitacion"];
@@ -76,8 +81,22 @@ public static class CarreraSolicitudesEndpoints
             var fecha = DateOnly.FromDateTime(recibo.DateTime);
             var rige = tipo == TipoSolicitud.Ajuste ? CalculadoraFechasCarrera.RigeAjuste(fecha) : CalculadoraFechasCarrera.RigeIngreso(fecha);
             await bitacora.Registrar("carrera_solicitud_creada", "solicitud_carrera", solicitud.Id.ToString(), null, $"tipo={tipo};atestados={distintos.Count}", ct);
-            var salida = new SolicitudCreadaDto(solicitud.Id, Numero(solicitud.Id), solicitud.Estado.ToString(), recibo, rige);
+            var salida = new SolicitudCreadaDto(solicitud.Id, Numero(solicitud.Id), solicitud.Estado.ToString(), recibo, rige,
+                await AdvertenciasAsync(db, inst, personaId, distintos.Where(a => a.Tipo == "Capacitacion").Select(a => a.Id).ToArray(), ct));
             return Results.Created($"/carrera/solicitudes/{solicitud.Id}", salida);
+        }).RequireAuthorization();
+
+        app.MapGet("/me/carrera/solicitudes", async (HttpContext http, ContextoInstitucionPeticion ctx, Gente360DbContext db, CancellationToken ct) =>
+        {
+            var (inst, personaId, error) = await PropiaAsync(http, ctx, ct);
+            return error ?? Results.Ok(await MiasAsync(db, inst, personaId, null, ct));
+        }).RequireAuthorization();
+
+        app.MapGet("/me/carrera/solicitudes/{id:long}", async (long id, HttpContext http, ContextoInstitucionPeticion ctx, Gente360DbContext db, CancellationToken ct) =>
+        {
+            var (inst, personaId, error) = await PropiaAsync(http, ctx, ct);
+            if (error is not null) return error;
+            return (await MiasAsync(db, inst, personaId, id, ct)) is [var s] ? Results.Ok(s) : Results.NotFound(); // ajena o inexistente: misma respuesta
         }).RequireAuthorization();
 
         app.MapGet("/carrera/solicitudes/bandeja", async (HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance, Gente360DbContext db, CancellationToken ct) =>
@@ -85,7 +104,7 @@ public static class CarreraSolicitudesEndpoints
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var actor = await ActorHelper.CargarAsync(http, ct);
             if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst
-                || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, CarreraConfiguracionEndpoints.Recurso, "gestionar"))
+                || !http.RequestServices.GetRequiredService<IAutorizacion>().PuedeConsultar(actor))
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             var visible = await alcance.ResolverAsync(actor, inst, ct);
             var q = from s in db.Solicitudes.AsNoTracking()
@@ -105,6 +124,61 @@ public static class CarreraSolicitudesEndpoints
                     x.UnidadId, x.Unidad, x.Tipo.ToString(), x.Estado.ToString(), x.FechaRecibo.ToOffset(OffsetCR))).ToList();
             return Results.Ok(filas);
         }).RequireAuthorization();
+    }
+
+    /// <summary>La bandeja y el estudio los consulta quien gestiona o quien resuelve (Inc 27.1): el resolutor necesita ver el caso para decidir.</summary>
+    internal static bool PuedeConsultar(this IAutorizacion autorizacion, Usuario actor) =>
+        autorizacion.Puede(actor, CarreraConfiguracionEndpoints.Recurso, "gestionar") || autorizacion.Puede(actor, CarreraConfiguracionEndpoints.Recurso, "resolver");
+
+    /// <summary>Faltantes que no impiden presentar pero dejarian el curso sin puntos; se corrigen por devolucion.</summary>
+    private static async Task<IReadOnlyList<string>> AdvertenciasAsync(Gente360DbContext db, long inst, long personaId, long[] cursoIds, CancellationToken ct)
+    {
+        if (cursoIds.Length == 0) return [];
+        var con = await ComprobantesCarrera.CursosConComprobanteAsync(db, inst, personaId, cursoIds, ct);
+        var propios = await db.Capacitaciones.AsNoTracking()
+            .Where(c => c.InstitucionId == inst && c.PersonaId == personaId && cursoIds.Contains(c.Id) && c.Financiamiento == OrigenFinanciamiento.Propio)
+            .OrderBy(c => c.Id).Select(c => new { c.Id, c.Nombre }).ToListAsync(ct);
+        return propios.Where(c => !con.Contains(c.Id)).Select(c => $"Falta el comprobante de pago de '{c.Nombre}': sin \u00e9l el curso no otorga puntos.").ToList();
+    }
+
+    /// <summary>Solicitudes de la propia persona (id null = todas), la mas reciente primero.</summary>
+    private static async Task<List<MiSolicitudDto>> MiasAsync(Gente360DbContext db, long inst, long personaId, long? id, CancellationToken ct)
+    {
+        var sols = await db.Solicitudes.AsNoTracking().Where(s => s.InstitucionId == inst && s.PersonaId == personaId && (id == null || s.Id == id))
+            .OrderByDescending(s => s.Id).ToListAsync(ct);
+        var ids = sols.Select(s => s.Id).ToArray();
+        var sel = await db.SolicitudesCarreraAtestados.AsNoTracking().Where(a => a.InstitucionId == inst && ids.Contains(a.SolicitudId)).OrderBy(a => a.Id).ToListAsync(ct);
+        var gradoIds = sel.Where(a => a.AtestadoTipo == "GradoAcademico").Select(a => a.AtestadoId).ToArray();
+        var cursoIds = sel.Where(a => a.AtestadoTipo == "Capacitacion").Select(a => a.AtestadoId).ToArray();
+        var grados = await db.GradosAcademicos.AsNoTracking().Where(g => g.InstitucionId == inst && g.PersonaId == personaId && gradoIds.Contains(g.Id))
+            .ToDictionaryAsync(g => g.Id, g => (Nombre: g.Titulo, Estado: g.EstadoVerificacion.ToString()), ct);
+        var cursos = await db.Capacitaciones.AsNoTracking().Where(c => c.InstitucionId == inst && c.PersonaId == personaId && cursoIds.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => (c.Nombre, Estado: c.EstadoVerificacion.ToString()), ct);
+        var recursos = await db.RecursosCarrera.AsNoTracking().Where(r => r.InstitucionId == inst && ids.Contains(r.SolicitudId)).ToListAsync(ct);
+        var lineas = await db.LineasResolucionCarrera.AsNoTracking().Where(l => l.InstitucionId == inst && ids.Contains(l.SolicitudId)).ToListAsync(ct);
+        return sols.Select(s =>
+        {
+            var r = recursos.FirstOrDefault(x => x.SolicitudId == s.Id);
+            // El plan se guarda al aprobar, pero solo cuenta cuando la solicitud quedo Resuelta (la firma puede estar pendiente).
+            var otorgadas = s.Estado == EstadoSolicitud.Resuelta ? lineas.Where(l => l.SolicitudId == s.Id).ToList() : [];
+            return new MiSolicitudDto(s.Id, Numero(s.Id), s.Tipo.ToString(), s.Estado.ToString(), s.FechaRecibo.ToOffset(OffsetCR),
+                sel.Where(a => a.SolicitudId == s.Id).Select(a =>
+                {
+                    var (nombre, estado) = (a.AtestadoTipo == "GradoAcademico" ? grados : cursos).GetValueOrDefault(a.AtestadoId, ("(atestado no disponible)", ""));
+                    return new MiAtestadoDto(a.AtestadoTipo, a.AtestadoId, nombre, estado);
+                }).ToList(),
+                s.MotivoDevolucion, s.PlazoDevolucion, s.MotivoDenegacion, s.PlazoRecurso,
+                r is null ? null : new MiRecursoDto(r.Id, r.Tipo.ToString(), r.Fecha, r.Extemporaneo, r.Resultado?.ToString(), r.Fundamento),
+                otorgadas.Count == 0 ? null : otorgadas.Sum(l => l.Puntos), otorgadas.Count == 0 ? null : otorgadas.Min(l => l.Rige));
+        }).ToList();
+    }
+
+    private static async Task<(long Inst, long PersonaId, IResult? Error)> PropiaAsync(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is not { } inst) return (0, 0, Results.StatusCode(StatusCodes.Status403Forbidden));
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst) return (0, 0, Results.StatusCode(StatusCodes.Status403Forbidden));
+        return actor.PersonaId is { } p ? (inst, p, null) : (0, 0, Results.Conflict(new { error = "Tu usuario no est\u00e1 ligado a un funcionario." }));
     }
 
     private static IResult Invalido(string campo, string error) => Results.UnprocessableEntity(new { error, campo });

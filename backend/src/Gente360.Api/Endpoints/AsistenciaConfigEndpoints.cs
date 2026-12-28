@@ -15,9 +15,9 @@ public static class AsistenciaConfigEndpoints
     public sealed record DiaAlta(DiaSemana DiaSemana, bool EsLaborable, TimeOnly HoraEntrada, TimeOnly HoraSalida,
         TimeOnly? InicioAlmuerzo, TimeOnly? FinAlmuerzo);
 
-    public sealed record JornadaAlta(string? Nombre, string? Codigo, int ToleranciaEntradaMinutos, int ToleranciaSalidaMinutos, List<DiaAlta>? Dias);
+    public sealed record JornadaAlta(string? Nombre, string? Codigo, int ToleranciaEntradaMinutos, int ToleranciaSalidaMinutos, List<DiaAlta>? Dias, decimal? Proporcion = null);
 
-    public sealed record JornadaCambio(string? Nombre, int ToleranciaEntradaMinutos, int ToleranciaSalidaMinutos, bool? Activo, List<DiaAlta>? Dias);
+    public sealed record JornadaCambio(string? Nombre, int ToleranciaEntradaMinutos, int ToleranciaSalidaMinutos, bool? Activo, List<DiaAlta>? Dias, decimal? Proporcion = null);
 
     public sealed record AsignarAlta(long JornadaId, DateOnly VigenciaDesde, DateOnly? VigenciaHasta);
 
@@ -27,13 +27,18 @@ public static class AsistenciaConfigEndpoints
         TimeOnly? InicioAlmuerzo, TimeOnly? FinAlmuerzo);
 
     public sealed record JornadaDto(long Id, string Nombre, string Codigo, int ToleranciaEntradaMinutos, int ToleranciaSalidaMinutos,
-        bool Activo, IReadOnlyList<DiaDto> Dias);
+        bool Activo, IReadOnlyList<DiaDto> Dias, decimal? Proporcion);
 
     public sealed record AsignacionDto(long Id, long PersonaId, long JornadaId, DateOnly VigenciaDesde, DateOnly? VigenciaHasta);
 
     private static JornadaDto Dto(Jornada j, IEnumerable<JornadaDia> dias) => new(j.Id, j.Nombre, j.Codigo, j.ToleranciaEntradaMinutos,
         j.ToleranciaSalidaMinutos, j.Activo,
-        dias.OrderBy(d => d.DiaSemana).Select(d => new DiaDto(d.DiaSemana, d.EsLaborable, d.HoraEntrada, d.HoraSalida, d.InicioAlmuerzo, d.FinAlmuerzo)).ToList());
+        dias.OrderBy(d => d.DiaSemana).Select(d => new DiaDto(d.DiaSemana, d.EsLaborable, d.HoraEntrada, d.HoraSalida, d.InicioAlmuerzo, d.FinAlmuerzo)).ToList(), j.Proporcion);
+
+    /// <summary>Fraccion de tiempo completo: mayor que 0, hasta 1 y con tres decimales como maximo (numeric(4,3)).</summary>
+    private static bool ProporcionInvalida(decimal? p) => p is { } v && (v <= 0m || v > 1m || decimal.Round(v, 3) != v);
+
+    private const string ErrProporcion = "La proporci\u00f3n debe ser mayor que 0 y hasta 1 (1 = tiempo completo, 0,5 = medio tiempo), con tres decimales como m\u00e1ximo.";
 
     private static AsignacionDto Dto(AsignacionJornada a) => new(a.Id, a.PersonaId, a.JornadaId, a.VigenciaDesde, a.VigenciaHasta);
 
@@ -138,8 +143,11 @@ public static class AsistenciaConfigEndpoints
             if (cuerpo.Dias is not { Count: > 0 } dias || !DiasConEnumValido(dias))
                 return Results.BadRequest(new { error = "Debe indicar el horario de al menos un d\u00eda." });
 
+            if (ProporcionInvalida(cuerpo.Proporcion)) return Results.BadRequest(new { error = ErrProporcion });
+
             var jornada = new Jornada
             {
+                Proporcion = cuerpo.Proporcion,
                 Nombre = nombre, Codigo = codigo, ToleranciaEntradaMinutos = cuerpo.ToleranciaEntradaMinutos,
                 ToleranciaSalidaMinutos = cuerpo.ToleranciaSalidaMinutos, Activo = true,
             };
@@ -163,8 +171,9 @@ public static class AsistenciaConfigEndpoints
             if (cuerpo.Dias is not { Count: > 0 } dias || !DiasConEnumValido(dias))
                 return Results.BadRequest(new { error = "Debe indicar el horario de al menos un d\u00eda." });
 
+            if (ProporcionInvalida(cuerpo.Proporcion)) return Results.BadRequest(new { error = ErrProporcion });
             var res = await jornadas.ActualizarAsync(inst, id, nombre, cuerpo.ToleranciaEntradaMinutos, cuerpo.ToleranciaSalidaMinutos,
-                cuerpo.Activo ?? true, Dias(dias), ct);
+                cuerpo.Activo ?? true, Dias(dias), ct, cuerpo.Proporcion);
             if (res == ResultadoJornada.NoEncontrada) return Results.NotFound();
             if (res != ResultadoJornada.Ok)
                 return Results.BadRequest(new { error = "Horario inv\u00e1lido: un d\u00eda por jornada, salida posterior a la entrada y almuerzo dentro del horario." });

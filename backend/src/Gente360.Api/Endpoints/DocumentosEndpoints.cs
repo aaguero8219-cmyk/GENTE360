@@ -64,42 +64,65 @@ public static class DocumentosEndpoints
         {
             if (!await Puede(http, ctx, "editar", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var inst = ctx.InstitucionId!.Value;
-            if (!http.Request.HasFormContentType) return Invalido("archivo", "La solicitud debe ser multipart/form-data.");
-            // Limite ANTES de bufferear el formulario: Content-Length y tope de cuerpo del servidor (el exceso sobre el
-            // archivo cubre los campos y los delimitadores multipart).
-            var maximo = config.GetValue("Documentos:TamanoMaximoBytes", TamanoMaximoPorDefecto);
-            var tope = maximo + SobrecargaMultipart;
-            if (http.Request.ContentLength > tope) return TamanoExcedido(maximo);
-            var limite = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
-            if (limite is { IsReadOnly: false }) limite.MaxRequestBodySize = tope;
-            IFormCollection form;
-            try { form = await http.Request.ReadFormAsync(ct); }
-            catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge) { return TamanoExcedido(maximo); }
-            catch (InvalidDataException) { return TamanoExcedido(maximo); }
+            return await CargarAsync(http, inst, id, config, personas, repo, almacen, usuario, null, ct);
+        }).DisableAntiforgery();
+    }
 
-            var archivo = form.Files.GetFile("archivo");
-            if (archivo is null || archivo.Length == 0) return Invalido("archivo", "El archivo es obligatorio y no puede estar vac\u00edo.");
-            if (archivo.Length > maximo) return TamanoExcedido(maximo);
+    /// <summary>Destino que fija el servidor en la carga de autoservicio (el funcionario no elige persona, tipo documental libre ni confidencialidad).</summary>
+    internal sealed record DestinoCarga(long TipoDocumentalId, string EntidadTipo, long EntidadId);
 
-            // Solo el nombre del archivo (sin ruta del cliente).
-            var nombreArchivo = Path.GetFileName(archivo.FileName);
-            if (string.IsNullOrWhiteSpace(nombreArchivo) || !Extensiones.Contains(Path.GetExtension(nombreArchivo)))
-                return Invalido("archivo", "Tipo de archivo no permitido (pdf, png, jpg, jpeg, doc, docx, xls, xlsx, txt).");
-            var nombre = form["nombre"].ToString().Trim();
-            if (nombre.Length == 0) nombre = nombreArchivo;
-            if (nombre.Length > 300) return Invalido("nombre", "M\u00e1ximo 300 caracteres.");
+    /// <summary>Carga multipart compartida (RH y autoservicio): limites, extension, huella y almacen. La autorizacion la hace quien llama.</summary>
+    internal static async Task<IResult> CargarAsync(HttpContext http, long inst, long id, IConfiguration config, IPersonaRepositorio personas,
+        IDocumentoRepositorio repo, IAlmacenObjetos almacen, IContextoUsuario usuario,
+        Func<IFormCollection, Task<(DestinoCarga? Destino, IResult? Rechazo)>>? destinoFijo, CancellationToken ct)
+    {
+        if (!http.Request.HasFormContentType) return Invalido("archivo", "La solicitud debe ser multipart/form-data.");
+        // Limite ANTES de bufferear el formulario: Content-Length y tope de cuerpo del servidor (el exceso sobre el
+        // archivo cubre los campos y los delimitadores multipart).
+        var maximo = config.GetValue("Documentos:TamanoMaximoBytes", TamanoMaximoPorDefecto);
+        var tope = maximo + SobrecargaMultipart;
+        if (http.Request.ContentLength > tope) return TamanoExcedido(maximo);
+        var limite = http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (limite is { IsReadOnly: false }) limite.MaxRequestBodySize = tope;
+        IFormCollection form;
+        try { form = await http.Request.ReadFormAsync(ct); }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge) { return TamanoExcedido(maximo); }
+        catch (InvalidDataException) { return TamanoExcedido(maximo); }
 
-            if (!long.TryParse(form["tipoDocumentalId"], NumberStyles.None, CultureInfo.InvariantCulture, out var tipoId))
+        var archivo = form.Files.GetFile("archivo");
+        if (archivo is null || archivo.Length == 0) return Invalido("archivo", "El archivo es obligatorio y no puede estar vac\u00edo.");
+        if (archivo.Length > maximo) return TamanoExcedido(maximo);
+
+        // Solo el nombre del archivo (sin ruta del cliente).
+        var nombreArchivo = Path.GetFileName(archivo.FileName);
+        if (string.IsNullOrWhiteSpace(nombreArchivo) || !Extensiones.Contains(Path.GetExtension(nombreArchivo)))
+            return Invalido("archivo", "Tipo de archivo no permitido (pdf, png, jpg, jpeg, doc, docx, xls, xlsx, txt).");
+        var nombre = form["nombre"].ToString().Trim();
+        if (nombre.Length == 0) nombre = nombreArchivo;
+        if (nombre.Length > 300) return Invalido("nombre", "M\u00e1ximo 300 caracteres.");
+
+        long tipoId;
+        string conf, entidadTipo;
+        long? entidadId = null;
+        if (destinoFijo is not null)
+        {
+            // Autoservicio: el servidor decide tipo, amarre y confidencialidad; lo que venga en el formulario no cuenta.
+            var (destino, rechazo) = await destinoFijo(form);
+            if (rechazo is not null) return rechazo;
+            (tipoId, entidadTipo, entidadId, conf) = (destino!.TipoDocumentalId, destino.EntidadTipo, destino.EntidadId, NivelConfidencialidad.Normal);
+        }
+        else
+        {
+            if (!long.TryParse(form["tipoDocumentalId"], NumberStyles.None, CultureInfo.InvariantCulture, out tipoId))
                 return Invalido("tipoDocumentalId", "El tipo documental es obligatorio.");
-            var conf = form["confidencialidad"].ToString().Trim().ToLowerInvariant();
+            conf = form["confidencialidad"].ToString().Trim().ToLowerInvariant();
             if (conf.Length == 0) conf = NivelConfidencialidad.Normal;
             if (!NivelConfidencialidad.Validos.Contains(conf))
                 return Invalido("confidencialidad", "La confidencialidad no es v\u00e1lida (normal, confidencial, reservado).");
 
             // Amarre opcional a una fila del expediente: ambos campos o ninguno.
-            var entidadTipo = form["entidadTipo"].ToString().Trim();
+            entidadTipo = form["entidadTipo"].ToString().Trim();
             var entidadIdTxt = form["entidadId"].ToString().Trim();
-            long? entidadId = null;
             if ((entidadTipo.Length == 0) != (entidadIdTxt.Length == 0))
                 return Invalido("entidadTipo", "Debe indicar entidadTipo y entidadId juntos, o ninguno.");
             if (entidadTipo.Length > 0)
@@ -109,33 +132,33 @@ public static class DocumentosEndpoints
                     return Invalido("entidadId", "El identificador de la entidad no es v\u00e1lido.");
                 entidadId = eid;
             }
+        }
 
-            // Validar ANTES de escribir en el almacen para no dejar objetos huerfanos por entradas invalidas.
-            if (await personas.ObtenerAsync(inst, id, ct) is null) return Results.NotFound();
-            if (!await repo.TipoDocumentalValidoAsync(inst, tipoId, ct))
-                return Invalido("tipoDocumentalId", "El tipo documental no existe en la instituci\u00f3n.");
+        // Validar ANTES de escribir en el almacen para no dejar objetos huerfanos por entradas invalidas.
+        if (await personas.ObtenerAsync(inst, id, ct) is null) return Results.NotFound();
+        if (!await repo.TipoDocumentalValidoAsync(inst, tipoId, ct))
+            return Invalido("tipoDocumentalId", "El tipo documental no existe en la instituci\u00f3n.");
 
-            string huella, referencia;
-            await using (var s = archivo.OpenReadStream())
-            {
-                huella = await CalculadoraHuella.Sha256Async(s, ct);
-                s.Position = 0; // IFormFile expone un stream con busqueda (buffer en memoria/disco)
-                referencia = await almacen.GuardarAsync(s, nombreArchivo, ct);
-            }
+        string huella, referencia;
+        await using (var s = archivo.OpenReadStream())
+        {
+            huella = await CalculadoraHuella.Sha256Async(s, ct);
+            s.Position = 0; // IFormFile expone un stream con busqueda (buffer en memoria/disco)
+            referencia = await almacen.GuardarAsync(s, nombreArchivo, ct);
+        }
 
-            var doc = new Documento
-            {
-                PersonaId = id, TipoDocumentalId = tipoId, Nombre = nombre, HuellaSha256 = huella,
-                ReferenciaObjeto = referencia, TamanoBytes = archivo.Length, Confidencialidad = conf,
-                EntidadTipo = entidadTipo.Length == 0 ? null : entidadTipo, EntidadId = entidadId,
-            };
-            return await repo.AgregarAsync(inst, usuario.UsuarioId, doc, ct) switch
-            {
-                ResultadoDocumento.Creado => Results.Json(Dto(doc), statusCode: StatusCodes.Status201Created),
-                ResultadoDocumento.TipoDocumentalInvalido => Invalido("tipoDocumentalId", "El tipo documental no existe en la instituci\u00f3n."),
-                _ => Results.NotFound(),
-            };
-        }).DisableAntiforgery();
+        var doc = new Documento
+        {
+            PersonaId = id, TipoDocumentalId = tipoId, Nombre = nombre, HuellaSha256 = huella,
+            ReferenciaObjeto = referencia, TamanoBytes = archivo.Length, Confidencialidad = conf,
+            EntidadTipo = entidadTipo.Length == 0 ? null : entidadTipo, EntidadId = entidadId,
+        };
+        return await repo.AgregarAsync(inst, usuario.UsuarioId, doc, ct) switch
+        {
+            ResultadoDocumento.Creado => Results.Json(Dto(doc), statusCode: StatusCodes.Status201Created),
+            ResultadoDocumento.TipoDocumentalInvalido => Invalido("tipoDocumentalId", "El tipo documental no existe en la instituci\u00f3n."),
+            _ => Results.NotFound(),
+        };
     }
 
     /// <summary>Respuesta de descarga compartida (RH y autoservicio): abre el objeto del almacen y lo entrega como adjunto con el nombre del documento.</summary>

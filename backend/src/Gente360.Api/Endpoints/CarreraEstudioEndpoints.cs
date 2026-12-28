@@ -65,7 +65,8 @@ public static class CarreraEstudioEndpoints
         if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var actor = await ActorHelper.CargarAsync(http, ct);
         if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst
-            || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, CarreraConfiguracionEndpoints.Recurso, "gestionar"))
+            || !(calcular ? http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, CarreraConfiguracionEndpoints.Recurso, "gestionar")
+                          : http.RequestServices.GetRequiredService<IAutorizacion>().PuedeConsultar(actor)))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         var sol = await db.Solicitudes.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id && s.InstitucionId == inst, ct);

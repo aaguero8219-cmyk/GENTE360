@@ -109,6 +109,7 @@ public class EstudioCarreraTests(PostgresFixture pg) : IClassFixture<PostgresFix
         };
         db.Capacitaciones.Add(c);
         await db.SaveChangesAsync();
+        if (fin == OrigenFinanciamiento.Propio) await ComprobantePruebas.SembrarAsync(db, b.Inst, b.PersonaId, c.Id);
         return c.Id;
     }
 

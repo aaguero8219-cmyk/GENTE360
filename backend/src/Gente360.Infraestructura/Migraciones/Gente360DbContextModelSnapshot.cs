@@ -206,10 +206,8 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("nombre");
 
-                    b.Property<decimal>("Proporcion")
-                        .ValueGeneratedOnAdd()
+                    b.Property<decimal?>("Proporcion")
                         .HasColumnType("numeric(4,3)")
-                        .HasDefaultValue(1m)
                         .HasColumnName("proporcion");
 
                     b.Property<int>("ToleranciaEntradaMinutos")

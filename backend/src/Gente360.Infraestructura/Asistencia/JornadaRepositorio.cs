@@ -38,7 +38,7 @@ public sealed class JornadaRepositorio(Gente360DbContext db) : IJornadaRepositor
     }
 
     public async Task<ResultadoJornada> ActualizarAsync(long inst, long jornadaId, string nombre, int toleranciaEntradaMinutos,
-        int toleranciaSalidaMinutos, bool activo, IReadOnlyList<JornadaDia> dias, CancellationToken ct = default)
+        int toleranciaSalidaMinutos, bool activo, IReadOnlyList<JornadaDia> dias, CancellationToken ct = default, decimal? proporcion = null)
     {
         if (!DiasValidos(dias)) return ResultadoJornada.DiasInvalidos;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -48,6 +48,7 @@ public sealed class JornadaRepositorio(Gente360DbContext db) : IJornadaRepositor
         j.ToleranciaEntradaMinutos = toleranciaEntradaMinutos;
         j.ToleranciaSalidaMinutos = toleranciaSalidaMinutos;
         j.Activo = activo;
+        if (proporcion is not null) j.Proporcion = proporcion;
         await db.JornadaDias.Where(d => d.InstitucionId == inst && d.JornadaId == jornadaId).ExecuteDeleteAsync(ct);
         foreach (var d in dias) { d.Id = 0; d.InstitucionId = inst; d.JornadaId = jornadaId; }
         db.JornadaDias.AddRange(dias);
