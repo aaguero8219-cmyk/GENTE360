@@ -1912,7 +1912,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Cascade);
             e.HasOne<CatalogoGradoAcademico>().WithMany()
-                .HasForeignKey(x => x.GradoAcademicoId)
+                .HasForeignKey(x => new { x.GradoAcademicoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.ManualPuestoEspecificoId, x.Tipo, x.Orden });
         });

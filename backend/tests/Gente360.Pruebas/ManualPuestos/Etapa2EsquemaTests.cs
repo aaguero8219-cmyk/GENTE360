@@ -169,6 +169,25 @@ public class Etapa2EsquemaTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         }
     }
 
+    [Fact]
+    public async Task Requisito_no_puede_referenciar_grado_de_otra_institucion()
+    {
+        var a = await Sembrar("e2-grado-a");
+        var b = await Sembrar("e2-grado-b");
+        var d = new DatosTenant(pg);
+        await using var db = d.Admin();
+        var grado = new CatalogoGradoAcademico { InstitucionId = b.Inst, Nombre = "Grado B", TipoCategoria = default };
+        db.CatalogoGradosAcademicos.Add(grado);
+        await db.SaveChangesAsync();
+        db.RequisitosPuestoEspecifico.Add(new RequisitoPuestoEspecifico
+        {
+            InstitucionId = a.Inst, ManualPuestoEspecificoId = a.Manual, Tipo = TipoRequisitoEspecifico.Academico,
+            GradoAcademicoId = grado.Id, Texto = "t", Orden = 5,
+        });
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Equal("23503", (ex.InnerException as PostgresException)?.SqlState);
+    }
+
     private static async Task Fijar(NpgsqlConnection cn, long inst)
     {
         await using var set = new NpgsqlCommand("SELECT set_config('app.institucion_id', @i, false)", cn);

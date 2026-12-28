@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gente360.Infraestructura.Migraciones
 {
     [DbContext(typeof(Gente360DbContext))]
-    [Migration("20261228171835_Inc30ManualEtapa2")]
+    [Migration("20261228172502_Inc30ManualEtapa2")]
     partial class Inc30ManualEtapa2
     {
         /// <inheritdoc />
@@ -4785,9 +4785,9 @@ namespace Gente360.Infraestructura.Migraciones
 
                     b.HasKey("Id");
 
-                    b.HasIndex("GradoAcademicoId");
-
                     b.HasIndex("InstitucionId");
+
+                    b.HasIndex("GradoAcademicoId", "InstitucionId");
 
                     b.HasIndex("ManualPuestoEspecificoId", "InstitucionId");
 
@@ -7888,16 +7888,17 @@ namespace Gente360.Infraestructura.Migraciones
 
             modelBuilder.Entity("Gente360.Dominio.ManualPuestos.RequisitoPuestoEspecifico", b =>
                 {
-                    b.HasOne("Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico", null)
-                        .WithMany()
-                        .HasForeignKey("GradoAcademicoId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
                         .WithMany()
                         .HasForeignKey("InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico", null)
+                        .WithMany()
+                        .HasForeignKey("GradoAcademicoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Gente360.Dominio.ManualPuestos.ManualPuestoEspecifico", null)
                         .WithMany()

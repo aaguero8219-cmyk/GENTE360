@@ -4782,9 +4782,9 @@ namespace Gente360.Infraestructura.Migraciones
 
                     b.HasKey("Id");
 
-                    b.HasIndex("GradoAcademicoId");
-
                     b.HasIndex("InstitucionId");
+
+                    b.HasIndex("GradoAcademicoId", "InstitucionId");
 
                     b.HasIndex("ManualPuestoEspecificoId", "InstitucionId");
 
@@ -7885,16 +7885,17 @@ namespace Gente360.Infraestructura.Migraciones
 
             modelBuilder.Entity("Gente360.Dominio.ManualPuestos.RequisitoPuestoEspecifico", b =>
                 {
-                    b.HasOne("Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico", null)
-                        .WithMany()
-                        .HasForeignKey("GradoAcademicoId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
                         .WithMany()
                         .HasForeignKey("InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico", null)
+                        .WithMany()
+                        .HasForeignKey("GradoAcademicoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Gente360.Dominio.ManualPuestos.ManualPuestoEspecifico", null)
                         .WithMany()

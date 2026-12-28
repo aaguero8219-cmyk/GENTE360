@@ -114,9 +114,9 @@ namespace Gente360.Infraestructura.Migraciones
                     table.CheckConstraint("ck_requisito_puesto_especifico_tipo", "tipo IN ('Academico','Experiencia','Capacitacion','Legal','Otro')");
                     table.ForeignKey(
                         name: "FK_requisito_puesto_especifico_catalogo_grado_academico_grado_~",
-                        column: x => x.grado_academico_id,
+                        columns: x => new { x.grado_academico_id, x.institucion_id },
                         principalTable: "catalogo_grado_academico",
-                        principalColumn: "id",
+                        principalColumns: new[] { "id", "institucion_id" },
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_requisito_puesto_especifico_institucion_institucion_id",
@@ -161,9 +161,9 @@ namespace Gente360.Infraestructura.Migraciones
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_requisito_puesto_especifico_grado_academico_id",
+                name: "IX_requisito_puesto_especifico_grado_academico_id_institucion_~",
                 table: "requisito_puesto_especifico",
-                column: "grado_academico_id");
+                columns: new[] { "grado_academico_id", "institucion_id" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_requisito_puesto_especifico_institucion_id",
