@@ -308,3 +308,46 @@ arrancan vacíos.
    aprobación (§6.7).
 9. No se copian requisitos desde la descripción de la clase.
 10. Plazas Congeladas se muestran; Eliminadas no.
+
+## 12. Precisiones tras la revisión del constructor
+
+Estas precisiones mandan sobre el texto anterior cuando difieren.
+
+1. **La ausencia se liga a persona + plaza, no a un nombramiento** (corrige §6.4):
+   `ausencia_titular_plaza` lleva `persona_id` en vez de `nombramiento_id`. Está activa
+   mientras esa persona tenga un nombramiento ordinario vigente sobre esa plaza. Así una
+   acción que le cambia el nombramiento al propietario sobre su misma plaza (prórroga,
+   cambio de jornada, reasignación) no apaga la ausencia.
+2. **La derivación de `es_sustitucion` ignora a la misma persona** (precisa §6.3): el
+   nuevo nombramiento es sustitución solo si la plaza tiene un ordinario vigente **de otra
+   persona** con ausencia activa. El propietario ausente que se re-nombra en su plaza sigue
+   siendo ordinario y no se le exige condición Interino.
+3. **Propietario que cesa o se traslada con sustituto vigente:** el sustituto queda como
+   está y el estado es "Interino" (renglón 5 de §6.2). Mientras haya un sustituto vigente
+   sin ausencia activa que lo respalde, **no se puede nombrar un nuevo ordinario** en la
+   plaza (409: primero se cierra al interino). Un sustituto nunca se convierte en
+   ordinario; se cierra y se nombra de nuevo.
+4. **Consumidores existentes de "ocupante de la plaza":**
+   - `PlazaRepositorio.OcupantesEnAsync` hoy arma un diccionario por plaza y reventaría
+     con dos nombramientos: debe devolver como ocupante al ordinario si existe, y si no al
+     sustituto, y exponer aparte al sustituto.
+   - Una plaza con propietario ausente **cuenta como ocupada** en el filtro de vacantes,
+     en congelar (`RequiereVacante`) y en dotación.
+   - `SincronizadorReclutamiento`: la plaza sigue ocupada y el ocupante que se envía es el
+     ordinario si existe. Reclutar para una vacante interina queda fuera.
+5. **Concurrencia:** las dos rutas que crean nombramientos y las de ausencia/reintegro
+   bloquean la fila de la plaza (`SELECT ... FOR UPDATE`) dentro de su transacción antes
+   de evaluar las reglas.
+6. **Errores:** la segunda exclusión se llama `ex_nombramiento_plaza_sustitucion` y tiene
+   su propio mapeo. Resultados nuevos, todos 409 con mensaje propio: sustituto traslapado,
+   sustituto con condición distinta de Interino, ordinario nuevo con sustituto vigente,
+   reintegro con sustituto vigente.
+7. **Pluses y módulo de Planillas (PENDIENTE DE CONFIRMAR POR EL USUARIO):** los endpoints
+   de resolución legal viven bajo `/manual-puestos`, leen `PlanillasDbContext` y no pasan
+   por la custodia de `planilla.*`. Propuesta: con `manual-puestos.ver` se ven código y
+   nombre de los pluses del puesto (nunca montos) y con `manual-puestos.gestionar` se
+   asignan y quitan. Si la institución no tiene pluses, el selector lo dice y enlaza al
+   mantenimiento de pluses.
+8. Rutas que insertan nombramientos, verificadas: `NombramientoRepositorio.CrearAsync` y
+   `SolicitudAccionPersonalRepositorio.AplicarAsync` (más el sembrador, cubierto por el
+   valor por defecto).
