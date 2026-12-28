@@ -1,4 +1,5 @@
 using Gente360.Dominio.Planillas.Conceptos;
+using Gente360.Dominio.Planillas.Pluses;
 using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Parametros;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,8 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<ConfiguracionPlanilla> Configuraciones => Set<ConfiguracionPlanilla>();
     public DbSet<Concepto> Conceptos => Set<Concepto>();
     public DbSet<ConceptoVersion> ConceptoVersiones => Set<ConceptoVersion>();
+    public DbSet<PlusSalarial> Pluses => Set<PlusSalarial>();
+    public DbSet<ColumnaEstructuraPlus> ColumnasEstructuraPlus => Set<ColumnaEstructuraPlus>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -152,6 +155,43 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
                 .HasDatabaseName("ux_concepto_version_una_propuesta")
                 .IsUnique()
                 .HasFilter("estado = 'Propuesto'");
+        });
+
+        // Pluses salariales: CHECK, trigger de identidad, FK a public.institucion, RLS aislamiento_institucion y GRANT van por
+        // SQL en la migracion Inc29Pluses. La columna cuelga del plus por FK COMPUESTA (plus_id, institucion_id) con cascada:
+        // la estructura se reemplaza completa y nunca puede apuntar a un plus de otra institucion.
+        mb.Entity<PlusSalarial>(e =>
+        {
+            e.ToTable("plus_salarial");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(60).IsRequired();
+            e.Property(x => x.Descripcion).HasColumnName("descripcion").HasMaxLength(200).IsRequired();
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.Activo).HasColumnName("activo").IsRequired();
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por").IsRequired();
+            e.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();
+            e.HasIndex(x => new { x.InstitucionId, x.Codigo }).HasDatabaseName("ux_plus_salarial_institucion_codigo").IsUnique();
+            e.HasMany(x => x.Columnas).WithOne()
+                .HasForeignKey(c => new { c.PlusId, c.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .HasConstraintName("fk_columna_estructura_plus_plus")
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        mb.Entity<ColumnaEstructuraPlus>(e =>
+        {
+            e.ToTable("columna_estructura_plus");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.PlusId).HasColumnName("plus_id").IsRequired();
+            e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(100).IsRequired();
+            e.Property(x => x.TipoDato).HasColumnName("tipo_dato").HasConversion<string>().HasMaxLength(40).IsRequired();
+            e.Property(x => x.Orden).HasColumnName("orden").IsRequired();
+            e.HasIndex(x => new { x.InstitucionId, x.PlusId, x.Orden }).HasDatabaseName("ux_columna_estructura_plus_orden").IsUnique();
         });
     }
 }
