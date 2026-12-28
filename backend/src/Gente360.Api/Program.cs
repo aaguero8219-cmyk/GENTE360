@@ -71,13 +71,31 @@ void ConfigurarDb(IServiceProvider sp, DbContextOptionsBuilder opciones) =>
         .AddInterceptors(sp.GetRequiredService<InstitucionConnectionInterceptor>());
 builder.Services.AddDbContextFactory<Gente360DbContext>(ConfigurarDb, ServiceLifetime.Scoped);
 builder.Services.AddDbContext<Gente360DbContext>(ConfigurarDb);
+builder.Services.AddDbContext<PlanillasDbContext>((sp, o) => o
+    .UseNpgsql(builder.Configuration.GetConnectionString("Gente360"),
+        n => n.MigrationsHistoryTable(PlanillasDbContext.TablaHistorial, PlanillasDbContext.Esquema))
+    .AddInterceptors(sp.GetRequiredService<InstitucionConnectionInterceptor>()));
 builder.Services.AddScoped<IInstitucionRepositorio, InstitucionRepositorio>();
 builder.Services.AddScoped<ICatalogoRepositorio, CatalogoRepositorio>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReglasCarrera, Gente360.Infraestructura.Carrera.ReglasCarreraRepositorio>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IReconocimientoRepositorio, Gente360.Infraestructura.Carrera.ReconocimientoRepositorio>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.MarcadorSinVencimientoCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ICierreVencimientosCarrera, Gente360.Infraestructura.Carrera.CierreVencimientosCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IRevisionPorMovimiento, Gente360.Infraestructura.Carrera.RevisionPorMovimiento>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorPuntosCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ImportadorEvaluacionSalario>();
+builder.Services.AddSingleton<Gente360.Infraestructura.Carrera.IControlSalarioGlobal, Gente360.Infraestructura.Carrera.ControlSalarioGlobal>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IEstudioCarrera, Gente360.Infraestructura.Carrera.EstudioCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.IResolucionCarrera, Gente360.Infraestructura.Carrera.ResolucionCarrera>();
+builder.Services.AddScoped<Gente360.Dominio.Carrera.IGeneradorResolucionCarreraPdf, Gente360.Infraestructura.Carrera.GeneradorResolucionCarreraPdf>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.ExportadorNovedadesCarrera>();
+builder.Services.AddScoped<Gente360.Infraestructura.Carrera.SembradorReconocimientosExistentes>();
 builder.Services.AddScoped<ITipoUnidadRepositorio, TipoUnidadRepositorio>();
 builder.Services.AddScoped<IJefaturaUnidadRepositorio, JefaturaUnidadRepositorio>();
 builder.Services.AddScoped<IDelegacionRepositorio, DelegacionRepositorio>();
 builder.Services.AddScoped<ISnapshotCadenaRepositorio, SnapshotCadenaRepositorio>();
 builder.Services.AddScoped<IResolutorCadenaAprobacion, ResolutorCadenaAprobacion>();
+builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.IResolutorAprobadorManual, Gente360.Infraestructura.ManualPuestos.ResolutorAprobadorManual>();
 builder.Services.AddScoped<IPersonaRepositorio, PersonaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IDocumentoIngresoRepositorio, Gente360.Infraestructura.Expediente.DocumentoIngresoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Actualizaciones.ISolicitudActualizacionRepositorio, Gente360.Infraestructura.Expediente.SolicitudActualizacionRepositorio>();
@@ -104,8 +122,12 @@ builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IRepositorioInstituci
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.ResolutorDestinatarios>();
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.IGeneradorNotificaciones, Gente360.Infraestructura.Notificaciones.GeneradorEventos>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientos>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorVencimientosCarrera>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorDigest>();
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorAsistencia>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorNormativaPlanillas>();
+// Inc 28: parametros legales nacionales (solo aprobados, por vigencia) para planillas.
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Parametros.IParametrosLegales, Gente360.Infraestructura.Planillas.ParametrosLegales>();
 // Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
 // el procesador despacha cada entrega al que coincide por Canal. Un canal sin configurar NO falla, solo omite.
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.ICanalEntrega, Gente360.Infraestructura.Notificaciones.Canales.CanalCorreo>();
@@ -169,6 +191,9 @@ builder.Services.AddScoped<Gente360.Dominio.Reportes.IReportesConsulta, Gente360
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IExpedienteHistoricoConsulta, Gente360.Infraestructura.Reportes.ExpedienteHistoricoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoXls, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoXls>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoPdf, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoPdf>();
+builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.IGeneradorHistorialManualPuestoPdf, Gente360.Infraestructura.ManualPuestos.GeneradorHistorialManualPuestoPdf>();
+builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.IGeneradorManualPuestoPdf, Gente360.Infraestructura.ManualPuestos.GeneradorManualPuestoPdf>();
+builder.Services.AddScoped<Gente360.Dominio.ManualPuestos.ICierreAprobacionManual, Gente360.Infraestructura.ManualPuestos.CierreAprobacionManual>();
 builder.Services.AddScoped<Gente360.Dominio.Equipo.IEquipoConsulta, Gente360.Infraestructura.Equipo.EquipoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Documentos.IDocumentoRepositorio,Gente360.Infraestructura.Documentos.DocumentoRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.IExpedienteConsulta, Gente360.Infraestructura.Expediente.ExpedienteConsulta>();
@@ -179,9 +204,14 @@ builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gent
 // Efectos de cierre (el callback de RUBRICA despacha por TipoFirma): constancia oficial (T6) y resolucion de accion (T9).
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Constancias.CierreConstanciaOficial>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccion>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.ManualPuestos.CierreManualPuesto>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Firma.CierreResolucionCarrera>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaPdf>();
-builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstancias>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IGeneradorConstanciaCarreraPdf, Gente360.Infraestructura.Constancias.GeneradorConstanciaCarreraPdf>();
+builder.Services.AddScoped<Gente360.Infraestructura.Constancias.ServicioConstancias>();
+builder.Services.AddScoped<Gente360.Infraestructura.Constancias.ServicioConstanciaCarrera>();
+builder.Services.AddScoped<Gente360.Dominio.Constancias.IServicioConstancias, Gente360.Infraestructura.Constancias.ServicioConstanciasConCarrera>();
 builder.Services.AddOptions<Gente360.Infraestructura.Constancias.ConstanciasOpciones>()
     .Bind(builder.Configuration.GetSection(Gente360.Infraestructura.Constancias.ConstanciasOpciones.Seccion));
 // Firma digital via RUBRICA: solo se registra si Rubrica:Habilitado=true (la clave va en user-secrets/entorno).
@@ -224,9 +254,11 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IContextoUsuario, ContextoUsuarioHttp>();
 builder.Services.AddScoped<IBitacoraServicio, BitacoraServicio>();
 builder.Services.AddScoped<Gente360.Api.Seguridad.IVerificadorStepUp, Gente360.Api.Seguridad.VerificadorStepUp>();
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.IEnvioClaveTemporal, Gente360.Infraestructura.Notificaciones.EnvioClaveTemporalSmtp>();
 builder.Services.AddScoped<Gente360.Infraestructura.Clasificacion.ImportadorRelacionPuestos>();
 builder.Services.AddScoped<IBitacoraConsulta, BitacoraConsulta>();
 builder.Services.AddSingleton<IAutorizacion, AutorizacionServicio>();
+builder.Services.AddScoped<ICustodiaAccesos, CustodiaAccesos>();
 builder.Services.AddScoped<IAlcancePoblacion, Gente360.Infraestructura.Seguridad.AlcancePoblacion>();
 builder.Services.AddScoped<IServicioAprobacionJerarquica, Gente360.Infraestructura.Seguridad.ServicioAprobacionJerarquica>();
 builder.Services.AddSingleton<ISegregacionFunciones, SegregacionFunciones>();
@@ -348,6 +380,23 @@ app.MapGet("/salud", () => Results.Ok(new { estado = "ok" }));
 app.MapAutenticacion();
 app.MapInstituciones();
 app.MapCatalogos();
+app.MapCatalogoGradosAcademicos();
+app.MapManualPuestosParametros();
+app.MapCarreraConfiguracion();
+app.MapCarreraReglas();
+app.MapCarreraMigracion();
+app.MapCarreraEvaluacionSalario();
+app.MapCarreraReconocimientos();
+app.MapCarreraNovedades();
+app.MapCarreraConsulta();
+app.MapCarreraSolicitudes();
+app.MapCarreraEstudio();
+app.MapCarreraSimulador();
+app.MapCarreraResolucion();
+app.MapCarreraRecursos();
+app.MapManualPuestos();
+app.MapManualPuestosAprobacion();
+app.MapManualPuestosHistorial();
 app.MapOrganigrama();
 app.MapParametrizacion();
 app.MapInstitucionActual();
@@ -403,6 +452,10 @@ app.MapExpediente();
 app.MapBitacora();
 app.MapUsuarios();
 app.MapRoles();
+app.MapAccesosReservados();
+app.MapPlanillas();
+app.MapPlanillasNormativa();
+app.MapPlataformaUsuarios();
 
 app.Run();
 

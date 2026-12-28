@@ -9,6 +9,7 @@ import { ModoStepUp, StepUpService } from '@shared/step-up/step-up.service';
 type Pestana = 'term' | 'marca' | 'mod' | 'aprob';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
+const PLANILLAS = 'planillas';
 
 /** Parametrizacion de la institucion: terminologia, marca y modulos (solo admin de institucion). */
 @Component({
@@ -107,7 +108,11 @@ export class ParametrizacionComponent implements OnInit {
 
   protected esNucleo(clave: string): boolean { return this.nucleo.includes(clave); }
 
+  /** Planillas solo lo activa la plataforma (con custodias): aqui se muestra en solo lectura y se conserva al guardar. */
+  protected planillasActivo(): boolean { return this.modulos().includes(PLANILLAS); }
+
   protected alternarModulo(clave: string, encendido: boolean): void {
+    if (clave === PLANILLAS) return;
     this.modulos.update((m) => (encendido ? (m.includes(clave) ? m : [...m, clave]) : m.filter((x) => x !== clave)));
   }
 
@@ -142,6 +147,7 @@ export class ParametrizacionComponent implements OnInit {
 
   protected guardarModulos(): Promise<void> {
     return this.guardar(async () => {
+      // modulos() trae la lista leida del API: planillas (que esta pantalla no cambia) se reenvia tal como vino.
       const todos = [...new Set([...this.nucleo, ...this.modulos()])];
       this.modulos.set(await this.api.guardarModulos(todos));
     }, 'M\u00f3dulos guardados.');

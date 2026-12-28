@@ -33,6 +33,16 @@ public static class CatalogoTiposNotificacion
         new("venc_certificacion", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
         // Inc 23: capacitacion por vencer (Capacitacion.FechaVencimiento), espejo de venc_certificacion.
         new("venc_capacitacion", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
+        // Inc 27: reconocimiento de carrera por vencer (180/90/30 configurable); sustituye a venc_capacitacion en cursos con puntos.
+        new("venc_carrera", SeveridadNotificacion.Aviso, [Persona, Rh], SoloCorreo),
+        // Inc 27 (Carrera Profesional, HU-CAR-14): devolucion de una solicitud con detalle y plazo -> funcionario solicitante (app + correo).
+        new("carrera_solicitud_devuelta", SeveridadNotificacion.Aviso, [Sol], SoloCorreo),
+        // Inc 27 (T19): resolucion de la solicitud -> funcionario solicitante (aprobada con sus puntos y rige; denegada con motivo y plazo de recurso).
+        new("carrera_solicitud_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
+        new("carrera_solicitud_denegada", SeveridadNotificacion.Aviso, [Sol], SoloCorreo),
+        // Inc 27 (T20): tareas de revision de carrera por movimientos de personal -> RH (in-app).
+        new("carrera_revision_movimiento", SeveridadNotificacion.Aviso, [Rh], Ninguno),
+        new("carrera_resolver_continuidad", SeveridadNotificacion.Aviso, [Rh], Ninguno),
         new("pendiente_digest", SeveridadNotificacion.Info, [Aprob, Jefe], SoloCorreo),
         new("actualizacion_datos_solicitada", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("actualizacion", "aprobar")], SoloCorreo),
         new("actualizacion_datos_resuelta", SeveridadNotificacion.Info, [Persona], SoloCorreo),
@@ -60,6 +70,15 @@ public static class CatalogoTiposNotificacion
         new("asistencia_ausencia_injustificada", SeveridadNotificacion.Aviso, [Persona], SoloPush),
         // Pase DIARIO: resumen agrupado a la jefatura con las excepciones NO justificadas de su equipo del dia cerrado.
         new("asistencia_resumen_jefatura", SeveridadNotificacion.Info, [Jefe], SoloCorreo),
+        // Inc 26 (Manual de Puestos, RQ 08-01 / 08-09): nueva version pendiente -> aprobador efectivo; resolucion -> redactor + grupo aprobador.
+        new("manual_puesto_nueva_version", SeveridadNotificacion.Aviso, [new ReglaDestino.AprobadorManualPuestos()], SoloCorreo),
+        new("manual_puesto_aprobado", SeveridadNotificacion.Info, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
+        new("manual_puesto_rechazado", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
+        new("manual_puesto_devuelto", SeveridadNotificacion.Aviso, [Sol, new ReglaDestino.RolConPermiso("manual-puestos", "aprobar")], SoloCorreo),
+        // Inc 28 (planillas): normativa nacional aprobada y tramos del anio siguiente sin aprobar (desde el 17 de diciembre).
+        // Solo a quien configura planilla; el texto lleva codigo, norma y fecha, nunca montos.
+        new("planilla_normativa_publicada", SeveridadNotificacion.Info, [new ReglaDestino.RolConPermiso("planilla", "configurar")], SoloCorreo),
+        new("planilla_normativa_faltante", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "configurar")], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

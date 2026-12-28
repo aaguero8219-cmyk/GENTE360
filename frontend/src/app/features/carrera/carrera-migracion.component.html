@@ -1,0 +1,85 @@
+<div class="ph">
+  <div>
+    <h1>Migraci&oacute;n de carrera profesional</h1>
+    <div class="sub">Carga inicial de puntos: sembrar desde el expediente, validar y aplicar un CSV, y conciliar con la planilla</div>
+  </div>
+</div>
+
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
+}
+
+<div class="card" style="margin-bottom:16px"><div class="card-pad">
+  <div class="form-sec" style="margin-top:0">1. Sembrar desde campos existentes del expediente</div>
+  <button type="button" class="btn" [disabled]="ocupado()" (click)="sembrar()"><span>Sembrar reconocimientos</span></button>
+  @if (siembra(); as s) {
+    <div class="nota n-ok" role="status" style="margin-top:12px">Creados: {{ s.creados }} &middot; Existentes: {{ s.existentes }} &middot; Por validar: {{ s.porValidar }} &middot; Hist&oacute;ricos: {{ s.historicos }}</div>
+  }
+</div></div>
+
+<div class="card" style="margin-bottom:16px"><div class="card-pad">
+  <div class="form-sec" style="margin-top:0">2. Importar puntos desde CSV</div>
+  <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+    <input type="file" accept=".csv,text/csv" aria-label="Archivo CSV de puntos" (change)="elegir($event, 'csv')">
+    <button type="button" class="btn btn-sec" [disabled]="!archivo() || ocupado()" (click)="validar()"><span>Validar (sin guardar)</span></button>
+    <button type="button" class="btn" [disabled]="!archivo() || ocupado()" (click)="aplicar()"><span>Aplicar</span></button>
+  </div>
+  @if (resultado(); as r) {
+    <div class="nota n-ok" role="status" style="margin-top:12px">
+      @if (aplicado()) { Migraci&oacute;n aplicada: } @else { Validaci&oacute;n (no se guard&oacute; nada): }
+      v&aacute;lidas {{ r.validas }} &middot; creadas {{ r.creados }} &middot; por validar {{ r.porValidar }} &middot; existentes {{ r.existentes }} &middot; omitidas {{ r.omitidos }} &middot; hist&oacute;ricas {{ r.historicos }}
+    </div>
+    @if (r.errores.length) {
+      <div class="nota n-er" role="alert" style="margin-top:8px">
+        Errores por fila:
+        <ul>@for (e of r.errores; track $index) { <li>Fila {{ e.fila }}: {{ e.mensaje }}</li> }</ul>
+      </div>
+    }
+    @if (r.alertas.length) {
+      <div class="nota n-av" style="margin-top:8px">
+        Alertas:
+        <ul>@for (a of r.alertas; track $index) { <li>Fila {{ a.fila }}: {{ a.mensaje }}</li> }</ul>
+      </div>
+    }
+    <table class="tbl" style="margin-top:12px">
+      <thead><tr><th>Fila</th><th>Resultado</th><th>Hist&oacute;rico</th><th>Posterior a Ley 9635</th><th>Mensaje</th></tr></thead>
+      <tbody>
+        @for (f of r.filas; track f.fila) {
+          <tr>
+            <td>{{ f.fila }}</td>
+            <td><span class="badge" [class.b-ok]="f.resultado === 'Valida'" [class.b-av]="f.resultado === 'PorValidar'" [class.b-er]="f.resultado === 'Error'" [class.b-gris]="f.resultado === 'Existente'">{{ f.resultado }}</span></td>
+            <td>@if (f.historico) { S&iacute; } @else { No }</td><td>@if (f.postLey9635) { S&iacute; } @else { No }</td><td>{{ f.mensaje || '\u2014' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+</div></div>
+
+<div class="card"><div class="card-pad">
+  <div class="form-sec" style="margin-top:0">3. Conciliar con la planilla (CSV de puntos pagados)</div>
+  <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+    <input type="file" accept=".csv,text/csv" aria-label="Archivo CSV de planilla" (change)="elegir($event, 'planilla')">
+    <button type="button" class="btn" [disabled]="!archivoPlanilla() || ocupado()" (click)="conciliar()"><span>Conciliar</span></button>
+  </div>
+  @if (conciliacion(); as c) {
+    @if (c.errores.length) {
+      <div class="nota n-er" role="alert" style="margin-top:12px">
+        Errores por fila:
+        <ul>@for (e of c.errores; track $index) { <li>Fila {{ e.fila }}: {{ e.mensaje }}</li> }</ul>
+      </div>
+    }
+    @if (c.diferencias.length === 0) {
+      <div class="nota n-ok" role="status" style="margin-top:12px">Sin diferencias: los puntos coinciden con la planilla.</div>
+    } @else {
+      <table class="tbl" style="margin-top:12px">
+        <thead><tr><th>C&eacute;dula</th><th>Puntos Gente 360</th><th>Puntos planilla</th><th>Diferencia</th></tr></thead>
+        <tbody>
+          @for (d of c.diferencias; track d.cedula) {
+            <tr><td>{{ d.cedula }}</td><td>{{ d.puntosGente360 }}</td><td>{{ d.puntosPlanilla }}</td><td><b>{{ d.diferencia }}</b></td></tr>
+          }
+        </tbody>
+      </table>
+    }
+  }
+</div></div>

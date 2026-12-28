@@ -225,6 +225,8 @@ Mientras el cuerpo del estudio trata **capacidades** (versionado, auditoría, re
 
 **Alcance confirmado por la contraparte (14-dic-2026):** se incorporan los grupos **A, B, C, E, F, I**. Quedan **fuera de alcance por decisión** los grupos **D, G, H** (ver §B.4). La exclusión de G y H confirma que **Gente 360 no cubre remuneración/nómina ni gestión de pensiones**; la de D, que la **evaluación/gestión del desempeño se administra por fuera** de este sistema.
 
+> **Nota (26-dic-2026):** la exclusión de remuneración/nómina indicada en el párrafo anterior **quedó sin efecto**: las planillas/nómina se construyen dentro de Gente 360 (Inc 28 en adelante; ver `docs/superpowers/specs/2026-12-25-planillas-entrega1-design.md`). El grupo H (deducciones y órdenes judiciales) pasa al módulo de planillas; G (pensiones) y D (desempeño) siguen fuera.
+
 ### B.1 Lo que el expediente SÍ captura hoy (línea base)
 
 Datos básicos de la persona (identificación, nombre/apellidos, nacimiento, correo/teléfono/dirección, contactos de emergencia, beneficiarios, y un "campos adicionales" libre por institución); nombramientos con vigencia; atestados (grados, certificaciones, capacitaciones, experiencia, idiomas); acciones de personal; vacaciones; permisos/licencias; incapacidades; antigüedad; documentos adjuntos genéricos; constancias; firma digital; asistencia; horas extra.
@@ -250,7 +252,7 @@ Los tres vacíos de mayor peso confirmados en alcance: **C (régimen disciplinar
 
 - **D. Evaluación / gestión del desempeño** — obligatoria en el Régimen de Servicio Civil (art. 37.e y 41–44 del Reglamento; "Gestión del Desempeño" con la Ley 10159), pero **se administra fuera de Gente 360**.
 - **G. Seguridad social y pensión** — afiliación CCSS, régimen de pensión (IVM/JUPEMA/Poder Judicial/Magisterio), póliza INS de Riesgos del Trabajo. **Fuera**: Gente 360 no gestiona pensiones.
-- **H. Deducciones y órdenes judiciales** — asociación solidarista, cooperativa, pensión alimentaria, embargos. **Fuera**: corresponden al sistema de nómina, no a Gente 360.
+- **H. Deducciones y órdenes judiciales** — asociación solidarista, cooperativa, pensión alimentaria, embargos. **Fuera** del expediente; *(26-dic-2026: la nómina ahora sí se construye en Gente 360 — estas deducciones pasan al módulo de planillas, ver nota en el Alcance de este anexo)*.
 
 > Advertencia: el contenido exacto del legajo en Costa Rica reside en **normas dispersas + práctica institucional**, no en un único artículo-catálogo; los artículos precisos del Reglamento del Estatuto de Servicio Civil sobre contenido del expediente, ingreso (antecedentes, examen médico) y nepotismo quedan **[VERIFICAR]** en el SCIJ.
 

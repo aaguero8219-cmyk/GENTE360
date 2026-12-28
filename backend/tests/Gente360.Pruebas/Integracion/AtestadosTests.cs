@@ -11,7 +11,7 @@ public class AtestadosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     private static object Cap(decimal horas = 8, string inicio = "2024-03-01", string? fin = "2024-03-05", string modalidad = "Aprovechamiento") => new
     {
         nombre = "Seguridad de la informaci\u00f3n", entidadOrganizadora = "INA", modalidad, horas, fechaInicio = inicio, fechaFin = fin,
-        areaTematica = "Seguridad", financiamientoInstitucional = true, certificado = "CERT-1",
+        areaTematica = "Seguridad", financiamiento = "InstitucionPublica", certificado = "CERT-1",
     };
 
     private async Task<(long Nivel, long Institucion, long Pais)> Catalogos()

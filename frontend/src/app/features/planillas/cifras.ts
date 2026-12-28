@@ -1,0 +1,104 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { mensajeAccion } from '@core/api/errores-api';
+
+/**
+ * Cifras de planilla: viajan como TEXTO con punto decimal y NUNCA pasan por number/double. Las conversiones entre
+ * porcentaje y decimal mueven el punto dos posiciones sobre la cadena de digitos.
+ *
+ * Forma canonica que se envia: sin ceros sobrantes a la derecha ni a la izquierda ("10" % -> "0.1", "100" % -> "1",
+ * "0" % -> "0"). La API acepta cualquier escala; esta forma es estable y facil de comparar en las pruebas.
+ */
+
+const PORCENTAJE = /^(\d+)(?:\.(\d+))?$/;
+const MONTO = /^\d{1,16}(\.\d{1,2})?$/;
+
+/** Decimales que admite la API para una tasa (numeric(9,6)); en porcentaje son dos menos. */
+const DECIMALES_TASA = 6;
+
+/** Quita ceros sobrantes: "007.500" -> "7.5", "0.000" -> "0". */
+function normalizar(entero: string, fraccion: string): string {
+  const e = entero.replace(/^0+(?=\d)/, '') || '0';
+  const f = fraccion.replace(/0+$/, '');
+  return f ? `${e}.${f}` : e;
+}
+
+/** Mueve el punto decimal de "entero.fraccion" n posiciones (negativo = a la izquierda) sin aritmetica. */
+function moverPunto(entero: string, fraccion: string, n: number): string {
+  const digitos = entero + fraccion;
+  const punto = entero.length + n;
+  if (punto <= 0) return normalizar('0', '0'.repeat(-punto) + digitos);
+  if (punto >= digitos.length) return normalizar(digitos + '0'.repeat(punto - digitos.length), '');
+  return normalizar(digitos.slice(0, punto), digitos.slice(punto));
+}
+
+/**
+ * Porcentaje escrito por la persona ("4.33") a tasa decimal como texto exacto ("0.0433"). null si no es un numero con
+ * punto decimal, si supera 100 o si tiene mas decimales de los que la API guarda.
+ */
+export function porcentajeADecimal(porcentaje: string): string | null {
+  const m = PORCENTAJE.exec((porcentaje ?? '').trim());
+  if (!m) return null;
+  const entero = m[1];
+  const fraccion = m[2] ?? '';
+  if (fraccion.replace(/0+$/, '').length > DECIMALES_TASA - 2) return null;
+  const decimal = moverPunto(entero, fraccion, -2);
+  // Rango [0, 1] comparando texto: la parte entera solo puede ser 0, o 1 exacto.
+  const [e, f] = decimal.split('.');
+  if (e !== '0' && !(e === '1' && !f)) return null;
+  return decimal;
+}
+
+/** Tasa decimal guardada ("0.0433") a porcentaje para mostrar ("4.33"). Si no es una cifra valida la devuelve tal cual. */
+export function decimalAPorcentaje(decimal: string): string {
+  const m = PORCENTAJE.exec((decimal ?? '').trim());
+  if (!m) return decimal;
+  return moverPunto(m[1], m[2] ?? '', 2);
+}
+
+/** Monto como texto: digitos con punto decimal, hasta 16 enteros y 2 decimales, no negativo. */
+export function montoValido(monto: string): boolean {
+  return MONTO.test((monto ?? '').trim());
+}
+
+/** La propuesta es de quien consulta (claim sub del token): esa persona no la aprueba ni la rechaza. */
+export function esPropia(propuestoPor: number, sub: string | undefined): boolean {
+  return sub !== undefined && String(propuestoPor) === sub;
+}
+
+/**
+ * Mensaje de error de las pantallas de planilla. Los endpoints de planilla responden {mensaje} en 409/422 y un
+ * ProblemDetails con detail en 403: se muestra el texto del servidor; sin texto, el mensaje generico de la app.
+ */
+export function mensajePlanillas(e: unknown, accion: string): string {
+  if (e instanceof HttpErrorResponse && [403, 409, 422].includes(e.status)) {
+    const c = (e.error && typeof e.error === 'object' ? e.error : {}) as Record<string, unknown>;
+    for (const k of ['mensaje', 'error', 'motivo', 'detail']) {
+      const v = c[k];
+      if (typeof v === 'string' && v) return v;
+    }
+    if (e.status === 422) return 'El servidor no pudo procesar la solicitud. Revise los datos.';
+  }
+  return mensajeAccion(e, accion);
+}
+
+/** Texto de un valor de parametro para tablas: tasas en porcentaje, montos en colones, tramos uno por uno. */
+export function textoValor(tipo: string, valor: { tasa?: string; monto?: string; tramos?: { desde: string; hasta: string | null; tasa: string }[] }): string {
+  if (tipo === 'Tasa' && valor?.tasa !== undefined) return `${decimalAPorcentaje(valor.tasa)} %`;
+  if (tipo === 'Monto' && valor?.monto !== undefined) return `\u20a1${valor.monto}`;
+  if (tipo === 'Tramos' && Array.isArray(valor?.tramos)) {
+    return valor.tramos
+      .map((t) => `${t.desde} a ${t.hasta ?? 'en adelante'}: ${decimalAPorcentaje(t.tasa)} %`)
+      .join('; ');
+  }
+  return JSON.stringify(valor ?? null);
+}
+
+/** Estado de una propuesta en texto (no solo color). */
+export function textoEstado(estado: string): string {
+  return estado === 'Propuesto' ? 'Propuesto, por aprobar' : estado;
+}
+
+/** Clase visual del estado (acompana al texto, nunca lo reemplaza). */
+export function claseEstado(estado: string): string {
+  return estado === 'Aprobado' ? 'b-ok' : estado === 'Rechazado' ? 'b-gris' : 'b-av';
+}

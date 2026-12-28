@@ -2,9 +2,19 @@ import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { SesionStore } from '@core/auth/sesion.store';
 import { NotificacionesApi } from '@core/api/notificaciones.api';
+import { InstitucionActualService } from '@core/institucion/institucion-actual.service';
 import { ShellComponent } from './shell';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { CarreraService, ModoActivacion } from '@features/carrera/carrera.service';
+import { computed, signal } from '@angular/core';
 
 const notifVacia = { provide: NotificacionesApi, useValue: { conteo: async () => ({ noLeidas: 0 }), listar: async () => ({ items: [], total: 0, pagina: 1, tamano: 6 }), marcarLeida: async () => {}, leerTodas: async () => ({ marcadas: 0 }) } };
+
+function carreraMock(modo: ModoActivacion | null = null) {
+  const m = signal<ModoActivacion | null>(modo);
+  return { provide: CarreraService, useValue: { modo: m, moduloActivo: computed(() => m() !== null && m() !== 'Inactivo'), cargarModo: async () => {} } };
+}
 
 function jwt(payload: object): string {
   const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '');
@@ -27,7 +37,7 @@ describe('ShellComponent', () => {
     document.body.className = '';
     await TestBed.configureTestingModule({
       imports: [ShellComponent],
-      providers: [provideRouter([]), notifVacia],
+      providers: [provideRouter([]), notifVacia, carreraMock()],
     }).compileComponents();
     fixture = TestBed.createComponent(ShellComponent);
     el = fixture.nativeElement;
@@ -79,7 +89,7 @@ describe('ShellComponent', () => {
 describe('ShellComponent menu', () => {
   it('Menu_marca_modulos_fuera_de_alcance_como_proximamente', async () => {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, carreraMock()] }).compileComponents();
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
@@ -98,7 +108,7 @@ describe('ShellComponent menu', () => {
 describe('ShellComponent menu por rol', () => {
   async function render(token: string | null) {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, carreraMock()] }).compileComponents();
     if (token) TestBed.inject(SesionStore).entrar(token);
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
@@ -154,6 +164,63 @@ describe('ShellComponent menu por rol', () => {
   });
 });
 
+describe('ShellComponent menu Carrera Profesional', () => {
+  async function render(modo: ModoActivacion | null, permisos: string[]) {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, carreraMock(modo)] }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos }));
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    return [...(fixture.nativeElement as HTMLElement).querySelectorAll('a.nav-i')].map((n) => n.textContent ?? '');
+  }
+  const tiene = (t: string[], m: string) => t.some((x) => x.includes(m));
+
+  it('menu_oculto_si_modulo_inactivo', async () => {
+    const t = await render('Inactivo', ['carrera.gestionar']);
+    expect(tiene(t, 'Mi carrera')).toBe(false);
+    expect(tiene(t, 'Reportes de carrera')).toBe(false);
+    expect(tiene(t, 'Migraci\u00f3n de carrera')).toBe(false);
+  });
+
+  it('menu_visible_si_modulo_activo_segun_permiso', async () => {
+    const t = await render('Completo', ['carrera.gestionar']);
+    expect(tiene(t, 'Mi carrera')).toBe(true);
+    expect(tiene(t, 'Reportes de carrera')).toBe(true);
+    const sin = await render('Completo', []);
+    expect(tiene(sin, 'Reportes de carrera')).toBe(false);
+  });
+});
+
+describe('ShellComponent menu Carrera con servicio real', () => {
+  async function render(modo: string) {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['carrera.gestionar'] }));
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(ShellComponent);
+    http.expectOne((r) => r.url.endsWith('/carrera/parametros')).flush({ modoActivacion: modo, regimen: null, tipoAprobacionId: null, diasAviso: [30],
+      fechaCorteLey9635: '2018-12-04', mesesValidezSalarioReferencia: 12 });
+    await new Promise((r) => setTimeout(r));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return [...(fixture.nativeElement as HTMLElement).querySelectorAll('a.nav-i')].map((n) => n.textContent ?? '');
+  }
+
+  it('el_shell_carga_el_modo_real_y_el_menu_aparece_si_esta_activo', async () => {
+    const t = await render('Completo');
+    expect(t.some((x) => x.includes('Mi carrera'))).toBe(true);
+    expect(t.some((x) => x.includes('Reportes de carrera'))).toBe(true);
+  });
+
+  it('el_shell_carga_el_modo_real_y_el_menu_se_oculta_si_esta_inactivo', async () => {
+    const t = await render('Inactivo');
+    expect(t.some((x) => x.includes('Mi carrera'))).toBe(false);
+    expect(t.some((x) => x.includes('Reportes de carrera'))).toBe(false);
+  });
+});
+
 describe('ShellComponent campana', () => {
   const marcadas: number[] = [];
   const apiMock = {
@@ -200,9 +267,87 @@ describe('ShellComponent campana', () => {
 
   it('sin_no_leidas_no_pinta_el_punto', async () => {
     localStorage.clear();
-    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ShellComponent], providers: [provideRouter([]), notifVacia, carreraMock()] }).compileComponents();
     const fixture = TestBed.createComponent(ShellComponent);
     await fixture.whenStable();
     expect((fixture.nativeElement as HTMLElement).querySelector('.top-ico .pt')).toBeNull();
+  });
+});
+
+describe('ShellComponent menu de planillas', () => {
+  async function render(permisos: string[], modulos: string[]) {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [provideRouter([]), notifVacia,
+        { provide: InstitucionActualService, useValue: { modulos: signal(modulos), terminologia: signal({}), nombre: signal('') } }],
+    }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u', institucion_id: 'i1', role: 'admin', permisos }));
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    return {
+      grupos: [...el.querySelectorAll('.nav-grupo')].map((n) => (n.textContent ?? '').trim()),
+      enlaces: [...el.querySelectorAll('a.nav-i')].map((n) => n.getAttribute('href') ?? ''),
+    };
+  }
+
+  it('con_el_modulo_activo_y_planilla_ver_muestra_el_grupo', async () => {
+    const r = await render(['*', 'planilla.ver'], ['expediente', 'planillas']);
+    expect(r.grupos).toContain('Planillas');
+    expect(r.enlaces).toContain('/planillas');
+  });
+
+  it('con_el_modulo_inactivo_no_lo_muestra_aunque_tenga_el_permiso', async () => {
+    const r = await render(['*', 'planilla.ver'], ['expediente']);
+    expect(r.grupos).not.toContain('Planillas');
+    expect(r.enlaces).not.toContain('/planillas');
+  });
+
+  it('el_comodin_de_admin_no_basta_para_ver_planillas', async () => {
+    const r = await render(['*'], ['planillas']);
+    expect(r.grupos).not.toContain('Planillas');
+  });
+
+  it('los_demas_grupos_no_dependen_de_la_lista_de_modulos', async () => {
+    const r = await render(['*'], []);
+    for (const g of ['Trabajo', 'Gesti\u00f3n Humana', 'Autoservicio', 'Administraci\u00f3n']) expect(r.grupos).toContain(g);
+  });
+
+  it('las_opciones_del_grupo_dependen_de_los_permisos_de_planilla', async () => {
+    const soloVer = await render(['planilla.ver'], ['planillas']);
+    expect(soloVer.enlaces).toContain('/planillas/parametros');
+    expect(soloVer.enlaces).toContain('/planillas/conceptos');
+    expect(soloVer.enlaces).not.toContain('/planillas/configuracion');
+    const conConfigurar = await render(['planilla.ver', 'planilla.configurar'], ['planillas']);
+    expect(conConfigurar.enlaces).toContain('/planillas/configuracion');
+  });
+
+  it('accesos_de_planilla_solo_aparece_con_el_modulo_activo', async () => {
+    expect((await render([], ['planillas'])).enlaces).toContain('/planillas/accesos');
+    expect((await render([], ['expediente'])).enlaces).not.toContain('/planillas/accesos');
+  });
+
+  it('la_normativa_nacional_no_aparece_en_una_institucion', async () => {
+    const r = await render(['*', 'planilla.ver'], ['planillas']);
+    expect(r.enlaces).not.toContain('/planillas/normativa');
+  });
+});
+
+describe('ShellComponent menu de plataforma', () => {
+  it('la_plataforma_ve_la_normativa_nacional_de_planillas', async () => {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [provideRouter([]), notifVacia,
+        { provide: InstitucionActualService, useValue: { modulos: signal([]), terminologia: signal({}), nombre: signal('') } }],
+    }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: '1', role: 'admin_plataforma' }));
+    const fixture = TestBed.createComponent(ShellComponent);
+    await fixture.whenStable();
+    const enlaces = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a.nav-i')].map((n) => n.getAttribute('href') ?? '');
+    expect(enlaces).toContain('/planillas/normativa');
   });
 });

@@ -1,5 +1,6 @@
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Seguridad;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Seguridad;
@@ -16,7 +17,7 @@ public static class ActorHelper
         if (uid is null) return null;
         var db = http.RequestServices.GetRequiredService<Gente360DbContext>();
         return await db.Usuarios.AsNoTracking()
-            .Include(u => u.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
+            .IncluirAutorizacion()
             .FirstOrDefaultAsync(u => u.Id == uid, ct);
     }
 

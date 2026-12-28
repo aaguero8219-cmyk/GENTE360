@@ -1,0 +1,56 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { decimalAPorcentaje, esPropia, mensajePlanillas, montoValido, porcentajeADecimal } from './cifras';
+
+describe('Cifras de planilla (texto exacto, sin aritmetica de punto flotante)', () => {
+  it('convierte_porcentaje_a_decimal_como_texto', () => {
+    expect(porcentajeADecimal('4.33')).toBe('0.0433');
+    expect(porcentajeADecimal('10')).toBe('0.1');
+    expect(porcentajeADecimal('10.00')).toBe('0.1');
+    expect(porcentajeADecimal('0.5')).toBe('0.005');
+    expect(porcentajeADecimal('100')).toBe('1');
+    expect(porcentajeADecimal('0')).toBe('0');
+    expect(porcentajeADecimal('9.25')).toBe('0.0925');
+    expect(porcentajeADecimal('0.0001')).toBe('0.000001');
+    expect(porcentajeADecimal(' 26.33 ')).toBe('0.2633');
+  });
+
+  it('rechaza_porcentajes_mal_formados_o_fuera_de_rango', () => {
+    for (const x of ['', 'abc', '4,33', '-1', '1e2', '100.01', '101', '4.33333', '+4']) expect(porcentajeADecimal(x)).toBeNull();
+  });
+
+  it('convierte_decimal_a_porcentaje_para_mostrar', () => {
+    expect(decimalAPorcentaje('0.0433')).toBe('4.33');
+    expect(decimalAPorcentaje('0.1')).toBe('10');
+    expect(decimalAPorcentaje('0.10')).toBe('10');
+    expect(decimalAPorcentaje('1')).toBe('100');
+    expect(decimalAPorcentaje('0')).toBe('0');
+    expect(decimalAPorcentaje('0.000001')).toBe('0.0001');
+    expect(decimalAPorcentaje('0.2633')).toBe('26.33');
+  });
+
+  it('valida_montos_como_texto_con_punto_y_hasta_dos_decimales', () => {
+    expect(montoValido('1720.00')).toBe(true);
+    expect(montoValido('923000')).toBe(true);
+    expect(montoValido('1,5')).toBe(false);
+    expect(montoValido('1.555')).toBe(false);
+    expect(montoValido('-3')).toBe(false);
+    expect(montoValido('')).toBe(false);
+  });
+
+  it('reconoce_la_propuesta_propia_por_el_sub_del_token', () => {
+    expect(esPropia(7, '7')).toBe(true);
+    expect(esPropia(7, '8')).toBe(false);
+    expect(esPropia(7, undefined)).toBe(false);
+  });
+
+  it('usa_el_mensaje_del_servidor_en_409_422_y_403', () => {
+    const e409 = new HttpErrorResponse({ status: 409, error: { mensaje: 'La propuesta ya fue resuelta.' } });
+    expect(mensajePlanillas(e409, 'x')).toBe('La propuesta ya fue resuelta.');
+    const e409b = new HttpErrorResponse({ status: 409, error: { error: 'Otro motivo.' } });
+    expect(mensajePlanillas(e409b, 'x')).toBe('Otro motivo.');
+    const e403 = new HttpErrorResponse({ status: 403, error: { detail: 'Quien propone no aprueba.' } });
+    expect(mensajePlanillas(e403, 'x')).toBe('Quien propone no aprueba.');
+    const e403sin = new HttpErrorResponse({ status: 403 });
+    expect(mensajePlanillas(e403sin, 'aprobar')).toContain('aprobar');
+  });
+});

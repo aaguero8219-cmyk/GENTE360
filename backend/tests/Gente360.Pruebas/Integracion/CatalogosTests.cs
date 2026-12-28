@@ -75,6 +75,43 @@ public sealed class DatosTenant(PostgresFixture pg)
         return u.Id;
     }
 
+    /// <summary>
+    /// Persona custodia vigente de planilla (fila en custodio_acceso). Su rol lleva solo los permisos dados: para ser apta
+    /// no debe ser admin ni tener roles.editar/usuarios.editar. La designacion real llega con la activacion del modulo.
+    /// </summary>
+    public async Task<long> Custodio(long institucionId, string correo, params (string Recurso, string Accion)[] permisos)
+    {
+        var id = await CrearUsuario(institucionId, correo, null, false, permisos);
+        await using var db = Admin();
+        db.CustodiosAcceso.Add(new CustodioAcceso
+        {
+            InstitucionId = institucionId, UsuarioId = id, Recurso = RecursosReservados.Planilla,
+            DesignadoPor = 0, DesignadoEn = DateTimeOffset.UtcNow, // 0 = designacion sembrada por la prueba (sin FK)
+        });
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    /// <summary>
+    /// Usuario con un rol que lleva planilla.{acciones} Y la confirmacion vigente de cada accion, hecha por una persona
+    /// custodia sembrada aparte (respeta el CHECK de no autoconfirmacion). Devuelve el id del usuario.
+    /// </summary>
+    public async Task<long> UsuarioPlanilla(long institucionId, string correo, params string[] acciones)
+    {
+        var id = await CrearUsuario(institucionId, correo, null, false,
+            [.. acciones.Select(a => (RecursosReservados.Planilla, a))]);
+        var custodio = await Custodio(institucionId, "custodio-" + Guid.NewGuid().ToString("N")[..12] + "@semilla.test");
+        await using var db = Admin();
+        foreach (var accion in acciones)
+            db.AccesosReservados.Add(new AccesoReservado
+            {
+                InstitucionId = institucionId, UsuarioId = id, Recurso = RecursosReservados.Planilla, Accion = accion,
+                Estado = EstadoAccesoReservado.Confirmado, ConfirmadoPor = custodio, ConfirmadoEn = DateTimeOffset.UtcNow,
+            });
+        await db.SaveChangesAsync();
+        return id;
+    }
+
     public HttpClient Cliente(long usuarioId, long institucionId)
     {
         var c = new FabricaApi(pg.CadenaApp).CreateClient();

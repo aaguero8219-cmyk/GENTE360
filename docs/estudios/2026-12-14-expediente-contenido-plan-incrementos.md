@@ -9,6 +9,8 @@
 
 ## 1. Alcance
 
+> **Nota (26-dic-2026): la exclusión de nómina/planilla quedó sin efecto.** Por decisión posterior, las planillas/nómina **sí se construyen dentro de Gente 360** (módulo de planillas, Inc 28 en adelante; ver `docs/superpowers/specs/2026-12-25-planillas-entrega1-design.md`). Las afirmaciones de este documento según las cuales Gente 360 «no cubre nómina» deben leerse como históricas. Pensiones (grupo G) y la evaluación del desempeño (grupo D) siguen fuera; las deducciones y órdenes judiciales (grupo H) pasan a ser materia del módulo de planillas.
+
 Incorporar al expediente la información que hoy no se modela, **dentro del alcance confirmado**: grupos **A, B, C, E, F, I** del Anexo B. **Fuera** (por decisión): D (evaluación del desempeño), G (seguridad social/pensión), H (deducciones/embargos) — Gente 360 **no cubre nómina ni pensiones**.
 
 Numeración de incrementos **tentativa** (el sistema va por el Inc 17); se usan Inc 18+ como referencia, ajustable.

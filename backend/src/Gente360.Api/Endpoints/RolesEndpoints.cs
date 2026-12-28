@@ -92,7 +92,7 @@ public static class RolesEndpoints
         });
 
         g.MapPut("/{id:long}", async (long id, EditarRol cuerpo, HttpContext http, Gente360DbContext db,
-            IBitacoraServicio bitacora, CancellationToken ct) =>
+            IBitacoraServicio bitacora, ICustodiaAccesos custodia, CancellationToken ct) =>
         {
             if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -115,6 +115,15 @@ public static class RolesEndpoints
             if (await QuedariaSinAdminAsync(db, inst, rol, cuerpo.EsAdmin, cuerpo.Activo, ct))
                 return Results.Conflict(new { error = ErrSinAdmin });
 
+            // Si una custodia vigente tiene el rol, la edicion no puede hacerla inapta: pasar a administracion o AGREGAR
+            // roles.editar, usuarios.editar o un permiso de recurso reservado.
+            var agregados = permisoIds.Except(rol.Permisos.Select(p => p.PermisoId)).ToArray();
+            if (await custodia.ConflictoEdicionRolAsync(inst, id, cuerpo.EsAdmin && !rol.EsAdmin, agregados, ct) is { } conflicto)
+                return Results.Conflict(new { error = conflicto });
+
+            // ANTES de otorgar: una confirmacion huerfana (sin rol que la respalde) no debe revivir con el rol nuevo.
+            await custodia.RevocarSinRespaldoAsync(inst, ct);
+
             var anterior = $"{{\"nombre\":\"{Escapar(rol.Nombre)}\",\"esAdmin\":{Bool(rol.EsAdmin)},\"activo\":{Bool(rol.Activo)},"
                 + "\"permisos\":[" + string.Join(",", rol.Permisos.Select(p => p.PermisoId).Order()) + "]}";
 
@@ -134,11 +143,13 @@ public static class RolesEndpoints
             }
 
             await bitacora.Registrar("rol_editado", "rol", id.ToString(), anterior, ct);
+            // Despues del commit: las confirmaciones reservadas que ya no respalda ningun rol activo se borran.
+            await custodia.RevocarSinRespaldoAsync(inst, ct);
             return Results.NoContent();
         });
 
         g.MapDelete("/{id:long}", async (long id, HttpContext http, Gente360DbContext db,
-            IBitacoraServicio bitacora, CancellationToken ct) =>
+            IBitacoraServicio bitacora, ICustodiaAccesos custodia, CancellationToken ct) =>
         {
             if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -154,6 +165,7 @@ public static class RolesEndpoints
             await db.SaveChangesAsync(ct);
 
             await bitacora.Registrar("rol_desactivado", "rol", id.ToString(), null, ct);
+            await custodia.RevocarSinRespaldoAsync(inst, ct);
             return Results.NoContent();
         });
     }

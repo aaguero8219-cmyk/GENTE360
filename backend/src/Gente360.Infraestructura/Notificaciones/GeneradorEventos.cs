@@ -1,4 +1,5 @@
 using Gente360.Dominio.Notificaciones;
+using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 
@@ -58,6 +59,16 @@ public sealed class GeneradorEventos(
         // Inc 16 (Horas Extra): solo la resolucion final avisa (al proponente). Alta/nivel_aprobado van por el digest; cancelada no avisa.
         ["solicitud_hora_extra_aprobada"] = ["solicitud_hora_extra_resuelta"],
         ["solicitud_hora_extra_rechazada"] = ["solicitud_hora_extra_resuelta"],
+        // Inc 26 (Manual de Puestos): nueva version -> aprobador; aprobado/rechazado/devuelto -> redactor + grupo aprobador.
+        ["manual_puesto_nueva_version"] = ["manual_puesto_nueva_version"],
+        ["manual_puesto_aprobado"] = ["manual_puesto_aprobado"],
+        ["manual_puesto_rechazado"] = ["manual_puesto_rechazado"],
+        ["manual_puesto_devuelto"] = ["manual_puesto_devuelto"],
+        // Inc 27 (Carrera Profesional): devolucion de la solicitud al funcionario, con el detalle y el plazo (ValorAnterior = "plazo=yyyy-MM-dd|detalle").
+        ["carrera_solicitud_devuelta"] = ["carrera_solicitud_devuelta"],
+        // Inc 27 (T19): resolucion. Resuelta: ValorAnterior = "puntos=N|rige=yyyy-MM-dd". Denegada: ValorAnterior = "plazo=yyyy-MM-dd|motivo".
+        ["carrera_solicitud_resuelta"] = ["carrera_solicitud_resuelta"],
+        ["carrera_solicitud_denegada"] = ["carrera_solicitud_denegada"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -85,10 +96,15 @@ public sealed class GeneradorEventos(
             // el rechazo o la solicitud de subsanacion (el verificado se queda en Info).
             var desfavorable = rechazada || fila.Accion is "atestado_rechazado" or "atestado_subsanacion";
 
+            // Contexto extra para la plantilla (solo el Manual de Puestos lo usa; el resto sigue igual).
+            var detalle = fila.Entidad == "descripcion_puesto" ? await ContextoManualAsync(inst, fila, ct) : null;
+
             foreach (var tipo in tipos)
             {
                 var espec = CatalogoTiposNotificacion.Para(tipo);
                 if (espec is null) continue;
+                // Fila anomala del Manual (EntidadId no numerico): sin detalle no hay plantilla util; se salta sin abortar el lote.
+                if (detalle is null && tipo.StartsWith("manual_puesto_", StringComparison.Ordinal) && tipo != "manual_puesto_nueva_version") continue;
 
                 // Union de destinatarios sobre TODAS las reglas del tipo; dedup por usuario.
                 var destinatarios = new HashSet<long>();
@@ -99,7 +115,7 @@ public sealed class GeneradorEventos(
 
                 // El catalogo fija Info para los *_resuelta; un desenlace desfavorable eleva la severidad a Aviso.
                 var severidad = desfavorable ? SeveridadNotificacion.Aviso : espec.Severidad;
-                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada, fila.Accion, fila.Entidad, fila.EntidadId);
+                var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada, fila.Accion, fila.Entidad, fila.EntidadId, detalle, fila.ValorAnterior);
 
                 foreach (var uid in destinatarios)
                 {
@@ -136,11 +152,94 @@ public sealed class GeneradorEventos(
         return creadas;
     }
 
+    /// <summary>Datos del Manual de Puestos para la plantilla: cargo (clase), version, texto de justificacion, actor y fecha de la bitacora.</summary>
+    internal sealed record DetalleManual(string Cargo, string Version, string? Texto, string Actor, DateTimeOffset Fecha);
+
+    private async Task<DetalleManual?> ContextoManualAsync(long inst, Bitacora fila, CancellationToken ct)
+    {
+        if (!long.TryParse(fila.EntidadId, out var id)) return null;
+        var cargo = await (from d in db.DescripcionesPuesto
+                           join c in db.ClasesPuesto on d.ClasePuestoId equals c.Id
+                           where d.Id == id && d.InstitucionId == inst
+                           select c.Nombre).FirstOrDefaultAsync(ct) ?? "";
+        var actor = fila.UsuarioId is long uid
+            ? await db.Usuarios.Where(u => u.Id == uid).Select(u => u.Nombre != "" ? u.Nombre : u.Correo).FirstOrDefaultAsync(ct) ?? ""
+            : "";
+        // ValorAnterior = "clase=..|vN|Estado|texto" (el texto puede contener '|': se toma todo lo posterior al 3er separador).
+        var partes = (fila.ValorAnterior ?? "").Split('|', 4);
+        var version = partes.Length > 1 ? partes[1].Split("->").Last() : "";
+        var texto = partes.Length > 3 ? partes[3] : null;
+        return new DetalleManual(cargo, version, texto, actor, fila.Fecha);
+    }
+
+    /// <summary>Plantilla de la devolucion de carrera. ValorAnterior = "plazo=yyyy-MM-dd|detalle" (el detalle puede contener '|').</summary>
+    private static (string Titulo, string Cuerpo, string Ruta) DevolucionCarrera(string entidadId, string? valorAnterior)
+    {
+        var partes = (valorAnterior ?? "").Split('|', 2);
+        var plazoTxt = partes[0].StartsWith("plazo=", StringComparison.Ordinal) ? partes[0][6..] : "";
+        var plazo = DateOnly.TryParseExact(plazoTxt, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var f)
+            ? f.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : plazoTxt;
+        var detalle = partes.Length > 1 ? partes[1] : "";
+        return (
+            "Solicitud de carrera profesional devuelta",
+            $"Tu solicitud de carrera profesional fue devuelta para correcci\u00f3n. Detalle: {detalle} Plazo para responder: {plazo}.",
+            "/mi-expediente");
+    }
+
+    private static string FechaIso(string? txt) =>
+        DateOnly.TryParseExact(txt, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var f)
+            ? f.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : txt ?? "";
+
+    /// <summary>Aviso de la resolucion aprobada. ValorAnterior = "puntos=N|rige=yyyy-MM-dd".</summary>
+    private static (string Titulo, string Cuerpo, string Ruta) ResolucionCarreraAprobada(string? valorAnterior)
+    {
+        var partes = (valorAnterior ?? "").Split('|');
+        string Valor(string clave) => partes.FirstOrDefault(p => p.StartsWith(clave + "=", StringComparison.Ordinal)) is { } p ? p[(clave.Length + 1)..] : "";
+        return (
+            "Solicitud de carrera profesional aprobada",
+            $"Tu solicitud de carrera profesional fue aprobada: se reconocieron {Valor("puntos")} puntos que rigen a partir del {FechaIso(Valor("rige"))}. El detalle por atestado consta en la resoluci\u00f3n de tu expediente.",
+            "/mi-expediente");
+    }
+
+    /// <summary>Aviso de la denegacion. ValorAnterior = "plazo=yyyy-MM-dd|motivo" (el motivo puede contener '|').</summary>
+    private static (string Titulo, string Cuerpo, string Ruta) ResolucionCarreraDenegada(string? valorAnterior)
+    {
+        var partes = (valorAnterior ?? "").Split('|', 2);
+        var plazo = FechaIso(partes[0].StartsWith("plazo=", StringComparison.Ordinal) ? partes[0][6..] : "");
+        var motivo = partes.Length > 1 ? partes[1] : "";
+        return (
+            "Solicitud de carrera profesional denegada",
+            $"Tu solicitud de carrera profesional fue denegada. Motivo: {motivo} Puedes presentar recurso hasta el {plazo} (3 d\u00edas h\u00e1biles).",
+            "/mi-expediente");
+    }
+
+    /// <summary>Hora de Costa Rica (UTC-6, sin horario de verano).</summary>
+    private static string FechaHoraCr(DateTimeOffset f) => f.ToOffset(TimeSpan.FromHours(-6)).ToString("dd/MM/yyyy 'a las' HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Titulo/cuerpo/ruta (deep link) por tipo. Encoding: sin tildes literales en strings .cs (se usan \u00XX).
     /// </summary>
-    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada, string accion, string entidad, string entidadId) => tipo switch
+    private static (string Titulo, string Cuerpo, string Ruta) Plantilla(string tipo, bool rechazada, string accion, string entidad, string entidadId, DetalleManual? detalle = null, string? valorAnterior = null) => tipo switch
     {
+        "carrera_solicitud_devuelta" => DevolucionCarrera(entidadId, valorAnterior),
+        "carrera_solicitud_resuelta" => ResolucionCarreraAprobada(valorAnterior),
+        "carrera_solicitud_denegada" => ResolucionCarreraDenegada(valorAnterior),
+        "manual_puesto_nueva_version" => (
+            $"Manual de Puesto pendiente de aprobaci\u00f3n: {detalle?.Cargo}",
+            $"{detalle?.Actor} registr\u00f3 la versi\u00f3n {detalle?.Version} del Manual de Puesto de {detalle?.Cargo}, pendiente de tu aprobaci\u00f3n.",
+            "/manual-puestos/aprobacion"),
+        "manual_puesto_aprobado" => (
+            $"Aprobaci\u00f3n de Manual de Puesto: {detalle?.Cargo}",
+            $"La versi\u00f3n {detalle?.Version} del Manual de Puesto de {detalle?.Cargo} fue aprobada el {FechaHoraCr(detalle!.Fecha)} por {detalle.Actor}.",
+            "/manual-puestos"),
+        "manual_puesto_rechazado" => (
+            $"Rechazo de Manual de Puesto: {detalle?.Cargo}",
+            $"La versi\u00f3n {detalle?.Version} del Manual de Puesto de {detalle?.Cargo} fue rechazada el {FechaHoraCr(detalle!.Fecha)} por {detalle.Actor}. Justificaci\u00f3n: {detalle.Texto}",
+            "/manual-puestos"),
+        "manual_puesto_devuelto" => (
+            $"Devoluci\u00f3n de Manual de Puesto: {detalle?.Cargo}",
+            $"La versi\u00f3n {detalle?.Version} del Manual de Puesto de {detalle?.Cargo} fue devuelta para correcci\u00f3n el {FechaHoraCr(detalle!.Fecha)} por {detalle.Actor}. Observaci\u00f3n: {detalle.Texto}",
+            "/manual-puestos"),
         "solicitud_vacaciones_resuelta" => (
             rechazada ? "Solicitud de vacaciones rechazada" : "Solicitud de vacaciones aprobada",
             rechazada ? "Tu solicitud de vacaciones fue rechazada." : "Tu solicitud de vacaciones fue aprobada.",

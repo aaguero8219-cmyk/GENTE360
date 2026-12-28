@@ -1,0 +1,78 @@
+import { Injectable, inject } from '@angular/core';
+import { ApiService } from '@core/api/api';
+import { StepUpService } from '@shared/step-up/step-up.service';
+
+export type TipoItem = 'CompetenciaTransversal' | 'CompetenciaGrupo' | 'Experiencia' | 'Capacitacion' | 'Legal' | 'Otro';
+
+export interface ItemDescripcion { tipo: TipoItem; orden: number; texto: string }
+
+export interface DescripcionPuesto {
+  id: number; clasePuestoId: number; version: number; estado: string; codigoClase: string;
+  proposito: string; resultadosEsperados: string; impactoGestion: string; relacionesTrabajo: string;
+  activosEquipoMateriales: string; independenciaFuncional: string; supervisionEjercida: string | null;
+  medioAmbiente: string; exigenciasFisicas: string | null; catalogoGradoAcademicoId: number | null;
+  polizaFidelidad: boolean; personalACargo: string; categoria: string | null; observacion: string | null;
+  fechaCreacion: string; items: ItemDescripcion[];
+}
+
+/** Cuerpo del PUT: la Categoria NO se envia (se deriva del grado en el servidor). */
+export interface DescripcionAlta {
+  proposito: string; resultadosEsperados: string; impactoGestion: string; relacionesTrabajo: string;
+  activosEquipoMateriales: string; independenciaFuncional: string; supervisionEjercida: string; medioAmbiente: string;
+  exigenciasFisicas: string; catalogoGradoAcademicoId: number | null; polizaFidelidad: boolean; personalACargo: string;
+  observacion: string; items: { tipo: TipoItem; texto: string }[];
+}
+
+export interface ItemBandejaManual {
+  id: number; clasePuestoId: number; codigoClase: string; nombreCargo: string; version: number; consecutivo: string;
+  estado: string; fechaCreacion: string;
+}
+export interface PaginaBandejaManual { items: ItemBandejaManual[]; total: number }
+/** Respuesta de aprobar; urlFirma solo viene en la rama RUBRICA (y en el 409 de una version EnFirma). */
+export interface ResultadoAprobacionManual { id: number; estado: string; urlFirma?: string | null }
+
+export interface VersionHistorial { id: number; numero: number; fecha: string; usuario: string; accion: string }
+export interface CambioHistorial { campo: string; valorAnterior: string | null; valorNuevo: string | null }
+export interface DetalleHistorial { numero: number; cambios: CambioHistorial[] }
+export interface ParametrosManual { personaAprobadoraId: number | null }
+
+export interface GradoAlta { nombre: string; tipoCategoria: string; activo: boolean }
+export interface GradoAcademico { id: number; nombre: string; tipoCategoria: string; activo: boolean }
+
+/** Manual de Puestos: descripcion por clase (RQ 08-03/08-04) y catalogo de grados. */
+@Injectable({ providedIn: 'root' })
+export class ManualPuestosApi {
+  private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
+
+  descripcion(claseId: number): Promise<DescripcionPuesto> { return this.api.get(`/manual-puestos/clases/${claseId}/descripcion`); }
+  guardar(claseId: number, a: DescripcionAlta): Promise<DescripcionPuesto> { return this.api.put(`/manual-puestos/clases/${claseId}/descripcion`, a); }
+  nuevaVersion(claseId: number): Promise<DescripcionPuesto> { return this.api.post(`/manual-puestos/clases/${claseId}/descripcion/nueva-version`, {}); }
+  grados(): Promise<GradoAcademico[]> { return this.api.get('/manual-puestos/catalogo-grados'); }
+  crearGrado(a: GradoAlta): Promise<GradoAcademico> { return this.api.post('/manual-puestos/catalogo-grados', a); }
+  actualizarGrado(id: number, a: GradoAlta): Promise<GradoAcademico> { return this.api.put(`/manual-puestos/catalogo-grados/${id}`, a); }
+
+  // Aprobacion (RQ 08-09)
+  bandejaAprobacion(): Promise<PaginaBandejaManual> { return this.api.get('/manual-puestos/aprobacion'); }
+  /** Rama step-up: el dialogo de re-verificacion adjunta X-StepUp-Metodo / X-StepUp-Codigo. */
+  aprobarPorClave(id: number): Promise<ResultadoAprobacionManual> { return this.stepUp.post(`/manual-puestos/aprobacion/${id}/aprobar`, { metodo: 'stepup' }); }
+  /** Rama RUBRICA: la version pasa a EnFirma y la respuesta trae urlFirma. */
+  aprobarPorFirma(id: number): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/aprobar`, { metodo: 'firma' }); }
+  rechazar(id: number, justificacion: string): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/rechazar`, { justificacion }); }
+  devolver(id: number, justificacion: string): Promise<ResultadoAprobacionManual> { return this.api.post(`/manual-puestos/aprobacion/${id}/devolver`, { justificacion }); }
+
+  // Historicos (RQ 08-08)
+  historial(claseId: number, q?: string): Promise<{ items: VersionHistorial[] }> {
+    return this.api.get(`/manual-puestos/clases/${claseId}/historial${q ? '?q=' + encodeURIComponent(q) : ''}`);
+  }
+  detalleHistorial(numero: number, claseId: number): Promise<DetalleHistorial> {
+    return this.api.get(`/manual-puestos/historial/${numero}?claseId=${claseId}`);
+  }
+  descargarPdfHistorial(numero: number, claseId: number, codigoClase: string): Promise<void> {
+    return this.api.descargar(`/manual-puestos/historial/${numero}/pdf?claseId=${claseId}`, `manual-puestos-${codigoClase}-v${numero}.pdf`);
+  }
+
+  // Parametros (RQ 08-01)
+  parametros(): Promise<ParametrosManual> { return this.api.get('/manual-puestos/parametros'); }
+  guardarParametros(personaAprobadoraId: number): Promise<ParametrosManual> { return this.api.put('/manual-puestos/parametros', { personaAprobadoraId }); }
+}

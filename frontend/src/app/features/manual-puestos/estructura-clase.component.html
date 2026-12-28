@@ -1,0 +1,103 @@
+<div class="card">
+  <div class="card-pad">
+    <div class="row" style="gap:12px;align-items:center;margin-bottom:12px">
+      <span class="muted">Versi&oacute;n {{ version() ?? '\u2014' }}</span>
+      <span class="tag" data-testid="estado">{{ estado() ?? 'Sin descripci\u00f3n' }}</span>
+    </div>
+
+    @if (!puedeGestionar()) {
+      <div class="nota n-in" style="margin-bottom:14px">Consulta solamente: editar requiere el permiso &laquo;manual-puestos.gestionar&raquo;.</div>
+    } @else if (estado() !== null && !editable()) {
+      <div class="nota n-in" style="margin-bottom:14px">Esta versi&oacute;n est&aacute; en aprobaci&oacute;n o cerrada y no puede editarse.</div>
+    }
+    @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+    @if (errores().length) {
+      <div class="nota n-er" role="alert" style="margin-bottom:14px">
+        <ul class="ver-err">@for (e of errores(); track e) { <li>{{ e }}</li> }</ul>
+      </div>
+    }
+    @if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+    @if (cargando()) { <div class="muted" role="status">Cargando&hellip;</div> }
+
+    @for (s of seccionesLista; track s.t) {
+      <div class="form-sec">{{ s.t }}</div>
+      @for (c of s.campos; track c.k) {
+        <div class="campo">
+          <label [for]="'md-' + c.k">{{ c.t }}@if (!c.req) { <span class="muted"> (opcional)</span> }</label>
+          <textarea class="inp" rows="3" [id]="'md-' + c.k" [disabled]="!editable()"
+                    [ngModel]="texto(c.k)" (ngModelChange)="poner(c.k, $event)"></textarea>
+        </div>
+      }
+    }
+
+    <div class="form-sec">Competencias</div>
+    @for (d of itemsCompetencias; track d.tipo) {
+      <div class="sub-sec">{{ d.t }}</div>
+      @for (x of items()[d.tipo]; track $index) {
+        <div class="fila-item">
+          <input class="inp" [attr.aria-label]="d.t + ' ' + ($index + 1)" [disabled]="!editable()"
+                 [ngModel]="x" (ngModelChange)="cambiarItem(d.tipo, $index, $event)">
+          @if (editable()) { <button type="button" class="btn btn-sec" (click)="quitar(d.tipo, $index)"><span>Quitar</span></button> }
+        </div>
+      }
+      @if (editable()) { <button type="button" class="btn btn-sec" (click)="agregar(d.tipo)"><span>Agregar</span></button> }
+    }
+
+    <div class="form-sec">Requisitos</div>
+    <div class="campo">
+      <label for="md-grado">Grado acad&eacute;mico</label>
+      <select class="inp" id="md-grado" [disabled]="!editable()" [ngModel]="gradoId()" (ngModelChange)="gradoId.set($event)">
+        <option value="">&mdash; Seleccione &mdash;</option>
+        @for (g of grados(); track g.id) { <option [value]="g.id">{{ g.nombre }}</option> }
+      </select>
+    </div>
+    <div class="campo">
+      <label for="md-categoria">Categor&iacute;a (derivada del grado)</label>
+      <input class="inp" id="md-categoria" readonly [value]="categoria()">
+    </div>
+    <div class="campo">
+      <label><input type="checkbox" id="md-poliza" [disabled]="!editable()" [checked]="poliza()" (change)="poliza.set($any($event.target).checked)"> Requiere p&oacute;liza de fidelidad</label>
+    </div>
+    @for (d of itemsRequisitos; track d.tipo) {
+      <div class="sub-sec">{{ d.t }}</div>
+      @for (x of items()[d.tipo]; track $index) {
+        <div class="fila-item">
+          <input class="inp" [attr.aria-label]="d.t + ' ' + ($index + 1)" [disabled]="!editable()"
+                 [ngModel]="x" (ngModelChange)="cambiarItem(d.tipo, $index, $event)">
+          @if (editable()) { <button type="button" class="btn btn-sec" (click)="quitar(d.tipo, $index)"><span>Quitar</span></button> }
+        </div>
+      }
+      @if (editable()) { <button type="button" class="btn btn-sec" (click)="agregar(d.tipo)"><span>Agregar</span></button> }
+    }
+
+    <div class="form-sec">Informaci&oacute;n adicional</div>
+    @for (d of itemsOtros; track d.tipo) {
+      @for (x of items()[d.tipo]; track $index) {
+        <div class="fila-item">
+          <input class="inp" [attr.aria-label]="d.t + ' ' + ($index + 1)" [disabled]="!editable()"
+                 [ngModel]="x" (ngModelChange)="cambiarItem(d.tipo, $index, $event)">
+          @if (editable()) { <button type="button" class="btn btn-sec" (click)="quitar(d.tipo, $index)"><span>Quitar</span></button> }
+        </div>
+      }
+      @if (editable()) { <button type="button" class="btn btn-sec" (click)="agregar(d.tipo)"><span>Agregar</span></button> }
+    }
+    <div class="campo" style="margin-top:12px">
+      <label for="md-observacion">Observaci&oacute;n <span class="muted">(opcional)</span></label>
+      <textarea class="inp" rows="2" id="md-observacion" [disabled]="!editable()"
+                [ngModel]="texto('observacion')" (ngModelChange)="poner('observacion', $event)"></textarea>
+    </div>
+
+    @if (puedeGestionar()) {
+      <div class="row" style="gap:14px;margin-top:16px;align-items:center">
+        @if (puedeNuevaVersion()) {
+          <label title="Se marca si genera una nueva versi&oacute;n.">
+            <input type="checkbox" id="md-nueva-version" [checked]="nuevaVersion()" (change)="nuevaVersion.set($any($event.target).checked)"> Nueva Versi&oacute;n
+          </label>
+        }
+        <button type="button" class="btn" [disabled]="enviando() || !editable()" (click)="guardar()">
+          <span>{{ nuevaVersion() ? 'Enviar nueva versi\u00f3n' : (enviando() ? 'Guardando\u2026' : 'Guardar') }}</span>
+        </button>
+      </div>
+    }
+  </div>
+</div>

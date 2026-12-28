@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import { authGuard } from '@core/auth/auth.guard';
 import { cambioClaveGuard } from '@core/auth/cambio-clave.guard';
-import { adminInstitucionGuard, adminPlataformaGuard, permisoGuard } from '@core/auth/roles.guard';
+import { adminInstitucionGuard, adminPlataformaGuard, moduloGuard, permisoGuard } from '@core/auth/roles.guard';
 import { ShellComponent } from '@shared/layout/shell';
 import { LoginComponent } from '@features/auth/login';
 import { MfaComponent } from '@features/auth/mfa';
@@ -90,8 +90,24 @@ export const rutas: Routes = [
       { path: 'organigrama', component: OrganigramaComponent, canActivate: [permisoGuard('organigrama.ver')] },
       { path: 'reclutamiento', loadComponent: () => import('@features/reclutamiento/reclutamiento').then((m) => m.ReclutamientoComponent), canActivate: [permisoGuard('reclutamiento.gestionar')] },
       { path: 'clasificacion', component: ClasificacionComponent, canActivate: [permisoGuard('catalogos.editar')] },
+      { path: 'manual-puestos', loadComponent: () => import('@features/manual-puestos/manual-puestos-contenedor.component').then((m) => m.ManualPuestosContenedorComponent) },
+      { path: 'manual-puestos/parametros', loadComponent: () => import('@features/manual-puestos/parametros-manual.component').then((m) => m.ParametrosManualComponent) },
+      { path: 'manual-puestos/grados', loadComponent: () => import('@features/manual-puestos/catalogo-grados.component').then((m) => m.CatalogoGradosComponent), canActivate: [permisoGuard('catalogos.editar')] },
+      { path: 'manual-puestos/aprobacion', loadComponent: () => import('@features/manual-puestos/aprobacion-manual.component').then((m) => m.AprobacionManualComponent), canActivate: [permisoGuard('manual-puestos.aprobar')] },
       { path: 'mis-vacaciones', component: MisVacacionesComponent },
       { path: 'mi-expediente', component: MiExpedienteComponent },
+      // Carrera profesional (Inc 27): la pestaña de Mi expediente es autoservicio; reportes/migracion por carrera.gestionar; config por carrera.configurar.
+      { path: 'mi-expediente/carrera', loadComponent: () => import('@features/carrera/mi-carrera.component').then((m) => m.MiCarreraComponent) },
+      { path: 'carrera/reportes', loadComponent: () => import('@features/carrera/carrera-reportes.component').then((m) => m.CarreraReportesComponent), canActivate: [permisoGuard('carrera.gestionar')] },
+      { path: 'carrera/migracion', loadComponent: () => import('@features/carrera/carrera-migracion.component').then((m) => m.CarreraMigracionComponent), canActivate: [permisoGuard('carrera.gestionar')] },
+      { path: 'mi-expediente/carrera/recurso', loadComponent: () => import('@features/carrera/recurso-carrera.component').then((m) => m.RecursoCarreraComponent) },
+      { path: 'mi-expediente/carrera/simulador', loadComponent: () => import('@features/carrera/simulador-carrera.component').then((m) => m.SimuladorCarreraComponent) },
+      { path: 'mi-expediente/carrera/constancia', loadComponent: () => import('@features/carrera/constancia-carrera.component').then((m) => m.ConstanciaCarreraComponent) },
+      { path: 'mi-expediente/carrera/solicitud', loadComponent: () => import('@features/carrera/solicitud-carrera.component').then((m) => m.SolicitudCarreraComponent) },
+      { path: 'carrera/solicitudes', loadComponent: () => import('@features/carrera/estudio-carrera.component').then((m) => m.EstudioCarreraComponent), canActivate: [permisoGuard('carrera.gestionar')] },
+      { path: 'carrera/evaluaciones', loadComponent: () => import('@features/carrera/evaluacion-anual.component').then((m) => m.EvaluacionAnualComponent), canActivate: [permisoGuard('carrera.gestionar')] },
+      { path: 'carrera/salario-referencia', loadComponent: () => import('@features/carrera/salario-referencia.component').then((m) => m.SalarioReferenciaComponent), canActivate: [permisoGuard('carrera.gestionar')] },
+      { path: 'carrera/configuracion', loadComponent: () => import('@features/carrera/carrera-config.component').then((m) => m.CarreraConfigComponent), canActivate: [permisoGuard('carrera.configurar')] },
       { path: 'vacaciones/bandeja', component: BandejaVacacionesComponent },
       { path: 'vacaciones/configuracion', component: ConfiguracionVacacionesComponent, canActivate: [permisoGuard('vacaciones.configurar')] },
       { path: 'vacaciones/colectivas', component: ColectivasVacacionesComponent, data: { modo: 'generar' }, canActivate: [permisoGuard('vacaciones.colectiva.generar')] },
@@ -136,6 +152,15 @@ export const rutas: Routes = [
       { path: 'plazas/:id', component: PlazaDetalleComponent, canActivate: [permisoGuard('plazas.ver')] },
       { path: 'reportes', component: TableroComponent, canActivate: [permisoGuard('reportes.ver')] },
       { path: 'instituciones', component: InstitucionesComponent, canActivate: [adminPlataformaGuard] },
+      // Planillas: modulo activo (solo lo activa la plataforma) y permiso reservado planilla.ver; la API exige ambos.
+      { path: 'planillas', loadComponent: () => import('@features/planillas/planillas').then((m) => m.PlanillasComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      // Normativa nacional: solo la plataforma (no depende de los modulos de una institucion).
+      { path: 'planillas/normativa', loadComponent: () => import('@features/planillas/normativa').then((m) => m.NormativaComponent), canActivate: [adminPlataformaGuard] },
+      { path: 'planillas/configuracion', loadComponent: () => import('@features/planillas/configuracion').then((m) => m.ConfiguracionPlanillaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.configurar')] },
+      { path: 'planillas/parametros', loadComponent: () => import('@features/planillas/parametros').then((m) => m.ParametrosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/conceptos', loadComponent: () => import('@features/planillas/conceptos').then((m) => m.ConceptosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      // Accesos: la custodia no es un permiso (ser custodia no da acceso a planilla): la API valida la custodia vigente.
+      { path: 'planillas/accesos', loadComponent: () => import('@features/planillas/accesos').then((m) => m.AccesosPlanillaComponent), canActivate: [moduloGuard('planillas')] },
     ],
   },
   { path: '**', redirectTo: '' },

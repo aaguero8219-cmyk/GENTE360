@@ -25,6 +25,13 @@ const MODALIDADES: Opcion[] = [
   { v: 'Aprovechamiento', t: 'Aprovechamiento' }, { v: 'Participacion', t: 'Participaci\u00f3n' },
   { v: 'Asistencia', t: 'Asistencia' }, { v: 'Impartido', t: 'Impartido' },
 ];
+const FINANCIAMIENTOS: Opcion[] = [
+  { v: 'SinDeclarar', t: 'Sin declarar' }, { v: 'Propio', t: 'Propio' },
+  { v: 'InstitucionPublica', t: 'Instituci\u00f3n p\u00fablica' }, { v: 'ActividadGratuita', t: 'Actividad gratuita' },
+];
+const ORIGENES_LICENCIATURA: Opcion[] = [
+  { v: 'DerivaDelBachillerato', t: 'Deriva del bachillerato' }, { v: 'Independiente', t: 'Independiente' },
+];
 const TIPOS_EXPERIENCIA: Opcion[] = [
   { v: 'Profesional', t: 'Profesional' }, { v: 'Tecnica', t: 'T\u00e9cnica' }, { v: 'Docente', t: 'Docente' }, { v: 'Jefatura', t: 'De jefatura' },
 ];
@@ -44,6 +51,7 @@ const CAMPOS: Record<TipoAtestado, DefCampo[]> = {
     { k: 'reconocimientoEquiparacion', etiqueta: 'Reconocimiento o equiparaci\u00f3n', kind: 'text', ayuda: 'Obligatorio para t\u00edtulos de instituciones extranjeras (se adjunta como documento).' },
     { k: 'incorporacionColegio', etiqueta: 'Incorporaci\u00f3n al colegio profesional', kind: 'text' },
     { k: 'fechaReconocimiento', etiqueta: 'Fecha de reconocimiento', kind: 'date', ayuda: 'Fecha en que la instituci\u00f3n reconoci\u00f3 el grado (opcional).' },
+    { k: 'origenLicenciatura', etiqueta: 'Origen de la licenciatura', kind: 'select', opciones: ORIGENES_LICENCIATURA, ayuda: 'Solo para licenciaturas (opcional).' },
   ],
   certificaciones: [
     { k: 'nombre', etiqueta: 'Nombre', kind: 'text', req: 'El nombre es obligatorio.' },
@@ -63,7 +71,7 @@ const CAMPOS: Record<TipoAtestado, DefCampo[]> = {
     { k: 'fechaReconocimiento', etiqueta: 'Fecha de reconocimiento', kind: 'date', ayuda: 'Fecha en que la instituci\u00f3n reconoci\u00f3 el curso (opcional).' },
     { k: 'fechaVencimiento', etiqueta: 'Fecha de vencimiento', kind: 'date', ayuda: 'Solo si el curso pierde vigencia; genera alertas de renovaci\u00f3n.' },
     { k: 'areaTematica', etiqueta: '\u00c1rea tem\u00e1tica', kind: 'text' },
-    { k: 'financiamientoInstitucional', etiqueta: 'Financiamiento institucional', kind: 'check' },
+    { k: 'financiamiento', etiqueta: 'Origen del financiamiento', kind: 'select', opciones: FINANCIAMIENTOS },
     { k: 'certificado', etiqueta: 'Certificado', kind: 'text' },
   ],
   experiencias: [

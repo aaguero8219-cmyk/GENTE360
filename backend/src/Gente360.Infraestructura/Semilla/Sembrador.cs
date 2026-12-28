@@ -111,6 +111,7 @@ public static class Sembrador
     {
         // IFAM: arbol de unidades, personas, nombramientos vigentes y jefatura de TI.
         await SembrarTiposUnidad(db, ifamId, ct);
+        await SembrarCatalogoGrados(db, ifamId, ct);
         var unidadesIfam = await SembrarUnidades(db, ifamId, UnidadesIfam, ct);
         var personasIfam = await SembrarPersonas(db, ifamId, PersonasIfam, unidadesIfam, ct);
         await SembrarNombramientos(db, ifamId, PersonasIfam, personasIfam, unidadesIfam, ct);
@@ -196,7 +197,7 @@ public static class Sembrador
             {
                 InstitucionId = institucionId, PersonaId = pid, FechaCreacion = ahora, Nombre = c.Nombre, EntidadOrganizadora = c.Entidad,
                 Modalidad = c.Modalidad, Horas = c.Horas, FechaInicio = new DateOnly(c.Anio, 3, 10), FechaFin = new DateOnly(c.Anio, 3, 14),
-                AreaTematica = c.Area, FinanciamientoInstitucional = c.Institucional,
+                AreaTematica = c.Area, Financiamiento = c.Institucional ? Gente360.Dominio.Carrera.OrigenFinanciamiento.InstitucionPublica : Gente360.Dominio.Carrera.OrigenFinanciamiento.SinDeclarar,
             });
         }
         foreach (var e in exps)
@@ -272,6 +273,26 @@ public static class Sembrador
         db.Instituciones.Add(inst);
         await db.SaveChangesAsync(ct);
         return inst.Id;
+    }
+
+    private static readonly (string Nombre, Gente360.Dominio.ManualPuestos.TipoCategoriaGrado Tipo)[] GradosCatalogoDemo =
+    [
+        ("Primaria", Gente360.Dominio.ManualPuestos.TipoCategoriaGrado.NoProfesional), ("Secundaria", Gente360.Dominio.ManualPuestos.TipoCategoriaGrado.NoProfesional),
+        ("T\u00e9cnico", Gente360.Dominio.ManualPuestos.TipoCategoriaGrado.NoProfesional), ("Bachillerato universitario", Gente360.Dominio.ManualPuestos.TipoCategoriaGrado.Profesional),
+        ("Licenciatura", Gente360.Dominio.ManualPuestos.TipoCategoriaGrado.Profesional), ("Maestr\u00eda", Gente360.Dominio.ManualPuestos.TipoCategoriaGrado.Profesional),
+    ];
+
+    /// <summary>Catalogo de grados academicos del Manual de Puestos: SOLO demo/QA (en produccion lo define la institucion). Idempotente.</summary>
+    private static async Task SembrarCatalogoGrados(Gente360DbContext db, long institucionId, CancellationToken ct)
+    {
+        var existentes = await db.CatalogoGradosAcademicos.Where(x => x.InstitucionId == institucionId).Select(x => x.Nombre).ToListAsync(ct);
+        foreach (var (nombre, tipo) in GradosCatalogoDemo)
+        {
+            if (existentes.Contains(nombre)) continue;
+            db.CatalogoGradosAcademicos.Add(new Gente360.Dominio.ManualPuestos.CatalogoGradoAcademico
+            { InstitucionId = institucionId, Nombre = nombre, TipoCategoria = tipo, Activo = true });
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     private static readonly (string Codigo, string Nombre, int Nivel)[] TiposUnidadDemo =

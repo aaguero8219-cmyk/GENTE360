@@ -1,0 +1,95 @@
+<form class="card-pad" (submit)="$event.preventDefault(); proponer()" novalidate>
+  <div class="form-sec" style="margin-top:0">{{ titulo() }}</div>
+  <div class="fila f3">
+    <div class="campo">
+      <label for="pp-codigo">C&oacute;digo</label>
+      <input id="pp-codigo" name="pp-codigo" class="inp mono" type="text" maxlength="60" autocomplete="off"
+             [attr.aria-invalid]="err('codigo') ? true : null" [attr.aria-describedby]="err('codigo') ? 'pp-codigo-err' : 'pp-codigo-ayuda'"
+             [ngModel]="codigo()" (ngModelChange)="codigo.set($event)">
+      @if (err('codigo')) { <div id="pp-codigo-err" class="err">{{ err('codigo') }}</div> }
+      @else { <div id="pp-codigo-ayuda" class="hint">Por ejemplo CCSS_IVM_OBRERO.</div> }
+    </div>
+    <div class="campo">
+      <label for="pp-tipo">Tipo</label>
+      <select id="pp-tipo" name="pp-tipo" class="inp" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+        @for (t of tipos; track t.v) { <option [value]="t.v">{{ t.t }}</option> }
+      </select>
+    </div>
+    @if (tipo() === 'Tasa') {
+      <div class="campo">
+        <label for="pp-tasa">Tasa (%)</label>
+        <input id="pp-tasa" name="pp-tasa" class="inp mono" type="text" inputmode="decimal" autocomplete="off"
+               [attr.aria-invalid]="err('tasa') ? true : null" [attr.aria-describedby]="err('tasa') ? 'pp-tasa-err' : 'pp-tasa-ayuda'"
+               [ngModel]="tasa()" (ngModelChange)="tasa.set($event)">
+        @if (err('tasa')) { <div id="pp-tasa-err" class="err">{{ err('tasa') }}</div> }
+        @else { <div id="pp-tasa-ayuda" class="hint">En porcentaje, con punto decimal: 4.33 se guarda como 0.0433.</div> }
+      </div>
+    } @else if (tipo() === 'Monto') {
+      <div class="campo">
+        <label for="pp-monto">Monto (&#8353;)</label>
+        <input id="pp-monto" name="pp-monto" class="inp mono" type="text" inputmode="decimal" autocomplete="off"
+               [attr.aria-invalid]="err('monto') ? true : null" [attr.aria-describedby]="err('monto') ? 'pp-monto-err' : 'pp-monto-ayuda'"
+               [ngModel]="monto()" (ngModelChange)="monto.set($event)">
+        @if (err('monto')) { <div id="pp-monto-err" class="err">{{ err('monto') }}</div> }
+        @else { <div id="pp-monto-ayuda" class="hint">Con punto decimal y hasta 2 decimales.</div> }
+      </div>
+    }
+  </div>
+
+  @if (tipo() === 'Tramos') {
+    <fieldset class="campo" style="border:0;padding:0" [attr.aria-describedby]="err('tramos') ? 'pp-tramos-err' : null">
+      <legend style="font-weight:600;font-size:12.5px;margin-bottom:7px">Tramos (desde, hasta y tasa en %; el &uacute;ltimo queda sin &laquo;hasta&raquo;)</legend>
+      @for (t of tramos(); track $index; let i = $index) {
+        <div class="tr" style="margin-bottom:8px">
+          <div>
+            <label [for]="'pp-tr-desde-' + i">Desde, tramo {{ i + 1 }}</label>
+            <input class="inp mono" [id]="'pp-tr-desde-' + i" [name]="'pp-tr-desde-' + i" type="text" inputmode="decimal"
+                   [ngModel]="t.desde" (ngModelChange)="cambiarTramo(i, 'desde', $event)">
+          </div>
+          <div>
+            <label [for]="'pp-tr-hasta-' + i">Hasta, tramo {{ i + 1 }}</label>
+            <input class="inp mono" [id]="'pp-tr-hasta-' + i" [name]="'pp-tr-hasta-' + i" type="text" inputmode="decimal"
+                   [ngModel]="t.hasta" (ngModelChange)="cambiarTramo(i, 'hasta', $event)">
+          </div>
+          <div>
+            <label [for]="'pp-tr-tasa-' + i">Tasa %, tramo {{ i + 1 }}</label>
+            <input class="inp mono" [id]="'pp-tr-tasa-' + i" [name]="'pp-tr-tasa-' + i" type="text" inputmode="decimal"
+                   [ngModel]="t.tasa" (ngModelChange)="cambiarTramo(i, 'tasa', $event)">
+          </div>
+          <button type="button" class="btn btn-ghost" [attr.aria-label]="'Quitar tramo ' + (i + 1)" [disabled]="tramos().length === 1"
+                  (click)="quitarTramo(i)"><span>Quitar</span></button>
+        </div>
+      }
+      <button type="button" class="btn btn-sec" (click)="agregarTramo()"><span>Agregar tramo</span></button>
+      @if (err('tramos')) { <div id="pp-tramos-err" class="err">{{ err('tramos') }}</div> }
+    </fieldset>
+  }
+
+  <div class="fila f3">
+    <div class="campo">
+      <label for="pp-desde">Vigente desde</label>
+      <input id="pp-desde" name="pp-desde" class="inp" type="date"
+             [attr.aria-invalid]="err('desde') ? true : null" [attr.aria-describedby]="err('desde') ? 'pp-desde-err' : null"
+             [ngModel]="desde()" (ngModelChange)="desde.set($event)">
+      @if (err('desde')) { <div id="pp-desde-err" class="err">{{ err('desde') }}</div> }
+    </div>
+    <div class="campo">
+      <label for="pp-hasta">Vigente hasta <span class="muted">(opcional)</span></label>
+      <input id="pp-hasta" name="pp-hasta" class="inp" type="date"
+             [attr.aria-invalid]="err('hasta') ? true : null" [attr.aria-describedby]="err('hasta') ? 'pp-hasta-err' : null"
+             [ngModel]="hasta()" (ngModelChange)="hasta.set($event)">
+      @if (err('hasta')) { <div id="pp-hasta-err" class="err">{{ err('hasta') }}</div> }
+    </div>
+    <div class="campo">
+      <label for="pp-norma">Norma que lo respalda</label>
+      <input id="pp-norma" name="pp-norma" class="inp" type="text" maxlength="500"
+             [attr.aria-invalid]="err('norma') ? true : null" [attr.aria-describedby]="err('norma') ? 'pp-norma-err' : null"
+             [ngModel]="norma()" (ngModelChange)="norma.set($event)">
+      @if (err('norma')) { <div id="pp-norma-err" class="err">{{ err('norma') }}</div> }
+    </div>
+  </div>
+
+  @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+  @if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+  <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Enviando…' : 'Proponer' }}</span></button>
+</form>

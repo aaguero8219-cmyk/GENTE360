@@ -33,7 +33,7 @@ public class NotificacionesWorkerTests(PostgresFixture pg) : IClassFixture<Postg
 
     // --- Provider real que calca el registro DI del Program.cs, con la cadena de APP del fixture ---
 
-    private ServiceProvider Construir()
+    private ServiceProvider Construir(bool normativaFalla = false)
     {
         var servicios = new ServiceCollection();
         servicios.AddLogging();
@@ -63,6 +63,14 @@ public class NotificacionesWorkerTests(PostgresFixture pg) : IClassFixture<Postg
         servicios.AddScoped<IGeneradorNotificaciones, GeneradorConFalla>();
         servicios.AddScoped<GeneradorVencimientos>();
         servicios.AddScoped<GeneradorDigest>();
+        // Inc 28: normativa de planillas (lee el esquema planilla con su propio contexto, mismo interceptor).
+        servicios.AddDbContext<PlanillasDbContext>((sp, o) =>
+            o.UseNpgsql(pg.CadenaApp).AddInterceptors(sp.GetRequiredService<InstitucionConnectionInterceptor>()));
+        servicios.AddSingleton<Gente360.Dominio.Comun.IReloj>(sp => new Gente360.Infraestructura.Comun.RelojCR(sp.GetRequiredService<TimeProvider>()));
+        if (normativaFalla)
+            servicios.AddScoped<GeneradorNormativaPlanillas>(_ => throw new InvalidOperationException("falla sembrada en la normativa"));
+        else
+            servicios.AddScoped<GeneradorNormativaPlanillas>();
 
         // Canales FALSOS (no tocan SMTP ni push reales): todo lo encolado se marca Enviada.
         servicios.AddSingleton<ICanalEntrega>(new CanalFalso(CanalEntrega.Correo));
@@ -268,6 +276,25 @@ public class NotificacionesWorkerTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Empty(await Notificaciones(d, a));
         var nb = Assert.Single(await Notificaciones(d, b));
         Assert.Equal(ub, nb.UsuarioId);
+    }
+
+    [Fact]
+    public async Task Falla_de_la_normativa_de_planillas_no_corta_las_entregas_del_pase_diario()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("wk-norm-a");
+        var aprobador = await Persona(d, a);
+        var u = await d.UsuarioPoblacion(a, "aprob@wk-norm-a.test", aprobador);
+        await AccionEnAprobacion(d, a, await Persona(d, a), aprobador); // -> pendiente_digest al aprobador
+
+        await using var sp = Construir(normativaFalla: true);
+        await sp.GetRequiredService<NotificacionesWorker>().EjecutarDiarioAsync(Hoy, Ahora, default);
+
+        // La normativa revento, pero el digest se genero y la cola de entrega de la institucion se proceso igual.
+        Assert.Contains(await Notificaciones(d, a), n => n.UsuarioId == u && n.Tipo == "pendiente_digest");
+        var entregas = await Entregas(d, a);
+        Assert.NotEmpty(entregas);
+        Assert.All(entregas, e => Assert.Equal(EstadoEntrega.Enviada, e.Estado));
     }
 
     // --- Dobles ---

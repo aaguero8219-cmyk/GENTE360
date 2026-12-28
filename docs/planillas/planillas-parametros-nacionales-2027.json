@@ -1,0 +1,198 @@
+[
+  {
+    "codigo": "SEM_OBRERO",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0550"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "IVM_OBRERO",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0433"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "BP_OBRERO",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0100"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "SEM_PATRONO",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0925"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "IVM_PATRONO",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0558"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "BP_PATRONO",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0025"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "ASIGNACIONES_FAMILIARES",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0500"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "IMAS",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0050"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "INA",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0150"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "BP_PATRONO_LPT",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0025"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "FCL",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0150"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "OPC",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0200"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "INS_LPT",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.0100"
+    },
+    "vigenteDesde": "2026-01-01",
+    "vigenteHasta": "2029-01-01",
+    "norma": "Tasas vigentes 2026-2028; cotejar con la CCSS antes de aprobar"
+  },
+  {
+    "codigo": "RENTA_TRAMOS",
+    "tipo": "Tramos",
+    "valor": {
+      "tramos": [
+        {
+          "desde": "0.00",
+          "hasta": "923000.00",
+          "tasa": "0"
+        },
+        {
+          "desde": "923000.00",
+          "hasta": "1354000.00",
+          "tasa": "0.10"
+        },
+        {
+          "desde": "1354000.00",
+          "hasta": "2377000.00",
+          "tasa": "0.15"
+        },
+        {
+          "desde": "2377000.00",
+          "hasta": "4753000.00",
+          "tasa": "0.20"
+        },
+        {
+          "desde": "4753000.00",
+          "hasta": null,
+          "tasa": "0.25"
+        }
+      ]
+    },
+    "vigenteDesde": "2027-01-01",
+    "vigenteHasta": "2028-01-01",
+    "norma": "Decreto 46032-H, periodo 2027"
+  },
+  {
+    "codigo": "RENTA_CREDITO_HIJO",
+    "tipo": "Monto",
+    "valor": {
+      "monto": "1720.00"
+    },
+    "vigenteDesde": "2027-01-01",
+    "vigenteHasta": "2028-01-01",
+    "norma": "Decreto 46032-H, periodo 2027"
+  },
+  {
+    "codigo": "RENTA_CREDITO_CONYUGE",
+    "tipo": "Monto",
+    "valor": {
+      "monto": "2600.00"
+    },
+    "vigenteDesde": "2027-01-01",
+    "vigenteHasta": "2028-01-01",
+    "norma": "Decreto 46032-H, periodo 2027"
+  },
+  {
+    "codigo": "MINIMO_INEMBARGABLE",
+    "tipo": "Monto",
+    "valor": {
+      "monto": "284730.00"
+    },
+    "vigenteDesde": "2027-01-01",
+    "vigenteHasta": "2028-01-01",
+    "norma": "Decreto 45994-MTSS, 9.491 x 30. NO APROBAR sin confirmacion escrita del MTSS"
+  }
+]

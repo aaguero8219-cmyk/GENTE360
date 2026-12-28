@@ -18,10 +18,10 @@ public static class CuentaEndpoints
             .RequireRateLimiting(MfaEnrolamientoEndpoints.PoliticaLimite);
 
         g.MapPost("/clave", async (CambiarClave p, Gente360DbContext db, IContextoUsuario actor, JwtEmisor jwt,
-            IBitacoraServicio bitacora, CancellationToken ct) =>
+            IBitacoraServicio bitacora, ICustodiaAccesos custodia, CancellationToken ct) =>
         {
             var usuario = actor.UsuarioId is { } uid
-                ? await db.Usuarios.Include(u => u.Roles).ThenInclude(r => r.Rol).ThenInclude(r => r.Permisos).ThenInclude(p => p.Permiso)
+                ? await db.Usuarios.IncluirAutorizacion()
                     .FirstOrDefaultAsync(u => u.Id == uid && u.Activo, ct)
                 : null;
             if (usuario is null) return Results.Unauthorized();
@@ -36,6 +36,11 @@ public static class CuentaEndpoints
             if (string.IsNullOrEmpty(p.ClaveNueva) || p.ClaveNueva.Length < LargoMinimoClave)
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
                     title: $"La contrase\u00f1a nueva debe tener al menos {LargoMinimoClave} caracteres.");
+
+            // Al dejar una clave temporal se suspende cualquier confirmacion hecha mientras existia (carrera con el
+            // restablecimiento o dato anterior): quien administra la conocia. El acceso exige confirmar despues del cambio.
+            if (usuario is { DebeCambiarClave: true, InstitucionId: { } inst })
+                await custodia.SuspenderAsync(inst, usuario.Id, "Cambio de clave temporal", ct);
 
             usuario.ContrasenaHash = HashContrasena.Hash(p.ClaveNueva);
             usuario.DebeCambiarClave = false;

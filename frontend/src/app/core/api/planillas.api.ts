@@ -1,0 +1,114 @@
+import { Injectable, inject } from '@angular/core';
+import { ApiService } from './api';
+
+/** Las cifras viajan SIEMPRE como texto con punto decimal (la API rechaza numeros JSON): nunca pasan por double. */
+export type TipoParametro = 'Tasa' | 'Monto' | 'Tramos';
+export type EstadoPropuesta = 'Propuesto' | 'Aprobado' | 'Rechazado';
+export interface Tramo { desde: string; hasta: string | null; tasa: string }
+export interface ValorParametro { tasa?: string; monto?: string; tramos?: Tramo[] }
+
+export interface PropuestaParametro {
+  codigo: string; tipo: TipoParametro; valor: ValorParametro; vigenteDesde: string; vigenteHasta: string | null; norma: string;
+}
+
+export interface Parametro {
+  id: number; codigo: string; tipo: TipoParametro; valor: ValorParametro; vigenteDesde: string; vigenteHasta: string | null;
+  norma: string; estado: EstadoPropuesta; propuestoPor: number; propuestoEn: string; resueltoPor: number | null; resueltoEn: string | null;
+}
+
+/** Excepcion institucional: requiereRevision = cambio el nacional del mismo codigo despues de aprobarla. */
+export interface ParametroInstitucion extends Parametro { requiereRevision: boolean }
+
+/** Valor que rige en una fecha para la institucion: su excepcion aprobada o, si no hay, el nacional aprobado. */
+export interface ParametroVigente {
+  codigo: string; tipo: TipoParametro; valor: ValorParametro; origen: 'Nacional' | 'Institucion'; vigenteDesde: string;
+  vigenteHasta: string | null; norma: string; requiereRevision: boolean;
+}
+
+export interface ResultadoImportacion { creados: number; omitidos: number }
+
+export type TipoInstitucionPublica = 'GobiernoCentral' | 'Autonoma' | 'Semiautonoma' | 'Municipalidad';
+export type FrecuenciaPago = 'Semanal' | 'Bisemanal' | 'Quincenal' | 'Mensual';
+
+export interface ConfiguracionPlanilla {
+  tipoInstitucion: TipoInstitucionPublica | null; aguinaldoMesInicio: number | null; aguinaldoValidado: boolean;
+  frecuenciaPago: FrecuenciaPago | null; redondeoDecimales: number | null;
+}
+
+/** PUT: null u omitido = sin cambio; lo enviado queda validado por la institucion. */
+export interface CambioConfiguracion {
+  tipoInstitucion?: TipoInstitucionPublica | null; aguinaldoMesInicio?: number | null;
+  frecuenciaPago?: FrecuenciaPago | null; redondeoDecimales?: number | null;
+}
+
+export interface PendientePlanilla { codigo: string; mensaje: string; referencia?: string | null }
+
+export interface EstadoPlanillas { moduloActivo: boolean; ver: boolean; calcular: boolean; configurar: boolean; revisar: boolean }
+
+export type NaturalezaConcepto = 'Pago' | 'Rebajo' | 'CargaPatronal';
+export type TipoCalculo = 'MontoMensual' | 'Porcentaje' | 'CantidadPorValor';
+
+/** Datos versionables. Los efectos son obligatorios: la API responde 400 si alguno falta (nunca asume false). */
+export interface PropuestaVersion {
+  cotiza: boolean; gravaRenta: boolean; sumaAguinaldo: boolean; sumaSalarioEscolar: boolean; permiteSalarioGlobal: boolean;
+  tipoCalculo: TipoCalculo; parametroCodigo: string | null; orden: number; norma: string; vigenteDesde: string; vigenteHasta: string | null;
+}
+
+export interface PropuestaConcepto extends PropuestaVersion { codigo: string; nombre: string; naturaleza: NaturalezaConcepto }
+
+export interface VersionConcepto extends PropuestaVersion {
+  id: number; version: number; estado: EstadoPropuesta; propuestoPor: number; propuestoEn: string;
+  resueltoPor: number | null; resueltoEn: string | null;
+}
+
+export interface Concepto {
+  id: number; codigo: string; nombre: string; naturaleza: NaturalezaConcepto; versiones: VersionConcepto[]; vigente: VersionConcepto | null;
+}
+
+export interface ModuloPlanillas { activo: boolean; modulosJson: string }
+
+/** Cimientos de planilla (Inc 28): normativa nacional (plataforma), configuracion, excepciones y conceptos (institucion). */
+@Injectable({ providedIn: 'root' })
+export class PlanillasApi {
+  private readonly api = inject(ApiService);
+
+  estado(): Promise<EstadoPlanillas> { return this.api.get('/planillas/estado'); }
+
+  // Normativa nacional: solo administracion de la plataforma.
+  normativa(): Promise<Parametro[]> { return this.api.get('/plataforma/planillas/parametros'); }
+  proponerNacional(p: PropuestaParametro): Promise<Parametro> { return this.api.post('/plataforma/planillas/parametros', p); }
+  importarNacionales(lista: PropuestaParametro[]): Promise<ResultadoImportacion> {
+    return this.api.post('/plataforma/planillas/parametros/importar', lista);
+  }
+  aprobarNacional(id: number): Promise<Parametro> { return this.api.post(`/plataforma/planillas/parametros/${id}/aprobar`, null); }
+  rechazarNacional(id: number): Promise<Parametro> { return this.api.post(`/plataforma/planillas/parametros/${id}/rechazar`, null); }
+
+  // Activacion del modulo en una institucion (plataforma), con sus dos personas custodias.
+  activarModulo(institucionId: number, activo: boolean, custodios: string[]): Promise<ModuloPlanillas> {
+    return this.api.put(`/plataforma/instituciones/${institucionId}/modulos/planillas`, { activo, custodios });
+  }
+
+  // Configuracion institucional.
+  configuracion(): Promise<ConfiguracionPlanilla> { return this.api.get('/planillas/configuracion'); }
+  guardarConfiguracion(c: CambioConfiguracion): Promise<ConfiguracionPlanilla> { return this.api.put('/planillas/configuracion', c); }
+  pendientes(): Promise<PendientePlanilla[]> { return this.api.get('/planillas/configuracion/pendientes'); }
+
+  // Excepciones institucionales a los parametros nacionales.
+  /** fecha YYYY-MM-DD; sin fecha, la API usa hoy en Costa Rica. */
+  vigentes(fecha?: string): Promise<ParametroVigente[]> {
+    return this.api.get(`/planillas/parametros/vigentes${fecha ? `?fecha=${encodeURIComponent(fecha)}` : ''}`);
+  }
+  excepciones(): Promise<ParametroInstitucion[]> { return this.api.get('/planillas/parametros'); }
+  proponerExcepcion(p: PropuestaParametro): Promise<ParametroInstitucion> { return this.api.post('/planillas/parametros', p); }
+  aprobarExcepcion(id: number): Promise<ParametroInstitucion> { return this.api.post(`/planillas/parametros/${id}/aprobar`, null); }
+  rechazarExcepcion(id: number): Promise<ParametroInstitucion> { return this.api.post(`/planillas/parametros/${id}/rechazar`, null); }
+
+  // Conceptos versionados.
+  conceptos(): Promise<Concepto[]> { return this.api.get('/planillas/conceptos'); }
+  crearConcepto(p: PropuestaConcepto): Promise<Concepto> { return this.api.post('/planillas/conceptos', p); }
+  proponerVersion(conceptoId: number, p: PropuestaVersion): Promise<VersionConcepto> {
+    return this.api.post(`/planillas/conceptos/${conceptoId}/versiones`, p);
+  }
+  aprobarVersion(id: number): Promise<VersionConcepto> { return this.api.post(`/planillas/conceptos/versiones/${id}/aprobar`, null); }
+  rechazarVersion(id: number): Promise<VersionConcepto> { return this.api.post(`/planillas/conceptos/versiones/${id}/rechazar`, null); }
+}

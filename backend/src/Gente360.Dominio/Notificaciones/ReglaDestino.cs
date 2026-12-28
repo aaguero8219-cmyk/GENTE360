@@ -14,4 +14,6 @@ public abstract record ReglaDestino
     public sealed record RolConPermiso(string Recurso, string Accion) : ReglaDestino;
     /// <summary>La persona sujeto, resuelta desde el PersonaId de la entidad.</summary>
     public sealed record PersonaDeLaEntidad() : ReglaDestino;
+    /// <summary>Aprobador efectivo del Manual de Puestos (configurado; si inactivo o es el redactor, su jefatura directa), via <c>IResolutorAprobadorManual</c>.</summary>
+    public sealed record AprobadorManualPuestos() : ReglaDestino;
 }
