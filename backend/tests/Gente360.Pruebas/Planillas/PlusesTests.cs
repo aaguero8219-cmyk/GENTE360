@@ -236,4 +236,136 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.Forbidden, edit.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await ver.GetAsync("/planillas/pluses")).StatusCode);
     }
+
+    // ---------------------------------------------------------------- Estructura (Task 3)
+
+    private static string Url(long id) => $"/planillas/pluses/{id}/estructura";
+
+    private static async Task<string> Cuerpo(HttpResponseMessage r) => await r.Content.ReadAsStringAsync();
+
+    [Fact]
+    public async Task Estructura_rechaza_columna_sin_nombre()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-nom");
+        var p = await Crear(cfg, Codigo("EN"));
+        var r = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new object[]
+        {
+            new { nombre = "Ok", tipoDato = "Numerico" },
+            new { nombre = "   ", tipoDato = "Numerico" },
+        } });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        var txt = await Cuerpo(r);
+        Assert.Contains("columnas[1].nombre", txt);
+        Assert.Contains("Columna 2: el nombre es obligatorio.", txt);
+
+        var largo = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = new string('x', 101), tipoDato = "Texto" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, largo.StatusCode);
+    }
+
+    [Fact]
+    public async Task Estructura_rechaza_columna_sin_tipo_dato()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-tip");
+        var p = await Crear(cfg, Codigo("ET"));
+        var sin = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = "A" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, sin.StatusCode);
+        Assert.Contains("columnas[0].tipoDato", await Cuerpo(sin));
+        var malo = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = "A", tipoDato = "Fecha" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, malo.StatusCode);
+    }
+
+    [Fact]
+    public async Task Estructura_enumera_todos_los_pendientes()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-todos");
+        var p = await Crear(cfg, Codigo("EA"));
+        var r = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new object[]
+        {
+            new { nombre = "", tipoDato = "Numerico" },
+            new { nombre = "B", tipoDato = "Fecha" },
+        } });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        var txt = await Cuerpo(r);
+        Assert.Contains("Columna 1: el nombre es obligatorio.", txt);
+        Assert.Contains("Columna 2: el tipo de dato es obligatorio", txt);
+        // Nada se guardo.
+        Assert.Empty((await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!.Columnas);
+    }
+
+    [Fact]
+    public async Task Estructura_acepta_los_cinco_tipos_de_dato()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-cinco");
+        var p = await Crear(cfg, Codigo("EC"));
+        var tipos = new[] { "Numerico", "Monetario", "Texto", "MontoOPorcentaje", "CantidadDeMontoOPorcentaje" };
+        var r = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = tipos.Select((t, i) => new { nombre = "C" + i, tipoDato = t }).ToArray() });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var leido = (await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!;
+        Assert.Equal(tipos, leido.Columnas.Select(c => c.TipoDato));
+        Assert.Equal(new[] { 0, 1, 2, 3, 4 }, leido.Columnas.Select(c => c.Orden));
+    }
+
+    [Fact]
+    public async Task Estructura_reemplaza_el_conjunto_completo()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-rep");
+        var p = await Crear(cfg, Codigo("ER"));
+        Assert.Equal(HttpStatusCode.OK, (await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[]
+            { new { nombre = "A", tipoDato = "Numerico" }, new { nombre = "B", tipoDato = "Texto" } } })).StatusCode);
+        var r = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = "C", tipoDato = "Monetario" } } });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var devuelto = (await r.Content.ReadFromJsonAsync<PlusDto>())!;
+        Assert.Equal("C", Assert.Single(devuelto.Columnas).Nombre);
+        var leido = (await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!;
+        var c = Assert.Single(leido.Columnas);
+        Assert.Equal(("C", "Monetario", 0), (c.Nombre, c.TipoDato, c.Orden));
+    }
+
+    [Fact]
+    public async Task Estructura_vacia_borra_todas_las_columnas()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-vac");
+        var p = await Crear(cfg, Codigo("EV"));
+        await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = "A", tipoDato = "Numerico" } } });
+        var r = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = Array.Empty<object>() });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Empty((await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!.Columnas);
+    }
+
+    [Fact]
+    public async Task Estructura_aisla_por_institucion()
+    {
+        var (_, _, cfgA, _) = await Escenario("plus-est-ais-a");
+        var (_, _, cfgB, _) = await Escenario("plus-est-ais-b");
+        var b = await Crear(cfgB, Codigo("EB"));
+        await cfgB.PutAsJsonAsync(Url(b.Id), new { columnas = new[] { new { nombre = "Propia", tipoDato = "Texto" } } });
+
+        var r = await cfgA.PutAsJsonAsync(Url(b.Id), new { columnas = new[] { new { nombre = "Intrusa", tipoDato = "Texto" } } });
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+        var leido = (await cfgB.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{b.Id}"))!;
+        Assert.Equal("Propia", Assert.Single(leido.Columnas).Nombre);
+    }
+
+    [Fact]
+    public async Task Estructura_requiere_configurar()
+    {
+        var (_, _, cfg, ver) = await Escenario("plus-est-perm");
+        var p = await Crear(cfg, Codigo("EP"));
+        var r = await ver.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = "A", tipoDato = "Numerico" } } });
+        Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Editar_tipo_con_columnas_existentes_no_las_toca()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-edit");
+        var p = await Crear(cfg, Codigo("EE"), "Anios");
+        await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[]
+            { new { nombre = "A", tipoDato = "Monetario" }, new { nombre = "B", tipoDato = "Texto" } } });
+        var r = await cfg.PutAsJsonAsync($"/planillas/pluses/{p.Id}", new { descripcion = "Anualidad", tipo = "Puntos" });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var leido = (await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!;
+        Assert.Equal("Puntos", leido.Tipo);
+        Assert.Equal(new[] { ("A", "Monetario", 0), ("B", "Texto", 1) }, leido.Columnas.Select(c => (c.Nombre, c.TipoDato, c.Orden)));
+    }
 }

@@ -28,6 +28,13 @@ public static partial class PlanillasPlusesEndpoints
     /// <summary>El codigo no se edita: cualquier <c>codigo</c> del cuerpo se ignora. <c>Activo</c> ausente conserva el valor actual.</summary>
     public sealed record EdicionPlus(string? Descripcion, string? Tipo, bool? Activo);
 
+    public sealed record ColumnaEntrada(string? Nombre, string? TipoDato);
+
+    /// <summary>Conjunto completo de columnas de la tabla de estructura. Ausente, nulo o vacio deja el plus sin columnas.</summary>
+    public sealed record EstructuraEntrada(IReadOnlyList<ColumnaEntrada>? Columnas);
+
+    private const int MaxNombreColumna = 100;
+
     private const string EntidadPlus = "plus_salarial";
 
     [GeneratedRegex(@"^[A-Z][A-Z0-9_]{1,59}\z", RegexOptions.CultureInvariant)]
@@ -41,6 +48,7 @@ public static partial class PlanillasPlusesEndpoints
         var configurar = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "configurar");
         configurar.MapPost("/pluses", CrearAsync);
         configurar.MapPut("/pluses/{id:long}", EditarAsync);
+        configurar.MapPut("/pluses/{id:long}/estructura", GuardarEstructuraAsync);
     }
 
     private static async Task<IResult> ListarAsync(IContextoInstitucion ctx, PlanillasDbContext db, CancellationToken ct)
@@ -121,6 +129,63 @@ public static partial class PlanillasPlusesEndpoints
 
         await bitacora.Registrar("plus_editado", EntidadPlus, Id(p.Id), JsonSerializer.Serialize(new { id = p.Id, codigo = p.Codigo }), ct);
         return Results.Ok(Mapear(p));
+    }
+
+    /// <summary>
+    /// Tabla de estructura (RQ 08-18): reemplaza el conjunto completo de columnas. El orden lo asigna el servidor por posicion.
+    /// La validacion acumula todos los pendientes en un solo 400. El borrado y el alta van en UNA transaccion, con el borrado
+    /// escrito antes del alta para no chocar con el indice unico (institucion, plus, orden).
+    /// </summary>
+    private static async Task<IResult> GuardarEstructuraAsync(long id, EstructuraEntrada? cuerpo, IContextoInstitucion ctx,
+        PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, CancellationToken ct)
+    {
+        if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var inst = ctx.InstitucionId!.Value;
+        var p = await db.Pluses.Include(x => x.Columnas.Where(c => c.InstitucionId == inst))
+            .FirstOrDefaultAsync(x => x.Id == id && x.InstitucionId == inst, ct);
+        if (p is null) return Results.NotFound();
+
+        var entrada = cuerpo?.Columnas ?? [];
+        var errores = new Dictionary<string, string[]>();
+        var nuevas = new List<ColumnaEstructuraPlus>(entrada.Count);
+        for (var i = 0; i < entrada.Count; i++)
+        {
+            var nombre = entrada[i]?.Nombre?.Trim() ?? "";
+            if (nombre.Length == 0)
+                errores[$"columnas[{i}].nombre"] = [$"Columna {i + 1}: el nombre es obligatorio."];
+            else if (nombre.Length > MaxNombreColumna)
+                errores[$"columnas[{i}].nombre"] = [$"Columna {i + 1}: el nombre no puede superar {MaxNombreColumna} caracteres."];
+
+            var tipoTexto = entrada[i]?.TipoDato;
+            TipoDatoColumna? tipoDato = null;
+            if (tipoTexto is not null && Enum.GetNames<TipoDatoColumna>().Contains(tipoTexto, StringComparer.Ordinal))
+                tipoDato = Enum.Parse<TipoDatoColumna>(tipoTexto);
+            else
+                errores[$"columnas[{i}].tipoDato"] =
+                    [$"Columna {i + 1}: el tipo de dato es obligatorio y debe ser Numerico, Monetario, Texto, MontoOPorcentaje o CantidadDeMontoOPorcentaje."];
+
+            if (tipoDato is { } t)
+                nuevas.Add(new ColumnaEstructuraPlus { InstitucionId = inst, PlusId = p.Id, Nombre = nombre, TipoDato = t, Orden = i });
+        }
+        if (errores.Count > 0) return Results.ValidationProblem(errores);
+
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            db.ColumnasEstructuraPlus.RemoveRange(p.Columnas);
+            await db.SaveChangesAsync(ct);
+            db.ColumnasEstructuraPlus.AddRange(nuevas);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        await bitacora.Registrar("plus_estructura_actualizada", EntidadPlus, Id(p.Id),
+            JsonSerializer.Serialize(new { codigo = p.Codigo, columnas = nuevas.Count }), ct);
+
+        var actualizado = await db.Pluses.AsNoTracking()
+            .Where(x => x.Id == id && x.InstitucionId == inst)
+            .Include(x => x.Columnas.Where(c => c.InstitucionId == inst))
+            .FirstAsync(ct);
+        return Results.Ok(Mapear(actualizado));
     }
 
     private static string ValidarDescripcion(string? valor, Dictionary<string, string[]> errores)
