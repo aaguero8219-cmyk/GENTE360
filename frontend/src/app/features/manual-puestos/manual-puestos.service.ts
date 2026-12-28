@@ -60,6 +60,12 @@ export interface ResolucionesPuesto { vigentes: PlusVigente[]; historial: Evento
 export interface CambioPlus { plusId: number; observacion: string }
 export interface ResolucionesCambio { asignar: CambioPlus[]; quitar: CambioPlus[] }
 
+export type TipoRequisito = 'Academico' | 'Experiencia' | 'Capacitacion' | 'Legal' | 'Otro';
+export interface RequisitoEspecifico { id: number; tipo: TipoRequisito; gradoAcademicoId: number | null; gradoAcademico: string | null; texto: string; orden: number }
+export interface ManualEspecifico { puesto: PuestoFila; colegioProfesional: boolean; finalizado: boolean; requisitos: RequisitoEspecifico[] }
+export interface RequisitoEspecificoAlta { id?: number; tipo: TipoRequisito; gradoAcademicoId: number | null; texto: string }
+export interface ManualEspecificoAlta { colegioProfesional: boolean; requisitos: RequisitoEspecificoAlta[] }
+
 /** Manual de Puestos: descripcion por clase (RQ 08-03/08-04) y catalogo de grados. */
 @Injectable({ providedIn: 'root' })
 export class ManualPuestosApi {
@@ -106,4 +112,10 @@ export class ManualPuestosApi {
   }
   resoluciones(plazaId: number): Promise<ResolucionesPuesto> { return this.api.get(`/manual-puestos/puestos/${plazaId}/resoluciones`); }
   guardarResoluciones(plazaId: number, c: ResolucionesCambio): Promise<unknown> { return this.api.put(`/manual-puestos/puestos/${plazaId}/resoluciones`, c); }
+
+  // Puestos especificos (Etapa 2)
+  especifico(plazaId: number): Promise<ManualEspecifico> { return this.api.get(`/manual-puestos/puestos/${plazaId}/especifico`); }
+  guardarEspecifico(plazaId: number, a: ManualEspecificoAlta): Promise<unknown> { return this.api.put(`/manual-puestos/puestos/${plazaId}/especifico`, a); }
+  finalizarEspecifico(plazaId: number): Promise<unknown> { return this.api.post(`/manual-puestos/puestos/${plazaId}/especifico/finalizar`, {}); }
+  reabrirEspecifico(plazaId: number): Promise<unknown> { return this.api.post(`/manual-puestos/puestos/${plazaId}/especifico/reabrir`, {}); }
 }

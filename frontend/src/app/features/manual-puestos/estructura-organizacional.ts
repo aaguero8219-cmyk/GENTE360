@@ -7,7 +7,7 @@ import { mensajeEstructura } from './mensaje-estructura';
 import { ResolucionModalComponent } from './resolucion-modal';
 import { TitularesModalComponent } from './titulares-modal';
 
-const TEXTO_ESTADO: Record<EstadoPuesto, string> = {
+export const TEXTO_ESTADO: Record<EstadoPuesto, string> = {
   VacanteEnPropiedad: 'Vacante en propiedad', VacanteInterina: 'Vacante interina', Propiedad: 'Propiedad', Interino: 'Interino',
 };
 

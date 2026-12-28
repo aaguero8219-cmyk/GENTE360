@@ -6,14 +6,15 @@ import { ShellService } from '@shared/layout/shell.service';
 import { EstructuraClaseComponent } from './estructura-clase.component';
 import { EstructuraOrganizacionalComponent } from './estructura-organizacional';
 import { HistoricoManualComponent } from './historico-manual.component';
+import { PuestosEspecificosComponent } from './puestos-especificos';
 
 interface Pestana { id: string; texto: string; activa: boolean }
 
-/** Manual de Puestos: contenedor con la clase elegida y 4 pestanas ("Estructura de la clase" y "Ver hist\u00f3ricos" activas). */
+/** Manual de Puestos: contenedor con la clase elegida y 5 pestanas (solo "Estructura salarial legal" sigue inactiva). */
 @Component({
   selector: 'g360-manual-puestos',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EstructuraClaseComponent, EstructuraOrganizacionalComponent, HistoricoManualComponent],
+  imports: [FormsModule, EstructuraClaseComponent, EstructuraOrganizacionalComponent, PuestosEspecificosComponent, HistoricoManualComponent],
   template: `
     <div class="ph">
       <div>
@@ -44,6 +45,7 @@ interface Pestana { id: string; texto: string; activa: boolean }
     @if (claseId()) {
       @if (pestana() === 'estructura') { <g360-estructura-clase [claseId]="+claseId()" /> }
       @else if (pestana() === 'organizacional') { <g360-estructura-organizacional [claseId]="+claseId()" /> }
+      @else if (pestana() === 'especificos') { <g360-puestos-especificos [claseId]="+claseId()" /> }
       @else if (pestana() === 'historicos') { <g360-historico-manual [claseId]="+claseId()" [codigoClase]="codigoClase()" /> }
     } @else {
       <div class="muted">Seleccione una clase de puesto para ver o editar su descripci&oacute;n.</div>
@@ -58,7 +60,7 @@ export class ManualPuestosContenedorComponent implements OnInit {
     { id: 'estructura', texto: 'Estructura de la clase del puesto', activa: true },
     { id: 'organizacional', texto: 'Estructura organizacional', activa: true },
     { id: 'salarial', texto: 'Estructura salarial legal', activa: false },
-    { id: 'especificos', texto: 'Puestos espec\u00edficos', activa: false },
+    { id: 'especificos', texto: 'Puestos espec\u00edficos', activa: true },
     { id: 'historicos', texto: 'Ver hist\u00f3ricos', activa: true },
   ];
   protected readonly pestana = signal('estructura');
