@@ -49,6 +49,19 @@
             </select>
             @if (err('naturaleza')) { <div id="co-naturaleza-err" class="err">{{ err('naturaleza') }}</div> }
           </div>
+          <div class="campo">
+            <label for="co-origen">Origen de los datos</label>
+            <select id="co-origen" name="co-origen" class="inp" aria-describedby="co-origen-ayuda"
+                    [ngModel]="origen()" (ngModelChange)="origen.set($event)">
+              @for (o of origenes; track o.v) {
+                @if (o.v === 'General' || !hayCarrera()) { <option [value]="o.v">{{ o.t }}</option> }
+              }
+            </select>
+            <div id="co-origen-ayuda" class="hint">
+              @if (origen() === 'CarreraProfesional') { Queda reservado: ning&uacute;n plus podr&aacute; usar este concepto. El origen no se puede cambiar despu&eacute;s. }
+              @else { Use &laquo;General&raquo; para todo pago o rebajo que no venga del m&oacute;dulo de carrera. }
+            </div>
+          </div>
         </div>
       }
 
@@ -140,7 +153,7 @@
       @for (c of items(); track c.id) {
         <tr>
           <td class="mono">{{ c.codigo }}</td>
-          <td>{{ c.nombre }}</td>
+          <td>{{ c.nombre }}@if (c.origen === 'CarreraProfesional') { <div class="muted" style="font-size:12px">Reservado para los puntos de carrera profesional</div> }</td>
           <td>{{ textoNaturaleza(c.naturaleza) }}</td>
           <td>{{ c.vigente ? 'Versión ' + c.vigente.version : 'Ninguna aprobada' }}</td>
           <td>{{ propuesta(c) ? 'Versión ' + propuesta(c)!.version + ' por aprobar' : '—' }}</td>

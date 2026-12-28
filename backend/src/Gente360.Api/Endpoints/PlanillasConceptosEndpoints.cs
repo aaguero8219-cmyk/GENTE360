@@ -29,11 +29,12 @@ public static partial class PlanillasConceptosEndpoints
         bool? Cotiza, bool? GravaRenta, bool? SumaAguinaldo, bool? SumaSalarioEscolar, bool? PermiteSalarioGlobal,
         string? TipoCalculo, string? ParametroCodigo, int? Orden, string? Norma, DateOnly? VigenteDesde, DateOnly? VigenteHasta);
 
-    /// <summary>Alta de concepto: lo estable (codigo, nombre, naturaleza) mas los datos de la version 1.</summary>
+    /// <summary>Alta de concepto: lo estable (codigo, nombre, naturaleza, origen) mas los datos de la version 1. Origen ausente = General.</summary>
     public sealed record PropuestaConcepto(
         string? Codigo, string? Nombre, string? Naturaleza,
         bool? Cotiza, bool? GravaRenta, bool? SumaAguinaldo, bool? SumaSalarioEscolar, bool? PermiteSalarioGlobal,
-        string? TipoCalculo, string? ParametroCodigo, int? Orden, string? Norma, DateOnly? VigenteDesde, DateOnly? VigenteHasta)
+        string? TipoCalculo, string? ParametroCodigo, int? Orden, string? Norma, DateOnly? VigenteDesde, DateOnly? VigenteHasta,
+        string? Origen = null)
     {
         public PropuestaVersion Version() => new(Cotiza, GravaRenta, SumaAguinaldo, SumaSalarioEscolar, PermiteSalarioGlobal,
             TipoCalculo, ParametroCodigo, Orden, Norma, VigenteDesde, VigenteHasta);
@@ -45,8 +46,8 @@ public static partial class PlanillasConceptosEndpoints
         string Estado, long PropuestoPor, DateTimeOffset PropuestoEn, long? ResueltoPor, DateTimeOffset? ResueltoEn);
 
     /// <summary>Concepto con TODAS sus versiones y la que rige en la fecha consultada (null si ninguna aprobada la cubre).</summary>
-    public sealed record ConceptoDto(long Id, string Codigo, string Nombre, string Naturaleza, IReadOnlyList<VersionDto> Versiones,
-        VersionDto? Vigente);
+    public sealed record ConceptoDto(long Id, string Codigo, string Nombre, string Naturaleza, string Origen,
+        IReadOnlyList<VersionDto> Versiones, VersionDto? Vigente);
 
     private const string EntidadConcepto = "concepto";
     private const string EntidadVersion = "concepto_version";
@@ -116,11 +117,24 @@ public static partial class PlanillasConceptosEndpoints
             errores["naturaleza"] = ["La naturaleza debe ser Pago, Rebajo o CargaPatronal."];
         else naturaleza = Enum.Parse<NaturalezaConcepto>(cuerpo.Naturaleza);
 
+        var origen = OrigenConcepto.General;
+        if (cuerpo.Origen is not null)
+        {
+            if (!Enum.GetNames<OrigenConcepto>().Contains(cuerpo.Origen, StringComparer.Ordinal))
+                errores["origen"] = ["El origen debe ser General o CarreraProfesional."];
+            else origen = Enum.Parse<OrigenConcepto>(cuerpo.Origen);
+        }
+        if (origen == OrigenConcepto.CarreraProfesional && naturaleza != NaturalezaConcepto.Pago && !errores.ContainsKey("naturaleza"))
+            errores["origen"] = ["El concepto de carrera profesional debe ser de naturaleza Pago."];
+
         var v = await ValidarVersionAsync(cuerpo.Version(), inst, db, errores, ct);
         if (v is null || errores.Count > 0) return Results.ValidationProblem(errores);
 
         if (await db.Conceptos.AsNoTracking().AnyAsync(x => x.InstitucionId == inst && x.Codigo == codigo, ct))
             return CodigoRepetido();
+        if (origen == OrigenConcepto.CarreraProfesional
+            && await db.Conceptos.AsNoTracking().AnyAsync(x => x.InstitucionId == inst && x.Origen == OrigenConcepto.CarreraProfesional, ct))
+            return CarreraRepetida();
 
         var ahora = reloj.GetUtcNow();
         v.Version = 1;
@@ -129,7 +143,7 @@ public static partial class PlanillasConceptosEndpoints
         v.PropuestoEn = ahora;
         var c = new Concepto
         {
-            InstitucionId = inst, Codigo = codigo, Nombre = nombre, Naturaleza = naturaleza, CreadoPor = actor, CreadoEn = ahora,
+            InstitucionId = inst, Codigo = codigo, Nombre = nombre, Naturaleza = naturaleza, Origen = origen, CreadoPor = actor, CreadoEn = ahora,
             Versiones = [v],
         };
         db.Conceptos.Add(c);
@@ -137,9 +151,9 @@ public static partial class PlanillasConceptosEndpoints
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {
-            return CodigoRepetido();
+            return pg.ConstraintName == "ux_concepto_carrera_por_institucion" ? CarreraRepetida() : CodigoRepetido();
         }
 
         await bitacora.Registrar("concepto_propuesto", EntidadConcepto, Id(c.Id),
@@ -315,7 +329,7 @@ public static partial class PlanillasConceptosEndpoints
         if (p.TipoCalculo is null || !Enum.GetNames<TipoCalculo>().Contains(p.TipoCalculo, StringComparer.Ordinal))
             errores["tipoCalculo"] = ["El tipo de c\u00e1lculo debe ser MontoMensual, Porcentaje o CantidadPorValor."];
         else if ((tipo = Enum.Parse<TipoCalculo>(p.TipoCalculo)) == TipoCalculo.Formula)
-            errores["tipoCalculo"] = ["Las f\u00f3rmulas se habilitan con el motor de c\u00e1lculo (Inc 30); use otro tipo de c\u00e1lculo."];
+            errores["tipoCalculo"] = ["Las f\u00f3rmulas se habilitan con el motor de c\u00e1lculo; use otro tipo de c\u00e1lculo."];
 
         var norma = p.Norma?.Trim() ?? "";
         if (norma.Length == 0 || norma.Length > 500)
@@ -352,6 +366,9 @@ public static partial class PlanillasConceptosEndpoints
     private static IResult CodigoRepetido() =>
         Results.Conflict(new { mensaje = "Ya existe un concepto con ese c\u00f3digo en la instituci\u00f3n." });
 
+    private static IResult CarreraRepetida() =>
+        Results.Conflict(new { mensaje = "La instituci\u00f3n ya tiene un concepto para los puntos de carrera profesional; proponga una versi\u00f3n nueva de ese concepto." });
+
     private static IResult PropuestaPendiente() =>
         Results.Conflict(new { mensaje = "El concepto ya tiene una versi\u00f3n propuesta; res\u00faelvala antes de proponer otra." });
 
@@ -372,7 +389,7 @@ public static partial class PlanillasConceptosEndpoints
     {
         var versiones = c.Versiones.OrderBy(x => x.Version).ToList();
         var vigente = ConceptoVersion.VigenteEn(versiones, fecha);
-        return new ConceptoDto(c.Id, c.Codigo, c.Nombre, c.Naturaleza.ToString(), versiones.Select(Mapear).ToList(),
+        return new ConceptoDto(c.Id, c.Codigo, c.Nombre, c.Naturaleza.ToString(), c.Origen.ToString(), versiones.Select(Mapear).ToList(),
             vigente is null ? null : Mapear(vigente));
     }
 

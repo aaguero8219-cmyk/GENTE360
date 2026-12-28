@@ -166,7 +166,8 @@ public static class PlanillasConfiguracionEndpoints
     /// nacionales "sin aprobar para el anio" (anio de IReloj.HoyCR()): de los codigos con alguna fila nacional no
     /// rechazada cuya vigencia toca el anio, mas los tramos obligatorios, se listan los que NO tienen un aprobado que
     /// cubra hoy o que tienen una propuesta pendiente que toca el anio. Conceptos ("concepto"): sin ninguna version aprobada
-    /// o con una version propuesta sin resolver.
+    /// o con una version propuesta sin resolver. Pluses activos ("plus_sin_concepto", "plus_concepto_no_vigente"): los que hoy
+    /// no podrian pagarse. Referencia = codigo del plus.
     /// </summary>
     private static async Task<IResult> PendientesAsync(IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
         IReloj reloj, CancellationToken ct)
@@ -218,6 +219,19 @@ public static class PlanillasConfiguracionEndpoints
             lista.Add(new("concepto", k.Aprobada
                 ? $"El concepto {k.Codigo} tiene una versi\u00f3n propuesta sin resolver."
                 : $"El concepto {k.Codigo} no tiene ninguna versi\u00f3n aprobada.", k.Codigo));
+
+        // Pluses activos que hoy no se pagarian: sin concepto, o con uno sin version aprobada que rija hoy.
+        var pluses = await db.Pluses.AsNoTracking()
+            .Where(p => p.InstitucionId == inst && p.Activo)
+            .Where(p => !db.ConceptoVersiones.Any(v => v.InstitucionId == inst && v.ConceptoId == p.ConceptoId
+                && v.Estado == EstadoPropuesta.Aprobado && v.VigenteDesde <= hoy && (v.VigenteHasta == null || hoy < v.VigenteHasta)))
+            .OrderBy(p => p.Codigo)
+            .Select(p => new { p.Codigo, p.ConceptoId })
+            .ToListAsync(ct);
+        foreach (var p in pluses)
+            lista.Add(p.ConceptoId is null
+                ? new("plus_sin_concepto", $"El plus {p.Codigo} no tiene un concepto que lo pague.", p.Codigo)
+                : new("plus_concepto_no_vigente", $"El concepto que paga el plus {p.Codigo} no tiene una versi\u00f3n aprobada y vigente.", p.Codigo));
 
         // Despues de las consultas de planilla (una conexion a la vez): custodias vigentes en el esquema public.
         var custodios = await general.CustodiosAcceso.AsNoTracking()

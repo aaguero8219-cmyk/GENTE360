@@ -2,7 +2,10 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Gente360.Api.Seguridad;
+using Gente360.Dominio.Comun;
 using Gente360.Dominio.Instituciones;
+using Gente360.Dominio.Planillas.Conceptos;
+using Gente360.Dominio.Planillas.Parametros;
 using Gente360.Dominio.Planillas.Pluses;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
@@ -15,13 +18,25 @@ namespace Gente360.Api.Endpoints;
 /// Pluses salariales (RQ 08-17): catalogo de mantenimiento sin ciclo de aprobacion. Se monta DENTRO del grupo /planillas
 /// (autenticacion -> modulo activo -> planilla.ver); alta y edicion exigen ademas planilla.configurar. El codigo se digita
 /// al crear y es inmutable (la BD lo garantiza con un trigger). Toda consulta filtra por la institucion de la sesion
-/// ademas de la RLS. La bitacora va DESPUES del commit y lleva solo id y codigo.
+/// ademas de la RLS. La bitacora va DESPUES del commit y lleva solo ids y codigos.
+/// Un plus se paga por medio del concepto al que se vincula: sin concepto aprobado y vigente no se paga.
 /// </summary>
 public static partial class PlanillasPlusesEndpoints
 {
     public sealed record ColumnaDto(long Id, string Nombre, string TipoDato, int Orden);
 
-    public sealed record PlusDto(long Id, string Codigo, string Descripcion, string Tipo, bool Activo, IReadOnlyList<ColumnaDto> Columnas);
+    public sealed record PlusDto(long Id, string Codigo, string Descripcion, string Tipo, bool Activo, IReadOnlyList<ColumnaDto> Columnas,
+        ConceptoVinculado? Concepto, string EstadoPago);
+
+    /// <summary>Concepto que paga el plus. Vigente: tiene una version aprobada que rige hoy (hora de Costa Rica).</summary>
+    public sealed record ConceptoVinculado(long Id, string Codigo, string Nombre, bool Vigente);
+
+    public sealed record VinculoEntrada(long? ConceptoId);
+
+    /// <summary>Estados de pago de un plus: solo Listo puede pagarse.</summary>
+    public const string SinConcepto = "SinConcepto";
+    public const string ConceptoNoVigente = "ConceptoNoVigente";
+    public const string Listo = "Listo";
 
     public sealed record AltaPlus(string? Codigo, string? Descripcion, string? Tipo);
 
@@ -51,9 +66,11 @@ public static partial class PlanillasPlusesEndpoints
         configurar.MapPost("/pluses", CrearAsync);
         configurar.MapPut("/pluses/{id:long}", EditarAsync);
         configurar.MapPut("/pluses/{id:long}/estructura", GuardarEstructuraAsync);
+        configurar.MapPut("/pluses/{id:long}/concepto", VincularAsync);
+        configurar.MapDelete("/pluses/{id:long}/concepto", DesvincularAsync);
     }
 
-    private static async Task<IResult> ListarAsync(IContextoInstitucion ctx, PlanillasDbContext db, CancellationToken ct)
+    private static async Task<IResult> ListarAsync(IContextoInstitucion ctx, PlanillasDbContext db, IReloj dia, CancellationToken ct)
     {
         var inst = ctx.InstitucionId!.Value;
         var lista = await db.Pluses.AsNoTracking()
@@ -61,17 +78,18 @@ public static partial class PlanillasPlusesEndpoints
             .Include(x => x.Columnas.Where(c => c.InstitucionId == inst && c.RetiradaEn == null))
             .OrderBy(x => x.Codigo)
             .ToListAsync(ct);
-        return Results.Ok(lista.Select(Mapear));
+        var conceptos = await ConceptosAsync(db, inst, lista, dia, ct);
+        return Results.Ok(lista.Select(p => Mapear(p, conceptos)));
     }
 
-    private static async Task<IResult> ObtenerAsync(long id, IContextoInstitucion ctx, PlanillasDbContext db, CancellationToken ct)
+    private static async Task<IResult> ObtenerAsync(long id, IContextoInstitucion ctx, PlanillasDbContext db, IReloj dia, CancellationToken ct)
     {
         var inst = ctx.InstitucionId!.Value;
         var p = await db.Pluses.AsNoTracking()
             .Where(x => x.Id == id && x.InstitucionId == inst)
             .Include(x => x.Columnas.Where(c => c.InstitucionId == inst && c.RetiradaEn == null))
             .FirstOrDefaultAsync(ct);
-        return p is null ? Results.NotFound() : Results.Ok(Mapear(p));
+        return p is null ? Results.NotFound() : Results.Ok(Mapear(p, await ConceptosAsync(db, inst, [p], dia, ct)));
     }
 
     private static async Task<IResult> CrearAsync(AltaPlus cuerpo, IContextoInstitucion ctx, PlanillasDbContext db,
@@ -107,11 +125,11 @@ public static partial class PlanillasPlusesEndpoints
         }
 
         await bitacora.Registrar("plus_creado", EntidadPlus, Id(p.Id), JsonSerializer.Serialize(new { id = p.Id, codigo = p.Codigo }), ct);
-        return Results.Created($"/planillas/pluses/{p.Id}", Mapear(p));
+        return Results.Created($"/planillas/pluses/{p.Id}", Mapear(p, SinConceptos));
     }
 
     private static async Task<IResult> EditarAsync(long id, EdicionPlus cuerpo, IContextoInstitucion ctx, PlanillasDbContext db,
-        IContextoUsuario usuario, IBitacoraServicio bitacora, CancellationToken ct)
+        IContextoUsuario usuario, IBitacoraServicio bitacora, IReloj dia, CancellationToken ct)
     {
         if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -130,7 +148,61 @@ public static partial class PlanillasPlusesEndpoints
         await db.SaveChangesAsync(ct);
 
         await bitacora.Registrar("plus_editado", EntidadPlus, Id(p.Id), JsonSerializer.Serialize(new { id = p.Id, codigo = p.Codigo }), ct);
-        return Results.Ok(Mapear(p));
+        return Results.Ok(Mapear(p, await ConceptosAsync(db, inst, [p], dia, ct)));
+    }
+
+    /// <summary>
+    /// Vincula el plus con el concepto que lo paga. El concepto debe ser de esta institucion, de naturaleza Pago y de origen
+    /// General: el de carrera profesional esta reservado. Puede estar aun sin aprobar; el plus queda ConceptoNoVigente.
+    /// </summary>
+    private static async Task<IResult> VincularAsync(long id, VinculoEntrada? cuerpo, IContextoInstitucion ctx, PlanillasDbContext db,
+        IContextoUsuario usuario, IBitacoraServicio bitacora, IReloj dia, CancellationToken ct)
+    {
+        if (cuerpo?.ConceptoId is not { } conceptoId)
+            return ConceptoInvalido("Elija el concepto que paga el plus.");
+        var inst = ctx.InstitucionId!.Value;
+        var concepto = await db.Conceptos.AsNoTracking()
+            .Where(x => x.Id == conceptoId && x.InstitucionId == inst)
+            .Select(x => new { x.Naturaleza, x.Origen })
+            .FirstOrDefaultAsync(ct);
+        if (concepto is null)
+            return ConceptoInvalido("No existe ese concepto en la instituci\u00f3n.");
+        if (concepto.Origen == OrigenConcepto.CarreraProfesional)
+            return ConceptoInvalido("Ese concepto est\u00e1 reservado para los puntos que llegan del m\u00f3dulo de carrera profesional; vincularlo a un plus los pagar\u00eda dos veces.");
+        if (concepto.Naturaleza != NaturalezaConcepto.Pago)
+            return ConceptoInvalido("Un plus solo se paga con un concepto de naturaleza Pago.");
+        return await CambiarConceptoAsync(id, conceptoId, "plus_concepto_vinculado", inst, db, usuario, bitacora, dia, ct);
+    }
+
+    private static Task<IResult> DesvincularAsync(long id, IContextoInstitucion ctx, PlanillasDbContext db, IContextoUsuario usuario,
+        IBitacoraServicio bitacora, IReloj dia, CancellationToken ct) =>
+        CambiarConceptoAsync(id, null, "plus_concepto_desvinculado", ctx.InstitucionId!.Value, db, usuario, bitacora, dia, ct);
+
+    private static async Task<IResult> CambiarConceptoAsync(long id, long? conceptoId, string accion, long inst, PlanillasDbContext db,
+        IContextoUsuario usuario, IBitacoraServicio bitacora, IReloj dia, CancellationToken ct)
+    {
+        if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        PlusSalarial p;
+        long? anterior;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            // Bloqueo de la fila: el concepto anterior que va a la bitacora es el que realmente se reemplazo.
+            var fila = (await db.Pluses
+                .FromSql($"SELECT * FROM planilla.plus_salarial WHERE id = {id} AND institucion_id = {inst} FOR UPDATE")
+                .AsTracking().ToListAsync(ct)).SingleOrDefault();
+            if (fila is null) return Results.NotFound();
+            p = fila;
+            anterior = p.ConceptoId;
+            p.ConceptoId = conceptoId;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        if (anterior != conceptoId)
+            await bitacora.Registrar(accion, EntidadPlus, Id(p.Id),
+                JsonSerializer.Serialize(new { id = p.Id, codigo = p.Codigo, conceptoAnterior = anterior, concepto = conceptoId }), ct);
+        await db.Entry(p).Collection(x => x.Columnas).Query().Where(c => c.InstitucionId == inst && c.RetiradaEn == null).LoadAsync(ct);
+        return Results.Ok(Mapear(p, await ConceptosAsync(db, inst, [p], dia, ct)));
     }
 
     /// <summary>
@@ -139,7 +211,7 @@ public static partial class PlanillasPlusesEndpoints
     /// se agregan en UNA transaccion, con el retiro escrito antes del alta para no chocar con el indice unico de las vigentes.
     /// </summary>
     private static async Task<IResult> GuardarEstructuraAsync(long id, EstructuraEntrada? cuerpo, IContextoInstitucion ctx,
-        PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
+        PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia, CancellationToken ct)
     {
         if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -205,7 +277,7 @@ public static partial class PlanillasPlusesEndpoints
             .Where(x => x.Id == id && x.InstitucionId == inst)
             .Include(x => x.Columnas.Where(c => c.InstitucionId == inst && c.RetiradaEn == null))
             .FirstAsync(ct);
-        return Results.Ok(Mapear(actualizado));
+        return Results.Ok(Mapear(actualizado, await ConceptosAsync(db, inst, [actualizado], dia, ct)));
     }
 
     private static string ValidarDescripcion(string? valor, Dictionary<string, string[]> errores)
@@ -227,10 +299,34 @@ public static partial class PlanillasPlusesEndpoints
     private static IResult CodigoRepetido() =>
         Results.Conflict(new { mensaje = "Ya existe un plus con ese c\u00f3digo en la instituci\u00f3n." });
 
-    private static PlusDto Mapear(PlusSalarial p) =>
-        new(p.Id, p.Codigo, p.Descripcion, p.Tipo.ToString(), p.Activo,
-            p.Columnas.OrderBy(c => c.Orden).ThenBy(c => c.Id)
-                .Select(c => new ColumnaDto(c.Id, c.Nombre, c.TipoDato.ToString(), c.Orden)).ToList());
+    private static IResult ConceptoInvalido(string mensaje) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["conceptoId"] = [mensaje] });
+
+    private static readonly IReadOnlyDictionary<long, ConceptoVinculado> SinConceptos = new Dictionary<long, ConceptoVinculado>();
+
+    /// <summary>Conceptos vinculados a estos pluses, con su vigencia de hoy, en una sola consulta.</summary>
+    private static async Task<IReadOnlyDictionary<long, ConceptoVinculado>> ConceptosAsync(PlanillasDbContext db, long inst,
+        IReadOnlyCollection<PlusSalarial> pluses, IReloj dia, CancellationToken ct)
+    {
+        var ids = pluses.Where(p => p.ConceptoId is not null).Select(p => p.ConceptoId!.Value).Distinct().ToList();
+        if (ids.Count == 0) return SinConceptos;
+        var hoy = dia.HoyCR();
+        return await db.Conceptos.AsNoTracking()
+            .Where(x => x.InstitucionId == inst && ids.Contains(x.Id))
+            .Select(x => new ConceptoVinculado(x.Id, x.Codigo, x.Nombre,
+                x.Versiones.Any(v => v.InstitucionId == inst && v.Estado == EstadoPropuesta.Aprobado
+                    && v.VigenteDesde <= hoy && (v.VigenteHasta == null || hoy < v.VigenteHasta))))
+            .ToDictionaryAsync(x => x.Id, ct);
+    }
+
+    private static PlusDto Mapear(PlusSalarial p, IReadOnlyDictionary<long, ConceptoVinculado> conceptos)
+    {
+        var concepto = p.ConceptoId is { } c ? conceptos.GetValueOrDefault(c) : null;
+        return new(p.Id, p.Codigo, p.Descripcion, p.Tipo.ToString(), p.Activo,
+            p.Columnas.OrderBy(x => x.Orden).ThenBy(x => x.Id)
+                .Select(x => new ColumnaDto(x.Id, x.Nombre, x.TipoDato.ToString(), x.Orden)).ToList(),
+            concepto, concepto is null ? SinConcepto : concepto.Vigente ? Listo : ConceptoNoVigente);
+    }
 
     private static string Id(long id) => id.ToString(CultureInfo.InvariantCulture);
 }
