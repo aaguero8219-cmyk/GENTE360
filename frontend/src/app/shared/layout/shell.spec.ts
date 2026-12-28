@@ -307,8 +307,10 @@ describe('ShellComponent menu de planillas', () => {
     expect(soloVer.enlaces).toContain('/planillas/parametros');
     expect(soloVer.enlaces).toContain('/planillas/conceptos');
     expect(soloVer.enlaces).not.toContain('/planillas/configuracion');
+    expect(soloVer.enlaces).not.toContain('/planillas/pluses');
     const conConfigurar = await render(['planilla.ver', 'planilla.configurar'], ['planillas']);
     expect(conConfigurar.enlaces).toContain('/planillas/configuracion');
+    expect(conConfigurar.enlaces).toContain('/planillas/pluses');
   });
 
   it('accesos_de_planilla_solo_aparece_con_el_modulo_activo', async () => {
