@@ -279,6 +279,8 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     {
         var (_, _, cfg, _) = await Escenario("plus-est-todos");
         var p = await Crear(cfg, Codigo("EA"));
+        Assert.Equal(HttpStatusCode.OK, (await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[]
+            { new { nombre = "Previa", tipoDato = "Texto" } } })).StatusCode);
         var r = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new object[]
         {
             new { nombre = "", tipoDato = "Numerico" },
@@ -288,8 +290,8 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var txt = await Cuerpo(r);
         Assert.Contains("Columna 1: el nombre es obligatorio.", txt);
         Assert.Contains("Columna 2: el tipo de dato es obligatorio", txt);
-        // Nada se guardo.
-        Assert.Empty((await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!.Columnas);
+        // Nada se guardo: la columna previa sigue ahi.
+        Assert.Equal("Previa", Assert.Single((await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!.Columnas).Nombre);
     }
 
     [Fact]
@@ -388,9 +390,197 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(0, c.Orden);
     }
 
+    // Nota: el pool de la app del fixture es MaxPoolSize=1, asi que los seis PUT se serializan por el pool. Estas pruebas
+    // demuestran que la carrera lectura-luego-escritura ya no existe; el bloqueo FOR UPDATE en si se verifica por revision de codigo.
     [Fact]
     public Task Estructura_guardados_simultaneos_no_fallan() => GuardadosSimultaneos("plus-est-conc", true);
 
+    // Nota: el pool de la app del fixture es MaxPoolSize=1, asi que los seis PUT se serializan por el pool. Estas pruebas
+    // demuestran que la carrera lectura-luego-escritura ya no existe; el bloqueo FOR UPDATE en si se verifica por revision de codigo.
     [Fact]
     public Task Estructura_guardados_simultaneos_sobre_plus_vacio_no_fallan() => GuardadosSimultaneos("plus-est-conc-vac", false);
+
+    // ---------------------------------------------------------------- Fix wave (revision final)
+
+    private async Task<long> InsertarColumna(long inst, long plusId, string nombre = "Col")
+    {
+        await using var cn = await ConexionApp(inst);
+        await using var cmd = new NpgsqlCommand(
+            "INSERT INTO planilla.columna_estructura_plus (institucion_id, plus_id, nombre, tipo_dato, orden) VALUES (@i, @p, @n, 'Numerico', 0) RETURNING id", cn);
+        cmd.Parameters.AddWithValue("i", inst);
+        cmd.Parameters.AddWithValue("p", plusId);
+        cmd.Parameters.AddWithValue("n", nombre);
+        return (long)(await cmd.ExecuteScalarAsync())!;
+    }
+
+    private static async Task<long> Contar(NpgsqlConnection cn, string sql, long id)
+    {
+        await using var cmd = new NpgsqlCommand(sql, cn);
+        cmd.Parameters.AddWithValue("id", id);
+        return (long)(await cmd.ExecuteScalarAsync())!;
+    }
+
+    [Fact]
+    public async Task Rls_aisla_columnas_entre_instituciones()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("plus-rlsc-a");
+        var b = await d.Institucion("plus-rlsc-b");
+        var plus = await InsertarPlus(a, Codigo("RC"));
+        var col = await InsertarColumna(a, plus);
+
+        await using (var cn = await ConexionApp(b))
+        {
+            Assert.Equal(0L, await Contar(cn, "SELECT count(*) FROM planilla.columna_estructura_plus WHERE id = @id", col));
+            await using var upd = new NpgsqlCommand("UPDATE planilla.columna_estructura_plus SET nombre = 'Hack' WHERE id = @id", cn);
+            upd.Parameters.AddWithValue("id", col);
+            Assert.Equal(0, await upd.ExecuteNonQueryAsync());
+            await using var del = new NpgsqlCommand("DELETE FROM planilla.columna_estructura_plus WHERE id = @id", cn);
+            del.Parameters.AddWithValue("id", col);
+            Assert.Equal(0, await del.ExecuteNonQueryAsync());
+        }
+        await using (var cn = await ConexionApp(a))
+        {
+            Assert.Equal(1L, await Contar(cn, "SELECT count(*) FROM planilla.columna_estructura_plus WHERE id = @id AND nombre = 'Col'", col));
+        }
+    }
+
+    [Fact]
+    public async Task Rls_impide_escribir_con_institucion_ajena()
+    {
+        var d = new DatosTenant(pg);
+        var a = await d.Institucion("plus-rlsw-a");
+        var b = await d.Institucion("plus-rlsw-b");
+        var plusA = await InsertarPlus(a, Codigo("RW"));
+
+        await using var cn = await ConexionApp(b);
+        await using (var cmd = new NpgsqlCommand(
+            @"INSERT INTO planilla.plus_salarial (institucion_id, codigo, descripcion, tipo, activo, creado_por, creado_en)
+              VALUES (@i, @c, 'Ajeno', 'Anios', true, 1, now())", cn))
+        {
+            cmd.Parameters.AddWithValue("i", a);
+            cmd.Parameters.AddWithValue("c", Codigo("AJ"));
+            Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync())).SqlState);
+        }
+        await using (var cmd = new NpgsqlCommand(
+            "INSERT INTO planilla.columna_estructura_plus (institucion_id, plus_id, nombre, tipo_dato, orden) VALUES (@i, @p, 'Col', 'Numerico', 0)", cn))
+        {
+            cmd.Parameters.AddWithValue("i", a);
+            cmd.Parameters.AddWithValue("p", plusA);
+            Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync())).SqlState);
+        }
+    }
+
+    [Fact]
+    public async Task Editar_plus_de_otra_institucion_da_404()
+    {
+        var (_, _, cfgA, _) = await Escenario("plus-ed404-a");
+        var (_, _, cfgB, _) = await Escenario("plus-ed404-b");
+        var p = await Crear(cfgA, Codigo("E4"));
+
+        var r = await cfgB.PutAsJsonAsync($"/planillas/pluses/{p.Id}", new { descripcion = "Hack", tipo = "Puntos", activo = false });
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+        var leido = (await cfgA.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!;
+        Assert.Equal(("Anualidad", "Anios", true), (leido.Descripcion, leido.Tipo, leido.Activo));
+    }
+
+    [Fact]
+    public async Task Descripcion_en_blanco_o_demasiado_larga_da_400_y_plus_inexistente_da_404()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-api-desc");
+        foreach (var descripcion in new[] { "   ", new string('x', 201) })
+        {
+            var r = await cfg.PostAsJsonAsync("/planillas/pluses", new { codigo = Codigo("DS"), descripcion, tipo = "Anios" });
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        }
+        var ok = await cfg.PostAsJsonAsync("/planillas/pluses", new { codigo = Codigo("DS"), descripcion = new string('x', 200), tipo = "Anios" });
+        Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await cfg.GetAsync("/planillas/pluses/999999999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Bitacora_registra_alta_edicion_y_estructura()
+    {
+        var (d, inst, cfg, _) = await Escenario("plus-api-bit");
+        var p = await Crear(cfg, Codigo("BT"));
+        Assert.Equal(HttpStatusCode.OK, (await cfg.PutAsJsonAsync($"/planillas/pluses/{p.Id}", new { descripcion = "Nueva", tipo = "Puntos" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = "A", tipoDato = "Texto" } } })).StatusCode);
+
+        await using var db = d.Admin();
+        var acciones = await db.Bitacora.AsNoTracking()
+            .Where(x => x.InstitucionId == inst && x.Entidad == "plus_salarial" && x.EntidadId == p.Id.ToString())
+            .Select(x => x.Accion).ToListAsync();
+        Assert.Equal(new[] { "plus_creado", "plus_editado", "plus_estructura_actualizada" }, acciones.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Estructura_nombre_de_100_caracteres_se_acepta_y_de_101_no()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-100");
+        var p = await Crear(cfg, Codigo("E1"));
+        var ok = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = new string('x', 100), tipoDato = "Texto" } } });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var largo = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = new string('x', 101), tipoDato = "Texto" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, largo.StatusCode);
+        Assert.Contains("columnas[0].nombre", await Cuerpo(largo));
+    }
+
+    [Fact]
+    public async Task Estructura_sin_columnas_es_400_y_no_borra_nada()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-nulo");
+        var p = await Crear(cfg, Codigo("EZ"));
+        Assert.Equal(HttpStatusCode.OK, (await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { nombre = "Keep", tipoDato = "Texto" } } })).StatusCode);
+
+        var ausente = await cfg.PutAsJsonAsync(Url(p.Id), new { });
+        Assert.Equal(HttpStatusCode.BadRequest, ausente.StatusCode);
+        Assert.Contains("columnas", await Cuerpo(ausente));
+        var nulo = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = (object?)null });
+        Assert.Equal(HttpStatusCode.BadRequest, nulo.StatusCode);
+        Assert.Contains("columnas", await Cuerpo(nulo));
+        Assert.Equal("Keep", Assert.Single((await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!.Columnas).Nombre);
+    }
+
+    [Fact]
+    public async Task Estructura_admite_como_maximo_50_columnas()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-max");
+        var p = await Crear(cfg, Codigo("EM"));
+        object Cols(int n) => new { columnas = Enumerable.Range(0, n).Select(i => new { nombre = "C" + i, tipoDato = "Numerico" }).ToArray() };
+        var sobra = await cfg.PutAsJsonAsync(Url(p.Id), Cols(51));
+        Assert.Equal(HttpStatusCode.BadRequest, sobra.StatusCode);
+        Assert.Contains("columnas", await Cuerpo(sobra));
+        var ok = await cfg.PutAsJsonAsync(Url(p.Id), Cols(50));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal(50, (await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!.Columnas.Count);
+    }
+
+    [Fact]
+    public async Task Mismo_codigo_en_dos_instituciones()
+    {
+        var (_, _, cfgA, _) = await Escenario("plus-mc-a");
+        var (_, _, cfgB, _) = await Escenario("plus-mc-b");
+        var codigo = Codigo("MC");
+        await Crear(cfgA, codigo);
+        await Crear(cfgB, codigo);
+    }
+
+    [Fact]
+    public async Task Rol_app_no_puede_borrar_pluses()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("plus-nodel");
+        var plus = await InsertarPlus(inst, Codigo("ND"));
+        var col = await InsertarColumna(inst, plus);
+
+        await using var cn = await ConexionApp(inst);
+        await using (var cmd = new NpgsqlCommand("DELETE FROM planilla.plus_salarial WHERE id = @id", cn))
+        {
+            cmd.Parameters.AddWithValue("id", plus);
+            Assert.Equal("42501", (await Assert.ThrowsAsync<PostgresException>(() => cmd.ExecuteNonQueryAsync())).SqlState);
+        }
+        await using var del = new NpgsqlCommand("DELETE FROM planilla.columna_estructura_plus WHERE id = @id", cn);
+        del.Parameters.AddWithValue("id", col);
+        Assert.Equal(1, await del.ExecuteNonQueryAsync());
+    }
 }

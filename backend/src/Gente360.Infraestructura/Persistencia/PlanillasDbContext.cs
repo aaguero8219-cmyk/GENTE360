@@ -1,7 +1,7 @@
 using Gente360.Dominio.Planillas.Conceptos;
-using Gente360.Dominio.Planillas.Pluses;
 using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Parametros;
+using Gente360.Dominio.Planillas.Pluses;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Infraestructura.Persistencia;

@@ -30,10 +30,12 @@ public static partial class PlanillasPlusesEndpoints
 
     public sealed record ColumnaEntrada(string? Nombre, string? TipoDato);
 
-    /// <summary>Conjunto completo de columnas de la tabla de estructura. Ausente, nulo o vacio deja el plus sin columnas.</summary>
+    /// <summary>Conjunto completo de columnas de la tabla de estructura. Ausente o nulo es 400; solo una lista vacia deja el plus sin columnas; maximo 50.</summary>
     public sealed record EstructuraEntrada(IReadOnlyList<ColumnaEntrada>? Columnas);
 
     private const int MaxNombreColumna = 100;
+
+    private const int MaxColumnas = 50;
 
     private const string EntidadPlus = "plus_salarial";
 
@@ -144,7 +146,16 @@ public static partial class PlanillasPlusesEndpoints
         if (!await db.Pluses.AsNoTracking().AnyAsync(x => x.Id == id && x.InstitucionId == inst, ct))
             return Results.NotFound();
 
-        var entrada = cuerpo?.Columnas ?? [];
+        if (cuerpo?.Columnas is not { } entrada)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["columnas"] = ["La lista de columnas es obligatoria; env\u00ede una lista vac\u00eda para dejar el plus sin estructura."],
+            });
+        if (entrada.Count > MaxColumnas)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["columnas"] = [$"La estructura admite como m\u00e1ximo {MaxColumnas} columnas."],
+            });
         var errores = new Dictionary<string, string[]>();
         var nuevas = new List<ColumnaEstructuraPlus>(entrada.Count);
         for (var i = 0; i < entrada.Count; i++)
