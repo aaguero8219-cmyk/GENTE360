@@ -32,6 +32,7 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
             return (ResultadoPlaza.UnidadInvalida, null);
         if (datos.Clasificacion is { } cl && !await ClasificacionValidaAsync(inst, cl, ct))
             return (ResultadoPlaza.ClasificacionInvalida, null);
+        if (!await JornadaValidaAsync(inst, datos.JornadaId, ct)) return (ResultadoPlaza.JornadaInvalida, null);
 
         var plaza = new Plaza
         {
@@ -39,6 +40,7 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
             Numero = datos.Numero,
             Clase = datos.Clase,
             Jornada = datos.Jornada,
+            JornadaId = datos.JornadaId,
             UnidadId = datos.UnidadId,
             Condicion = datos.Condicion,
             CategoriaSalarial = datos.CategoriaSalarial,
@@ -84,9 +86,12 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
             return null;
         }, ct);
 
-    public Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, ClasificacionPlaza? clasificacion = null, CancellationToken ct = default) =>
+    public Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, ClasificacionPlaza? clasificacion = null, CancellationToken ct = default, long? jornadaId = null) =>
         MoverAsync(inst, usuarioId, plazaId, TipoMovimientoPlaza.Reclasificacion, justificacion, fecha, async plaza =>
         {
+            if (!await JornadaValidaAsync(inst, jornadaId, ct)) return ResultadoPlaza.JornadaInvalida;
+            // Si cambia el texto de la jornada, la catalogada anterior deja de valer: queda la indicada o ninguna.
+            if (jornadaId is not null || plaza.Jornada != jornada) plaza.JornadaId = jornadaId;
             plaza.Clase = clase;
             plaza.Jornada = jornada;
             plaza.Condicion = condicion;
@@ -271,6 +276,9 @@ public sealed class PlazaRepositorio(Gente360DbContext db) : IPlazaRepositorio
         plaza.FuenteFinanciamiento = c.FuenteFinanciamiento ?? plaza.FuenteFinanciamiento;
         return null;
     }
+
+    private async Task<bool> JornadaValidaAsync(long inst, long? jornadaId, CancellationToken ct) =>
+        jornadaId is not { } j || await db.Jornadas.AnyAsync(x => x.Id == j && x.InstitucionId == inst && x.Activo, ct);
 
     /// <summary>Las FK de catalogo deben existir en la MISMA institucion (la FK compuesta no basta si la peticion miente de inst; doble barrera con RLS).</summary>
     private async Task<bool> ClasificacionValidaAsync(long inst, ClasificacionPlaza c, CancellationToken ct)

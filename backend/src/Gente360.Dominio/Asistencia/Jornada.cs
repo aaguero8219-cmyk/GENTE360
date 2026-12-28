@@ -10,6 +10,9 @@ public class Jornada
     public int ToleranciaEntradaMinutos { get; set; }
     public int ToleranciaSalidaMinutos { get; set; }
     public bool Activo { get; set; } = true;
-    /// <summary>Fraccion de tiempo completo (0 a 1); la usa la carrera profesional para el monto y el requisito de media jornada.</summary>
-    public decimal Proporcion { get; set; } = 1m;
+    /// <summary>
+    /// Fraccion de tiempo completo (mayor que 0, hasta 1) CONFIRMADA por una persona; null = sin confirmar. La usa la carrera profesional para el
+    /// monto y el requisito de media jornada: nunca se presume tiempo completo.
+    /// </summary>
+    public decimal? Proporcion { get; set; }
 }

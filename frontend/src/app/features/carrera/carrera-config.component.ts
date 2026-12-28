@@ -1,8 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
-import { CarreraService, ReglaAlta, ReglaCarrera, ValorPunto } from './carrera.service';
+import { CadenaDisponible, CarreraService, ReglaAlta, ReglaCarrera, ValorPunto } from './carrera.service';
 import { colonesCR, fechaCR, numeroCR } from './formato';
 
 type Seccion = 'parametros' | 'reglas' | 'valor';
@@ -52,6 +52,10 @@ export class CarreraConfigComponent implements OnInit {
   protected readonly diasAviso = signal('90, 60, 30');
   protected readonly fechaCorte = signal('');
   protected readonly mesesValidez = signal<Val>('12');
+  protected readonly plazoDevolucion = signal<Val>('10');
+  protected readonly conservarRecibo = signal(true);
+  protected readonly cadenas = signal<CadenaDisponible[]>([]);
+  protected readonly cadena = computed(() => this.cadenas().find((c) => String(c.id) === String(this.tipoAprobacionId())));
 
   // Reglas
   protected readonly reglas = signal<ReglaCarrera[]>([]);
@@ -73,7 +77,10 @@ export class CarreraConfigComponent implements OnInit {
 
   private async cargar(): Promise<void> {
     try {
-      const [p, rs, vs] = await Promise.all([this.api.parametros(), this.api.reglas(), this.api.valoresPunto()]);
+      const [p, rs, vs, cs] = await Promise.all([this.api.parametros(), this.api.reglas(), this.api.valoresPunto(), this.api.cadenas()]);
+      this.cadenas.set(cs);
+      this.plazoDevolucion.set(String(p.plazoDevolucionDias ?? 10));
+      this.conservarRecibo.set(p.conservarReciboEnDevolucion ?? true);
       this.modo.set(p.modoActivacion);
       this.regimen.set(p.regimen ?? '');
       this.tipoAprobacionId.set(p.tipoAprobacionId == null ? '' : String(p.tipoAprobacionId));
@@ -107,11 +114,14 @@ export class CarreraConfigComponent implements OnInit {
     }
     const dias = partes.map(Number);
     if (dias.length === 0) { this.error.set('Indique al menos un d\u00eda de aviso (n\u00fameros enteros positivos separados por coma).'); return; }
+    const plazo = num(this.plazoDevolucion());
+    if (plazo === null || !esEnteroPositivo(plazo) || plazo > 90) { this.error.set('El plazo para corregir una solicitud devuelta debe ser un n\u00famero entero de 1 a 90 d\u00edas.'); return; }
     this.enviando.set(true);
     try {
       await this.api.guardarParametros({
         modoActivacion: this.modo(), regimen: this.regimen() || null, tipoAprobacionId: num(this.tipoAprobacionId()), diasAviso: dias,
         fechaCorteLey9635: this.fechaCorte() || null, mesesValidezSalarioReferencia: num(this.mesesValidez()),
+        plazoDevolucionDias: plazo, conservarReciboEnDevolucion: this.conservarRecibo(),
       });
       this.exito.set('Par\u00e1metros guardados.');
     } catch (e) {

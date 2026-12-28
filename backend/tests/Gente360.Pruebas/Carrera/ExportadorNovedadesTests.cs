@@ -102,6 +102,42 @@ public class ExportadorNovedadesTests(PostgresFixture pg) : IClassFixture<Postgr
     }
 
     [Fact]
+    public async Task Consultar_no_marca_entregadas_y_exportar_a_la_vez_no_repite()
+    {
+        var b = await Preparar("exp-cons");
+        await using (var db = b.D.Admin())
+        {
+            db.Novedades.Add(Nov(b, null, TipoNovedad.Baja, 6m, new DateOnly(2026, 3, 1)));
+            await db.SaveChangesAsync();
+        }
+        await using (var db = b.D.Admin())
+        {
+            var fila = Assert.Single(await new ExportadorNovedadesCarrera(db).ConsultarAsync(b.Inst, null, false));
+            Assert.Equal((9000m, "Pendiente"), (fila.Monto, fila.EstadoEntrega));
+            Assert.True(await db.Novedades.AllAsync(n => n.InstitucionId != b.Inst || n.EstadoEntrega == EstadoEntrega.Pendiente));
+        }
+        var r = await Task.WhenAll(Exportar(b), Exportar(b), Exportar(b));
+        Assert.Equal(1, r.Sum(x => x.Filas));
+    }
+
+    [Fact]
+    public async Task Conciliar_ignora_guiones_y_espacios_en_cedula()
+    {
+        var b = await Preparar("exp-guion");
+        await using (var db = b.D.Admin())
+        {
+            db.Novedades.Add(Nov(b, null, TipoNovedad.Alta, 6m, new DateOnly(2026, 1, 1), EstadoEntrega.Entregada));
+            await db.SaveChangesAsync();
+        }
+        await using var c = b.D.Admin();
+        var svc = new ExportadorNovedadesCarrera(c);
+        var sinGuiones = b.Cedula.Replace("-", "");
+        Assert.Empty((await svc.ConciliarAsync(b.Inst, $"cedula,puntos_pagados\n{sinGuiones},4\n {b.Cedula} ,2\n", default)).Diferencias);
+        var d = Assert.Single((await svc.ConciliarAsync(b.Inst, $"cedula,puntos_pagados\n{sinGuiones},5\n", default)).Diferencias);
+        Assert.Equal((b.Cedula, 1m), (d.Cedula, d.Diferencia));
+    }
+
+    [Fact]
     public async Task Export_alta_posterior_al_rige_indica_retroactivo()
     {
         var b = await Preparar("exp-retro");

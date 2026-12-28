@@ -10,6 +10,7 @@ import { mensajeAccion } from '@core/api/errores-api';
 import { AtestadoBase, Atestados, DocumentoMeta, Nombramiento, TipoAtestado, tipoPlural } from '@core/api/expediente.api';
 import { ShellService } from '@shared/layout/shell.service';
 import { AtestadoFormComponent, EdicionAtestado } from '@features/atestados/atestado-form';
+import { MisRespaldosComponent } from './mis-respaldos';
 
 interface FilaAtestado {
   clave: string; id: number; tipo: string; tipoTexto: string; titulo: string; emisor: string; fecha: string; estado: string;
@@ -44,7 +45,7 @@ const recortar = (s: string): string | null => s.trim() || null;
 @Component({
   selector: 'g360-mi-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, AtestadoFormComponent],
+  imports: [FormsModule, RouterLink, AtestadoFormComponent, MisRespaldosComponent],
   templateUrl: './mi-expediente.html',
 })
 export class MiExpedienteComponent implements OnInit {
@@ -75,6 +76,8 @@ export class MiExpedienteComponent implements OnInit {
 
   protected readonly altaAbierta = signal(false);
   protected readonly edicion = signal<string | null>(null);
+  /** Atestado con la seccion de respaldos abierta. */
+  protected readonly respaldos = signal<string | null>(null);
   protected readonly enviando = signal(false);
   protected readonly avisoAtestado = signal('');
   protected readonly errorAtestado = signal('');
@@ -183,9 +186,15 @@ export class MiExpedienteComponent implements OnInit {
     }
   }
 
-  protected alRegistrar(estado: string): Promise<void> {
-    return this.recargarAtestados('Atestado registrado.' + (estado ? ' Estado de verificaci\u00f3n: ' + estado + '.' : ''));
+  /** Tras registrar, abre los respaldos del atestado nuevo para que adjunte los archivos de una vez. */
+  protected async alRegistrar(estado: string): Promise<void> {
+    const previas = new Set(this.filas().map((f) => f.clave));
+    await this.recargarAtestados('Atestado registrado.' + (estado ? ' Estado de verificaci\u00f3n: ' + estado + '.' : '') + ' Adjunte sus respaldos.');
+    this.respaldos.set(this.filas().find((f) => !previas.has(f.clave))?.clave ?? null);
   }
+
+  protected admiteRespaldo(a: FilaAtestado): boolean { return a.estado === 'Pendiente' || a.estado === 'RequiereSubsanacion'; }
+  protected pideComprobante(a: FilaAtestado): boolean { return tipoPlural(a.tipo) === 'capacitaciones' && a.valores['financiamiento'] === 'Propio'; }
 
   protected alEditar(): Promise<void> {
     return this.recargarAtestados('Atestado actualizado. Para enviarlo a verificaci\u00f3n use Reenviar.');

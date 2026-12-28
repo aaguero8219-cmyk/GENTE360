@@ -3,12 +3,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
 import { CarreraService, MiCarrera } from './carrera.service';
-import { colonesCR, fechaCR, numeroCR } from './formato';
+import { CarreraPersonaComponent } from './carrera-persona.component';
 
 /** Autoservicio: pesta\u00f1a "Carrera profesional" de Mi expediente (puntos, monto de referencia, vencimiento, saldo de horas, linea de tiempo). */
 @Component({
   selector: 'g360-mi-carrera',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [CarreraPersonaComponent],
   templateUrl: './mi-carrera.component.html',
 })
 export class MiCarreraComponent implements OnInit {
@@ -19,9 +20,6 @@ export class MiCarreraComponent implements OnInit {
   protected readonly cargando = signal(true);
   protected readonly error = signal('');
   protected readonly sinPersona = signal(false);
-  protected readonly fecha = fechaCR;
-  protected readonly num = numeroCR;
-  protected readonly colones = colonesCR;
 
   ngOnInit(): void {
     this.shell.migas.set(['Autoservicio', 'Mi expediente', 'Carrera profesional']);

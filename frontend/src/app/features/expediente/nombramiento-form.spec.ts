@@ -31,6 +31,7 @@ describe('NombramientoForm con plaza', () => {
     const f = TestBed.createComponent(NombramientoFormComponent);
     f.componentRef.setInput('personaId', 7);
     await f.whenStable();
+    http.expectOne(`${api}/nombramientos/jornadas`).flush([]);
     const r = http.expectOne(x => x.url.startsWith(`${api}/plazas`));
     expect(r.request.url).toContain('estado=Activa');
     expect(r.request.url).toContain('ocupacion=vacante');

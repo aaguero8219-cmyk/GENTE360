@@ -21,6 +21,8 @@ import { ConstanciasPersonaComponent } from '@features/constancias/constancias-p
 import { CalendarioDiasComponent } from '@shared/vacaciones/calendario-dias';
 import { SaldoPeriodosComponent } from '@shared/vacaciones/saldo-periodos';
 import { ReintegroDiasComponent } from '@shared/vacaciones/reintegro-dias';
+import { CarreraPersonaComponent } from '@features/carrera/carrera-persona.component';
+import { CarreraService, MiCarrera } from '@features/carrera/carrera.service';
 import { CeseFormComponent } from './cese-form';
 import { DocumentoCargaComponent } from './documento-carga';
 import { AtestadoRespaldosComponent } from './atestado-respaldos';
@@ -29,7 +31,7 @@ import { DocumentosIngresoComponent } from './documentos-ingreso';
 import { FotoPersonaComponent } from './foto-persona';
 import { NombramientoFormComponent } from './nombramiento-form';
 
-type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'documentos-ingreso' | 'tiempo' | 'vacaciones' | 'permisos' | 'incapacidades';
+type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'documentos-ingreso' | 'tiempo' | 'vacaciones' | 'permisos' | 'incapacidades' | 'carrera';
 type Panel = '' | 'atestado' | 'nombramiento' | 'cese' | 'documento';
 
 const AVISOS: Record<Exclude<Panel, ''>, string> = {
@@ -90,7 +92,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CeseFormComponent, DocumentoCargaComponent, AtestadoRespaldosComponent, DocumentosIngresoComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CarreraPersonaComponent, CeseFormComponent, DocumentoCargaComponent, AtestadoRespaldosComponent, DocumentosIngresoComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
@@ -101,6 +103,7 @@ export class ExpedienteComponent implements OnInit {
   private readonly vacConfig = inject(VacacionesConfigApi);
   private readonly permApi = inject(PermisosSolicitudesApi);
   private readonly incApi = inject(IncapacidadesRegistroApi);
+  private readonly carreraApi = inject(CarreraService);
   protected readonly auth = inject(Autorizacion);
   private readonly shell = inject(ShellService);
   private readonly ruta = inject(ActivatedRoute);
@@ -111,6 +114,7 @@ export class ExpedienteComponent implements OnInit {
     { id: 'resumen', texto: 'Resumen 360' },
     { id: 'nombramientos', texto: 'Nombramientos' },
     { id: 'atestados', texto: 'Atestados' },
+    { id: 'carrera', texto: 'Carrera profesional' },
     { id: 'documentos', texto: 'Documentos' },
     { id: 'documentos-ingreso', texto: 'Documentos de ingreso' },
     { id: 'vacaciones', texto: 'Vacaciones' },
@@ -119,9 +123,10 @@ export class ExpedienteComponent implements OnInit {
     { id: 'tiempo', texto: 'L\u00ednea de tiempo' },
   ];
 
-  /** La pestana de incapacidades (dato de salud) solo se ofrece a quien puede registrar. */
+  /** Incapacidades (dato de salud): solo a quien puede registrar. Carrera: con carrera.ver y el modulo activo en la institucion. */
   protected readonly pestanas = computed(() =>
-    this.todasPestanas.filter(p => p.id !== 'incapacidades' || this.auth.tienePermiso('incapacidades.registrar')));
+    this.todasPestanas.filter(p => (p.id !== 'incapacidades' || this.auth.tienePermiso('incapacidades.registrar'))
+      && (p.id !== 'carrera' || (this.auth.tienePermiso('carrera.ver') && this.carreraApi.moduloActivo()))));
 
   protected readonly activa = signal<Pestana>('resumen');
   protected readonly panel = signal<Panel>('');
@@ -133,6 +138,7 @@ export class ExpedienteComponent implements OnInit {
   protected readonly documentos = signal<Carga<DocumentoMeta[]>>(vacio());
   protected readonly docsIngreso = signal<Carga<{ checklist: ChecklistItem[]; items: DocumentoIngresoMeta[] }>>(vacio());
   protected readonly tiempo = signal<Carga<EventoLineaTiempo[]>>(vacio());
+  protected readonly carrera = signal<Carga<{ datos: MiCarrera; corte: string }>>(vacio());
 
   protected readonly vacaciones = signal<Carga<SaldoVacaciones>>(vacio());
   protected readonly programas = signal<Programa[]>([]);
@@ -230,6 +236,7 @@ export class ExpedienteComponent implements OnInit {
     this.documentos.set(vacio());
     this.docsIngreso.set(vacio());
     this.tiempo.set(vacio());
+    this.carrera.set(vacio());
     this.vacaciones.set(vacio());
     this.programas.set([]);
     this.programaSel.set('');
@@ -415,6 +422,7 @@ export class ExpedienteComponent implements OnInit {
       case 'nombramientos': return this.cargar(this.nombramientos, () => this.api.nombramientos(this.personaId), forzar);
       case 'atestados': return this.cargar(this.atestados, () => this.api.atestados(this.personaId), forzar);
       case 'documentos': return this.cargar(this.documentos, () => this.api.documentos(this.personaId), forzar);
+      case 'carrera': return this.cargar(this.carrera, () => this.pedirCarrera(this.personaId), forzar);
       case 'documentos-ingreso': return this.cargar(this.docsIngreso, () => this.api.documentosIngreso(this.personaId), forzar);
       case 'vacaciones': return this.cargarVacaciones(forzar);
       case 'permisos': return this.cargar(this.permisos, () => this.pedirPermisos(this.personaId), forzar);
@@ -422,6 +430,17 @@ export class ExpedienteComponent implements OnInit {
       case 'tiempo': return this.cargar(this.tiempo, () => this.api.lineaTiempo(this.personaId), forzar);
       default: return Promise.resolve();
     }
+  }
+
+  private async pedirCarrera(id: number): Promise<{ datos: MiCarrera; corte: string }> {
+    const [datos, p] = await Promise.all([this.carreraApi.carreraDe(id), this.carreraApi.parametros()]);
+    return { datos, corte: p.fechaCorteLey9635?.slice(0, 10) ?? '' };
+  }
+  /** Los avisos de la seccion viven en su componente: se refresca sin desmontarlo. */
+  protected async recargarCarrera(): Promise<void> {
+    const id = this.personaId;
+    try { const datos = await this.pedirCarrera(id); if (id === this.personaId) this.carrera.set({ datos, cargando: false, error: '' }); }
+    catch { /* se conserva lo mostrado; al volver a la persona se pide de nuevo */ }
   }
 
   private async cargarVacaciones(forzar: boolean): Promise<void> {

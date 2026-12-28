@@ -141,7 +141,11 @@ public class SolicitudCarreraTests(PostgresFixture pg) : IClassFixture<PostgresF
         var total = d.Cliente(await d.Usuario(inst, "t@sc-ban.test", false, ("personas", "ver"), ("carrera", "gestionar")), inst);
         Assert.Equal(2, (await total.GetFromJsonAsync<List<FilaBandeja>>("/carrera/solicitudes/bandeja"))!.Count);
 
-        var sinPermiso = d.Cliente(await d.Usuario(inst, "n@sc-ban.test", false, ("carrera", "ver")), inst);
+        // Con solo carrera.ver (quien aprueba pasos) la bandeja responde, pero vacia: no participa en ninguna solicitud.
+        var soloVer = d.Cliente(await d.Usuario(inst, "v@sc-ban.test", false, ("personas", "ver"), ("carrera", "ver")), inst);
+        Assert.Empty((await soloVer.GetFromJsonAsync<List<FilaBandeja>>("/carrera/solicitudes/bandeja"))!);
+
+        var sinPermiso = d.Cliente(await d.Usuario(inst, "n@sc-ban.test", false, ("personas", "ver")), inst);
         Assert.Equal(HttpStatusCode.Forbidden, (await sinPermiso.GetAsync("/carrera/solicitudes/bandeja")).StatusCode);
     }
 

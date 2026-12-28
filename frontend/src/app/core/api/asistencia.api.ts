@@ -102,9 +102,11 @@ export interface DiaJornada {
 export interface Jornada {
   id: number; nombre: string; codigo: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number;
   activo: boolean; dias: DiaJornada[];
+  /** Fraccion de tiempo completo confirmada (1 = completo); null = sin confirmar. */
+  proporcion?: number | null;
 }
-export interface AltaJornada { nombre: string; codigo: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number; dias: DiaJornada[] }
-export interface CambioJornada { nombre: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number; activo: boolean; dias: DiaJornada[] }
+export interface AltaJornada { nombre: string; codigo: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number; dias: DiaJornada[]; proporcion: number | null }
+export interface CambioJornada { nombre: string; toleranciaEntradaMinutos: number; toleranciaSalidaMinutos: number; activo: boolean; dias: DiaJornada[]; proporcion: number | null }
 export interface AsignacionJornada { id: number; personaId: number; jornadaId: number; vigenciaDesde: string; vigenciaHasta: string | null }
 export interface SitioTrabajo { id: number; nombre: string; latitud: number; longitud: number; radioMetros: number; activo: boolean }
 export interface AltaSitio { nombre: string; latitud: number; longitud: number; radioMetros: number }

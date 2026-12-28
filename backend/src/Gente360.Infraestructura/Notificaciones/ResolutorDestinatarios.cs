@@ -1,3 +1,4 @@
+using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.ManualPuestos;
 using Gente360.Dominio.Notificaciones;
 using Gente360.Dominio.Seguridad;
@@ -60,6 +61,23 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db, IResolutorAprob
                 var usuarios = new List<long>();
                 foreach (var p in personas) usuarios.AddRange(await UsuariosDePersonaAsync(inst, p, ct));
                 return usuarios.Distinct().ToList();
+            }
+
+            case ReglaDestino.AprobadorActualCarrera:
+            {
+                if (entidadTipo != "solicitud_carrera" || !long.TryParse(entidadId, out var solicitudId)) return [];
+                var cadena = await Carrera.CadenaCarrera.LeerAsync(db, inst, solicitudId, ct);
+                if (cadena.Rechazada || cadena.NivelActual is not { } nivel) return [];
+                var usuarios = new List<long>();
+                foreach (var p in cadena.Pasos.Where(x => x.Orden == nivel && x.Estado == EstadoPasoAprobacion.Pendiente)) usuarios.AddRange(await UsuariosDePersonaAsync(inst, p.AprobadorPersonaId, ct));
+                return usuarios.Distinct().ToList();
+            }
+
+            case ReglaDestino.AnalistaCarrera:
+            {
+                if (entidadTipo != "solicitud_carrera" || !long.TryParse(entidadId, out var solicitudId)) return [];
+                var analista = await db.Solicitudes.Where(s => s.Id == solicitudId && s.InstitucionId == inst).Select(s => s.ResponsableEstudioId).FirstOrDefaultAsync(ct);
+                return analista is { } a ? [a] : [];
             }
 
             // Manual de Puestos: la persona aprobadora efectiva (configurada; si inactiva o es el redactor, su jefatura

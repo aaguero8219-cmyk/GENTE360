@@ -35,6 +35,13 @@
       <input id="jornada" class="inp" type="text" name="jornada" [ngModel]="jornada()" (ngModelChange)="jornada.set($event)">
     </div>
     <div class="campo">
+      <label for="jornada-catalogo">Jornada del catálogo <span class="muted">(opcional, por defecto la de la plaza)</span></label>
+      <select id="jornada-catalogo" class="inp" name="jornadaCatalogo" [ngModel]="jornadaId()" (ngModelChange)="jornadaId.set($event)">
+        <option value="">La de la plaza</option>
+        @for (j of jornadas(); track j.id) { <option [value]="'' + j.id">{{ j.nombre }}{{ j.proporcion == null ? ' (sin confirmar)' : ' (' + pct(j.proporcion) + ' %)' }}</option> }
+      </select>
+    </div>
+    <div class="campo">
       <label for="condicion">Condición</label>
       <select id="condicion" class="inp" name="condicion" [ngModel]="condicion()" (ngModelChange)="condicion.set($event)">
         <option value="">Seleccione…</option>

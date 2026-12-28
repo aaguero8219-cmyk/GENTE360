@@ -1,0 +1,45 @@
+<div class="ph">
+  <div>
+    <h1>Recursos de carrera profesional</h1>
+    <div class="sub">Impugnaciones contra solicitudes denegadas</div>
+  </div>
+  <div class="row" style="gap:8px">
+    <button type="button" [class]="'btn ' + (vista() === 'pendiente' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'pendiente'" (click)="ver('pendiente')"><span>Pendientes</span></button>
+    <button type="button" [class]="'btn ' + (vista() === 'resuelto' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'resuelto'" (click)="ver('resuelto')"><span>Resueltos</span></button>
+  </div>
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (aviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ aviso() }}</div> }
+
+@for (f of filas(); track f.id) {
+  <div class="card" style="margin-bottom:16px" [attr.data-recurso]="f.id">
+    <div class="card-h"><h3>{{ f.persona }} &middot; {{ f.numero }}</h3>
+      @if (f.extemporaneo) { <span class="badge b-er"><span class="dot"></span>Fuera de plazo</span> }</div>
+    <div class="card-pad">
+      <div class="muted">{{ f.tipo === 'Apelacion' ? 'Apelación' : f.tipo }} presentada el {{ fecha(f.fecha) }}. Plazo: {{ fecha(f.plazo) }}.</div>
+      <p><b>Motivo de la denegatoria:</b> {{ f.motivoDenegacion || '—' }}</p>
+      <p><b>Fundamento del recurso:</b> {{ f.motivo }}</p>
+      @if (f.resultado) {
+        <div class="nota n-in">{{ f.resultado }}: {{ f.fundamento }}</div>
+      } @else if (!f.puedeResolver) {
+        <div class="nota n-av">No puede resolver este recurso: {{ f.impedimento }}</div>
+      } @else if (abierto() !== f.id) {
+        <button type="button" class="btn" name="resolver" (click)="abrir(f.id)"><span>Resolver</span></button>
+      } @else {
+        <div class="campo">
+          <label [for]="'rb-fund-' + f.id">Fundamento de la decisi&oacute;n</label>
+          <textarea [id]="'rb-fund-' + f.id" name="fundamento" class="inp" rows="3" maxlength="2000" [ngModel]="fundamento()" (ngModelChange)="fundamento.set($event)"></textarea>
+        </div>
+        @if (f.extemporaneo) { <div class="hint" style="margin-bottom:10px">Se present&oacute; fuera de plazo: solo puede rechazarse.</div> }
+        <div class="row wrap-f" style="gap:10px">
+          @if (!f.extemporaneo) { <button type="button" class="btn" name="acoger" [disabled]="!fundamento().trim() || enviando()" (click)="resolver(f, true)"><span>Acoger con clave</span></button> }
+          <button type="button" class="btn btn-sec" name="rechazar" [disabled]="!fundamento().trim() || enviando()" (click)="resolver(f, false)"><span>Rechazar</span></button>
+          <button type="button" class="btn btn-sec" (click)="abierto.set(null)"><span>Cancelar</span></button>
+        </div>
+      }
+    </div>
+  </div>
+} @empty {
+  @if (cargando()) { <div class="muted">Cargando&hellip;</div> } @else if (!error()) { <div class="nota n-in">No hay recursos {{ vista() === 'pendiente' ? 'pendientes' : 'resueltos' }}.</div> }
+}

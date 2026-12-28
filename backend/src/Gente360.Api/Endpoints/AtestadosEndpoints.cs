@@ -4,6 +4,7 @@ using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Endpoints;
 
@@ -83,8 +84,12 @@ public static class AtestadosEndpoints
         g.MapPost("/{tipo}/{aid:long}/subsanacion", (long id, string tipo, long aid, MotivoRevision? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
             IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
             Transicion(id, tipo, aid, "atestado_subsanacion", conSeparacion: true, cuerpo?.Motivo, http, ctx, repo, personas, usuario, ct,
-                (a, _, motivo) => { a.EstadoVerificacion = EstadoVerificacion.RequiereSubsanacion; a.Observacion = motivo; a.EnRevisionPor = null; },
-                motivoObligatorio: true));
+                (a, _, motivo) =>
+                {
+                    a.EstadoVerificacion = EstadoVerificacion.RequiereSubsanacion; a.Observacion = motivo; a.EnRevisionPor = null;
+                    a.VerificadoPor = null; a.FechaVerificacion = null;
+                },
+                motivoObligatorio: true, verificadoEnSolicitudDevuelta: true));
 
         g.MapPut("/{tipo}/{aid:long}", async (long id, string tipo, long aid, AtestadoAlta a, HttpContext http, ContextoInstitucionPeticion ctx,
             IAtestadoRepositorio repo, IPersonaRepositorio personas, IContextoUsuario usuario, CancellationToken ct) =>
@@ -259,7 +264,7 @@ public static class AtestadosEndpoints
     // (el bloqueo suave de tomar muestra quien lo tiene); un endurecimiento futuro puede usar SELECT ... FOR UPDATE o un token de concurrencia.
     private static async Task<IResult> Transicion(long id, string tipo, long aid, string accion, bool conSeparacion, string? motivo,
         HttpContext http, ContextoInstitucionPeticion ctx, IAtestadoRepositorio repo, IPersonaRepositorio personas,
-        IContextoUsuario usuario, CancellationToken ct, Action<Atestado, Usuario, string?> mutar, bool motivoObligatorio = false, IVerificadorStepUp? stepUp = null)
+        IContextoUsuario usuario, CancellationToken ct, Action<Atestado, Usuario, string?> mutar, bool motivoObligatorio = false, IVerificadorStepUp? stepUp = null, bool verificadoEnSolicitudDevuelta = false)
     {
         if (await ActorVerificador(http, ctx, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -268,7 +273,10 @@ public static class AtestadosEndpoints
             || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
         if (conSeparacion && atestado.CreadoPor == actor.Id)
             return Results.Conflict(new { error = "Separacion de deberes: quien registro el atestado no puede revisarlo." });
-        if (atestado.EstadoVerificacion is not (EstadoVerificacion.Pendiente or EstadoVerificacion.EnRevision))
+        // Un verificado solo se reabre si su solicitud de carrera fue devuelta: es la via para que la persona corrija y reenvie (Inc 27.1).
+        var reabrible = verificadoEnSolicitudDevuelta && atestado.EstadoVerificacion == EstadoVerificacion.Verificado
+            && await EnSolicitudDevueltaAsync(http, inst, atestado, ct);
+        if (!reabrible && atestado.EstadoVerificacion is not (EstadoVerificacion.Pendiente or EstadoVerificacion.EnRevision))
             return Results.Conflict(new { error = $"Transicion no permitida desde el estado {atestado.EstadoVerificacion}." });
         if (stepUp is not null && await stepUp.VerificarAsync(http, actor, inst, "atestado", aid, ct) is { } errStepUp) return errStepUp;
         string? m = null;
@@ -281,6 +289,18 @@ public static class AtestadosEndpoints
         await repo.ActualizarAsync(atestado, accion, usuario.UsuarioId,
             $"{{\"personaId\":{atestado.PersonaId},\"estado\":\"{atestado.EstadoVerificacion}\"}}", ct);
         return Results.Ok(new { atestado.Id, atestado.PersonaId, estadoVerificacion = atestado.EstadoVerificacion.ToString(), observacion = atestado.Observacion });
+    }
+
+    private static async Task<bool> EnSolicitudDevueltaAsync(HttpContext http, long inst, Atestado atestado, CancellationToken ct)
+    {
+        var tipo = atestado switch { GradoAcademico => "GradoAcademico", Capacitacion => "Capacitacion", _ => null };
+        if (tipo is null) return false;
+        var db = http.RequestServices.GetRequiredService<Gente360DbContext>();
+        return await (from a in db.SolicitudesCarreraAtestados.AsNoTracking()
+                      join s in db.Solicitudes.AsNoTracking() on a.SolicitudId equals s.Id
+                      where a.InstitucionId == inst && s.InstitucionId == inst && a.AtestadoTipo == tipo && a.AtestadoId == atestado.Id
+                            && s.Estado == Gente360.Dominio.Carrera.EstadoSolicitud.Devuelta
+                      select a.Id).AnyAsync(ct);
     }
 
     private static async Task<Usuario?> ActorEditor(HttpContext http, ContextoInstitucionPeticion ctx, CancellationToken ct)

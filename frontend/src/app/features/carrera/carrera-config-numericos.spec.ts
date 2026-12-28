@@ -21,6 +21,7 @@ describe('CarreraConfig campos numericos', () => {
     http.expectOne(`${api}/parametros`).flush({ modoActivacion: 'SoloHistorico', regimen: null, tipoAprobacionId: null, diasAviso: [90, 30],
       fechaCorteLey9635: '2018-12-04', mesesValidezSalarioReferencia: 12 });
     http.expectOne(`${api}/reglas`).flush([]);
+    http.expectOne(`${api}/parametros/cadenas`).flush([]);
     http.expectOne(`${api}/valor-punto`).flush([]);
     await tick(f);
     f.detectChanges();

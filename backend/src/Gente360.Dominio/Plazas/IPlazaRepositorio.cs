@@ -2,9 +2,9 @@ using Gente360.Dominio.Expediente;
 
 namespace Gente360.Dominio.Plazas;
 
-public enum ResultadoPlaza { Ok, NoEncontrada, NumeroDuplicado, ReglaInvalida, PlazaEliminada, RequiereVacante, UnidadInvalida, ClasificacionInvalida }
+public enum ResultadoPlaza { Ok, NoEncontrada, NumeroDuplicado, ReglaInvalida, PlazaEliminada, RequiereVacante, UnidadInvalida, ClasificacionInvalida, JornadaInvalida }
 
-public sealed record PlazaAltaDatos(string Numero, string Clase, string Jornada, long? UnidadId, Condicion Condicion, string? CategoriaSalarial, decimal? MontoBase, string? Partida, string Justificacion, DateOnly Fecha, ClasificacionPlaza? Clasificacion = null);
+public sealed record PlazaAltaDatos(string Numero, string Clase, string Jornada, long? UnidadId, Condicion Condicion, string? CategoriaSalarial, decimal? MontoBase, string? Partida, string Justificacion, DateOnly Fecha, ClasificacionPlaza? Clasificacion = null, long? JornadaId = null);
 
 /// <summary>Clasificacion de puestos y codigo presupuestario de una plaza (todo opcional).</summary>
 public sealed record ClasificacionPlaza(long? ClaseDePuestoId, long? EspecialidadId, long? CategoriaSalarialId, string? Programa, string? Subprograma, string? Actividad, string? Subpartida, string? FuenteFinanciamiento);
@@ -34,7 +34,7 @@ public interface IPlazaRepositorio
 {
     Task<(ResultadoPlaza, Plaza?)> CrearAsync(long inst, long? usuarioId, PlazaAltaDatos datos, CancellationToken ct = default);
     Task<ResultadoPlaza> TrasladarAsync(long inst, long? usuarioId, long plazaId, long? unidadId, string justificacion, DateOnly fecha, CancellationToken ct = default);
-    Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, ClasificacionPlaza? clasificacion = null, CancellationToken ct = default);
+    Task<ResultadoPlaza> ReclasificarAsync(long inst, long? usuarioId, long plazaId, string clase, string jornada, Condicion condicion, string justificacion, DateOnly fecha, ClasificacionPlaza? clasificacion = null, CancellationToken ct = default, long? jornadaId = null);
     Task<ResultadoPlaza> CambiarPresupuestoAsync(long inst, long? usuarioId, long plazaId, string? categoria, decimal? monto, string? partida, string justificacion, DateOnly fecha, ClasificacionPlaza? clasificacion = null, CancellationToken ct = default);
     Task<ResultadoPlaza> CongelarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default);
     Task<ResultadoPlaza> ReactivarAsync(long inst, long? usuarioId, long plazaId, string justificacion, DateOnly fecha, CancellationToken ct = default);

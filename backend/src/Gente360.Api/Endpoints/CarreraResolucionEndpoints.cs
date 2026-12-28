@@ -22,6 +22,8 @@ namespace Gente360.Api.Endpoints;
 /// POST /carrera/solicitudes/{id}/denegar: motivo obligatorio; informa el plazo de recurso (3 dias habiles, calendario habil de la institucion) y avisa al solicitante.
 /// Separacion de funciones (403, tambien para admin): nadie resuelve su propio caso ni el que estudio (ResponsableEstudioId o cualquier usuario que haya calculado el estudio).
 /// Fuera de alcance de poblacion o inexistente: 404.
+/// Cadena de aprobacion (Inc 27.1): si la solicitud copio pasos, los previos se aprueban o rechazan en orden con POST /carrera/solicitudes/{id}/pasos/aprobar y /pasos/rechazar
+/// (persona asignada, sin permiso adicional) y la resolucion corresponde a las personas del ultimo nivel. Denegar no exige los pasos previos: un caso que no procede no se puede aprobar.
 /// </summary>
 public static class CarreraResolucionEndpoints
 {
@@ -39,6 +41,73 @@ public static class CarreraResolucionEndpoints
     {
         app.MapPost("/carrera/solicitudes/{id:long}/resolver", ResolverAsync).RequireAuthorization();
         app.MapPost("/carrera/solicitudes/{id:long}/denegar", DenegarAsync).RequireAuthorization();
+        app.MapPost("/carrera/solicitudes/{id:long}/pasos/aprobar", (long id, PasoDto? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, Gente360DbContext db, IResolucionCarrera resolucion,
+            IBitacoraServicio bitacora, CancellationToken ct) => PasoAsync(id, true, cuerpo, http, ctx, db, resolucion, bitacora, ct)).RequireAuthorization();
+        app.MapPost("/carrera/solicitudes/{id:long}/pasos/rechazar", (long id, PasoDto? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, Gente360DbContext db, IResolucionCarrera resolucion,
+            IBitacoraServicio bitacora, CancellationToken ct) => PasoAsync(id, false, cuerpo, http, ctx, db, resolucion, bitacora, ct)).RequireAuthorization();
+    }
+
+    /// <param name="PuntosVistos">Puntos que mostraba la pantalla al aprobar; si el estudio cambio mientras tanto, no se aprueba a ciegas (409).</param>
+    public sealed record PasoDto(string? Motivo, decimal? PuntosVistos);
+    public sealed record PasoResueltoDto(long Id, int Orden, string Resultado, bool ListaParaResolver);
+
+    private static async Task<IResult> PasoAsync(long id, bool aprobar, PasoDto? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, Gente360DbContext db, IResolucionCarrera resolucion,
+        IBitacoraServicio bitacora, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var sol = await db.Solicitudes.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id && s.InstitucionId == inst, ct);
+        var cadena = await CadenaCarrera.LeerAsync(db, inst, id, ct);
+        // Solo quien figura en la cadena sabe que la solicitud existe.
+        if (sol is null || actor.PersonaId is not { } yo || !cadena.Pasos.Any(p => p.AprobadorPersonaId == yo)) return Results.NotFound();
+        if (await ImpedimentoAsync(db, inst, sol, actor, "aprueba", ct) is { } impedimento) return impedimento;
+        if (sol.Estado != EstadoSolicitud.EnEstudio)
+            return Results.Conflict(new { error = $"Los pasos se aprueban con la solicitud en estudio; est\u00e1 {sol.Estado}." });
+        if (!cadena.TocaAprobar(yo)) return NoLeToca();
+
+        var motivo = cuerpo?.Motivo?.Trim();
+        if (!aprobar && (string.IsNullOrEmpty(motivo) || motivo.Length > MaxMotivo))
+            return CatalogosEndpoints.Invalido("motivo", $"El motivo del rechazo es obligatorio (m\u00e1ximo {MaxMotivo} caracteres).");
+        decimal? puntos = null;
+        if (aprobar)
+        {
+            var prep = await resolucion.PrepararAsync(sol, null, null, ct);
+            if (prep.Plan is null) return NoAprobable(prep);
+            puntos = prep.Plan.Lineas.Sum(l => l.Puntos);
+            if (cuerpo?.PuntosVistos is { } vistos && vistos != puntos)
+                return Results.Conflict(new { error = "El estudio cambi\u00f3 mientras lo revisaba. Vuelva a abrir la solicitud antes de aprobar." });
+        }
+        var (r, orden) = await CadenaCarrera.ResolverPasoAsync(db, inst, id, yo, actor.Id, aprobar ? null : motivo, ct);
+        if (r == ResultadoPasoCarrera.EstadoInvalido) return Results.Conflict(new { error = "La solicitud cambi\u00f3 de estado por otra petici\u00f3n; reintente." });
+        if (r == ResultadoPasoCarrera.NoLeCorresponde) return NoLeToca();
+
+        var idTexto = id.ToString(CultureInfo.InvariantCulture);
+        // ValorAnterior del rechazo alimenta la plantilla del aviso al analista.
+        await bitacora.Registrar(aprobar ? "carrera_paso_aprobado" : "carrera_paso_rechazado", "solicitud_carrera", idTexto, aprobar ? null : motivo,
+            aprobar ? $"nivel={orden};puntos={puntos!.Value.ToString("0.##", CultureInfo.InvariantCulture)}" : $"nivel={orden}", ct);
+        var despues = await CadenaCarrera.LeerAsync(db, inst, id, ct);
+        if (aprobar) await bitacora.Registrar("carrera_paso_por_aprobar", "solicitud_carrera", idTexto, null, $"nivel={despues.NivelActual}", ct);
+        return Results.Ok(new PasoResueltoDto(id, orden, aprobar ? "Aprobado" : "Rechazado", despues.ListaParaResolver));
+    }
+
+    private static IResult NoLeToca() => Results.Conflict(new { error = "Este paso no le corresponde en este momento: ya se resolvi\u00f3 o falta uno anterior." });
+
+    private static IResult NoAprobable(PreparacionResolucion prep) => prep.Error is not null
+        ? Results.UnprocessableEntity(new { error = prep.Error })
+        : Results.Conflict(new { error = "La solicitud no se puede aprobar: hay requisitos legales incumplidos o pendientes de revisar.", bloqueos = prep.Bloqueos, pendientes = prep.Pendientes });
+
+    /// <summary>Separacion de funciones (403, sin excepcion de admin): ni el solicitante ni quien estudio el caso lo aprueban o resuelven.</summary>
+    private static async Task<IResult?> ImpedimentoAsync(Gente360DbContext db, long inst, SolicitudCarrera sol, Usuario actor, string verbo, CancellationToken ct)
+    {
+        if (actor.PersonaId is { } p && p == sol.PersonaId)
+            return Results.Json(new { error = $"Separaci\u00f3n de funciones: nadie {verbo} su propia solicitud." }, statusCode: StatusCodes.Status403Forbidden);
+        var idTexto = sol.Id.ToString(CultureInfo.InvariantCulture);
+        if (sol.ResponsableEstudioId == actor.Id
+            || await db.Bitacora.AsNoTracking().AnyAsync(b => b.InstitucionId == inst && b.Accion == "carrera_estudio_calculado" && b.Entidad == "solicitud_carrera"
+                                                              && b.EntidadId == idTexto && b.UsuarioId == actor.Id, ct))
+            return Results.Json(new { error = $"Separaci\u00f3n de funciones: quien estudi\u00f3 la solicitud no la {verbo}." }, statusCode: StatusCodes.Status403Forbidden);
+        return null;
     }
 
     internal sealed record Contexto(long Inst, Usuario Actor, SolicitudCarrera Sol);
@@ -55,22 +124,20 @@ public static class CarreraResolucionEndpoints
         if (sol is null) return (null, Results.NotFound());
 
         // Separacion de funciones (hard 403, sin excepcion de admin): antes del alcance, porque solo afecta a quien ya conoce el caso (es el solicitante o lo estudio).
-        if (actor.PersonaId is { } p && p == sol.PersonaId)
-            return (null, Results.Json(new { error = "Separaci\u00f3n de funciones: nadie resuelve su propia solicitud." }, statusCode: StatusCodes.Status403Forbidden));
-        var idTexto = id.ToString(CultureInfo.InvariantCulture);
-        if (sol.ResponsableEstudioId == actor.Id
-            || await db.Bitacora.AsNoTracking().AnyAsync(b => b.InstitucionId == inst && b.Accion == "carrera_estudio_calculado" && b.Entidad == "solicitud_carrera"
-                                                              && b.EntidadId == idTexto && b.UsuarioId == actor.Id, ct))
-            return (null, Results.Json(new { error = "Separaci\u00f3n de funciones: quien estudi\u00f3 la solicitud no la resuelve." }, statusCode: StatusCodes.Status403Forbidden));
+        if (await ImpedimentoAsync(db, inst, sol, actor, "resuelve", ct) is { } impedimento) return (null, impedimento);
 
         var visible = await alcance.ResolverAsync(actor, inst, ct);
-        if (!visible.EsTotal)
+        var asignada = actor.PersonaId is { } yo && await db.AprobacionesCarrera.AsNoTracking().AnyAsync(a => a.InstitucionId == inst && a.SolicitudId == id && a.AprobadorPersonaId == yo, ct);
+        if (!asignada && !visible.EsTotal)
         {
             var unidad = await db.Personas.AsNoTracking().Where(x => x.Id == sol.PersonaId && x.InstitucionId == inst).Select(x => x.UnidadId).FirstOrDefaultAsync(ct);
             if (!visible.Permite(unidad)) return (null, Results.NotFound()); // fuera de alcance: no revela existencia
         }
         return (new Contexto(inst, actor, sol), null);
     }
+
+    private static IResult NoEsDelUltimoNivel() =>
+        Results.Json(new { error = "La resoluci\u00f3n corresponde a la persona del \u00faltimo paso de la cadena de aprobaci\u00f3n." }, statusCode: StatusCodes.Status403Forbidden);
 
     internal static IResult EstadoNoResoluble(EstadoSolicitud e) =>
         Results.Conflict(new { error = $"Solo se puede resolver una solicitud Recibida o En estudio; la solicitud est\u00e1 {e}." });
@@ -99,16 +166,16 @@ public static class CarreraResolucionEndpoints
         // Compuerta del servidor: se re-evalua el estudio con lo enviado + lo persistido; sin bloqueos ni pendientes.
         var juicios = cuerpo?.Juicios?.Select(j => new JuicioEntrada(j.Tipo, j.Id, j.Afin, j.Fundamento)).ToList();
         var aMano = cuerpo?.RequisitoAMano is { } m ? new RequisitoManoEntrada(m.GradoRequerido, m.Capacitaciones, m.Fuente) : null;
+
+        var cadena = await CadenaCarrera.LeerAsync(db, inst, id, ct);
+        if (!cadena.PuedeResolver(actor.PersonaId)) return NoEsDelUltimoNivel();
+        if (!cadena.ListaParaResolver)
+            return Results.Conflict(new { error = cadena.Rechazada ? "Un paso de aprobaci\u00f3n fue rechazado: la persona analista debe revisar el estudio." : "Faltan pasos de aprobaci\u00f3n previos a la resoluci\u00f3n." });
+        // Lo que ya aprobaron los pasos previos no se cambia al resolver: exige volver al estudio (que reinicia los pasos).
+        if (cadena.Pasos.Any(p => p.Orden != cadena.UltimoNivel) && (juicios is { Count: > 0 } || aMano is not null))
+            return Results.Conflict(new { error = "La solicitud ya tiene pasos aprobados; para cambiar una valoraci\u00f3n o el requisito del puesto se debe volver a calcular el estudio." });
         var prep = await resolucion.PrepararAsync(sol, juicios, aMano, ct);
-        if (prep.Plan is null)
-        {
-            if (prep.Error is not null) return Results.UnprocessableEntity(new { error = prep.Error });
-            return Results.Conflict(new
-            {
-                error = "La solicitud no se puede aprobar: hay requisitos legales incumplidos o pendientes de revisar.",
-                bloqueos = prep.Bloqueos, pendientes = prep.Pendientes,
-            });
-        }
+        if (prep.Plan is null) return NoAprobable(prep);
         var plan = prep.Plan;
 
         // Verificacion de la rama elegida ANTES de escribir nada (una clave invalida no debe dejar juicios ni plan guardados).
@@ -152,6 +219,7 @@ public static class CarreraResolucionEndpoints
         if (string.IsNullOrEmpty(motivo) || motivo.Length > MaxMotivo)
             return CatalogosEndpoints.Invalido("motivo", $"El motivo de la denegaci\u00f3n es obligatorio (m\u00e1ximo {MaxMotivo} caracteres).");
         if (!ResolubleDesde.Contains(sol.Estado)) return EstadoNoResoluble(sol.Estado);
+        if (!(await CadenaCarrera.LeerAsync(db, inst, id, ct)).PuedeResolver(actor.PersonaId)) return NoEsDelUltimoNivel();
 
         var hoy = reloj.HoyCR();
         var plazo = CalculadoraFechasCarrera.PlazoRecurso(hoy, CalculadoraFechasCarrera.DiasHabilesRecurso, await feriados.FechasActivasAsync(inst, hoy.Year, hoy.Year + 1, ct));

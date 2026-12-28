@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { mensajeAccion } from '@core/api/errores-api';
-import { ExpedienteAcciones, NombramientoAlta } from '@core/api/expediente.api';
+import { ExpedienteAcciones, JornadaOpcion, NombramientoAlta, porcentajeJornada } from '@core/api/expediente.api';
 import { Plaza, PlazaFila, PlazasApi } from '@core/api/plazas.api';
 import { ClasificacionResumenComponent } from '@features/plazas/clasificacion-resumen';
 
@@ -28,6 +28,9 @@ export class NombramientoFormComponent implements OnInit {
   protected readonly especialidad = signal('');
   protected readonly unidad = signal('');
   protected readonly jornada = signal('');
+  protected readonly jornadas = signal<JornadaOpcion[]>([]);
+  protected readonly jornadaId = signal('');
+  protected readonly pct = porcentajeJornada;
   protected readonly condicion = signal('');
   protected readonly accion = signal('');
   protected readonly desde = signal('');
@@ -37,7 +40,11 @@ export class NombramientoFormComponent implements OnInit {
   protected readonly exito = signal('');
   protected readonly enviando = signal(false);
 
-  ngOnInit(): void { void this.cargarVacantes(); }
+  ngOnInit(): void {
+    void this.cargarVacantes();
+    // Opcional: si no se elige, el nombramiento toma la jornada de su plaza.
+    this.acciones.jornadas().then((j) => this.jornadas.set(j)).catch(() => this.jornadas.set([]));
+  }
 
   private async cargarVacantes(): Promise<void> {
     try { this.vacantes.set(await this.plazasApi.vacantes()); }
@@ -84,6 +91,7 @@ export class NombramientoFormComponent implements OnInit {
       puesto: this.puesto().trim(), clase: this.clase().trim(), jornada: this.jornada().trim(), condicion: this.condicion(),
     };
     if (this.plazaId()) dto.plazaId = Number(this.plazaId());
+    if (this.jornadaId()) dto.jornadaId = Number(this.jornadaId());
     if (this.especialidad().trim()) dto.especialidad = this.especialidad().trim();
     if (u) dto.unidadId = Number(u);
     if (this.accion().trim()) dto.numeroAccionPersonal = this.accion().trim();

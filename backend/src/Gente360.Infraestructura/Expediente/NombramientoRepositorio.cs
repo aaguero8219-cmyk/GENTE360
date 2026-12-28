@@ -26,6 +26,9 @@ public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevis
         if (datos.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid && u.InstitucionId == institucionId, ct))
             return (ResultadoNombramiento.UnidadInvalida, null);
 
+        if (datos.JornadaId is { } jid && !await db.Jornadas.AnyAsync(j => j.Id == jid && j.InstitucionId == institucionId && j.Activo, ct))
+            return (ResultadoNombramiento.JornadaInvalida, null);
+
         datos.InstitucionId = institucionId;
         datos.FechaCreacion = DateTimeOffset.UtcNow;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -38,6 +41,8 @@ public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevis
             if (plaza is null || plaza.Estado != EstadoPlaza.Activa
                 || plaza.UnidadId != datos.UnidadId || plaza.Clase != datos.Clase || plaza.Jornada != datos.Jornada)
                 return (ResultadoNombramiento.PlazaInvalida, null);
+            // Sin jornada catalogada explicita, el nombramiento toma la de su plaza.
+            datos.JornadaId ??= plaza.JornadaId;
 
             db.Nombramientos.Add(datos);
             await db.SaveChangesAsync(ct); // las restricciones de exclusion rechazan el solape (persona) y la doble ocupacion (plaza) aqui

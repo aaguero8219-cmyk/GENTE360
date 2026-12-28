@@ -20,10 +20,13 @@
     @if (!estudio().puedeAprobar) {
       <div class="nota n-av" style="margin-bottom:12px">No se puede aprobar mientras existan bloqueos legales o requisitos por revisar.</div>
     }
+    @if (faltanPasos()) {
+      <div class="nota n-av" style="margin-bottom:12px">Faltan pasos de aprobaci&oacute;n previos. Si el caso no procede, puede denegarlo.</div>
+    }
     <div class="row" style="gap:10px;flex-wrap:wrap">
-      <button type="button" name="aprobar-clave" class="btn" [disabled]="!estudio().puedeAprobar || enviando()" (click)="aprobarPorClave()"><span>Aprobar con clave</span></button>
+      <button type="button" name="aprobar-clave" class="btn" [disabled]="!estudio().puedeAprobar || faltanPasos() || enviando()" (click)="aprobarPorClave()"><span>Aprobar con clave</span></button>
       @if (firmaDisponible()) {
-        <button type="button" name="aprobar-firma" class="btn btn-sec" [disabled]="!estudio().puedeAprobar || enviando()" (click)="aprobarPorFirma()"><span>Aprobar con firma digital</span></button>
+        <button type="button" name="aprobar-firma" class="btn btn-sec" [disabled]="!estudio().puedeAprobar || faltanPasos() || enviando()" (click)="aprobarPorFirma()"><span>Aprobar con firma digital</span></button>
       }
       <button type="button" name="denegar" class="btn btn-sec" [disabled]="enviando()" (click)="denegando.set(true)"><span>Denegar</span></button>
     </div>

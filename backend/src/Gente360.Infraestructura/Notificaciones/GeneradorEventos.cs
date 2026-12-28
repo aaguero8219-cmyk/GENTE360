@@ -69,6 +69,10 @@ public sealed class GeneradorEventos(
         // Inc 27 (T19): resolucion. Resuelta: ValorAnterior = "puntos=N|rige=yyyy-MM-dd". Denegada: ValorAnterior = "plazo=yyyy-MM-dd|motivo".
         ["carrera_solicitud_resuelta"] = ["carrera_solicitud_resuelta"],
         ["carrera_solicitud_denegada"] = ["carrera_solicitud_denegada"],
+        // Inc 27.1: cadena de aprobacion y resolucion firmada sin aplicar.
+        ["carrera_paso_por_aprobar"] = ["carrera_paso_por_aprobar"],
+        ["carrera_paso_rechazado"] = ["carrera_paso_rechazado"],
+        ["carrera_resolucion_firmada_sin_aplicar"] = ["carrera_resolucion_pendiente_aplicar"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -224,6 +228,18 @@ public sealed class GeneradorEventos(
         "carrera_solicitud_devuelta" => DevolucionCarrera(entidadId, valorAnterior),
         "carrera_solicitud_resuelta" => ResolucionCarreraAprobada(valorAnterior),
         "carrera_solicitud_denegada" => ResolucionCarreraDenegada(valorAnterior),
+        "carrera_paso_por_aprobar" => (
+            "Solicitud de carrera por aprobar",
+            $"La solicitud de carrera profesional SC-{entidadId.PadLeft(6, '0')} espera tu aprobaci\u00f3n.",
+            "/carrera/solicitudes"),
+        "carrera_paso_rechazado" => (
+            "Paso de aprobaci\u00f3n rechazado",
+            $"Un paso de aprobaci\u00f3n de la solicitud de carrera profesional SC-{entidadId.PadLeft(6, '0')} fue rechazado. Motivo: {valorAnterior}",
+            "/carrera/solicitudes"),
+        "carrera_resolucion_pendiente_aplicar" => (
+            "Resoluci\u00f3n de carrera firmada pendiente de aplicar",
+            $"La resoluci\u00f3n de la solicitud de carrera profesional SC-{entidadId.PadLeft(6, '0')} se firm\u00f3, pero los puntos no se pudieron registrar; requiere revisi\u00f3n.",
+            "/carrera/solicitudes"),
         "manual_puesto_nueva_version" => (
             $"Manual de Puesto pendiente de aprobaci\u00f3n: {detalle?.Cargo}",
             $"{detalle?.Actor} registr\u00f3 la versi\u00f3n {detalle?.Version} del Manual de Puesto de {detalle?.Cargo}, pendiente de tu aprobaci\u00f3n.",

@@ -72,7 +72,7 @@ public sealed class RevisionPorMovimiento(Gente360DbContext db, IReconocimientoR
         if (vigentes.Count == 0) return;
 
         var anterior = m.NombramientoAnteriorId is { } a ? await db.Nombramientos.AsNoTracking().FirstOrDefaultAsync(n => n.InstitucionId == inst && n.Id == a, ct) : null;
-        var proporcionAnterior = await ProporcionDeAsync(inst, anterior, ct);
+        var proporcionAnterior = await ProporcionJornada.ResolverAsync(db, inst, anterior, ct);
 
         var tareas = new List<TareaRevision>();
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
@@ -88,7 +88,7 @@ public sealed class RevisionPorMovimiento(Gente360DbContext db, IReconocimientoR
                 var restantes = vigentes.ToList();
                 if (anterior is not null && !string.Equals(anterior.Clase, nuevo.Clase, StringComparison.OrdinalIgnoreCase))
                     restantes = await RevisarCambioDeClaseAsync(m, nuevo, tareas, vigentes, proporcionAnterior ?? 1m, ct);
-                var proporcionNueva = await ProporcionDeAsync(inst, nuevo, ct);
+                var proporcionNueva = await ProporcionJornada.ResolverAsync(db, inst, nuevo, ct);
                 if (proporcionAnterior is { } pa && proporcionNueva is { } pn && pa != pn)
                     await RevisarJornadaAsync(m, tareas, restantes, pn, ct);
             }
@@ -171,22 +171,6 @@ public sealed class RevisionPorMovimiento(Gente360DbContext db, IReconocimientoR
             Puntos = r.Puntos, Valor = r.Puntos * r.ValorPuntoSnapshot, Proporcion = proporcion, FechaEfectiva = rige, EstadoEntrega = Dominio.Carrera.EstadoEntrega.Pendiente,
         });
     }
-
-    /// <summary>
-    /// Proporcion de la jornada del nombramiento: su JornadaId, o la de su plaza si el nombramiento no la trae (AplicarAsync copia solo el texto de la
-    /// jornada, no el JornadaId; la plaza destino si la tiene catalogada).
-    /// </summary>
-    private async Task<decimal?> ProporcionDeAsync(long inst, Dominio.Expediente.Nombramiento? n, CancellationToken ct)
-    {
-        if (n is null) return null;
-        var jornadaId = n.JornadaId;
-        if (jornadaId is null && n.PlazaId is { } pid)
-            jornadaId = await db.Plazas.AsNoTracking().Where(p => p.InstitucionId == inst && p.Id == pid).Select(p => p.JornadaId).FirstOrDefaultAsync(ct);
-        return await ProporcionAsync(inst, jornadaId, ct);
-    }
-
-    private async Task<decimal?> ProporcionAsync(long inst, long? jornadaId, CancellationToken ct) =>
-        jornadaId is { } j ? await db.Jornadas.AsNoTracking().Where(x => x.InstitucionId == inst && x.Id == j).Select(x => (decimal?)x.Proporcion).FirstOrDefaultAsync(ct) : null;
 
     private async Task<(string Nombre, NivelGrado? Nivel)> DatosAtestadoAsync(long inst, ReconocimientoCarrera r, CancellationToken ct)
     {

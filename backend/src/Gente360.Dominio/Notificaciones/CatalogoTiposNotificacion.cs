@@ -40,6 +40,10 @@ public static class CatalogoTiposNotificacion
         // Inc 27 (T19): resolucion de la solicitud -> funcionario solicitante (aprobada con sus puntos y rige; denegada con motivo y plazo de recurso).
         new("carrera_solicitud_resuelta", SeveridadNotificacion.Info, [Sol], SoloCorreo),
         new("carrera_solicitud_denegada", SeveridadNotificacion.Aviso, [Sol], SoloCorreo),
+        // Inc 27.1: cadena de aprobacion (a quien le toca; al analista si un paso se rechaza) y resolucion firmada que no se pudo aplicar.
+        new("carrera_paso_por_aprobar", SeveridadNotificacion.Aviso, [new ReglaDestino.AprobadorActualCarrera()], SoloCorreo),
+        new("carrera_paso_rechazado", SeveridadNotificacion.Aviso, [new ReglaDestino.AnalistaCarrera()], SoloCorreo),
+        new("carrera_resolucion_pendiente_aplicar", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("carrera", "resolver")], SoloCorreo),
         // Inc 27 (T20): tareas de revision de carrera por movimientos de personal -> RH (in-app).
         new("carrera_revision_movimiento", SeveridadNotificacion.Aviso, [Rh], Ninguno),
         new("carrera_resolver_continuidad", SeveridadNotificacion.Aviso, [Rh], Ninguno),

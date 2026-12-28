@@ -11,9 +11,11 @@ export const adminInstitucionGuard: CanActivateFn = () =>
 export const adminPlataformaGuard: CanActivateFn = () =>
   inject(Autorizacion).esAdminPlataforma() ? true : inject(Router).createUrlTree(['/personas']);
 
-/** Exige un permiso fino (recurso.accion); sin el, redirige al inicio. La API vuelve a validar. */
-export const permisoGuard = (codigo: string): CanActivateFn => () =>
-  inject(Autorizacion).tienePermiso(codigo) ? true : inject(Router).createUrlTree(['/inicio']);
+/** Exige un permiso fino (recurso.accion), o cualquiera de los indicados; sin el, redirige al inicio. La API vuelve a validar. */
+export const permisoGuard = (...codigos: string[]): CanActivateFn => () => {
+  const auth = inject(Autorizacion);
+  return codigos.some((c) => auth.tienePermiso(c)) ? true : inject(Router).createUrlTree(['/inicio']);
+};
 
 /**
  * Exige que el modulo este activo en la institucion (lista de modulos de GET /me/institucion). Espera a que la institucion

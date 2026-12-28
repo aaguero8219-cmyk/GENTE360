@@ -41,10 +41,14 @@ public sealed class CierreVencimientosCarrera(Gente360DbContext db, IReconocimie
             var existe = await db.Novedades.AnyAsync(n => n.ReconocimientoId == r.Id && n.Tipo == TipoNovedad.Baja, ct);
             if (!existe)
             {
+                // La baja lleva la misma proporcion que planilla venia pagando (ultima Alta o Cambio); sin novedades previas (migrados), completa.
+                var proporcion = await db.Novedades.AsNoTracking()
+                    .Where(n => n.InstitucionId == r.InstitucionId && n.ReconocimientoId == r.Id && (n.Tipo == TipoNovedad.Alta || n.Tipo == TipoNovedad.Cambio))
+                    .OrderByDescending(n => n.FechaEfectiva).ThenByDescending(n => n.Id).Select(n => (decimal?)n.Proporcion).FirstOrDefaultAsync(ct) ?? 1m;
                 db.Novedades.Add(new NovedadCarrera
                 {
                     InstitucionId = r.InstitucionId, PersonaId = r.PersonaId, ReconocimientoId = r.Id, Tipo = TipoNovedad.Baja,
-                    Puntos = r.Puntos, Valor = r.Puntos * r.ValorPuntoSnapshot, Proporcion = 1m,
+                    Puntos = r.Puntos, Valor = r.Puntos * r.ValorPuntoSnapshot, Proporcion = proporcion,
                     FechaEfectiva = r.UltimoDiaPago!.Value.AddDays(1), EstadoEntrega = EstadoEntrega.Pendiente,
                 });
                 await db.SaveChangesAsync(ct);

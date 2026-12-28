@@ -1,0 +1,45 @@
+<div class="ph">
+  <div>
+    <h1>Mis solicitudes de carrera</h1>
+    <div class="sub">Estado de cada solicitud y lo que debe hacer</div>
+  </div>
+  <a class="btn" routerLink="/mi-expediente/carrera/solicitud"><span>Nueva solicitud</span></a>
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (aviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ aviso() }}</div> }
+
+@for (s of solicitudes(); track s.id) {
+  <div class="card" style="margin-bottom:16px" [attr.data-solicitud]="s.id">
+    <div class="card-h"><h3>{{ s.numero }} &middot; {{ s.tipo }}</h3><span [class]="'badge ' + estado(s.estado).clase"><span class="dot"></span>{{ estado(s.estado).texto }}</span></div>
+    <div class="card-pad">
+      <div class="muted">Recibida el {{ fecha(s.fechaRecibo) }}</div>
+      <ul>@for (a of s.atestados; track a.tipo + a.id) { <li>{{ a.nombre }}</li> }</ul>
+      @if (s.puntosOtorgados != null) { <div class="nota n-ok">{{ s.puntosOtorgados === 1 ? 'Se le reconoció 1 punto, que rige' : 'Se le reconocieron ' + num(s.puntosOtorgados) + ' puntos, que rigen' }} desde el {{ fecha(s.rige) }}.</div> }
+      @if (s.estado === 'Devuelta') {
+        <div class="nota n-av"><div><div><b>Debe corregir:</b> {{ s.motivoDevolucion }}</div>
+          @if (s.plazoDevolucion) { <div>Fecha l&iacute;mite: {{ fecha(s.plazoDevolucion) }}.</div> }
+          <div>Corrija el atestado o adjunte lo que falta en Mi expediente y despu&eacute;s reenv&iacute;e esta solicitud.</div></div></div>
+        <div class="row wrap-f" style="gap:10px;margin-top:12px">
+          <a class="btn btn-sec" routerLink="/mi-expediente"><span>Ir a mis atestados</span></a>
+          <button type="button" class="btn" name="reenviar-solicitud" [disabled]="enviando()" (click)="reenviar(s)"><span>Reenviar solicitud</span></button>
+        </div>
+      } @else if (['Recibida', 'EnEstudio'].includes(s.estado) && porVerificar(s).length) {
+        <div class="nota n-in">Gesti&oacute;n Humana debe verificar: {{ porVerificar(s).join(', ') }}.</div>
+      }
+      @if (s.estado === 'Denegada') {
+        <div class="nota n-er"><div><b>Motivo:</b> {{ s.motivoDenegacion }}</div></div>
+        @if (!s.recurso) {
+          <a class="btn btn-sec" style="margin-top:12px" [routerLink]="['/mi-expediente/carrera/recurso']" [queryParams]="{ solicitud: s.id, plazo: s.plazoRecurso }"><span>Presentar recurso</span></a>
+          @if (s.plazoRecurso) { <span class="muted"> Hasta el {{ fecha(s.plazoRecurso) }}</span> }
+        }
+      }
+      @if (s.recurso; as r) {
+        <div class="nota n-in" style="margin-top:12px">Recurso presentado el {{ fecha(r.fecha) }}{{ r.extemporaneo ? ', fuera de plazo' : '' }}:
+          {{ r.resultado ? (r.resultado === 'Acogido' ? 'aceptado' : 'rechazado') : 'en revisión' }}. @if (r.fundamento) { {{ r.fundamento }} }</div>
+      }
+    </div>
+  </div>
+} @empty {
+  @if (cargando()) { <div class="muted">Cargando&hellip;</div> } @else if (!error()) { <div class="nota n-in">Todav&iacute;a no ha presentado solicitudes.</div> }
+}

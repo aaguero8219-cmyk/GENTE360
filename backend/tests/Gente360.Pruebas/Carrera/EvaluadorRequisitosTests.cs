@@ -11,11 +11,11 @@ public class EvaluadorRequisitosTests
         new(OrigenRequisitoPuesto.ManualVigente, NivelGrado.Licenciatura, [], "Manual de Puestos v2");
 
     private static AtestadoEstudio Grado(NivelGrado nivel, long id = 1, JuicioAfinidad? afinidad = null, bool reconocido = false) =>
-        new("GradoAcademico", id, "Grado " + nivel, nivel, null, OrigenFinanciamiento.SinDeclarar, null, reconocido, afinidad);
+        new("GradoAcademico", id, "Grado " + nivel, nivel, null, OrigenFinanciamiento.SinDeclarar, null, reconocido, afinidad, Verificado: true);
 
     private static AtestadoEstudio Curso(long id = 2, OrigenFinanciamiento fin = OrigenFinanciamiento.Propio, DateOnly? inicio = null,
-        ModalidadCapacitacion mod = ModalidadCapacitacion.Aprovechamiento, string nombre = "Curso", JuicioAfinidad? afinidad = null) =>
-        new("Capacitacion", id, nombre, null, mod, fin, inicio ?? new DateOnly(2025, 3, 1), false, afinidad);
+        ModalidadCapacitacion mod = ModalidadCapacitacion.Aprovechamiento, string nombre = "Curso", JuicioAfinidad? afinidad = null, bool comprobante = true, bool verificado = true) =>
+        new("Capacitacion", id, nombre, null, mod, fin, inicio ?? new DateOnly(2025, 3, 1), false, afinidad, comprobante, verificado);
 
     private static EntradaEstudio Entrada(IReadOnlyList<AtestadoEstudio> atestados, RequisitoPuesto? req = null, decimal? jornada = 1m,
         Condicion? condicion = Condicion.Propiedad, DecisionGlobal? esquema = DecisionGlobal.Permite, CalificacionEvaluacion? calif = CalificacionEvaluacion.MuyBueno,
@@ -67,6 +67,33 @@ public class EvaluadorRequisitosTests
         Assert.Equal(ResultadoRequisito.NoCumple, Item(antes, "FechaCurso", 2).Resultado);
         var sin = EvaluadorRequisitos.Evaluar(new EntradaEstudio(DecisionGlobal.Permite, "m", true, Condicion.Propiedad, 1m, 2025, null, ManualLicenciatura, null, [Curso(2)]));
         Assert.Equal(ResultadoRequisito.PorRevisar, Item(sin, "FechaCurso", 2).Resultado);
+    }
+
+    [Fact]
+    public void Curso_propio_sin_comprobante_no_puntua_pero_no_bloquea_los_demas()
+    {
+        var afin = new JuicioAfinidad(true, "Afin.");
+        var r = EvaluadorRequisitos.Evaluar(Entrada([Grado(NivelGrado.Maestria, 1, afin), Curso(2, afinidad: afin, comprobante: false)]));
+        var c = Item(r, "ComprobantePago", 2);
+        Assert.Equal((ResultadoRequisito.NoCumple, false), (c.Resultado, c.Legal));
+        Assert.False(r.EsElegible("Capacitacion", 2));
+        Assert.True(r.PuedeAprobar);
+        Assert.Equal(ResultadoRequisito.Cumple, Item(EvaluadorRequisitos.Evaluar(Entrada([Curso(2)])), "ComprobantePago", 2).Resultado);
+    }
+
+    [Fact]
+    public void Grado_y_curso_no_propio_no_piden_comprobante()
+    {
+        var r = EvaluadorRequisitos.Evaluar(Entrada([Grado(NivelGrado.Maestria, 1), Curso(2, OrigenFinanciamiento.InstitucionPublica, comprobante: false)]));
+        Assert.DoesNotContain(r.Items, i => i.Codigo == "ComprobantePago");
+    }
+
+    [Fact]
+    public void Atestado_que_dejo_de_estar_verificado_impide_aprobar()
+    {
+        var r = EvaluadorRequisitos.Evaluar(Entrada([Curso(2, afinidad: new JuicioAfinidad(true, "Afin."), verificado: false)]));
+        Assert.Equal(ResultadoRequisito.PorRevisar, Item(r, "Verificacion", 2).Resultado);
+        Assert.False(r.PuedeAprobar);
     }
 
     [Fact]

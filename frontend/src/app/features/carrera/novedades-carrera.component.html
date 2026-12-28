@@ -1,0 +1,69 @@
+<div class="ph">
+  <div>
+    <h1>Novedades a planilla</h1>
+    <div class="sub">Altas, bajas y cambios de carrera profesional que planilla debe aplicar</div>
+  </div>
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (aviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ aviso() }}</div> }
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-pad">
+    <div class="row wrap-f" style="gap:16px;align-items:flex-end">
+      <div class="campo"><label for="nv-periodo">Hasta el mes</label>
+        <input id="nv-periodo" name="nv-periodo" class="inp" type="month" [ngModel]="periodo()" (ngModelChange)="periodo.set($event ?? ''); consultar()"></div>
+      <label style="padding-bottom:12px"><input type="checkbox" name="nv-entregadas" [checked]="entregadas()" (change)="entregadas.set($any($event.target).checked); consultar()"> Incluir las ya entregadas</label>
+    </div>
+    <div class="hint">Sin mes, se muestran todas. Consultar no cambia nada: las novedades se entregan al exportar.</div>
+  </div>
+  @if (cargando()) { <div class="card-pad muted" role="status">Cargando&hellip;</div> } @else {
+    <table class="tbl">
+      <thead><tr><th>C&eacute;dula</th><th>Persona</th><th>Tipo</th><th>Puntos</th><th>Jornada</th><th>Monto mensual</th><th>Rige</th><th>Entrega</th></tr></thead>
+      <tbody>
+        @for (f of filas(); track f.id) {
+          <tr>
+            <td class="mono">{{ f.cedula }}</td><td>{{ f.nombre }}</td><td>{{ f.tipo }}@if (f.retroactivo) { <span class="badge b-av">Retroactivo</span> }</td>
+            <td>{{ num(f.puntos) }}</td><td>{{ num(f.proporcion * 100) }} %</td><td>{{ colones(f.monto) }}</td><td>{{ fecha(f.fechaEfectiva) }}</td>
+            <td><span class="badge" [class.b-ok]="f.estadoEntrega === 'Entregada'" [class.b-av]="f.estadoEntrega !== 'Entregada'">{{ f.estadoEntrega === 'Entregada' ? 'Entregada el ' + fecha(f.fechaEntrega) : 'Pendiente' }}</span></td>
+          </tr>
+        } @empty { <tr><td colspan="8" class="muted">No hay novedades {{ entregadas() ? '' : 'pendientes' }}.</td></tr> }
+      </tbody>
+    </table>
+    @if (filas().length) {
+      <div class="card-pad">
+        @if (pendientes() === 0) {
+          <button type="button" name="exportar" class="btn btn-sec" [disabled]="enviando()" (click)="exportar()"><span>Descargar de nuevo</span></button>
+        } @else if (!confirmando()) {
+          <button type="button" name="exportar" class="btn" [disabled]="enviando()" (click)="confirmando.set(true)"><span>Exportar para planilla</span></button>
+        } @else {
+          <div class="nota n-av" role="alert" style="margin-bottom:12px">Al exportar, {{ pendientes() }} {{ pendientes() === 1 ? 'novedad quedar\u00e1 entregada y no saldr\u00e1' : 'novedades quedar\u00e1n entregadas y no saldr\u00e1n' }} en la pr&oacute;xima exportaci&oacute;n.</div>
+          <div class="row" style="gap:10px">
+            <button type="button" name="confirmar-exportar" class="btn" [disabled]="enviando()" (click)="exportar()"><span>Exportar y marcar entregadas</span></button>
+            <button type="button" class="btn btn-sec" (click)="confirmando.set(false)"><span>Cancelar</span></button>
+          </div>
+        }
+      </div>
+    }
+  }
+</div>
+
+<div class="card">
+  <div class="card-h"><h3>Comparar con lo pagado</h3></div>
+  <div class="card-pad">
+    <div class="hint" style="margin-bottom:10px">Archivo CSV de planilla con las columnas cedula y puntos_pagados. Se compara con lo ya entregado; la c&eacute;dula puede venir con guiones o sin ellos.</div>
+    @if (errorConciliar()) { <div class="nota n-er" role="alert" style="margin-bottom:12px">{{ errorConciliar() }}</div> }
+    <div class="campo"><label for="nv-archivo">Archivo de planilla</label><input id="nv-archivo" name="nv-archivo" class="inp" type="file" accept=".csv,text/csv" (change)="elegir($event)"></div>
+    <button type="button" name="conciliar" class="btn" [disabled]="!archivo() || enviando()" (click)="conciliar()"><span>Comparar</span></button>
+    @if (conciliacion(); as c) {
+      @for (x of c.errores; track $index) { <div class="nota n-av" style="margin-top:10px">Fila {{ x.fila }}: {{ x.mensaje }}</div> }
+      @if (c.diferencias.length === 0 && c.errores.length === 0) { <div class="nota n-ok" role="status" style="margin-top:12px">Lo pagado coincide con lo entregado.</div> }
+      @if (c.diferencias.length) {
+        <table class="tbl" style="margin-top:12px">
+          <thead><tr><th>C&eacute;dula</th><th>Puntos entregados</th><th>Puntos pagados</th><th>Diferencia</th></tr></thead>
+          <tbody>@for (d of c.diferencias; track d.cedula) { <tr><td class="mono">{{ d.cedula }}</td><td>{{ num(d.puntosEsperados) }}</td><td>{{ num(d.puntosPagados) }}</td><td><b>{{ num(d.diferencia) }}</b></td></tr> }</tbody>
+        </table>
+      }
+    }
+  </div>
+</div>

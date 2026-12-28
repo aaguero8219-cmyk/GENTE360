@@ -22,18 +22,19 @@
       <table class="tbl">
         <thead><tr><th>Requisito</th><th>Resultado</th><th>Detalle</th></tr></thead>
         <tbody>
-          @for (i of e.items; track i.codigo) {
+          @for (i of e.items; track i.codigo + ':' + i.atestadoTipo + ':' + i.atestadoId) {
             <tr>
               <td>{{ i.etiqueta }} @if (i.legal) { <span class="legal">(legal)</span> }</td>
               <td><span class="sem" [attr.data-semaforo]="i.resultado">{{ i.resultado === 'NoCumple' ? 'No cumple' : i.resultado === 'PorRevisar' ? 'Por revisar' : 'Cumple' }}</span></td>
               <td>
                 {{ i.detalle }}
-                @if (i.atestadoTipo && i.atestadoId != null) {
+                @if (valorable(i)) {
                   <div class="juicio">
-                    <label>
-                      <input type="checkbox" [attr.name]="'afin-' + clave(i)" [checked]="captura(i).afin === true"
-                             (change)="cambiar(i, { afin: $any($event.target).checked })"> El atestado es af&iacute;n al puesto
-                    </label>
+                    <label class="muted" [for]="'afin-' + clave(i)">&iquest;Es af&iacute;n al puesto?</label>
+                    <select [id]="'afin-' + clave(i)" [attr.name]="'afin-' + clave(i)" class="inp" [ngModel]="captura(i).afin === null ? '' : '' + captura(i).afin"
+                            (ngModelChange)="cambiar(i, { afin: $event === '' ? null : $event === 'true' })">
+                      <option value="">Sin valorar</option><option value="true">Af&iacute;n</option><option value="false">No af&iacute;n</option>
+                    </select>
                     <label class="muted" [for]="'fund-' + clave(i)">Fundamento de la afinidad</label>
                     <textarea [id]="'fund-' + clave(i)" [attr.name]="'fundamento-' + clave(i)" class="inp" rows="2"
                               [ngModel]="captura(i).fundamento" (ngModelChange)="cambiar(i, { fundamento: $event })"></textarea>
@@ -45,7 +46,22 @@
         </tbody>
       </table>
       <div class="muted" style="margin-top:8px">Experiencia: {{ num(e.experiencia.puntos) }} puntos ({{ e.experiencia.norma }})</div>
+      @if (pideRequisito() && puedeGestionar()) {
+        <div class="form-sec">Requisito del puesto</div>
+        <div class="hint" style="margin-bottom:8px">La clase no tiene un manual vigente. Indique qu&eacute; exige el puesto para no reconocer lo que ya es requisito.
+          @if (e.origenRequisitos === 'IndicadoAMano') { Ya hay un requisito guardado: complete estos campos solo si desea cambiarlo. }</div>
+        <div class="campo"><label for="req-grado">Grado que exige</label>
+          <select id="req-grado" name="req-grado" class="inp" [ngModel]="reqGrado()" (ngModelChange)="reqGrado.set($event)">
+            <option value="">Seleccione&hellip;</option>@for (g of grados; track g) { <option [value]="g">{{ g }}</option> }
+          </select></div>
+        <div class="campo"><label for="req-cap">Capacitaciones que exige <span class="muted">(una por l&iacute;nea, opcional)</span></label>
+          <textarea id="req-cap" name="req-cap" class="inp" rows="2" [ngModel]="reqCapacitaciones()" (ngModelChange)="reqCapacitaciones.set($event)"></textarea></div>
+        <div class="campo"><label for="req-fuente">Fuente</label>
+          <input id="req-fuente" name="req-fuente" class="inp" type="text" placeholder="Norma o documento" [ngModel]="reqFuente()" (ngModelChange)="reqFuente.set($event)"></div>
+      }
+      @if (puedeGestionar()) {
       <div style="margin-top:12px"><button type="button" name="calcular" class="btn" [disabled]="ocupado()" (click)="calcular()"><span>Calcular</span></button></div>
+      }
 
       @if (e.calculo; as c) {
         <div class="nota n-ok" role="status" style="margin-top:12px">
@@ -58,17 +74,54 @@
         </table>
       }
 
+      @if (e.cadena; as c) {
+        <div class="form-sec">Cadena de aprobaci&oacute;n</div>
+        <table class="tbl">
+          <thead><tr><th>Paso</th><th>Persona</th><th>Estado</th><th>Fecha</th><th>Motivo</th></tr></thead>
+          <tbody>@for (p of c.pasos; track $index) {
+            <tr><td>{{ p.orden }}@if (p.esResolucion) { <span class="legal">(resoluci&oacute;n)</span> }</td><td>{{ p.aprobador }}</td><td>{{ estadoPaso[p.estado] ?? p.estado }}</td>
+              <td>{{ p.fecha ? fecha(p.fecha) : '\u2014' }}</td><td>{{ p.motivo || '\u2014' }}</td></tr>
+          }</tbody>
+        </table>
+        @if (puedeGestionar() && e.estado === 'EnEstudio') { <div class="hint" style="margin-top:8px">Si vuelve a calcular o devuelve la solicitud, los pasos ya aprobados se reinician.</div> }
+        @if (c.meCorresponde) {
+          <div class="nota n-in" role="status" style="margin:12px 0"><div>{{ textoPaso(e) }}</div></div>
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <button type="button" name="aprobar-paso" class="btn" [disabled]="!e.puedeAprobar || ocupado()" (click)="aprobarPaso()"><span>Aprobar paso</span></button>
+            <button type="button" name="rechazar-paso" class="btn btn-sec" [disabled]="ocupado()" (click)="rechazando.set(true)"><span>Rechazar paso</span></button>
+          </div>
+          @if (rechazando()) {
+            <div class="campo" style="margin-top:12px"><label for="paso-motivo">Motivo del rechazo</label>
+              <textarea id="paso-motivo" name="paso-motivo" class="inp" rows="2" maxlength="2000" [ngModel]="motivoPaso()" (ngModelChange)="motivoPaso.set($event)"></textarea></div>
+            <button type="button" name="confirmar-rechazo" class="btn" [disabled]="!motivoPaso().trim() || ocupado()" (click)="rechazarPaso()"><span>Confirmar rechazo</span></button>
+          }
+        }
+      }
+
+      @if (puedeGestionar() && ['Recibida', 'EnEstudio'].includes(e.estado)) {
       <div class="form-sec">Devolver al solicitante</div>
+      @if (puedeReabrir()) {
+        <fieldset style="border:0;padding:0;margin:0 0 10px"><legend class="muted">Atestados que la persona debe corregir o completar</legend>
+          @for (a of atestados(); track a.clave) {
+            <label style="display:block"><input type="checkbox" [attr.name]="'reabrir-' + a.clave" [checked]="reabrir().has(a.clave)" (change)="marcarReabrir(a.clave, $any($event.target).checked)"> {{ a.nombre }}</label>
+          }
+        </fieldset>
+      } @else {
+        <div class="hint" style="margin-bottom:10px">Si debe corregir un atestado ya verificado, pida a quien verifica atestados que lo reabra despu&eacute;s de devolver.</div>
+      }
       <div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
         <div class="campo"><label for="dev-motivo">Motivo</label>
           <input id="dev-motivo" name="dev-motivo" class="inp" type="text" [ngModel]="motivoDevolucion()" (ngModelChange)="motivoDevolucion.set($event)"></div>
-        <div class="campo"><label for="dev-plazo">Plazo (d&iacute;as, opcional)</label>
-          <input id="dev-plazo" name="dev-plazo" class="inp" type="number" min="1" [ngModel]="plazoDias()" (ngModelChange)="plazoDias.set($event)"></div>
+        <div class="campo"><label for="dev-plazo">Plazo (d&iacute;as)</label>
+          <input id="dev-plazo" name="dev-plazo" class="inp" type="number" min="1" max="90" [ngModel]="plazoDias()" (ngModelChange)="plazoDias.set($event)"></div>
         <button type="button" name="devolver" class="btn btn-sec" [disabled]="!motivoDevolucion().trim() || ocupado()" (click)="devolver()"><span>Devolver</span></button>
       </div>
+      }
     </div>
   </div>
-  <g360-resolucion-carrera [estudio]="e" [juicios]="juicios()" (resuelta)="tras()" />
+  @if (muestraResolucion(e)) {
+  <g360-resolucion-carrera [estudio]="e" [juicios]="juicios()" [requisitoMano]="requisito()" (resuelta)="tras()" />
+  }
 } @else {
   <div class="card"><div class="card-pad">
     @if (cargando()) { <div class="muted">Cargando&hellip;</div> } @else {
@@ -77,8 +130,8 @@
         <tbody>
           @for (f of filas(); track f.id) {
             <tr>
-              <td>{{ f.numero }}</td><td>{{ f.persona }}</td><td>{{ f.unidad || '\u2014' }}</td><td>{{ f.tipo }}</td><td>{{ f.estado }}</td><td>{{ fecha(f.fechaRecibo) }}</td>
-              <td><button type="button" name="estudiar" class="btn btn-sec" (click)="estudiar(f.id)"><span>Estudiar</span></button></td>
+              <td>{{ f.numero }}@if (f.leCorresponde) { <span class="badge b-av">Le corresponde</span> }</td><td>{{ f.persona }}</td><td>{{ f.unidad || '\u2014' }}</td><td>{{ f.tipo }}</td><td>{{ f.estado }}</td><td>{{ fecha(f.fechaRecibo) }}</td>
+              <td><button type="button" name="estudiar" class="btn btn-sec" (click)="estudiar(f.id)"><span>{{ puedeGestionar() ? 'Estudiar' : 'Ver' }}</span></button></td>
             </tr>
           } @empty {
             <tr><td colspan="7" class="muted">No hay solicitudes.</td></tr>

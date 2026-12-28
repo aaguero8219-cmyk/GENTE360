@@ -82,7 +82,7 @@ public class AuditoriaCarreraTests(PostgresFixture pg) : IClassFixture<PostgresF
     {
         var d = new DatosTenant(pg);
         var inst = await d.Institucion(codigo);
-        var u = await d.Usuario(inst, $"g@{codigo}.test", permisos: ("carrera", "gestionar"));
+        var u = await d.Usuario(inst, $"g@{codigo}.test", false, ("personas", "ver"), ("carrera", "gestionar"));
         await using var db = d.Admin();
         var p = new Persona
         {
@@ -109,10 +109,19 @@ public class AuditoriaCarreraTests(PostgresFixture pg) : IClassFixture<PostgresF
         return (d.Cliente(u, inst), inst, rec.Id, d);
     }
 
+    private static async Task<long> Documento(DatosTenant d, long inst, long reconocimientoId)
+    {
+        await using var db = d.Admin();
+        var persona = await db.Reconocimientos.Where(r => r.Id == reconocimientoId).Select(r => r.PersonaId).SingleAsync();
+        await ComprobantePruebas.SembrarAsync(db, inst, persona, 1);
+        return await db.Documentos.Where(x => x.PersonaId == persona).Select(x => x.Id).FirstAsync();
+    }
+
     [Fact]
     public async Task Sin_vencimiento_registra_el_estado_real_antes_y_despues()
     {
         var (c, inst, id, d) = await Escenario("aud-sv");
+        var doc = await Documento(d, inst, id);
         // Estado previo REAL distinto del default: ya estaba en revision.
         await using (var db = d.Admin())
         {
@@ -120,7 +129,7 @@ public class AuditoriaCarreraTests(PostgresFixture pg) : IClassFixture<PostgresF
             rec.SinVencimientoEnRevision = true;
             await db.SaveChangesAsync();
         }
-        var resp = await c.PostAsJsonAsync($"{RutaRec}/{id}/marcar-sin-vencimiento", new { normaSustento = "Resoluci\u00f3n DG-1", documentoSustentoId = 77 });
+        var resp = await c.PostAsJsonAsync($"{RutaRec}/{id}/marcar-sin-vencimiento", new { normaSustento = "Resoluci\u00f3n DG-1", documentoSustentoId = doc });
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
 
         await using var db2 = d.Admin();
@@ -134,8 +143,14 @@ public class AuditoriaCarreraTests(PostgresFixture pg) : IClassFixture<PostgresF
     public async Task Sin_vencimiento_rechazado_no_escribe_bitacora_de_exito()
     {
         var (c, inst, id, d) = await Escenario("aud-sv-no");
-        var resp = await c.PostAsJsonAsync($"{RutaRec}/{id}/marcar-sin-vencimiento", new { normaSustento = (string?)null, documentoSustentoId = 77 });
+        var resp = await c.PostAsJsonAsync($"{RutaRec}/{id}/marcar-sin-vencimiento", new { normaSustento = (string?)null, documentoSustentoId = await Documento(d, inst, id) });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        // Inc 27.1: el sustento debe estar en el expediente de la persona, y quien no la tiene en su alcance no llega al punto.
+        var inventado = await c.PostAsJsonAsync($"{RutaRec}/{id}/marcar-sin-vencimiento", new { normaSustento = "R", documentoSustentoId = 999999 });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, inventado.StatusCode);
+        Assert.Equal("documentoSustentoId", (await inventado.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("campo").GetString());
+        var sinAlcance = d.Cliente(await d.Usuario(inst, "x@aud-sv-no.test", permisos: ("carrera", "gestionar")), inst);
+        Assert.Equal(HttpStatusCode.NotFound, (await sinAlcance.PostAsJsonAsync($"{RutaRec}/{id}/marcar-sin-vencimiento", new { normaSustento = "R", documentoSustentoId = 1 })).StatusCode);
         await using var db = d.Admin();
         Assert.False(await db.Bitacora.AnyAsync(b => b.InstitucionId == inst && b.EntidadId == id.ToString()));
     }

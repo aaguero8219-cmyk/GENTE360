@@ -10,6 +10,10 @@ public abstract record ReglaDestino
     /// materializado en <c>AprobacionAccion</c> de la solicitud referida. Usada al pedir la firma digital.
     /// </summary>
     public sealed record AprobadoresDeLaCadena() : ReglaDestino;
+    /// <summary>Personas del nivel que sigue en la cadena de una solicitud de carrera (<c>AprobacionCarrera</c>).</summary>
+    public sealed record AprobadorActualCarrera() : ReglaDestino;
+    /// <summary>Quien hizo el estudio de la solicitud de carrera.</summary>
+    public sealed record AnalistaCarrera() : ReglaDestino;
     public sealed record JefaturaUnidad() : ReglaDestino;
     public sealed record RolConPermiso(string Recurso, string Accion) : ReglaDestino;
     /// <summary>La persona sujeto, resuelta desde el PersonaId de la entidad.</summary>

@@ -53,7 +53,7 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
         var grados = await (from g in db.GradosAcademicos.AsNoTracking()
                             join n in db.NivelesAcademicos.AsNoTracking() on g.NivelAcademicoId equals n.Id
                             where g.InstitucionId == inst && g.PersonaId == sol.PersonaId && gradoIds.Contains(g.Id)
-                            select new { g.Id, g.Titulo, g.OrigenLicenciatura, NivelNombre = n.Nombre }).ToListAsync(ct);
+                            select new { g.Id, g.Titulo, g.OrigenLicenciatura, NivelNombre = n.Nombre, g.EstadoVerificacion }).ToListAsync(ct);
         var cursos = await db.Capacitaciones.AsNoTracking()
             .Where(c => c.InstitucionId == inst && c.PersonaId == sol.PersonaId && cursoIds.Contains(c.Id)).ToListAsync(ct);
 
@@ -63,13 +63,16 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
             juicios?.FirstOrDefault(j => j.Tipo == tipo && j.Id == id) is { } j ? new JuicioAfinidad(j.Afin, j.Fundamento)
             : persistidos.FirstOrDefault(p => p.AtestadoTipo == tipo && p.AtestadoId == id) is { } p ? new JuicioAfinidad(p.Afin, p.Fundamento) : null;
         aMano ??= RequisitoPersistido(sol);
+        var conComprobante = await ComprobantesCarrera.CursosConComprobanteAsync(db, inst, sol.PersonaId, cursoIds, ct);
         var atestados = new List<AtestadoEstudio>();
         foreach (var g in grados.OrderBy(g => g.Id))
             atestados.Add(new AtestadoEstudio("GradoAcademico", g.Id, g.Titulo, EvaluadorRequisitos.NivelGradoDesdeNombre(g.NivelNombre), null,
-                OrigenFinanciamiento.SinDeclarar, null, await ReconocidoAsync("GradoAcademico", g.Id, ct), Juicio("GradoAcademico", g.Id)));
+                OrigenFinanciamiento.SinDeclarar, null, await ReconocidoAsync("GradoAcademico", g.Id, ct), Juicio("GradoAcademico", g.Id),
+                Verificado: g.EstadoVerificacion == EstadoVerificacion.Verificado));
         foreach (var c in cursos.OrderBy(c => c.FechaInicio).ThenBy(c => c.Id))
             atestados.Add(new AtestadoEstudio("Capacitacion", c.Id, c.Nombre, null, c.Modalidad, c.Financiamiento, c.FechaInicio,
-                await ReconocidoAsync("Capacitacion", c.Id, ct), Juicio("Capacitacion", c.Id)));
+                await ReconocidoAsync("Capacitacion", c.Id, ct), Juicio("Capacitacion", c.Id),
+                conComprobante.Contains(c.Id), c.EstadoVerificacion == EstadoVerificacion.Verificado));
 
         var nombramiento = await db.Nombramientos.AsNoTracking()
             .Where(n => n.InstitucionId == inst && n.PersonaId == sol.PersonaId && n.VigenciaDesde <= hoy && (n.VigenciaHasta == null || n.VigenciaHasta > hoy))
@@ -83,8 +86,7 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
                 .OrderBy(c => c.Codigo == nombramiento.Clase ? 0 : 1).FirstOrDefaultAsync(ct);
             if (clase?.CategoriaSalarialId is { } catId)
                 categoria = await db.CategoriasSalariales.AsNoTracking().FirstOrDefaultAsync(c => c.InstitucionId == inst && c.Id == catId, ct);
-            if (nombramiento.JornadaId is { } jId)
-                proporcion = await db.Jornadas.AsNoTracking().Where(j => j.InstitucionId == inst && j.Id == jId).Select(j => (decimal?)j.Proporcion).FirstOrDefaultAsync(ct);
+            proporcion = await ProporcionJornada.ResolverAsync(db, inst, nombramiento, ct);
         }
 
         var anioEval = hoy.Year - 1;
@@ -109,6 +111,7 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
             return new EstudioCarreraResultado(sol, EvaluadorRequisitos.Evaluar(Entrada(g0.Decision, g0.Motivo)), null);
         }
 
+        // Sin jornada confirmada el monto queda en 0 (no se presume tiempo completo); el semaforo ya impide aprobar.
         // La elegibilidad por atestado no depende del esquema: se puntua primero y despues se aplica el control de global a los puntos nuevos.
         var previo = EvaluadorRequisitos.Evaluar(Entrada(null, null));
         var valor = (await reglas.ValorPuntoVigenteAsync(hoy, ct))?.Monto ?? 0m;
@@ -116,7 +119,7 @@ public sealed class EstudioCarrera(Gente360DbContext db, IReloj reloj, IReglasCa
         var puntos = lineas.Sum(l => l.Puntos);
         var global = control.Evaluar(sol.PersonaId, puntos, categoria, salarioRef, valor, hoy, meses);
         var semaforo = EvaluadorRequisitos.Evaluar(Entrada(global.Decision, global.Motivo));
-        return new EstudioCarreraResultado(sol, semaforo, new CalculoEstudio(lineas, puntos, valor, puntos * valor * (proporcion ?? 1m), global, proporcion ?? 1m));
+        return new EstudioCarreraResultado(sol, semaforo, new CalculoEstudio(lineas, puntos, valor, puntos * valor * (proporcion ?? 0m), global, proporcion ?? 0m));
     }
 
     /// <summary>Requisito a mano que el analista dejo guardado en la solicitud (T19); null si nunca se indico.</summary>

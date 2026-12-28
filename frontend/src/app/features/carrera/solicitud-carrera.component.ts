@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { mensajeAccion } from '@core/api/errores-api';
-import { ExpedienteApi } from '@core/api/expediente.api';
+import { AutoservicioApi } from '@core/api/autoservicio.api';
 import { ShellService } from '@shared/layout/shell.service';
 import { AtestadoSolicitado, CarreraService, SolicitudCreada } from './carrera.service';
 import { fechaCR } from './formato';
@@ -23,13 +24,13 @@ export function proximaFechaLimite(hoy: Date): { fecha: string; dias: number } {
 @Component({
   selector: 'g360-solicitud-carrera',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   templateUrl: './solicitud-carrera.component.html',
   styleUrl: './solicitud-carrera.component.scss',
 })
 export class SolicitudCarreraComponent implements OnInit {
   private readonly api = inject(CarreraService);
-  private readonly expediente = inject(ExpedienteApi);
+  private readonly expediente = inject(AutoservicioApi);
   private readonly shell = inject(ShellService);
 
   protected readonly opciones = signal<OpcionAtestado[]>([]);
@@ -56,7 +57,8 @@ export class SolicitudCarreraComponent implements OnInit {
       const mi = await this.api.miCarrera();
       // Regla del servidor (ExisteReconocimientoLocalAsync): cualquier reconocimiento de origen Local, en cualquier estado (incluso cerrado/historico).
       const reconocidos = new Set(mi.lineaTiempo.filter((l) => l.origen === 'Local' && l.atestadoTipo && l.atestadoId != null).map((l) => `${l.atestadoTipo}:${l.atestadoId}`));
-      const a = await this.expediente.atestados(mi.personaId);
+      // Autoservicio: /personas/{id}/atestados exige personas.ver, que una persona funcionaria no tiene.
+      const a = await this.expediente.misAtestados();
       const opc: OpcionAtestado[] = [];
       const evaluar = (tipo: AtestadoSolicitado['tipo'], x: { id: number; estadoVerificacion: string; fechaReconocimiento?: string | null }, nombre: string, detalle: string) => {
         const clave = `${tipo}:${x.id}`;

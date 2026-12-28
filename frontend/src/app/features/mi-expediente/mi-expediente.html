@@ -123,14 +123,19 @@
               @if (a.observacion) { <div class="muted">Observación: {{ a.observacion }}</div> }
             </td>
             <td>
+              <button type="button" class="btn btn-sec btn-mini" name="respaldos" [attr.aria-expanded]="respaldos() === a.clave" [attr.aria-label]="'Respaldos de ' + a.titulo"
+                      (click)="respaldos.set(respaldos() === a.clave ? null : a.clave)"><span>Respaldos</span></button>
               @if (a.estado === 'RequiereSubsanacion') {
-                <div class="row wrap-f" style="gap:6px">
+                <div class="row wrap-f" style="gap:6px;margin-top:6px">
                   <button type="button" class="btn btn-sec btn-mini" name="editar" [disabled]="enviando()" (click)="edicion.set(a.clave)"><span>Editar</span></button>
                   <button type="button" class="btn btn-mini" name="reenviar" [disabled]="enviando()" (click)="reenviar(a)"><span>Reenviar</span></button>
                 </div>
               }
             </td>
           </tr>
+          @if (respaldos() === a.clave) {
+            <tr><td colspan="6"><g360-mis-respaldos [tipo]="a.tipo" [atestadoId]="a.id" [editable]="admiteRespaldo(a)" [pideComprobante]="pideComprobante(a)" /></td></tr>
+          }
           @if (edicion() === a.clave) {
             <tr>
               <td colspan="6">

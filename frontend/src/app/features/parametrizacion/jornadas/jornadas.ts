@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { porcentajeJornada } from '@core/api/expediente.api';
 import { AsistenciaApi, DiaJornada, DiaSemana, Jornada, SitioTrabajo } from '@core/api/asistencia.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
@@ -40,6 +41,8 @@ export class JornadasComponent implements OnInit {
   protected readonly codigo = signal('');
   protected readonly tolEntrada = signal('0');
   protected readonly tolSalida = signal('0');
+  /** Porcentaje de tiempo completo; vacio = sin confirmar. */
+  protected readonly porcentaje = signal('');
   protected readonly activo = signal(true);
   protected readonly filas = signal<FilaDia[]>(filasVacias());
 
@@ -66,6 +69,7 @@ export class JornadasComponent implements OnInit {
   protected readonly sitioAsigHasta = signal('');
 
   protected readonly hhmm = hhmm;
+  protected readonly pct = porcentajeJornada;
 
   ngOnInit(): void {
     this.shell.migas.set(['Administraci\u00f3n', 'Jornadas y sitios']);
@@ -98,6 +102,7 @@ export class JornadasComponent implements OnInit {
     this.codigo.set('');
     this.tolEntrada.set('0');
     this.tolSalida.set('0');
+    this.porcentaje.set('');
     this.activo.set(true);
     this.filas.set(filasVacias());
   }
@@ -109,6 +114,7 @@ export class JornadasComponent implements OnInit {
     this.codigo.set(j.codigo);
     this.tolEntrada.set(String(j.toleranciaEntradaMinutos));
     this.tolSalida.set(String(j.toleranciaSalidaMinutos));
+    this.porcentaje.set(j.proporcion == null ? '' : String(porcentajeJornada(j.proporcion)));
     this.activo.set(j.activo);
     const base = filasVacias();
     this.filas.set(base.map(f => {
@@ -120,18 +126,20 @@ export class JornadasComponent implements OnInit {
   protected async guardar(): Promise<void> {
     if (this.enviando()) return;
     this.limpiarMensajes();
-    const falta = this.validar();
+    const pct = Number(this.porcentaje());
+    const falta = this.validar() || (!this.porcentaje().trim() || !(pct > 0 && pct <= 100) ? 'Indique qu\u00e9 porcentaje de tiempo completo es la jornada (100 = tiempo completo, 50 = medio tiempo).' : '');
     if (falta) { this.error.set(falta); return; }
     const dias: DiaJornada[] = this.filas().map(f => ({
       diaSemana: f.dia, esLaborable: f.laborable, horaEntrada: f.entrada, horaSalida: f.salida,
       inicioAlmuerzo: f.almIni || null, finAlmuerzo: f.almFin || null,
     }));
     const tolerancias = { toleranciaEntradaMinutos: Number(this.tolEntrada()), toleranciaSalidaMinutos: Number(this.tolSalida()) };
+    const proporcion = Math.round(Number(this.porcentaje()) * 10) / 1000;
     const id = this.editandoId();
     this.enviando.set(true);
     try {
-      if (id === null) await this.api.crearJornada({ nombre: this.nombre().trim(), codigo: this.codigo().trim(), ...tolerancias, dias });
-      else await this.api.actualizarJornada(id, { nombre: this.nombre().trim(), ...tolerancias, activo: this.activo(), dias });
+      if (id === null) await this.api.crearJornada({ nombre: this.nombre().trim(), codigo: this.codigo().trim(), ...tolerancias, dias, proporcion });
+      else await this.api.actualizarJornada(id, { nombre: this.nombre().trim(), ...tolerancias, activo: this.activo(), dias, proporcion });
       this.exito.set(id === null ? 'La jornada fue creada.' : 'La jornada fue actualizada.');
       this.enviando.set(false);
       await this.cargar();

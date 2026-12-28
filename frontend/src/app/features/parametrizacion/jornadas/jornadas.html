@@ -18,18 +18,19 @@
   <div class="card" style="margin-bottom:16px" id="catalogo">
     <div class="card-h"><h3>Catálogo</h3></div>
     <table class="tbl">
-      <thead><tr><th>Código</th><th>Nombre</th><th>Tolerancias (entrada / salida)</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <thead><tr><th>Código</th><th>Nombre</th><th>Tolerancias (entrada / salida)</th><th>Tiempo completo</th><th>Estado</th><th>Acciones</th></tr></thead>
       <tbody>
         @for (j of jornadas(); track j.id) {
           <tr>
             <td class="mono">{{ j.codigo }}</td>
             <td>{{ j.nombre }}</td>
             <td class="mono">{{ j.toleranciaEntradaMinutos }} / {{ j.toleranciaSalidaMinutos }} min</td>
+            <td>@if (j.proporcion != null) { {{ pct(j.proporcion) }} % } @else { <span class="badge b-av"><span class="dot"></span>Sin confirmar</span> }</td>
             <td>{{ j.activo ? 'Activa' : 'Inactiva' }}</td>
             <td><button type="button" class="btn btn-sec" name="editar" (click)="editar(j)"><span>Editar</span></button></td>
           </tr>
         } @empty {
-          <tr><td colspan="5" class="muted">{{ cargando() ? 'Cargando…' : 'Aún no hay jornadas registradas.' }}</td></tr>
+          <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando…' : 'Aún no hay jornadas registradas.' }}</td></tr>
         }
       </tbody>
     </table>
@@ -53,6 +54,11 @@
       <div class="campo">
         <label for="tol-salida">Tolerancia de salida (min)</label>
         <input id="tol-salida" class="inp" type="number" min="0" name="tolSalida" [ngModel]="tolSalida()" (ngModelChange)="tolSalida.set($event)">
+      </div>
+      <div class="campo">
+        <label for="porcentaje">Porcentaje de tiempo completo</label>
+        <input id="porcentaje" class="inp" type="number" min="1" max="100" step="0.1" name="porcentaje" [ngModel]="porcentaje()" (ngModelChange)="porcentaje.set($event === null ? '' : '' + $event)">
+        <div class="hint">100 = tiempo completo, 50 = medio tiempo. Lo usan carrera profesional y planillas para calcular montos.</div>
       </div>
       @if (editandoId() !== null) {
         <div class="campo">

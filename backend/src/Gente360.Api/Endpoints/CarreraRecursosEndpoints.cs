@@ -24,16 +24,62 @@ public static class CarreraRecursosEndpoints
     public sealed record ResolverRecursoDto(string? Resultado, string? Fundamento, List<CarreraEstudioEndpoints.JuicioDto>? Juicios, CarreraEstudioEndpoints.RequisitoManoDto? RequisitoAMano);
     public sealed record RecursoDto(long Id, long SolicitudId, string Tipo, DateOnly Fecha, DateOnly Plazo, bool Extemporaneo, string? Resultado);
 
+    /// <param name="PuedeResolver">false con el motivo en <paramref name="Impedimento"/>: el caso se ve, pero esta persona no puede resolverlo.</param>
+    public sealed record FilaRecursoDto(long Id, long SolicitudId, string Numero, long PersonaId, string Persona, string Tipo, DateOnly Fecha, DateOnly Plazo, bool Extemporaneo,
+        string Motivo, string? MotivoDenegacion, string? Resultado, string? Fundamento, bool PuedeResolver, string? Impedimento);
+
     private const int MaxTexto = 2000;
     private static readonly EstadoSolicitud[] AcogibleDesde = [EstadoSolicitud.Denegada];
 
     public static void MapCarreraRecursos(this IEndpointRouteBuilder app)
     {
         app.MapPost("/carrera/solicitudes/{id:long}/recurso", PresentarAsync).RequireAuthorization();
+        app.MapGet("/carrera/recursos", BandejaAsync).RequireAuthorization();
         app.MapPost("/carrera/recursos/{id:long}/resolver", ResolverAsync).RequireAuthorization();
     }
 
     private static RecursoDto Dto(RecursoCarrera r) => new(r.Id, r.SolicitudId, r.Tipo.ToString(), r.Fecha, r.Plazo, r.Extemporaneo, r.Resultado?.ToString());
+
+    /// <summary>Recursos presentados (carrera.resolver + alcance de poblacion). estado: pendiente (por defecto) o resuelto.</summary>
+    private static async Task<IResult> BandejaAsync(string? estado, HttpContext http, ContextoInstitucionPeticion ctx, IAlcancePoblacion alcance, Gente360DbContext db, CancellationToken ct)
+    {
+        if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        if (actor is not { InstitucionId: not null } || actor.InstitucionId != inst
+            || !http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, CarreraConfiguracionEndpoints.Recurso, "resolver"))
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var resueltos = string.Equals(estado?.Trim(), "resuelto", StringComparison.OrdinalIgnoreCase);
+        if (!resueltos && !string.IsNullOrWhiteSpace(estado) && !string.Equals(estado.Trim(), "pendiente", StringComparison.OrdinalIgnoreCase))
+            return CatalogosEndpoints.Invalido("estado", "El estado debe ser pendiente o resuelto.");
+
+        var visible = await alcance.ResolverAsync(actor, inst, ct);
+        var q = from r in db.RecursosCarrera.AsNoTracking()
+                join s in db.Solicitudes.AsNoTracking() on r.SolicitudId equals s.Id
+                join p in db.Personas.AsNoTracking() on s.PersonaId equals p.Id
+                where r.InstitucionId == inst && s.InstitucionId == inst && p.InstitucionId == inst && (r.Resultado != null) == resueltos
+                select new { r, s.PersonaId, s.ResolutorId, s.ResponsableEstudioId, s.MotivoDenegacion, p.Nombre, p.PrimerApellido, p.SegundoApellido, p.UnidadId };
+        if (!visible.EsTotal)
+        {
+            var unidades = visible.UnidadIds!.ToList();
+            q = q.Where(x => x.UnidadId != null && unidades.Contains(x.UnidadId.Value));
+        }
+        var filas = await q.OrderBy(x => x.r.Plazo).ThenBy(x => x.r.Id).ToListAsync(ct);
+        // Mismas causas de separacion de funciones que ResolverAsync: tambien cuenta quien calculo el estudio aunque ya no figure como responsable.
+        var ids = filas.Select(x => x.r.SolicitudId.ToString(CultureInfo.InvariantCulture)).ToArray();
+        var estudiadas = (await db.Bitacora.AsNoTracking().Where(b => b.InstitucionId == inst && b.Accion == "carrera_estudio_calculado" && b.Entidad == "solicitud_carrera"
+            && b.UsuarioId == actor.Id && b.EntidadId != null && ids.Contains(b.EntidadId)).Select(b => b.EntidadId!).Distinct().ToListAsync(ct)).ToHashSet();
+        return Results.Ok(filas.Select(x =>
+        {
+            var impedimento = x.r.Resultado is not null ? "El recurso ya fue resuelto."
+                : actor.PersonaId is { } yo && yo == x.PersonaId ? "Es su propia solicitud."
+                : x.ResolutorId == actor.Id ? "Usted resolvi\u00f3 la solicitud impugnada."
+                : x.ResponsableEstudioId == actor.Id || estudiadas.Contains(x.r.SolicitudId.ToString(CultureInfo.InvariantCulture)) ? "Usted estudi\u00f3 la solicitud."
+                : null;
+            return new FilaRecursoDto(x.r.Id, x.r.SolicitudId, CarreraSolicitudesEndpoints.Numero(x.r.SolicitudId), x.PersonaId,
+                string.Join(" ", new[] { x.Nombre, x.PrimerApellido, x.SegundoApellido }.Where(n => !string.IsNullOrWhiteSpace(n))),
+                x.r.Tipo.ToString(), x.r.Fecha, x.r.Plazo, x.r.Extemporaneo, x.r.Motivo, x.MotivoDenegacion, x.r.Resultado?.ToString(), x.r.Fundamento, impedimento is null, impedimento);
+        }).ToList());
+    }
 
     private static async Task<IResult> PresentarAsync(long id, PresentarRecursoDto? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx, Gente360DbContext db,
         Gente360.Dominio.Vacaciones.IFeriadoRepositorio feriados, IReloj reloj, IBitacoraServicio bitacora, CancellationToken ct)
