@@ -8,6 +8,7 @@
     </div>
 
     @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+    @if (aviso()) { <div class="nota n-in" role="status" style="margin-bottom:14px">{{ aviso() }}</div> }
     @if (cargando()) { <div class="muted" role="status">Cargando&hellip;</div> }
 
     @if (datos(); as d) {
@@ -45,7 +46,7 @@
             <button type="button" class="btn btn-sec" (click)="confirmando.set('reabrir')"><span>Reabrir</span></button>
           } @else {
             <button type="button" class="btn btn-sec" (click)="confirmando.set('finalizar')"><span>Finalizar</span></button>
-            <button type="button" class="btn" (click)="editar()"><span>Editar</span></button>
+            @if (!gradosFallo()) { <button type="button" class="btn" (click)="editar()"><span>Editar</span></button> }
           }
         </div>
       }
@@ -54,7 +55,7 @@
 </div>
 
 @if (confirmando(); as c) {
-  <div class="mp-fondo" (keydown.escape)="confirmando.set(null)">
+  <div class="mp-fondo" g360ModalFoco (keydown.escape)="confirmando.set(null)">
     <div class="mp-caja" role="dialog" aria-modal="true" aria-labelledby="pe-conf" style="max-width:480px">
       <h3 id="pe-conf">{{ c === 'finalizar' ? 'Finalizar manual del puesto' : 'Reabrir manual del puesto' }}</h3>
       <p>

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { ModalFocoDirective } from './modal-foco.directive';
 import { ManualPuestosApi, TitularHistorial } from './manual-puestos.service';
 import { mensajeEstructura } from './mensaje-estructura';
 
@@ -6,8 +7,9 @@ import { mensajeEstructura } from './mensaje-estructura';
 @Component({
   selector: 'g360-titulares-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ModalFocoDirective],
   template: `
-    <div class="mp-fondo" (keydown.escape)="cerrar.emit()">
+    <div class="mp-fondo" g360ModalFoco (keydown.escape)="cerrar.emit()">
       <div class="mp-caja" role="dialog" aria-modal="true" aria-labelledby="tit-titulo">
         <h3 id="tit-titulo">Historial de titulares &middot; {{ puesto() }}</h3>
         @if (error()) { <div class="nota n-er" role="alert">{{ error() }}</div> }

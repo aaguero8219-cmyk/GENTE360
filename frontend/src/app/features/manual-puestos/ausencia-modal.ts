@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ModalFocoDirective } from './modal-foco.directive';
 import { ManualPuestosApi } from './manual-puestos.service';
 import { hoyIso, mensajeEstructura } from './mensaje-estructura';
 
@@ -7,9 +8,9 @@ import { hoyIso, mensajeEstructura } from './mensaje-estructura';
 @Component({
   selector: 'g360-ausencia-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, ModalFocoDirective],
   template: `
-    <div class="mp-fondo" (keydown.escape)="cerrar.emit()">
+    <div class="mp-fondo" g360ModalFoco (keydown.escape)="cerrar.emit()">
       <form class="mp-caja" role="dialog" aria-modal="true" aria-labelledby="aus-titulo" (submit)="$event.preventDefault(); guardar()" novalidate>
         <h3 id="aus-titulo">{{ ausenciaId() === null ? 'Registrar ausencia' : 'Registrar reintegro' }} &middot; {{ puesto() }}</h3>
         @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:12px">{{ error() }}</div> }

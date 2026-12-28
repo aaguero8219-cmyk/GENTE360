@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { EventoResolucion, ManualPuestosApi, PlusRef } from './manual-puestos.service';
+import { ModalFocoDirective } from './modal-foco.directive';
 import { mensajeEstructura } from './mensaje-estructura';
 
 interface CambioPlan { plusId: number; codigo: string; nombre: string; asignar: boolean }
@@ -9,9 +10,9 @@ interface CambioPlan { plusId: number; codigo: string; nombre: string; asignar: 
 @Component({
   selector: 'g360-resolucion-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, ModalFocoDirective],
   template: `
-    <div class="mp-fondo" (keydown.escape)="cerrar.emit()">
+    <div class="mp-fondo" g360ModalFoco (keydown.escape)="cerrar.emit()">
       <div class="mp-caja" role="dialog" aria-modal="true" aria-labelledby="res-titulo">
         <h3 id="res-titulo">{{ modo() === 'editar' ? 'Resoluci\u00f3n legal' : 'Historial de resoluciones' }} &middot; {{ puesto() }}</h3>
         @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:12px">{{ error() }}</div> }
@@ -23,7 +24,7 @@ interface CambioPlan { plusId: number; codigo: string; nombre: string; asignar: 
               <thead><tr><th>Plus</th><th>Acci&oacute;n</th><th>Fecha</th><th>Usuario</th><th>Observaci&oacute;n</th></tr></thead>
               <tbody>
                 @for (h of historial(); track $index) {
-                  <tr><td>{{ h.codigo }} &middot; {{ h.nombre }}</td><td>{{ h.accion }}</td><td>{{ h.fecha.slice(0, 10) }}</td><td>{{ h.usuarioId ?? '' }}</td><td>{{ h.observacion ?? '' }}</td></tr>
+                  <tr><td>{{ h.codigo }} &middot; {{ h.nombre }}</td><td>{{ h.accion === 'retirado' ? 'Retirado' : 'Asignado' }}</td><td>{{ h.fecha.slice(0, 10) }}</td><td>{{ h.usuarioId ?? '' }}</td><td>{{ h.observacion ?? '' }}</td></tr>
                 }
               </tbody>
             </table>

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, ou
 import { Autorizacion } from '@core/auth/autorizacion';
 import { GradoAcademico, ManualEspecifico, ManualPuestosApi, PuestoFila, RequisitoEspecificoAlta, TipoRequisito } from './manual-puestos.service';
 import { TEXTO_ESTADO } from './estructura-organizacional';
+import { ModalFocoDirective } from './modal-foco.directive';
 import { mensajeEstructura } from './mensaje-estructura';
 import { LineaRequisito, TablaRequisitosComponent, nuevaClave } from './tabla-requisitos';
 
@@ -19,7 +20,7 @@ const vacio = (): Lineas => ({ Academico: [], Experiencia: [], Capacitacion: [],
 @Component({
   selector: 'g360-puesto-especifico-detalle',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TablaRequisitosComponent],
+  imports: [TablaRequisitosComponent, ModalFocoDirective],
   templateUrl: './puesto-especifico-detalle.html',
 })
 export class PuestoEspecificoDetalleComponent {
@@ -45,9 +46,12 @@ export class PuestoEspecificoDetalleComponent {
   protected readonly finalizado = computed(() => this.datos()?.finalizado ?? false);
   protected readonly gradosActivos = computed(() => this.grados().filter((g) => g.activo));
   protected readonly estado = computed(() => TEXTO_ESTADO[this.fila().estado]);
+  protected readonly gradosFallo = signal(false);
+  protected readonly aviso = signal('');
   private token = 0;
 
   constructor() {
+    void this.cargarGrados();
     effect(() => {
       const id = this.fila().plazaId;
       const editar = this.editarAlAbrir();
@@ -55,18 +59,33 @@ export class PuestoEspecificoDetalleComponent {
     });
   }
 
-  private async cargar(plazaId: number, editar: boolean): Promise<void> {
+  /** El catalogo se pide una sola vez; si falla, el manual se ve igual (con los nombres ya guardados) pero no se edita. */
+  private async cargarGrados(): Promise<void> {
+    try {
+      this.grados.set(await this.api.grados());
+    } catch {
+      this.gradosFallo.set(true);
+      this.editando.set(false);
+      this.aviso.set('No se pudo cargar el cat\u00e1logo de grados acad\u00e9micos: el manual se muestra solo en lectura.');
+    }
+  }
+
+  /** Carga el manual. `tras` indica que viene de una accion exitosa: si la recarga falla se conservan los datos en pantalla. */
+  private async cargar(plazaId: number, editar: boolean, tras?: string): Promise<void> {
     const t = ++this.token;
     this.cargando.set(true);
     this.error.set('');
+    if (tras === undefined) this.datos.set(null);
     try {
-      const [d, g] = await Promise.all([this.api.especifico(plazaId), this.grados().length ? Promise.resolve(this.grados()) : this.api.grados()]);
+      const d = await this.api.especifico(plazaId);
       if (t !== this.token) return;
-      this.grados.set(g);
       this.aplicar(d);
-      this.editando.set(editar && this.puedeGestionar() && !d.finalizado);
+      this.editando.set(editar && this.puedeGestionar() && !d.finalizado && !this.gradosFallo());
     } catch (e) {
-      if (t === this.token) { this.datos.set(null); this.error.set(mensajeEstructura(e, 'ver el manual del puesto')); }
+      if (t !== this.token) return;
+      this.editando.set(false);
+      if (tras !== undefined) this.error.set(`${tras} correctamente, pero no se pudo actualizar la vista. ${mensajeEstructura(e, 'ver el manual del puesto')}`);
+      else { this.datos.set(null); this.error.set(mensajeEstructura(e, 'ver el manual del puesto')); }
     } finally {
       if (t === this.token) this.cargando.set(false);
     }
@@ -113,7 +132,7 @@ export class PuestoEspecificoDetalleComponent {
     this.error.set('');
     try {
       await this.api.guardarEspecifico(this.fila().plazaId, { colegioProfesional: this.colegio(), requisitos });
-      await this.cargar(this.fila().plazaId, false);
+      await this.cargar(this.fila().plazaId, false, 'El manual se guard\u00f3');
     } catch (e) {
       this.error.set(mensajeEstructura(e, 'guardar el manual del puesto'));
     } finally {
@@ -129,7 +148,7 @@ export class PuestoEspecificoDetalleComponent {
       if (accion === 'finalizar') await this.api.finalizarEspecifico(this.fila().plazaId);
       else await this.api.reabrirEspecifico(this.fila().plazaId);
       this.confirmando.set(null);
-      await this.cargar(this.fila().plazaId, false);
+      await this.cargar(this.fila().plazaId, false, accion === 'finalizar' ? 'El manual se finaliz\u00f3' : 'El manual se reabri\u00f3');
     } catch (e) {
       this.confirmando.set(null);
       this.error.set(mensajeEstructura(e, accion === 'finalizar' ? 'finalizar el manual del puesto' : 'reabrir el manual del puesto'));

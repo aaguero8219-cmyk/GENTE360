@@ -44,11 +44,11 @@
                     @if (puedePluses()) {
                       <button type="button" class="btn btn-sec" (click)="abrir({ tipo: 'editar-res', fila: f })"><span>Editar</span></button>
                     }
-                    <button type="button" class="btn btn-sec" aria-label="Historial de resoluciones" (click)="abrir({ tipo: 'historial-res', fila: f })"><span>Resoluciones</span></button>
+                    <button type="button" class="btn btn-sec" [attr.aria-label]="'Resoluciones de ' + f.puesto" (click)="abrir({ tipo: 'historial-res', fila: f })"><span>Resoluciones</span></button>
                   </div>
                 </td>
                 <td>
-                  <button type="button" class="btn btn-sec" aria-label="Historial de titulares" (click)="abrir({ tipo: 'titulares', fila: f })"><span>Titulares</span></button>
+                  <button type="button" class="btn btn-sec" [attr.aria-label]="'Titulares de ' + f.puesto" (click)="abrir({ tipo: 'titulares', fila: f })"><span>Titulares</span></button>
                 </td>
                 @if (puedeAusencia()) {
                   <td>

@@ -46,7 +46,7 @@ export interface AusenciaActiva { id: number; desde: string; hasta: string | nul
 export interface PuestoFila {
   plazaId: number; puesto: string; dependenciaId: number | null; dependencia: string | null; unidadId: number | null; unidad: string | null;
   estado: EstadoPuesto; congelada: boolean; titular: PersonaRef | null; condicionTitular: string | null;
-  propietarioAusente: PersonaRef | null; ausenciaActiva: AusenciaActiva | null; pluses: PlusRef[];
+  propietarioAusente: PersonaRef | null; ausenciaActiva: AusenciaActiva | null; pluses: PlusRef[]; manualFinalizado: boolean;
 }
 export interface EstructuraClase { puestos: PuestoFila[]; plazasSinClase: number }
 export interface TitularHistorial {

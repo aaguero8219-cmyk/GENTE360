@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { PuestosEspecificosComponent } from './puestos-especificos';
+import { PuestoEspecificoDetalleComponent } from './puesto-especifico-detalle';
 import { SesionStore } from '@core/auth/sesion.store';
 import { environment } from '@env/environment';
 
@@ -15,7 +16,7 @@ function jwt(payload: object): string {
 const fila = (o: object) => ({
   plazaId: 1, puesto: 'P-1 Profesional', dependenciaId: 3, dependencia: 'Unidad PAD', unidadId: 4, unidad: 'Unidad HIJ',
   estado: 'Propiedad', congelada: false, titular: { id: 9, nombre: 'Luis Soto Rojas' }, condicionTitular: 'Propiedad',
-  propietarioAusente: null, ausenciaActiva: null, pluses: [{ plusId: 7, codigo: 'ANUALIDAD', nombre: 'Anualidad' }], ...o,
+  propietarioAusente: null, ausenciaActiva: null, pluses: [{ plusId: 7, codigo: 'ANUALIDAD', nombre: 'Anualidad' }], manualFinalizado: false, ...o,
 });
 
 const estructura = {
@@ -223,6 +224,15 @@ describe('PuestosEspecificos', () => {
     await esperar(f);
     expect(exp.querySelectorAll('input[data-testid="texto"]').length).toBe(1);
     expect(exp.querySelector<HTMLButtonElement>('button[aria-label="Subir"]')!.disabled).toBe(true);
+    boton(el(f), 'Guardar')!.click();
+    await f.whenStable();
+    const put = http.expectOne((r) => r.method === 'PUT');
+    const ids = (put.request.body.requisitos as { id: number; tipo: string }[]).filter((r) => r.tipo === 'Experiencia').map((r) => r.id);
+    expect(ids).toEqual([6, 7]);
+    put.flush(null, { status: 204, statusText: 'No Content' });
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/1/especifico`).flush(especifico());
+    await esperar(f);
   });
 
   it('inactivo_ya_guardado_se_muestra_y_no_se_ofrece_como_nuevo', async () => {
@@ -239,18 +249,110 @@ describe('PuestosEspecificos', () => {
     expect([...sels[1].options].map((o) => o.textContent!.trim())).not.toContain('Tecnico antiguo');
   });
 
-  it('una_respuesta_vieja_no_pisa_el_detalle_del_puesto_actual', async () => {
-    const f = await indice(PERMISOS.ver);
-    boton(el(f), 'Ver detalle')!.click();
+  it('indice_marca_finalizado_y_oculta_editar', async () => {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u1', institucion_id: 'i1', role: ['rrhh'], permisos: PERMISOS.gestionar }));
+    const f = TestBed.createComponent(PuestosEspecificosComponent);
+    f.componentRef.setInput('claseId', 7);
     await f.whenStable();
-    const primera = http.expectOne(`${base}/puestos/1/especifico`);
+    http.expectOne(`${base}/clases/7/estructura`).flush({ plazasSinClase: 0, puestos: [fila({ plazaId: 1, manualFinalizado: true }), fila({ plazaId: 2, puesto: 'P-2 Profesional' })] });
+    await esperar(f);
+    const filas = [...el(f).querySelectorAll('tbody tr')];
+    expect(filas[0].querySelector('[data-testid="manual-finalizado"]')).toBeTruthy();
+    expect([...filas[0].querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual(['Ver detalle']);
+    expect(filas[1].querySelector('[data-testid="manual-finalizado"]')).toBeNull();
+    expect([...filas[1].querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual(['Ver detalle', 'Editar']);
+  });
+
+  it('guarda_con_un_grado_inactivo_ya_guardado', async () => {
+    const f = await indice(PERMISOS.gestionar);
+    await detalle(f, 'Editar', especifico({ requisitos: [linea(5, 'Academico', 'Redes', 4, 'Tecnico antiguo')] }));
+    boton(el(f), 'Guardar')!.click();
+    await f.whenStable();
+    const put = http.expectOne((r) => r.method === 'PUT');
+    expect(put.request.body.requisitos).toEqual([{ id: 5, tipo: 'Academico', gradoAcademicoId: 4, texto: 'Redes' }]);
+    put.flush(null, { status: 204, statusText: 'No Content' });
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/1/especifico`).flush(especifico());
+    await esperar(f);
+  });
+
+  it('cancelar_descarta_los_cambios', async () => {
+    const f = await indice(PERMISOS.gestionar);
+    await detalle(f, 'Editar');
+    const e = el(f);
+    e.querySelector<HTMLElement>('[data-testid="tabla-Capacitacion"]')!.querySelector<HTMLButtonElement>('button[aria-label="Quitar"]')!.click();
+    const legal = e.querySelector<HTMLElement>('[data-testid="tabla-Legal"]')!;
+    [...legal.querySelectorAll('button')].find((b) => b.textContent!.includes('Agregar'))!.click();
+    await esperar(f);
+    expect(e.querySelector('[data-testid="tabla-Capacitacion"] input[data-testid="texto"]')).toBeNull();
+    boton(e, 'Cancelar')!.click();
+    await esperar(f);
+    http.expectNone((r) => r.method === 'PUT');
+    expect(boton(e, 'Guardar')).toBeUndefined();
+    expect(e.querySelector<HTMLInputElement>('[data-testid="tabla-Capacitacion"] input[data-testid="texto"]')!.value).toBe('Curso X');
+    expect(legal.querySelectorAll('input[data-testid="texto"]').length).toBe(0);
+  });
+
+  it('un_catalogo_de_grados_caido_no_oculta_el_manual', async () => {
+    const f = await indice(PERMISOS.gestionar);
+    boton(el(f), 'Editar')!.click();
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/1/especifico`).flush(especifico());
+    http.expectOne(`${base}/catalogo-grados`).flush({ mensaje: 'x' }, { status: 500, statusText: 'Server Error' });
+    await esperar(f);
+    const e = el(f);
+    expect(e.textContent).toContain('cat\u00e1logo de grados');
+    expect(e.textContent).toContain('Licenciatura');
+    expect(boton(e, 'Guardar')).toBeUndefined();
+    expect(boton(e, 'Editar')).toBeUndefined();
+    expect([...e.querySelectorAll<HTMLInputElement>('input[data-testid="texto"]')].every((i) => i.disabled)).toBe(true);
+  });
+
+  it('si_la_recarga_tras_guardar_falla_se_conservan_los_datos_y_se_avisa', async () => {
+    const f = await indice(PERMISOS.gestionar);
+    await detalle(f, 'Editar');
+    boton(el(f), 'Guardar')!.click();
+    await f.whenStable();
+    http.expectOne((r) => r.method === 'PUT').flush(null, { status: 204, statusText: 'No Content' });
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/1/especifico`).flush({ mensaje: 'x' }, { status: 500, statusText: 'Server Error' });
+    await esperar(f);
+    const e = el(f);
+    expect(e.querySelector('[role="alert"]')!.textContent).toContain('guard\u00f3 correctamente');
+    expect([...e.querySelectorAll<HTMLInputElement>('input[data-testid="texto"]')].map((i) => i.value)).toContain('Curso X');
+  });
+
+  it('una_respuesta_vieja_no_pisa_el_detalle_cuando_cambia_el_puesto', async () => {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u1', institucion_id: 'i1', role: ['rrhh'], permisos: PERMISOS.ver }));
+    const f = TestBed.createComponent(PuestoEspecificoDetalleComponent);
+    f.componentRef.setInput('fila', fila({ plazaId: 1 }));
+    await f.whenStable();
+    const vieja = http.expectOne(`${base}/puestos/1/especifico`);
     http.expectOne(`${base}/catalogo-grados`).flush(grados);
-    boton(el(f), 'Volver')!.click();
+    f.componentRef.setInput('fila', fila({ plazaId: 2, puesto: 'P-2 Profesional' }));
+    await f.whenStable();
+    http.expectOne(`${base}/puestos/2/especifico`).flush(especifico({ requisitos: [linea(9, 'Experiencia', 'NUEVA')] }));
     await esperar(f);
-    const filas = el(f).querySelectorAll('tbody tr');
-    expect(filas.length).toBe(2);
-    primera.flush(especifico({ requisitos: [linea(5, 'Experiencia', 'TARDIA')] }));
+    vieja.flush(especifico({ requisitos: [linea(5, 'Experiencia', 'VIEJA')] }));
     await esperar(f);
-    expect(el(f).textContent).not.toContain('TARDIA');
+    const valores = [...el(f).querySelectorAll<HTMLInputElement>('input[data-testid="texto"]')].map((i) => i.value);
+    expect(valores).toEqual(['NUEVA']);
+    expect(el(f).textContent).toContain('P-2 Profesional');
+  });
+
+  it('una_respuesta_vieja_no_pisa_el_indice_cuando_cambia_la_clase', async () => {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u1', institucion_id: 'i1', role: ['rrhh'], permisos: PERMISOS.ver }));
+    const f = TestBed.createComponent(PuestosEspecificosComponent);
+    f.componentRef.setInput('claseId', 7);
+    await f.whenStable();
+    const vieja = http.expectOne(`${base}/clases/7/estructura`);
+    f.componentRef.setInput('claseId', 8);
+    await f.whenStable();
+    http.expectOne(`${base}/clases/8/estructura`).flush({ plazasSinClase: 0, puestos: [fila({ plazaId: 20, puesto: 'CLASE-8' })] });
+    await esperar(f);
+    vieja.flush(estructura);
+    await esperar(f);
+    expect(el(f).textContent).toContain('CLASE-8');
+    expect(el(f).textContent).not.toContain('P-1 Profesional');
   });
 });

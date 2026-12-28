@@ -143,7 +143,7 @@ describe('EstructuraOrganizacional', () => {
 
   it('historial_de_titulares_abre_y_lista', async () => {
     const f = await abrir(PERMISOS.ver);
-    botones(el(f), 'Historial de titulares')[0].click();
+    botones(el(f), 'Titulares de P-1 Profesional')[0].click();
     await esperar(f);
     http.expectOne(`${base}/puestos/1/titulares`).flush(titulares);
     await esperar(f);
@@ -155,7 +155,7 @@ describe('EstructuraOrganizacional', () => {
     const f = await abrir(PERMISOS.ver);
     for (const t of ['Editar', 'Registrar ausencia', 'Registrar reintegro']) expect(boton(el(f), t)).toBeUndefined();
     // la lectura (historiales) sigue disponible
-    expect(boton(el(f), 'Historial de titulares')).toBeDefined();
+    expect(boton(el(f), 'Titulares de P-1 Profesional')).toBeDefined();
   });
 
   it('registrar_ausencia_solo_en_propiedad_y_con_plazas_gestionar', async () => {
@@ -195,5 +195,41 @@ describe('EstructuraOrganizacional', () => {
     r.flush({ mensaje: 'Primero cierre al sustituto.' }, { status: 409, statusText: 'Conflict' });
     await esperar(f);
     expect(el(f).textContent).toContain('Primero cierre al sustituto.');
+  });
+
+  it('una_respuesta_vieja_no_pisa_la_estructura_cuando_cambia_la_clase', async () => {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u1', institucion_id: 'i1', role: ['rrhh'], permisos: PERMISOS.ver }));
+    const f = TestBed.createComponent(EstructuraOrganizacionalComponent);
+    f.componentRef.setInput('claseId', 7);
+    await f.whenStable();
+    const vieja = http.expectOne(`${base}/clases/7/estructura`);
+    f.componentRef.setInput('claseId', 8);
+    await f.whenStable();
+    http.expectOne(`${base}/clases/8/estructura`).flush({ plazasSinClase: 0, puestos: [fila({ plazaId: 20, puesto: 'CLASE-8' })] });
+    await esperar(f);
+    vieja.flush(estructura);
+    await esperar(f);
+    expect(el(f).textContent).toContain('CLASE-8');
+    expect(el(f).textContent).not.toContain('P-2 Profesional');
+  });
+
+  it('el_historial_de_resoluciones_muestra_la_accion_en_espanol_y_el_foco_vuelve_al_cerrar', async () => {
+    const f = await abrir(PERMISOS.ver);
+    const disparador = botones(el(f), 'Resoluciones de P-1 Profesional')[0];
+    disparador.focus();
+    disparador.click();
+    await esperar(f);
+    http.expectOne(`${base}/puestos/1/resoluciones`).flush({
+      ...resoluciones, historial: [resoluciones.historial[0], { ...resoluciones.historial[0], accion: 'retirado' }],
+    });
+    await esperar(f);
+    const dialogo = el(f).querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialogo.textContent).toContain('Asignado');
+    expect(dialogo.textContent).toContain('Retirado');
+    expect(dialogo.contains(document.activeElement)).toBe(true);
+    dialogo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await esperar(f);
+    expect(el(f).querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(disparador);
   });
 });

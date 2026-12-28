@@ -16,12 +16,15 @@
               @for (f of d.puestos; track f.plazaId) {
                 <tr>
                   <td>{{ f.puesto }}</td>
-                  <td><span class="chip" data-testid="estado">{{ estado(f) }}</span></td>
+                  <td>
+                    <span class="chip" data-testid="estado">{{ estado(f) }}</span>
+                    @if (f.manualFinalizado) { <span class="chip" data-testid="manual-finalizado">Finalizado</span> }
+                  </td>
                   <td>{{ f.titular?.nombre ?? '' }}</td>
                   <td>
                     <div style="display:flex;gap:6px;flex-wrap:wrap">
                       <button type="button" class="btn btn-sec" (click)="abrir(f, false)"><span>Ver detalle</span></button>
-                      @if (puedeGestionar()) {
+                      @if (puedeGestionar() && !f.manualFinalizado) {
                         <button type="button" class="btn btn-sec" (click)="abrir(f, true)"><span>Editar</span></button>
                       }
                     </div>

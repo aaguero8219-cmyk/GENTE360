@@ -43,16 +43,19 @@ export class EstructuraOrganizacionalComponent {
     });
   }
 
+  private token = 0;
+
   private async cargar(id: number): Promise<void> {
+    const t = ++this.token;
     this.cargando.set(true);
     this.error.set('');
     try {
-      this.datos.set(await this.api.estructura(id));
+      const d = await this.api.estructura(id);
+      if (t === this.token) this.datos.set(d);
     } catch (e) {
-      this.datos.set(null);
-      this.error.set(mensajeEstructura(e, 'ver la estructura organizacional'));
+      if (t === this.token) { this.datos.set(null); this.error.set(mensajeEstructura(e, 'ver la estructura organizacional')); }
     } finally {
-      this.cargando.set(false);
+      if (t === this.token) this.cargando.set(false);
     }
   }
 
