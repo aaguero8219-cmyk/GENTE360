@@ -97,7 +97,7 @@ export class ConfiguracionPlanillaComponent implements OnInit {
   /** La designada que ya no puede revisar no esta en la lista: se muestra igual para que se note. */
   protected responsableAusente(): { id: number; nombre: string } | null {
     const g = this.guardada();
-    return g.responsableCreditosId !== null && !this.revisores().some((r) => r.id === g.responsableCreditosId) 
+    return g.responsableCreditosId !== null && !this.revisores().some((r) => r.id === g.responsableCreditosId)
       ? { id: g.responsableCreditosId, nombre: g.responsableCreditos ?? 'Usuario anterior' } : null;
   }
 
