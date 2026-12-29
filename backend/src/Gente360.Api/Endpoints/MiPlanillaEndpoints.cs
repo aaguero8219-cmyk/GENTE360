@@ -14,8 +14,8 @@ namespace Gente360.Api.Endpoints;
 
 /// <summary>
 /// Autoservicio de planilla (HU-PLA-10 y 11): la persona registra SU cuenta y SUS creditos fiscales. Exige modulo activo y
-/// un usuario ligado a un funcionario; no exige planilla.ver ni acepta el id de otra persona. Nada rige hasta que lo apruebe
-/// otra persona con planilla.revisar.
+/// un usuario ligado a un funcionario con el vinculo confirmado por una custodia (R11); no exige planilla.ver ni acepta el
+/// id de otra persona. Nada rige hasta que lo apruebe otra persona con planilla.revisar.
 /// </summary>
 public static class MiPlanillaEndpoints
 {
@@ -34,7 +34,9 @@ public static class MiPlanillaEndpoints
 
     public static void MapMiPlanilla(this IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/planillas/mi-planilla").RequireAuthorization().RequiereModulo(ModulosInstitucion.Planillas);
+        // R11 (Inc 33.2): con persona ligada, el vinculo debe estar confirmado por una custodia de planilla.
+        var g = app.MapGroup("/planillas/mi-planilla").RequireAuthorization().RequiereModulo(ModulosInstitucion.Planillas)
+            .RequiereVinculoPersonaConfirmado();
         g.MapGet("/", ObtenerAsync);
         g.MapPost("/cuenta", RegistrarCuentaAsync);
         g.MapPost("/creditos", DeclararCreditoAsync);
@@ -46,9 +48,12 @@ public static class MiPlanillaEndpoints
         var actor = await ActorHelper.CargarAsync(http, ct);
         if (ctx.InstitucionId is not { } inst || actor is not { Activo: true } || actor.InstitucionId != inst)
             return (null, Results.StatusCode(StatusCodes.Status403Forbidden));
-        return actor.PersonaId is { } persona
+        if (actor.PersonaId is not { } persona)
+            return (null, Results.Conflict(new { mensaje = "Su usuario no est\u00e1 ligado a un funcionario." }));
+        // Defensa en profundidad: el mismo chequeo que el filtro del grupo (R11).
+        return FiltroVinculoPersona.Confirmado(actor)
             ? (new Titular(inst, persona, actor), null)
-            : (null, Results.Conflict(new { mensaje = "Su usuario no est\u00e1 ligado a un funcionario." }));
+            : (null, FiltroVinculoPersona.NoConfirmado());
     }
 
     private static async Task<IResult> ObtenerAsync(HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general, IReloj dia, CancellationToken ct)

@@ -59,6 +59,11 @@ public class InsumosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var calcula = await UsuarioPlanilla(d, inst, $"c@{cod}.test", null, "ver", "calcular");
         var configura = await UsuarioPlanilla(d, inst, $"g@{cod}.test", null, "ver", "configurar");
         var ver = await UsuarioPlanilla(d, inst, $"v@{cod}.test", null, "ver");
+        // R11 (Inc 33.2): toda cuenta nace sin vinculo confirmado; aqui se confirma como lo haria una custodia (no toca
+        // persona_id, debe_cambiar_clave ni activo, asi que el trigger no lo anula).
+        await using (var db = d.Admin())
+            await db.Database.ExecuteSqlRawAsync("UPDATE usuario SET persona_confirmada_id = persona_id WHERE id = ANY({0})",
+                new[] { titular, otra, revisa });
         // Responsable de los creditos: la persona que revisa en estas pruebas.
         await Json(await d.Cliente(configura, inst).PutAsJsonAsync("/planillas/configuracion", new { responsableCreditosId = revisa }));
         return new Mundo(d, inst, p1, p2, titular, revisa, d.Cliente(titular, inst), d.Cliente(otra, inst), d.Cliente(calcula, inst),

@@ -46,7 +46,22 @@ public interface ICustodiaAccesos
 
     /// <summary>Borra las confirmaciones que ya no respalda ningun rol activo: volver a otorgar exige confirmar otra vez.</summary>
     Task RevocarSinRespaldoAsync(long inst, CancellationToken ct);
+
+    /// <summary>
+    /// Usuarios activos de la institucion ligados a una persona cuyo vinculo aun no confirma una custodia de planilla
+    /// (persona_confirmada_id distinto de persona_id). Solo lectura.
+    /// </summary>
+    Task<IReadOnlyList<VinculoPorConfirmar>> VinculosPorConfirmarAsync(long inst, CancellationToken ct);
+
+    /// <summary>
+    /// Confirma el vinculo usuario-persona vigente (persona_confirmada_id = persona_id). Mismas reglas que ConfirmarAsync:
+    /// custodia vigente y apta de planilla, nunca el propio vinculo, nunca con clave temporal. Usuario de otra institucion,
+    /// inactivo o sin persona = UsuarioInactivo (no revela su existencia).
+    /// </summary>
+    Task<ResultadoConfirmacion> ConfirmarVinculoAsync(long inst, long custodioId, long usuarioId, bool verificado, CancellationToken ct);
 }
+
+public sealed record VinculoPorConfirmar(long UsuarioId, string Nombre, string Correo, long PersonaId, string Persona, bool ClaveTemporal);
 
 public sealed record AccesoPorConfirmar(long UsuarioId, string Nombre, string Correo, string Recurso, string Accion, string Rol,
     bool ClaveTemporal);

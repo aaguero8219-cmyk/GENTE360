@@ -18,6 +18,12 @@ public class Usuario
     public string? TotpSecret { get; set; }
     /// <summary>Persona (expediente) a la que esta ligada la cuenta; null = sin ligar. Determina su alcance por poblacion (RF-SEG-02).</summary>
     public long? PersonaId { get; set; }
+    /// <summary>
+    /// Persona cuyo vinculo confirmo una custodia de planilla (Inc 33.2, R11). Mi planilla (/planillas/mi-planilla) exige PersonaId no nulo e igual a
+    /// este valor. Nace en null al insertar, y cambiar persona_id, restablecer la clave (debe_cambiar_clave pasa a true) o
+    /// reactivar la cuenta lo deja en null (trigger usuario_vinculo_sin_confirmar): falla cerrada.
+    /// </summary>
+    public long? PersonaConfirmadaId { get; set; }
     public bool MfaHabilitado { get; set; }
     /// <summary>Clave temporal: el usuario debe cambiarla antes de operar (claim debe_cambiar_clave).</summary>
     public bool DebeCambiarClave { get; set; }
