@@ -352,9 +352,24 @@ public static class PlanillasPersonasEndpoints
             return Results.Conflict(new { mensaje = "La vigencia se traslapa con otro registro aprobado de la persona; no se cambi\u00f3 nada." });
         }
 
-        await RegistrarAsync(bitacora, $"planilla_{tipo}_{(aprobar ? "aprobada" : "rechazada")}", x, ct);
+        await RegistrarAsync(bitacora, AccionResolucion(tipo, aprobar), x, ct);
         return Results.NoContent();
     }
+
+    // Literales completos (no interpolados): GeneradorEventos dispara avisos por el nombre exacto de la accion y
+    // GeneradorVocabularioTests comprueba que cada accion del mapa se emita como literal en el backend.
+    private static string AccionResolucion(string tipo, bool aprobar) => (tipo, aprobar) switch
+    {
+        ("perfil", true) => "planilla_perfil_aprobada",
+        ("perfil", false) => "planilla_perfil_rechazada",
+        ("cuenta", true) => "planilla_cuenta_aprobada",
+        ("cuenta", false) => "planilla_cuenta_rechazada",
+        ("credito", true) => "planilla_credito_aprobada",
+        ("credito", false) => "planilla_credito_rechazada",
+        ("componente", true) => "planilla_componente_aprobada",
+        ("componente", false) => "planilla_componente_rechazada",
+        _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo, "Tipo de insumo sin accion de bitacora."),
+    };
 
     private static string NombreCompleto(Persona p) => string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x)));
 }
