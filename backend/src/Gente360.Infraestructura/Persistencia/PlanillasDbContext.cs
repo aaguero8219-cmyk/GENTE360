@@ -29,6 +29,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<PerfilPago> PerfilesPago => Set<PerfilPago>();
     public DbSet<CuentaPago> CuentasPago => Set<CuentaPago>();
     public DbSet<CreditoFiscal> CreditosFiscales => Set<CreditoFiscal>();
+    public DbSet<ComponentePersona> ComponentesPersona => Set<ComponentePersona>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -255,6 +256,17 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.DependienteIdentificacion).HasColumnName("dependiente_identificacion").HasMaxLength(60).IsRequired();
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.DependienteIdentificacion }).HasDatabaseName("ux_credito_fiscal_una_propuesta").IsUnique().HasFilter("estado = 'Propuesto'");
             e.HasIndex(x => new { x.InstitucionId, x.DependienteIdentificacion }).HasDatabaseName("ix_credito_fiscal_dependiente");
+        });
+
+        // Pluses reconocidos (Inc 33.2): FK compuesta al plus, CHECK, EXCLUDE, triggers, RLS y GRANT por SQL en Inc332ComponentePersona.
+        mb.Entity<ComponentePersona>(e =>
+        {
+            Insumo(e, "componente_persona");
+            e.Property(x => x.PlusId).HasColumnName("plus_id").IsRequired();
+            e.Property(x => x.Cantidad).HasColumnName("cantidad").HasColumnType("numeric(9,2)").IsRequired();
+            e.Property(x => x.Monto).HasColumnName("monto").HasColumnType("numeric(18,2)");
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.PlusId }).HasDatabaseName("ux_componente_persona_una_propuesta").IsUnique().HasFilter("estado = 'Propuesto'");
+            e.HasIndex(x => new { x.PlusId, x.InstitucionId }).HasDatabaseName("ix_componente_persona_plus");
         });
     }
 

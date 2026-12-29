@@ -55,6 +55,7 @@ public static class PlanillasPersonasEndpoints
         Resolucion<PerfilPago>(revisar, "perfil", "perfil_pago");
         Resolucion<CuentaPago>(revisar, "cuenta", "cuenta_pago");
         Resolucion<CreditoFiscal>(revisar, "credito", "credito_fiscal");
+        Resolucion<ComponentePersona>(revisar, "componente", "componente_persona");
     }
 
     // ---------------------------------------------------------------- consulta
@@ -171,6 +172,10 @@ public static class PlanillasPersonasEndpoints
         var perfiles = await Pendientes(db.PerfilesPago);
         var cuentas = await Pendientes(db.CuentasPago);
         var creditos = await Pendientes(db.CreditosFiscales);
+        var componentes = await Pendientes(db.ComponentesPersona);
+        var plusIds = componentes.Select(x => x.PlusId).Distinct().ToList();
+        var codigosPlus = plusIds.Count == 0 ? new Dictionary<long, string>() : await db.Pluses.AsNoTracking().Where(p => p.InstitucionId == inst && plusIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Codigo, ct);
 
         // Dependientes declarados tambien por otra persona (propuestos o vigentes).
         var identificaciones = creditos.Select(x => x.DependienteIdentificacion).Distinct().ToList();
@@ -190,7 +195,7 @@ public static class PlanillasPersonasEndpoints
                     repetidas.Add(c.Id);
         }
 
-        var todos = new IEnumerable<InsumoPropuesto>[] { perfiles, cuentas, creditos, otros }.SelectMany(x => x).Select(x => x.PersonaId).Distinct().ToList();
+        var todos = new IEnumerable<InsumoPropuesto>[] { perfiles, cuentas, creditos, otros, componentes }.SelectMany(x => x).Select(x => x.PersonaId).Distinct().ToList();
         var nombres = (await general.Personas.AsNoTracking().Where(p => p.InstitucionId == inst && todos.Contains(p.Id)).ToListAsync(ct))
             .ToDictionary(p => p.Id, NombreCompleto);
         var dependientes = await DependientesAsync(general, inst, creditos.Select(x => x.PersonaId).Distinct().ToList(), ct);
@@ -214,7 +219,9 @@ public static class PlanillasPersonasEndpoints
                 return Fila("credito", x, $"{(x.Tipo == TipoCreditoFiscal.Hijo ? "Hijo o hija" : "C\u00f3nyuge")}: {dto.Dependiente ?? "sin registro en el expediente"}",
                     dto.Dependiente is null ? "La persona ya no tiene registrado a este dependiente." : null,
                     duplicado is null ? null : $"Tambi\u00e9n lo declar\u00f3 {nombres.GetValueOrDefault(duplicado.PersonaId, "otra persona")}.");
-            }));
+            }))
+            .Concat(componentes.Select(x => Fila("componente", x,
+                $"Plus {codigosPlus.GetValueOrDefault(x.PlusId, "")}: {Cifras(x.Cantidad)}" + (x.Monto is { } monto ? $", monto {Cifras(monto)}" : ""))));
         return Results.Ok(filas.OrderBy(x => x.PropuestoEn).ToList());
     }
 
@@ -280,9 +287,31 @@ public static class PlanillasPersonasEndpoints
                     if (Iban.Normalizar(iban) != registrada)
                         return Error("iban", "La cuenta no coincide con la que registr\u00f3 la persona. Comp\u00e1rela con el documento de respaldo.");
                 }
-                if (x is not CreditoFiscal)
+                if (x is ComponentePersona componente)
                 {
-                    // Esquema y cuenta: la nueva sustituye a la vigente. La cuenta rige desde que se aprueba.
+                    // Regla del salario global en los dos ordenes; el bloqueo por persona evita que un perfil Global se apruebe a la vez.
+                    await ReglaSalarioGlobal.BloquearPersonaAsync(db, inst, x.PersonaId, ct);
+                    var plus = await db.Pluses.AsNoTracking().FirstOrDefaultAsync(p => p.Id == componente.PlusId && p.InstitucionId == inst, ct);
+                    // El plus pudo quedar inactivo o sin concepto despues de proponerlo.
+                    if (plus is not { Activo: true, ConceptoId: { } conceptoId }) return PlanillasComponentesEndpoints.PlusSinConcepto();
+                    if (await ReglaSalarioGlobal.ChocaConGlobalAsync(db, inst, x.PersonaId, conceptoId, x.VigenteDesde, x.VigenteHasta, ct))
+                        return PlanillasComponentesEndpoints.ExcluidoGlobal();
+                }
+                if (x is PerfilPago { Esquema: EsquemaSalarial.Global })
+                {
+                    await ReglaSalarioGlobal.BloquearPersonaAsync(db, inst, x.PersonaId, ct);
+                    if (await ReglaSalarioGlobal.HayComponentesExcluidosAsync(db, inst, x.PersonaId, x.VigenteDesde, ct))
+                        return Results.Conflict(new
+                        {
+                            codigo = "componentes_excluidos",
+                            mensaje = "La persona tiene pluses vigentes que el salario global no admite; ci\u00e9rrelos antes de aprobar este esquema.",
+                        });
+                }
+                // Solo el esquema y la cuenta son uno a la vez: la nueva sustituye a la vigente. Los creditos y los pluses
+                // reconocidos conviven; aprobar uno nunca cierra otro.
+                if (x is PerfilPago or CuentaPago)
+                {
+                    // La cuenta rige desde que se aprueba.
                     var abierta = await db.Set<T>().Where(o => o.InstitucionId == inst && o.PersonaId == x.PersonaId && o.Estado == EstadoPropuesta.Aprobado
                         && o.VigenteHasta == null).FirstOrDefaultAsync(ct);
                     if (x is CuentaPago)

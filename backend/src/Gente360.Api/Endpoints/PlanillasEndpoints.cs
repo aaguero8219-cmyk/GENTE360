@@ -41,5 +41,8 @@ public static class PlanillasEndpoints
         // Inc 33: calendario, personas de planilla (esquema salarial) y revision de insumos.
         g.MapPlanillasPeriodos();
         g.MapPlanillasPersonas();
+
+        // Inc 33.2: pluses reconocidos a la persona (aprobar y rechazar van por la misma bandeja de revision).
+        g.MapPlanillasComponentes();
     }
 }
