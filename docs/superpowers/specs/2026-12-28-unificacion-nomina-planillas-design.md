@@ -61,11 +61,21 @@ Base de 800.000, anualidades de 120.000 y 17 puntos a 2.273, más un plus de tip
 Resultado: una sola línea de carrera por 38.641 y un bruto de 958.641. Debe fallar todo intento de pagar un plus sin
 concepto aprobado o sin reconocimiento a la persona.
 
-## 6. Decisiones pendientes
+## 6. Decisiones
+
+### Tomadas por el usuario el 28 de diciembre de 2026
+
+| Decisión | Resolución | Aplica en |
+| --- | --- | --- |
+| Salario si la plaza y la escala difieren | **La escala manda.** La diferencia solo se informa en el reporte de datos faltantes; no bloquea. Mientras no exista la escala (Inc 32), el reporte indica «categoría sin monto aprobado en la escala» y omite la comparación | Inc 33 (reporte), Inc 35 (cálculo) |
+| Pluses del puesto para la persona sustituta | **No los hereda.** Solo cuenta lo reconocido a la persona en `componente_persona` | Inc 33 |
+| Frecuencia de pago | **Configurable por institución: mensual o quincenal.** La del IFAM queda sin definir; sin frecuencia no se genera el calendario | Inc 33 |
+
+El detalle de cómo se aplican está en `docs/superpowers/plans/2026-12-28-planillas-insumos-inc33.md`.
+
+### Pendientes
 
 | Decisión | Propuesta | Necesaria para |
 | --- | --- | --- |
-| Salario si la plaza y la escala difieren | Usar la plaza, alertar y bloquear | Inc 33 |
-| Pluses del puesto para la persona sustituta | No heredarlos | Inc 33 |
-| Frecuencia de pago del IFAM | Configurable; por confirmar | Inc 33 |
+| Frecuencia de pago del IFAM (valor concreto) | Mensual o quincenal; la configura la institución | Generar el calendario del IFAM |
 | Monto mínimo inembargable | Confirmarlo con el MTSS | Inc 37 |
