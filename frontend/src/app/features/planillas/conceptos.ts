@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  Concepto, NaturalezaConcepto, PlanillasApi, PropuestaVersion, TipoCalculo, VersionConcepto,
+  Concepto, NaturalezaConcepto, OrigenConcepto, PlanillasApi, PropuestaVersion, TipoCalculo, VersionConcepto,
 } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { SesionStore } from '@core/auth/sesion.store';
@@ -41,6 +41,9 @@ export class ConceptosComponent implements OnInit {
   protected readonly naturalezas: { v: NaturalezaConcepto; t: string }[] = [
     { v: 'Pago', t: 'Pago' }, { v: 'Rebajo', t: 'Rebajo' }, { v: 'CargaPatronal', t: 'Carga patronal' },
   ];
+  protected readonly origenes: { v: OrigenConcepto; t: string }[] = [
+    { v: 'General', t: 'General' }, { v: 'CarreraProfesional', t: 'Puntos de carrera profesional' },
+  ];
   protected readonly tiposCalculo: { v: TipoCalculo; t: string }[] = [
     { v: 'MontoMensual', t: 'Monto mensual' }, { v: 'Porcentaje', t: 'Porcentaje' }, { v: 'CantidadPorValor', t: 'Cantidad por valor' },
   ];
@@ -59,6 +62,9 @@ export class ConceptosComponent implements OnInit {
   protected readonly codigo = signal('');
   protected readonly nombre = signal('');
   protected readonly naturaleza = signal('');
+  protected readonly origen = signal<OrigenConcepto>('General');
+  /** El concepto de carrera es unico: si ya existe, no se ofrece crear otro. */
+  protected readonly hayCarrera = computed(() => this.items().some((c) => c.origen === 'CarreraProfesional'));
   protected readonly valores = signal<Record<Efecto, boolean | null>>(this.sinEfectos());
   protected readonly tipoCalculo = signal('');
   protected readonly parametro = signal('');
@@ -144,6 +150,7 @@ export class ConceptosComponent implements OnInit {
     this.codigo.set('');
     this.nombre.set('');
     this.naturaleza.set('');
+    this.origen.set('General');
     this.valores.set(this.sinEfectos());
     this.tipoCalculo.set('');
     this.parametro.set('');
@@ -196,6 +203,7 @@ export class ConceptosComponent implements OnInit {
       if (!CODIGO.test(this.codigo().trim())) e['codigo'] = 'Use may\u00fasculas, d\u00edgitos y gui\u00f3n bajo (2 a 60), iniciando con letra.';
       if (!this.nombre().trim()) e['nombre'] = 'Indique el nombre.';
       if (!this.naturaleza()) e['naturaleza'] = 'Elija la naturaleza.';
+      else if (this.origen() === 'CarreraProfesional' && this.naturaleza() !== 'Pago') e['naturaleza'] = 'Los puntos de carrera se pagan con naturaleza Pago.';
     }
     const version = this.armarVersion(e);
     this.errores.set(e);
@@ -210,7 +218,8 @@ export class ConceptosComponent implements OnInit {
     try {
       if (m.tipo === 'concepto') {
         await this.api.crearConcepto({
-          codigo: this.codigo().trim(), nombre: this.nombre().trim(), naturaleza: this.naturaleza() as NaturalezaConcepto, ...version,
+          codigo: this.codigo().trim(), nombre: this.nombre().trim(), naturaleza: this.naturaleza() as NaturalezaConcepto,
+          origen: this.origen(), ...version,
         });
         this.exito.set('Concepto propuesto. Otra persona debe aprobar su primera versi\u00f3n.');
       } else {

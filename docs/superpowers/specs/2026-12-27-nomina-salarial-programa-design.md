@@ -8,6 +8,10 @@
 
 ---
 
+> **Actualización del 28 de diciembre de 2026.** El usuario aprobó un solo motor de cálculo y un solo pago, ambos en
+> planillas. Los sub-incrementos #5 y #6 pasan a planillas y la escala (#4) se construye antes que la estructura salarial
+> (#3). Manda `2026-12-28-unificacion-nomina-planillas-design.md` cuando este documento diga otra cosa.
+
 ## 1. Intención y el porqué
 
 IFAM necesita que Gente 360 cubra la **nómina salarial** del sector público costarricense: la composición del salario (base + pluses), su estructura legal por puesto, la escala salarial, el motor que aplica aumentos y reconocimientos, y el pago de la planilla. Hoy Gente 360 tiene los **cimientos** (Inc 28: parámetros legales, conceptos de planilla versionados, configuración por institución) y el **Manual de Puestos Etapa 1** (Inc 26: clase de puesto, grados académicos, aprobación). Falta todo lo salarial que se monta encima.

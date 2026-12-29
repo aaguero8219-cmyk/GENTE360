@@ -111,7 +111,7 @@ Se aplica con el mismo comando del paso 2. Crea dos tablas **por institución** 
   nombre y naturaleza (`Pago`, `Rebajo`, `CargaPatronal`). Trigger `tr_concepto_identidad` →
   `planilla.proteger_concepto()` (función nueva): código, naturaleza, institución y autoría no cambian.
 - `planilla.concepto_version`: los cuatro efectos (cotiza, grava renta, suma aguinaldo, suma salario escolar), salario
-  global, tipo de cálculo (`MontoMensual`, `Porcentaje`, `CantidadPorValor`; `Formula` se habilita en el Inc 30),
+  global, tipo de cálculo (`MontoMensual`, `Porcentaje`, `CantidadPorValor`; `Formula` se habilita con el motor de cálculo),
   código de parámetro opcional, orden, norma y vigencia. FK **compuesta** `(concepto_id, institucion_id)` al concepto.
   Mismas reglas que los parámetros: dos personas, resolución, vigencia, norma no vacía, exclusión GiST
   `(institucion_id, concepto_id, daterange) WHERE estado='Aprobado'`, triggers `proteger_aprobado` y

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ColumnaEstructura, Plus, PlanillasApi, TipoDatoColumna, TipoPlus } from '@core/api/planillas.api';
+import { ColumnaEstructura, Concepto, EstadoPagoPlus, Plus, PlanillasApi, TipoDatoColumna, TipoPlus } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { ShellService } from '@shared/layout/shell.service';
 import { mensajePlanillas } from './cifras';
@@ -58,6 +58,16 @@ export class PlusesComponent implements OnInit {
   protected readonly guardando = signal(false);
   protected readonly plusEstructura = computed(() => this.items().find((p) => p.id === this.estructuraId()) ?? null);
 
+  // Concepto que paga el plus elegido.
+  protected readonly vinculoId = signal<number | null>(null);
+  protected readonly conceptos = signal<Concepto[]>([]);
+  protected readonly conceptoElegido = signal('');
+  protected readonly errorVinculo = signal('');
+  protected readonly vinculando = signal(false);
+  protected readonly plusVinculo = computed(() => this.items().find((p) => p.id === this.vinculoId()) ?? null);
+  /** El de carrera queda fuera: sus puntos llegan solo del modulo de carrera (la API y la BD tambien lo impiden). */
+  protected readonly elegibles = computed(() => this.conceptos().filter((c) => c.naturaleza === 'Pago' && c.origen === 'General'));
+
   ngOnInit(): void {
     this.shell.migas.set(['Planillas', 'Pluses salariales']);
     void this.cargar();
@@ -66,6 +76,11 @@ export class PlusesComponent implements OnInit {
   protected puedeConfigurar(): boolean { return this.auth.tienePermiso('planilla.configurar'); }
   protected err(k: string): string { return this.errores()[k] ?? ''; }
   protected textoTipo(t: string): string { return this.tipos.find((x) => x.v === t)?.t ?? t; }
+
+  protected textoPago(e: EstadoPagoPlus): string {
+    return e === 'Listo' ? 'Listo para pagar' : e === 'ConceptoNoVigente' ? 'Concepto sin versi\u00f3n vigente' : 'Sin concepto: no se paga';
+  }
+  protected clasePago(e: EstadoPagoPlus): string { return e === 'Listo' ? 'b-ok' : 'b-av'; }
 
   private async cargar(): Promise<void> {
     this.error.set('');
@@ -138,6 +153,41 @@ export class PlusesComponent implements OnInit {
       this.errorForm.set(mensajePlanillas(err, 'guardar pluses salariales'));
     } finally {
       this.enviando.set(false);
+    }
+  }
+
+  protected async abrirVinculo(p: Plus): Promise<void> {
+    this.vinculoId.set(p.id);
+    this.conceptoElegido.set(p.concepto ? String(p.concepto.id) : '');
+    this.errorVinculo.set('');
+    this.exito.set('');
+    try {
+      this.conceptos.set(await this.api.conceptos());
+    } catch (e) {
+      this.errorVinculo.set(mensajePlanillas(e, 'ver los conceptos de planilla'));
+    }
+  }
+
+  protected cerrarVinculo(): void { this.vinculoId.set(null); }
+
+  protected async guardarVinculo(quitar = false): Promise<void> {
+    const id = this.vinculoId();
+    if (id === null || !this.puedeConfigurar()) return;
+    this.errorVinculo.set('');
+    if (!quitar && !this.conceptoElegido()) {
+      this.errorVinculo.set('Elija el concepto que paga el plus.');
+      return;
+    }
+    this.vinculando.set(true);
+    try {
+      await (quitar ? this.api.quitarConcepto(id) : this.api.vincularConcepto(id, Number(this.conceptoElegido())));
+      this.exito.set(quitar ? 'El plus qued\u00f3 sin concepto: no se pagar\u00e1.' : 'Concepto del plus guardado.');
+      this.vinculoId.set(null);
+      await this.cargar();
+    } catch (err) {
+      this.errorVinculo.set(mensajePlanillas(err, 'cambiar el concepto del plus'));
+    } finally {
+      this.vinculando.set(false);
     }
   }
 

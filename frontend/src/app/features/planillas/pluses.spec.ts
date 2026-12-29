@@ -11,8 +11,12 @@ const url = `${environment.apiBase}/planillas/pluses`;
 const antiguedad = {
   id: 1, codigo: 'ANUALIDAD', descripcion: 'Anualidad por antig\u00fcedad', tipo: 'Anios', activo: true,
   columnas: [{ id: 5, nombre: 'Monto por a\u00f1o', tipoDato: 'Monetario', orden: 1 }],
+  concepto: null, estadoPago: 'SinConcepto',
 };
-const sinEstructura = { id: 2, codigo: 'CARRERA', descripcion: 'Carrera profesional', tipo: 'Puntos', activo: false, columnas: [] };
+const sinEstructura = { id: 2, codigo: 'CARRERA', descripcion: 'Carrera profesional', tipo: 'Puntos', activo: false, columnas: [], concepto: null, estadoPago: 'SinConcepto' };
+const urlConceptos = `${environment.apiBase}/planillas/conceptos`;
+const concepto = (id: number, codigo: string, mas = {}) =>
+  ({ id, codigo, nombre: codigo, naturaleza: 'Pago', origen: 'General', versiones: [], vigente: {}, ...mas });
 
 describe('Pluses salariales', () => {
   let http: HttpTestingController;
@@ -218,6 +222,60 @@ describe('Pluses salariales', () => {
     expect(el.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('la_lista_dice_con_que_concepto_se_paga_cada_plus', async () => {
+    const f = await abrir([
+      { ...antiguedad, concepto: { id: 9, codigo: 'ANUAL_PAGO', nombre: 'Anualidad', vigente: true }, estadoPago: 'Listo' }, sinEstructura]);
+    const filas = [...(f.nativeElement as HTMLElement).querySelectorAll('tbody tr')].map((r) => r.textContent ?? '');
+    expect(filas[0]).toContain('ANUAL_PAGO');
+    expect(filas[0]).toContain('Listo para pagar');
+    expect(filas[1]).toContain('no se paga');
+  });
+
+  it('elegir_concepto_solo_ofrece_pagos_generales_y_lo_guarda', async () => {
+    const f = await abrir([antiguedad]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Concepto');
+    http.expectOne(urlConceptos).flush([
+      concepto(9, 'ANUAL_PAGO'), concepto(10, 'CARRERA', { origen: 'CarreraProfesional' }), concepto(11, 'EMBARGO', { naturaleza: 'Rebajo' }),
+      concepto(12, 'NUEVO', { vigente: null }),
+    ]);
+    await esperar(f);
+    const opciones = [...el.querySelectorAll<HTMLOptionElement>('#vi-concepto option')];
+    expect(opciones.map((o) => o.value)).toEqual(['', '9', '12']);
+    expect(opciones[2].textContent).toContain('sin aprobar');
+    pulsar(el, 'Guardar concepto');
+    http.expectNone(`${url}/1/concepto`);
+    await esperar(f);
+    expect(el.querySelector('#vi-err')?.textContent).toContain('Elija');
+    llenar(el, 'vi-concepto', '9');
+    pulsar(el, 'Guardar concepto');
+    const r = http.expectOne(`${url}/1/concepto`);
+    expect(r.request.method).toBe('PUT');
+    expect(r.request.body).toEqual({ conceptoId: 9 });
+    r.flush(antiguedad);
+    await esperar(f);
+    http.expectOne(url).flush([antiguedad]);
+    await esperar(f);
+    expect(el.querySelector('#vi-concepto')).toBeNull();
+  });
+
+  it('quitar_el_concepto_avisa_que_el_plus_no_se_pagara', async () => {
+    const f = await abrir([{ ...antiguedad, tipo: 'Puntos', concepto: { id: 9, codigo: 'X', nombre: 'X', vigente: true }, estadoPago: 'Listo' }]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Concepto');
+    http.expectOne(urlConceptos).flush([concepto(9, 'X')]);
+    await esperar(f);
+    expect(el.textContent).toContain('llegan a planilla desde su propio m\u00f3dulo');
+    pulsar(el, 'Quitar concepto');
+    const r = http.expectOne(`${url}/1/concepto`);
+    expect(r.request.method).toBe('DELETE');
+    r.flush(antiguedad);
+    await esperar(f);
+    http.expectOne(url).flush([antiguedad]);
+    await esperar(f);
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('no se pagar\u00e1');
+  });
+
   it('con_solo_planilla_ver_la_pantalla_es_de_consulta', async () => {
     const f = await abrir([antiguedad], ['planilla.ver']);
     const el = f.nativeElement as HTMLElement;
@@ -226,6 +284,7 @@ describe('Pluses salariales', () => {
     expect(el.querySelector('tbody tr')?.textContent).toContain('ANUALIDAD');
     expect(botones()).not.toContain('Nuevo plus');
     expect(botones()).not.toContain('Editar');
+    expect(botones()).not.toContain('Concepto');
     pulsar(el, 'Estructura');
     await esperar(f);
     const nombre = el.querySelector('#es-nombre-0') as HTMLInputElement;

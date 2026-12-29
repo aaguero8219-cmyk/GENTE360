@@ -46,6 +46,8 @@ export interface PendientePlanilla { codigo: string; mensaje: string; referencia
 export interface EstadoPlanillas { moduloActivo: boolean; ver: boolean; calcular: boolean; configurar: boolean; revisar: boolean }
 
 export type NaturalezaConcepto = 'Pago' | 'Rebajo' | 'CargaPatronal';
+/** De donde llegan los datos del concepto. CarreraProfesional queda reservado: ningun plus puede usarlo. */
+export type OrigenConcepto = 'General' | 'CarreraProfesional';
 export type TipoCalculo = 'MontoMensual' | 'Porcentaje' | 'CantidadPorValor';
 
 /** Datos versionables. Los efectos son obligatorios: la API responde 400 si alguno falta (nunca asume false). */
@@ -54,7 +56,7 @@ export interface PropuestaVersion {
   tipoCalculo: TipoCalculo; parametroCodigo: string | null; orden: number; norma: string; vigenteDesde: string; vigenteHasta: string | null;
 }
 
-export interface PropuestaConcepto extends PropuestaVersion { codigo: string; nombre: string; naturaleza: NaturalezaConcepto }
+export interface PropuestaConcepto extends PropuestaVersion { codigo: string; nombre: string; naturaleza: NaturalezaConcepto; origen: OrigenConcepto }
 
 export interface VersionConcepto extends PropuestaVersion {
   id: number; version: number; estado: EstadoPropuesta; propuestoPor: number; propuestoEn: string;
@@ -62,7 +64,7 @@ export interface VersionConcepto extends PropuestaVersion {
 }
 
 export interface Concepto {
-  id: number; codigo: string; nombre: string; naturaleza: NaturalezaConcepto; versiones: VersionConcepto[]; vigente: VersionConcepto | null;
+  id: number; codigo: string; nombre: string; naturaleza: NaturalezaConcepto; origen: OrigenConcepto; versiones: VersionConcepto[]; vigente: VersionConcepto | null;
 }
 
 export interface ModuloPlanillas { activo: boolean; modulosJson: string }
@@ -71,7 +73,13 @@ export interface ModuloPlanillas { activo: boolean; modulosJson: string }
 export type TipoPlus = 'Anios' | 'Cantidad' | 'Puntos';
 export type TipoDatoColumna = 'Numerico' | 'Monetario' | 'Texto' | 'MontoOPorcentaje' | 'CantidadDeMontoOPorcentaje';
 export interface ColumnaPlus { id: number; nombre: string; tipoDato: TipoDatoColumna; orden: number }
-export interface Plus { id: number; codigo: string; descripcion: string; tipo: TipoPlus; activo: boolean; columnas: ColumnaPlus[] }
+/** Solo un plus Listo puede pagarse: su concepto tiene una version aprobada que rige hoy. */
+export type EstadoPagoPlus = 'SinConcepto' | 'ConceptoNoVigente' | 'Listo';
+export interface ConceptoVinculado { id: number; codigo: string; nombre: string; vigente: boolean }
+export interface Plus {
+  id: number; codigo: string; descripcion: string; tipo: TipoPlus; activo: boolean; columnas: ColumnaPlus[];
+  concepto: ConceptoVinculado | null; estadoPago: EstadoPagoPlus;
+}
 export interface AltaPlus { codigo: string; descripcion: string; tipo: TipoPlus }
 export interface EdicionPlus { descripcion: string; tipo: TipoPlus; activo: boolean }
 export interface ColumnaEstructura { nombre: string; tipoDato: TipoDatoColumna }
@@ -126,6 +134,8 @@ export class PlanillasApi {
   plus(id: number): Promise<Plus> { return this.api.get(`/planillas/pluses/${id}`); }
   crearPlus(body: AltaPlus): Promise<Plus> { return this.api.post('/planillas/pluses', body); }
   editarPlus(id: number, body: EdicionPlus): Promise<Plus> { return this.api.put(`/planillas/pluses/${id}`, body); }
+  vincularConcepto(id: number, conceptoId: number): Promise<Plus> { return this.api.put(`/planillas/pluses/${id}/concepto`, { conceptoId }); }
+  quitarConcepto(id: number): Promise<Plus> { return this.api.delete(`/planillas/pluses/${id}/concepto`); }
   /** Reemplaza TODA la estructura; el servidor asigna el orden segun la posicion. [] la vacia. */
   guardarEstructura(id: number, columnas: ColumnaEstructura[]): Promise<Plus> {
     return this.api.put(`/planillas/pluses/${id}/estructura`, { columnas });
