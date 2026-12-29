@@ -60,6 +60,12 @@ export function montoValido(monto: string): boolean {
   return MONTO.test((monto ?? '').trim());
 }
 
+/** YYYY-MM-DD a DD/MM/YYYY, sin pasar por Date (evita el corrimiento de zona horaria). */
+export function fechaCr(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+}
+
 /** La propuesta es de quien consulta (claim sub del token): esa persona no la aprueba ni la rechaza. */
 export function esPropia(propuestoPor: number, sub: string | undefined): boolean {
   return sub !== undefined && String(propuestoPor) === sub;

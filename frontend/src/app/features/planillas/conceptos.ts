@@ -42,7 +42,8 @@ export class ConceptosComponent implements OnInit {
     { v: 'Pago', t: 'Pago' }, { v: 'Rebajo', t: 'Rebajo' }, { v: 'CargaPatronal', t: 'Carga patronal' },
   ];
   protected readonly origenes: { v: OrigenConcepto; t: string }[] = [
-    { v: 'General', t: 'General' }, { v: 'CarreraProfesional', t: 'Puntos de carrera profesional' },
+    { v: 'General', t: 'General' }, { v: 'SalarioBase', t: 'Salario base (esquema compuesto)' },
+    { v: 'SalarioGlobal', t: 'Salario global' }, { v: 'CarreraProfesional', t: 'Puntos de carrera profesional' },
   ];
   protected readonly tiposCalculo: { v: TipoCalculo; t: string }[] = [
     { v: 'MontoMensual', t: 'Monto mensual' }, { v: 'Porcentaje', t: 'Porcentaje' }, { v: 'CantidadPorValor', t: 'Cantidad por valor' },
@@ -63,8 +64,8 @@ export class ConceptosComponent implements OnInit {
   protected readonly nombre = signal('');
   protected readonly naturaleza = signal('');
   protected readonly origen = signal<OrigenConcepto>('General');
-  /** El concepto de carrera es unico: si ya existe, no se ofrece crear otro. */
-  protected readonly hayCarrera = computed(() => this.items().some((c) => c.origen === 'CarreraProfesional'));
+  /** Los origenes reservados son unicos: si ya existe el concepto, no se ofrece crear otro. */
+  protected readonly origenesLibres = computed(() => this.origenes.filter((o) => o.v === 'General' || !this.items().some((c) => c.origen === o.v)));
   protected readonly valores = signal<Record<Efecto, boolean | null>>(this.sinEfectos());
   protected readonly tipoCalculo = signal('');
   protected readonly parametro = signal('');
@@ -90,6 +91,9 @@ export class ConceptosComponent implements OnInit {
   protected err(k: string): string { return this.errores()[k] ?? ''; }
   protected siNo(b: boolean): string { return b ? 'S\u00ed' : 'No'; }
   protected textoNaturaleza(n: string): string { return this.naturalezas.find((x) => x.v === n)?.t ?? n; }
+  protected textoOrigen(o: string): string {
+    return o === 'CarreraProfesional' ? 'los puntos de carrera profesional' : o === 'SalarioBase' ? 'el salario base' : 'el salario global';
+  }
   protected textoTipo(t: string): string { return this.tiposCalculo.find((x) => x.v === t)?.t ?? t; }
 
   private sinEfectos(): Record<Efecto, boolean | null> {
@@ -203,7 +207,7 @@ export class ConceptosComponent implements OnInit {
       if (!CODIGO.test(this.codigo().trim())) e['codigo'] = 'Use may\u00fasculas, d\u00edgitos y gui\u00f3n bajo (2 a 60), iniciando con letra.';
       if (!this.nombre().trim()) e['nombre'] = 'Indique el nombre.';
       if (!this.naturaleza()) e['naturaleza'] = 'Elija la naturaleza.';
-      else if (this.origen() === 'CarreraProfesional' && this.naturaleza() !== 'Pago') e['naturaleza'] = 'Los puntos de carrera se pagan con naturaleza Pago.';
+      else if (this.origen() !== 'General' && this.naturaleza() !== 'Pago') e['naturaleza'] = 'El salario y los puntos de carrera se pagan con naturaleza Pago.';
     }
     const version = this.armarVersion(e);
     this.errores.set(e);

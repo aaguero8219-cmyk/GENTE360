@@ -83,6 +83,9 @@ export class ShellComponent {
     ] },
     { g: 'Planillas', modulo: 'planillas', items: [
       { t: 'Planillas', i: 'rep', ruta: '/planillas', permiso: 'planilla.ver' },
+      { t: 'Personas de planilla', i: 'exp', ruta: '/planillas/personas', permiso: 'planilla.ver' },
+      { t: 'Por revisar', i: 'rep', ruta: '/planillas/revision', permiso: 'planilla.revisar' },
+      { t: 'Calendario de pagos', i: 'vac', ruta: '/planillas/periodos', permiso: 'planilla.ver' },
       { t: 'Configuraci\u00f3n de planilla', i: 'param', ruta: '/planillas/configuracion', permiso: 'planilla.configurar' },
       { t: 'Par\u00e1metros de planilla', i: 'param', ruta: '/planillas/parametros', permiso: 'planilla.ver' },
       { t: 'Conceptos de planilla', i: 'rep', ruta: '/planillas/conceptos', permiso: 'planilla.ver' },
@@ -101,6 +104,7 @@ export class ShellComponent {
       { t: 'Marcar asistencia', i: 'vac', ruta: '/marcar' },
       { t: 'Mi asistencia', i: 'vac', ruta: '/mi-asistencia' },
       { t: 'Mis solicitudes', i: 'vac', ruta: '/mis-solicitudes-asistencia', permiso: 'asistencia.marcar' },
+      { t: 'Mi planilla', i: 'rep', ruta: '/mi-planilla', modulo: 'planillas' },
       { t: 'Mis datos', i: 'exp', ruta: '/mis-datos' },
       { t: 'Mis incapacidades', i: 'vac', ruta: '/mis-incapacidades' },
       { t: 'Mis constancias', i: 'doc', ruta: '/mis-constancias' },

@@ -299,6 +299,7 @@ if (!string.IsNullOrWhiteSpace(rutaLlaves))
 else if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
     throw new InvalidOperationException("Falta DataProtection:Ruta (directorio del key ring) fuera de Development/Testing.");
 builder.Services.AddSingleton<IProtectorSecretos, ProtectorSecretos>();
+builder.Services.AddSingleton<IProtectorCuentas, ProtectorCuentas>();
 
 // Fuerza bruta: limite por IP del cliente en /auth (login y MFA). Auth:RateLimit:PorMinuto (default 60), leido por peticion.
 builder.Services.AddRateLimiter(o =>
@@ -460,6 +461,7 @@ app.MapUsuarios();
 app.MapRoles();
 app.MapAccesosReservados();
 app.MapPlanillas();
+app.MapMiPlanilla();
 app.MapPlanillasNormativa();
 app.MapPlataformaUsuarios();
 

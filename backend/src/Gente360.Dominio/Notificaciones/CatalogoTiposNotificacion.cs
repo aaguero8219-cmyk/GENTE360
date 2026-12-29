@@ -83,6 +83,10 @@ public static class CatalogoTiposNotificacion
         // Solo a quien configura planilla; el texto lleva codigo, norma y fecha, nunca montos.
         new("planilla_normativa_publicada", SeveridadNotificacion.Info, [new ReglaDestino.RolConPermiso("planilla", "configurar")], SoloCorreo),
         new("planilla_normativa_faltante", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "configurar")], SoloCorreo),
+        // Inc 33 (insumos de planilla). El cambio de cuenta avisa SIEMPRE a la persona titular: asi detecta uno que no hizo.
+        new("planilla_cuenta_solicitada", SeveridadNotificacion.Aviso, [Persona], SoloCorreo),
+        new("planilla_insumo_resuelto", SeveridadNotificacion.Info, [Persona], SoloCorreo),
+        new("planilla_insumo_por_revisar", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "revisar")], Ninguno),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);

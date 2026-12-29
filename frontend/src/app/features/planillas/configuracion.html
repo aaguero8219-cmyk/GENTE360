@@ -1,7 +1,7 @@
 <div class="ph">
   <div>
     <h1>Configuraci&oacute;n de planilla</h1>
-    <div class="sub">Tipo de instituci&oacute;n, periodo del aguinaldo, frecuencia de pago y redondeo</div>
+    <div class="sub">Tipo de instituci&oacute;n, periodo del aguinaldo, frecuencia de pago, redondeo y responsable de cr&eacute;ditos</div>
   </div>
 </div>
 
@@ -37,6 +37,25 @@
           <option value="">Sin definir</option>
           @for (x of frecuencias; track x.v) { <option [value]="x.v">{{ x.t }}</option> }
         </select>
+      </div>
+      @if (frecuencia() === 'Mensual') {
+        <div class="campo">
+          <label for="cf-adelanto">Adelanto a mitad de mes</label>
+          <select id="cf-adelanto" name="cf-adelanto" class="inp" aria-describedby="cf-adelanto-ayuda" [ngModel]="adelanto()" (ngModelChange)="adelanto.set($event)">
+            <option value="no">No</option>
+            <option value="si">S&iacute;, cada quincena</option>
+          </select>
+          <div id="cf-adelanto-ayuda" class="hint">El salario se calcula por mes. El adelanto se paga el 15 o el viernes anterior; aplica a los calendarios que genere despu&eacute;s.</div>
+        </div>
+      }
+      <div class="campo">
+        <label for="cf-responsable">Responsable de validar los cr&eacute;ditos fiscales</label>
+        <select id="cf-responsable" name="cf-responsable" class="inp" aria-describedby="cf-responsable-ayuda" [ngModel]="responsable()" (ngModelChange)="responsable.set($event)">
+          <option value="" [disabled]="true">Sin designar</option>
+          @if (responsableAusente(); as n) { <option [value]="n.id" [disabled]="true">{{ n.nombre }} (ya no puede revisar)</option> }
+          @for (r of revisores(); track r.id) { <option [value]="r.id">{{ r.nombre }}</option> }
+        </select>
+        <div id="cf-responsable-ayuda" class="hint">Solo esta persona aprueba los cr&eacute;ditos por hijo y c&oacute;nyuge; los suyos los aprueba otra. Aparecen quienes ya pueden revisar planilla.</div>
       </div>
       <div class="campo">
         <label for="cf-redondeo">Decimales de redondeo</label>

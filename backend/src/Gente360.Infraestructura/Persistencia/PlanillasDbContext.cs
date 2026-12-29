@@ -1,5 +1,6 @@
 using Gente360.Dominio.Planillas.Conceptos;
 using Gente360.Dominio.Planillas.Configuracion;
+using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Parametros;
 using Gente360.Dominio.Planillas.Pluses;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,11 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<PlusSalarial> Pluses => Set<PlusSalarial>();
     public DbSet<ColumnaEstructuraPlus> ColumnasEstructuraPlus => Set<ColumnaEstructuraPlus>();
     public DbSet<PlusPuesto> PlusesPuesto => Set<PlusPuesto>();
+
+    public DbSet<PeriodoPago> Periodos => Set<PeriodoPago>();
+    public DbSet<PerfilPago> PerfilesPago => Set<PerfilPago>();
+    public DbSet<CuentaPago> CuentasPago => Set<CuentaPago>();
+    public DbSet<CreditoFiscal> CreditosFiscales => Set<CreditoFiscal>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -94,6 +100,8 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.AguinaldoValidado).HasColumnName("aguinaldo_validado").IsRequired();
             e.Property(x => x.FrecuenciaPago).HasColumnName("frecuencia_pago").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.RedondeoDecimales).HasColumnName("redondeo_decimales");
+            e.Property(x => x.AdelantoQuincenal).HasColumnName("adelanto_quincenal").HasDefaultValue(false).IsRequired();
+            e.Property(x => x.ResponsableCreditosId).HasColumnName("responsable_creditos_id");
             e.Property(x => x.ActualizadoPor).HasColumnName("actualizado_por").IsRequired();
             e.Property(x => x.ActualizadoEn).HasColumnName("actualizado_en").IsRequired();
             e.HasIndex(x => x.InstitucionId).HasDatabaseName("ux_configuracion_planilla_institucion").IsUnique();
@@ -116,9 +124,9 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
                 .HasDefaultValueSql("'General'").ValueGeneratedNever();
             e.Property(x => x.CreadoPor).HasColumnName("creado_por").IsRequired();
             e.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();
-            // Los puntos de carrera se pagan por un solo concepto en cada institucion.
-            e.HasIndex(x => x.InstitucionId).HasDatabaseName("ux_concepto_carrera_por_institucion").IsUnique()
-                .HasFilter("origen = 'CarreraProfesional'");
+            // Un solo concepto por institucion para cada origen reservado (carrera, salario base, salario global).
+            e.HasIndex(x => new { x.InstitucionId, x.Origen }).HasDatabaseName("ux_concepto_origen_reservado").IsUnique()
+                .HasFilter("origen <> 'General'");
             // Unico por institucion; el mismo codigo puede existir en otra institucion.
             e.HasIndex(x => new { x.InstitucionId, x.Codigo }).HasDatabaseName("ux_concepto_institucion_codigo").IsUnique();
             e.HasMany(x => x.Versiones).WithOne()
@@ -230,5 +238,71 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
                 .HasConstraintName("fk_plus_puesto_plus")
                 .OnDelete(DeleteBehavior.Restrict);
         });
+
+        // Insumos por persona (Inc 33): CHECK/EXCLUDE, triggers, FK a public, RLS y GRANT van por SQL en Inc33BasePago.
+        mb.Entity<PeriodoPago>(e =>
+        {
+            e.ToTable("periodo_pago");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.Anio).HasColumnName("anio").IsRequired();
+            e.Property(x => x.Numero).HasColumnName("numero").IsRequired();
+            e.Property(x => x.Frecuencia).HasColumnName("frecuencia").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.Desde).HasColumnName("desde").IsRequired();
+            e.Property(x => x.Hasta).HasColumnName("hasta").IsRequired();
+            e.Property(x => x.CorteNovedades).HasColumnName("corte_novedades").IsRequired();
+            e.Property(x => x.FechaPago).HasColumnName("fecha_pago").IsRequired();
+            e.Property(x => x.FechaAdelanto).HasColumnName("fecha_adelanto");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.CreadoPor).HasColumnName("creado_por").IsRequired();
+            e.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();
+            e.HasIndex(x => new { x.InstitucionId, x.Anio, x.Numero }).HasDatabaseName("ux_periodo_pago_numero").IsUnique();
+        });
+
+        mb.Entity<PerfilPago>(e =>
+        {
+            Insumo(e, "perfil_pago");
+            e.Property(x => x.Esquema).HasColumnName("esquema").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId }).HasDatabaseName("ux_perfil_pago_una_propuesta").IsUnique().HasFilter("estado = 'Propuesto'");
+        });
+
+        mb.Entity<CuentaPago>(e =>
+        {
+            Insumo(e, "cuenta_pago");
+            e.Property(x => x.IbanCifrado).HasColumnName("iban_cifrado").HasMaxLength(1000).IsRequired();
+            e.Property(x => x.Ultimos4).HasColumnName("ultimos4").HasMaxLength(4).IsRequired();
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId }).HasDatabaseName("ux_cuenta_pago_una_propuesta").IsUnique().HasFilter("estado = 'Propuesto'");
+        });
+
+        mb.Entity<CreditoFiscal>(e =>
+        {
+            Insumo(e, "credito_fiscal");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.DependienteIdentificacion).HasColumnName("dependiente_identificacion").HasMaxLength(60).IsRequired();
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.DependienteIdentificacion }).HasDatabaseName("ux_credito_fiscal_una_propuesta").IsUnique().HasFilter("estado = 'Propuesto'");
+            e.HasIndex(x => new { x.InstitucionId, x.DependienteIdentificacion }).HasDatabaseName("ix_credito_fiscal_dependiente");
+        });
+    }
+
+    /// <summary>Columnas comunes de los insumos con ciclo Propuesto, Aprobado o Rechazado.</summary>
+    private static void Insumo<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e, string tabla) where T : InsumoPropuesto
+    {
+        e.ToTable(tabla);
+        e.HasKey(x => x.Id);
+        e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+        e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+        e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+        e.Property(x => x.PersonaId).HasColumnName("persona_id").IsRequired();
+        e.Property(x => x.Respaldo).HasColumnName("respaldo").HasMaxLength(300).IsRequired();
+        e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde").IsRequired();
+        e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+        e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+        e.Property(x => x.PropuestoPor).HasColumnName("propuesto_por").IsRequired();
+        e.Property(x => x.PropuestoEn).HasColumnName("propuesto_en").IsRequired();
+        e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+        e.Property(x => x.ResueltoEn).HasColumnName("resuelto_en");
+        e.Property(x => x.MotivoRechazo).HasColumnName("motivo_rechazo").HasMaxLength(500);
     }
 }
