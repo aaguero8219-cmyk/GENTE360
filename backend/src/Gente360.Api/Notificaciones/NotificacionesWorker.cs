@@ -174,6 +174,7 @@ public sealed class NotificacionesWorker(
                 await GenerarResumenAsistenciaAsync(scope, inst, hoy, ahora, ct);
                 await GenerarNormativaPlanillasAsync(scope, inst, ct);
                 await SincronizarNovedadesPlanillaAsync(scope, inst, ct);
+                await GenerarCortePlanillasAsync(scope, inst, ct);
                 await procesador.ProcesarEntregasAsync(inst, LoteEntregas, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -226,6 +227,24 @@ public sealed class NotificacionesWorker(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogError(ex, "Fallo la sincronizacion de novedades de planilla de la institucion {Inst}.", inst);
+        }
+    }
+
+    /// <summary>
+    /// Inc 33.2: aviso de corte de novedades proximo (dos dias antes, si hay pendientes). El generador ya omite las instituciones sin
+    /// planillas activo. Va en su propio try/catch: si falla, se registra y el pase sigue.
+    /// </summary>
+    private async Task GenerarCortePlanillasAsync(IServiceScope scope, long inst, CancellationToken ct)
+    {
+        try
+        {
+            var corte = scope.ServiceProvider.GetService<GeneradorCortePlanillas>();
+            if (corte is null) return;
+            await corte.GenerarAsync(inst, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Fallo el aviso de corte de planilla de la institucion {Inst}.", inst);
         }
     }
 

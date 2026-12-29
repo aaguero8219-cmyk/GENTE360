@@ -47,5 +47,8 @@ public static class PlanillasEndpoints
 
         // Inc 33.2: novedades de Gente 360 (nombramientos, ceses, carrera) y novedades manuales con doble aprobacion.
         g.MapPlanillasNovedades();
+
+        // Inc 33.2: reporte de datos faltantes antes del calculo (solo informa; el Inc 35 lo reutiliza).
+        g.MapPlanillasDatosFaltantes();
     }
 }

@@ -87,6 +87,10 @@ public static class CatalogoTiposNotificacion
         new("planilla_cuenta_solicitada", SeveridadNotificacion.Aviso, [Persona], SoloCorreo),
         new("planilla_insumo_resuelto", SeveridadNotificacion.Info, [Persona], SoloCorreo),
         new("planilla_insumo_por_revisar", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "revisar")], Ninguno),
+        // Inc 33.2: dos dias antes del corte de novedades de un periodo abierto con pendientes (novedades propuestas o con error,
+        // esquemas, pluses, cuentas o creditos por revisar). A quien calcula y a quien revisa planilla; periodo, fechas y conteos, nunca montos.
+        new("planilla_corte_proximo", SeveridadNotificacion.Aviso,
+            [new ReglaDestino.RolConPermiso("planilla", "calcular"), new ReglaDestino.RolConPermiso("planilla", "revisar")], SoloCorreo),
     ];
 
     private static readonly Dictionary<string, EspecTipo> _porTipo = _todos.ToDictionary(e => e.Tipo);
