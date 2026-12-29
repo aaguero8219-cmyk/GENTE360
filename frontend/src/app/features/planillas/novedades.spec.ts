@@ -110,6 +110,64 @@ describe('Novedades de planilla', () => {
     expect(botones(el).some((b) => (b.textContent ?? '').includes('Registrar novedad') || (b.textContent ?? '').includes('Sincronizar'))).toBe(false);
   });
 
+  const click = (el: HTMLElement, etiqueta: string) => botones(el).find((b) => b.getAttribute('aria-label') === etiqueta)!.click();
+
+  it('aprobar_rechazar_y_anular_llaman_a_su_endpoint_y_recargan', async () => {
+    const f = await abrir([manual]);
+    const el = f.nativeElement as HTMLElement;
+    for (const [accion, etiqueta] of [['aprobar', 'Aprobar novedad 2'], ['rechazar', 'Rechazar novedad 2'], ['anular', 'Anular novedad 2']]) {
+      click(el, etiqueta);
+      const r = http.expectOne(`${url}/2/${accion}`);
+      expect(r.request.method).toBe('POST');
+      r.flush(manual);
+      await esperar(f);
+      http.expectOne(url).flush([manual]);
+      await esperar(f);
+    }
+  });
+
+  it('un_error_al_aprobar_muestra_el_mensaje_del_servidor', async () => {
+    const f = await abrir([manual]);
+    const el = f.nativeElement as HTMLElement;
+    click(el, 'Aprobar novedad 2');
+    http.expectOne(`${url}/2/aprobar`).flush({ mensaje: 'Debe resolverla otra persona.' }, { status: 409, statusText: 'Conflict' });
+    await esperar(f);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('otra persona');
+  });
+
+  it('sincronizar_informa_el_resultado_y_recarga', async () => {
+    const f = await abrir([]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Sincronizar con Gente 360');
+    http.expectOne(`${url}/sincronizar`).flush({ nuevas: 2, versionadas: 1, sinCambio: 3, conError: 0 });
+    await esperar(f);
+    http.expectOne(url).flush([]);
+    await esperar(f);
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('2 nuevas');
+  });
+
+  it('con_mas_de_50_personas_avisa_y_la_busqueda_encuentra_a_cualquiera', async () => {
+    const f = await abrir([]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Registrar novedad');
+    const p = (id: number, nombre: string) => ({ id, nombre, identificacion: String(id), esquema: null, tieneCuenta: true, creditos: 0, pendientes: 0 });
+    http.expectOne(`${base}/personas?q=&pagina=1`).flush({ total: 120, pagina: 1, personas: [p(1, 'Ana Mora')] });
+    http.expectOne(`${base}/conceptos`).flush([]);
+    await esperar(f);
+    expect(el.textContent).toContain('afine la b');
+    llenar(el, 'nv-q', 'Zuniga');
+    pulsar(el, 'Buscar');
+    http.expectOne(`${base}/personas?q=Zuniga&pagina=1`).flush({ total: 1, pagina: 1, personas: [p(99, 'Rosa Zu\u00f1iga')] });
+    await esperar(f);
+    expect(el.textContent).not.toContain('afine la b');
+    expect(el.querySelector('#nv-persona')!.textContent).toContain('Rosa Zu\u00f1iga');
+  });
+
+  it('muestra_las_fechas_en_formato_costarricense', async () => {
+    const f = await abrir([recibida]);
+    expect((f.nativeElement as HTMLElement).textContent).toContain('01/12/2026');
+  });
+
   it('no_dice_pagar_en_ningun_texto', async () => {
     const f = await abrir([recibida, manual, propia]);
     const el = f.nativeElement as HTMLElement;

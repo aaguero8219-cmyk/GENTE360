@@ -31,6 +31,7 @@ export class PersonasPlanillaComponent implements OnInit {
   protected readonly exito = signal('');
   protected readonly hayMas = computed(() => this.pagina() * TAMANO < this.total());
 
+  private pedido = 0;
   protected readonly detalle = signal<PersonaPlanillaDetalle | null>(null);
   protected readonly pendiente = computed(() => this.detalle()?.perfiles.some((p) => p.estado === 'Propuesto') ?? false);
   protected readonly esquema = signal('');
@@ -88,7 +89,9 @@ export class PersonasPlanillaComponent implements OnInit {
     if (!conservarAviso) this.exito.set('');
     this.errorForm.set('');
     try {
+      this.pedido = id;
       const d = await this.api.persona(id);
+      if (this.pedido !== id) return; // llego tarde: se abrio otra persona
       this.detalle.set(d);
       this.esquema.set(d.esquemaSugerido ?? '');
       this.respaldo.set('');
@@ -96,6 +99,7 @@ export class PersonasPlanillaComponent implements OnInit {
       this.formPlus.set(false);
       this.cierreId.set(null);
       await this.cargarComponentes(id);
+      if (this.pedido !== id) return;
       window.scrollTo?.({ top: 0 }); // el detalle abre sobre la lista
     } catch (e) {
       this.error.set(mensajePlanillas(e, 'ver los datos de planilla de la persona'));
@@ -128,8 +132,10 @@ export class PersonasPlanillaComponent implements OnInit {
   private async cargarComponentes(id: number): Promise<void> {
     this.errorComponentes.set('');
     try {
-      this.componentes.set(await this.api.componentes(id));
+      const lista = await this.api.componentes(id);
+      if (this.detalle()?.id === id) this.componentes.set(lista); // descarta respuestas de otra persona
     } catch (e) {
+      if (this.detalle()?.id !== id) return;
       this.componentes.set([]);
       this.errorComponentes.set(mensajePlanillas(e, 'ver los pluses reconocidos'));
     }

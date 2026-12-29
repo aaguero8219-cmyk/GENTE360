@@ -202,6 +202,22 @@ describe('Insumos de planilla', () => {
     expect(botones(el).some((b) => (b.textContent ?? '').includes('Proponer plus') || (b.getAttribute('aria-label') ?? '').startsWith('Cerrar plus'))).toBe(false);
   });
 
+  it('personas_descarta_los_pluses_de_una_persona_que_ya_no_esta_abierta', async () => {
+    const lista = `${base}/personas?q=&pagina=1`;
+    const { f, el } = await abrir(PersonasPlanillaComponent, lista, { total: 2, pagina: 1, personas: [fila, { ...fila, id: 6, nombre: 'Beto Alfaro' }] });
+    botones(el).filter((b) => b.textContent?.includes('Ver'))[0].click();
+    http.expectOne(`${base}/personas/5`).flush(detalle);
+    await esperar(f);
+    botones(el).filter((b) => b.textContent?.includes('Ver'))[1].click();
+    http.expectOne(`${base}/personas/6`).flush({ ...detalle, id: 6, nombre: 'Beto Alfaro' });
+    await esperar(f);
+    http.expectOne(`${base}/personas/6/componentes`).flush([{ ...componente, id: 31, codigoPlus: 'PLUS-B' }]);
+    http.expectOne(`${base}/personas/5/componentes`).flush([componente]); // llega tarde
+    await esperar(f);
+    expect(el.textContent).toContain('PLUS-B');
+    expect(el.textContent).not.toContain('PLUS-A');
+  });
+
   // ---- revision
   const cuenta = { tipo: 'cuenta', id: 3, personaId: 5, persona: 'Ana Mora', detalle: 'Cuenta terminada en 4066', respaldo: 'Cert', vigenteDesde: '2026-12-28', propuestoEn: '2026-12-28T10:00:00.123456Z', impedimento: null as string | null, alertas: ['Otra persona ya usa esta misma cuenta.'] };
 

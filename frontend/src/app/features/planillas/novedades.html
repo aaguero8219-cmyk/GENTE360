@@ -20,6 +20,14 @@
       <div class="form-sec" style="margin-top:0">Registrar una novedad manual</div>
       <div class="fila f3">
         <div class="campo">
+          <label for="nv-q">Buscar persona</label>
+          <div class="row" style="gap:8px">
+            <input id="nv-q" name="nv-q" class="inp" type="search" maxlength="100" autocomplete="off" aria-describedby="nv-q-ayuda" [ngModel]="qPersona()" (ngModelChange)="qPersona.set($event)" (keydown.enter)="$event.preventDefault(); buscarPersona()">
+            <button type="button" class="btn btn-sec" [disabled]="buscando()" (click)="buscarPersona()"><span>Buscar</span></button>
+          </div>
+          <div id="nv-q-ayuda" class="hint">Por nombre o identificaci&oacute;n.@if (totalPersonas() > personas().length) { Hay {{ totalPersonas() }} personas y se muestran {{ personas().length }}: afine la b&uacute;squeda. }</div>
+        </div>
+        <div class="campo">
           <label for="nv-persona">Persona</label>
           <select id="nv-persona" name="nv-persona" class="inp"
                   [attr.aria-invalid]="err('persona') ? true : null" [attr.aria-describedby]="err('persona') ? 'nv-persona-err' : null"
@@ -48,7 +56,7 @@
         </div>
         <div class="campo">
           <label for="nv-monto">Monto en colones</label>
-          <input id="nv-monto" name="nv-monto" class="inp" type="text" inputmode="decimal" autocomplete="off" aria-describedby="nv-monto-ayuda"
+          <input id="nv-monto" name="nv-monto" class="inp" type="text" inputmode="decimal" autocomplete="off" [attr.aria-describedby]="err('monto') ? 'nv-monto-ayuda nv-monto-err' : 'nv-monto-ayuda'"
                  [attr.aria-invalid]="err('monto') ? true : null"
                  [ngModel]="monto()" (ngModelChange)="monto.set($event)">
           <div id="nv-monto-ayuda" class="hint">Indique el monto o la cantidad, uno de los dos.</div>
@@ -56,7 +64,7 @@
         </div>
         <div class="campo">
           <label for="nv-cantidad">Cantidad</label>
-          <input id="nv-cantidad" name="nv-cantidad" class="inp" type="text" inputmode="decimal" autocomplete="off"
+          <input id="nv-cantidad" name="nv-cantidad" class="inp" type="text" inputmode="decimal" autocomplete="off" [attr.aria-invalid]="err('monto') ? true : null" [attr.aria-describedby]="err('monto') ? 'nv-monto-err' : null"
                  [ngModel]="cantidad()" (ngModelChange)="cantidad.set($event)">
         </div>
         <div class="campo">
@@ -115,7 +123,7 @@
           <tr>
             <td>{{ n.persona }}</td>
             <td>{{ n.tipo }}</td>
-            <td>{{ n.fechaRige }}</td>
+            <td>{{ fechaCr(n.fechaRige) }}</td>
             <td>{{ valor(n) }}</td>
             <td>{{ n.origen === 'Manual' ? 'Manual' : 'Gente 360 (' + n.origen + ')' }}</td>
             <td>

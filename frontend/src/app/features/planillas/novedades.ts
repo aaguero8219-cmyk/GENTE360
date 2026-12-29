@@ -4,7 +4,7 @@ import { Concepto, Novedad, PersonaPlanilla, PlanillasApi } from '@core/api/plan
 import { Autorizacion } from '@core/auth/autorizacion';
 import { SesionStore } from '@core/auth/sesion.store';
 import { ShellService } from '@shared/layout/shell.service';
-import { esPropia, mensajePlanillas, montoValido } from './cifras';
+import { esPropia, fechaCr, mensajePlanillas, montoValido } from './cifras';
 
 const ESTADOS = ['Recibida', 'Sustituida', 'Error', 'Propuesta', 'Aprobada', 'Rechazada', 'Anulada'];
 const TEXTO_ESTADO: Record<string, string> = { Propuesta: 'Propuesta, por aprobar' };
@@ -40,6 +40,10 @@ export class NovedadesComponent implements OnInit {
 
   protected readonly abierto = signal(false);
   protected readonly personas = signal<PersonaPlanilla[]>([]);
+  protected readonly totalPersonas = signal(0);
+  protected readonly qPersona = signal('');
+  protected readonly buscando = signal(false);
+  protected readonly fechaCr = fechaCr;
   protected readonly conceptos = signal<Concepto[]>([]);
   protected readonly persona = signal('');
   protected readonly concepto = signal('');
@@ -107,11 +111,29 @@ export class NovedadesComponent implements OnInit {
     this.errorForm.set('');
     this.exito.set('');
     try {
+      this.qPersona.set('');
       const [personas, conceptos] = await Promise.all([this.api.personas('', 1), this.api.conceptos()]);
       this.personas.set(personas.personas);
+      this.totalPersonas.set(personas.total);
       this.conceptos.set(conceptos.filter((c) => c.naturaleza === 'Pago'));
     } catch (e) {
       this.errorForm.set(mensajePlanillas(e, 'ver las personas y los conceptos'));
+    }
+  }
+
+  /** Busca por nombre o identificacion en toda la institucion; conserva la persona ya elegida. */
+  protected async buscarPersona(): Promise<void> {
+    this.buscando.set(true);
+    this.errorForm.set('');
+    try {
+      const r = await this.api.personas(this.qPersona().trim(), 1);
+      const elegida = this.personas().find((p) => String(p.id) === this.persona());
+      this.personas.set(elegida && !r.personas.some((p) => p.id === elegida.id) ? [elegida, ...r.personas] : r.personas);
+      this.totalPersonas.set(r.total);
+    } catch (e) {
+      this.errorForm.set(mensajePlanillas(e, 'buscar personas'));
+    } finally {
+      this.buscando.set(false);
     }
   }
 
