@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
+import { StepUpService } from '@shared/step-up/step-up.service';
 
 /** Las cifras viajan SIEMPRE como texto con punto decimal (la API rechaza numeros JSON): nunca pasan por double. */
 export type TipoParametro = 'Tasa' | 'Monto' | 'Tramos';
@@ -33,12 +34,19 @@ export type FrecuenciaPago = 'Semanal' | 'Bisemanal' | 'Quincenal' | 'Mensual';
 export interface ConfiguracionPlanilla {
   tipoInstitucion: TipoInstitucionPublica | null; aguinaldoMesInicio: number | null; aguinaldoValidado: boolean;
   frecuenciaPago: FrecuenciaPago | null; redondeoDecimales: number | null;
+  /** Solo con frecuencia Mensual. */
+  adelantoQuincenal: boolean;
+  /** Usuario que valida los creditos fiscales. */
+  responsableCreditosId: number | null; responsableCreditos: string | null;
 }
+
+export interface RevisorPlanilla { id: number; nombre: string }
 
 /** PUT: null u omitido = sin cambio; lo enviado queda validado por la institucion. */
 export interface CambioConfiguracion {
   tipoInstitucion?: TipoInstitucionPublica | null; aguinaldoMesInicio?: number | null;
   frecuenciaPago?: FrecuenciaPago | null; redondeoDecimales?: number | null;
+  adelantoQuincenal?: boolean; responsableCreditosId?: number;
 }
 
 export interface PendientePlanilla { codigo: string; mensaje: string; referencia?: string | null }
@@ -46,8 +54,8 @@ export interface PendientePlanilla { codigo: string; mensaje: string; referencia
 export interface EstadoPlanillas { moduloActivo: boolean; ver: boolean; calcular: boolean; configurar: boolean; revisar: boolean }
 
 export type NaturalezaConcepto = 'Pago' | 'Rebajo' | 'CargaPatronal';
-/** De donde llegan los datos del concepto. CarreraProfesional queda reservado: ningun plus puede usarlo. */
-export type OrigenConcepto = 'General' | 'CarreraProfesional';
+/** De donde llegan los datos del concepto. Todo origen distinto de General es unico y ningun plus puede usarlo. */
+export type OrigenConcepto = 'General' | 'CarreraProfesional' | 'SalarioBase' | 'SalarioGlobal';
 export type TipoCalculo = 'MontoMensual' | 'Porcentaje' | 'CantidadPorValor';
 
 /** Datos versionables. Los efectos son obligatorios: la API responde 400 si alguno falta (nunca asume false). */
@@ -84,10 +92,44 @@ export interface AltaPlus { codigo: string; descripcion: string; tipo: TipoPlus 
 export interface EdicionPlus { descripcion: string; tipo: TipoPlus; activo: boolean }
 export interface ColumnaEstructura { nombre: string; tipoDato: TipoDatoColumna }
 
+/** Inc 33: calendario, esquema salarial, cuenta de pago y creditos fiscales. Las fechas viajan como YYYY-MM-DD. */
+export interface PeriodoPago {
+  id: number; anio: number; numero: number; frecuencia: FrecuenciaPago; desde: string; hasta: string; corteNovedades: string;
+  fechaAdelanto: string | null; fechaPago: string; estado: 'Abierto' | 'Cerrado';
+}
+export interface GeneracionPeriodos { anio: number; inicio: string | null; diasPagoAntes: number; diasCorteAntes: number }
+
+export type EsquemaSalarial = 'Compuesto' | 'Global';
+interface Insumo { id: number; respaldo: string; vigenteDesde: string; vigenteHasta: string | null; estado: EstadoPropuesta; propuestoEn: string; motivoRechazo: string | null }
+export interface PerfilPago extends Insumo { esquema: EsquemaSalarial; propuestoPor: number }
+export interface CuentaPago extends Insumo { ultimos4: string }
+export type TipoCredito = 'Hijo' | 'Conyuge';
+export interface CreditoFiscal extends Insumo { tipo: TipoCredito; dependiente: string | null }
+
+export interface PersonaPlanilla { id: number; nombre: string; identificacion: string; esquema: EsquemaSalarial | null; tieneCuenta: boolean; creditos: number; pendientes: number }
+export interface PaginaPersonasPlanilla { total: number; pagina: number; personas: PersonaPlanilla[] }
+export interface PersonaPlanillaDetalle {
+  id: number; nombre: string; identificacion: string; puesto: string | null; plaza: string | null; esquemaSugerido: EsquemaSalarial | null;
+  perfiles: PerfilPago[]; cuentas: CuentaPago[]; creditos: CreditoFiscal[];
+}
+
+export interface PorRevisar {
+  tipo: 'perfil' | 'cuenta' | 'credito'; id: number; personaId: number; persona: string; detalle: string; respaldo: string;
+  vigenteDesde: string; propuestoEn: string; /** Por que quien consulta no puede resolverla; null = puede. */
+  impedimento: string | null; alertas: string[];
+}
+
+export interface DependienteCredito { identificacion: string; nombre: string; tipo: TipoCredito }
+export interface MiPlanilla {
+  cuentaVigente: CuentaPago | null; cuentaPendiente: CuentaPago | null; cuentaRechazada: CuentaPago | null;
+  creditos: CreditoFiscal[]; dependientes: DependienteCredito[];
+}
+
 /** Cimientos de planilla (Inc 28): normativa nacional (plataforma), configuracion, excepciones y conceptos (institucion). */
 @Injectable({ providedIn: 'root' })
 export class PlanillasApi {
   private readonly api = inject(ApiService);
+  private readonly stepUp = inject(StepUpService);
 
   estado(): Promise<EstadoPlanillas> { return this.api.get('/planillas/estado'); }
 
@@ -108,6 +150,7 @@ export class PlanillasApi {
   // Configuracion institucional.
   configuracion(): Promise<ConfiguracionPlanilla> { return this.api.get('/planillas/configuracion'); }
   guardarConfiguracion(c: CambioConfiguracion): Promise<ConfiguracionPlanilla> { return this.api.put('/planillas/configuracion', c); }
+  revisores(): Promise<RevisorPlanilla[]> { return this.api.get('/planillas/configuracion/revisores'); }
   pendientes(): Promise<PendientePlanilla[]> { return this.api.get('/planillas/configuracion/pendientes'); }
 
   // Excepciones institucionales a los parametros nacionales.
@@ -128,6 +171,38 @@ export class PlanillasApi {
   }
   aprobarVersion(id: number): Promise<VersionConcepto> { return this.api.post(`/planillas/conceptos/versiones/${id}/aprobar`, null); }
   rechazarVersion(id: number): Promise<VersionConcepto> { return this.api.post(`/planillas/conceptos/versiones/${id}/rechazar`, null); }
+
+  // Calendario de pagos.
+  periodos(anio?: number): Promise<PeriodoPago[]> { return this.api.get(`/planillas/periodos${anio ? `?anio=${anio}` : ''}`); }
+  generarPeriodos(g: GeneracionPeriodos): Promise<PeriodoPago[]> { return this.api.post('/planillas/periodos/generar', g); }
+  ajustarPeriodo(id: number, corteNovedades: string, fechaPago: string, fechaAdelanto: string | null): Promise<PeriodoPago> {
+    return this.api.put(`/planillas/periodos/${id}`, { corteNovedades, fechaPago, fechaAdelanto });
+  }
+
+  // Personas de planilla y revision de insumos.
+  personas(q: string, pagina: number): Promise<PaginaPersonasPlanilla> {
+    return this.api.get(`/planillas/personas?q=${encodeURIComponent(q)}&pagina=${pagina}`);
+  }
+  persona(id: number): Promise<PersonaPlanillaDetalle> { return this.api.get(`/planillas/personas/${id}`); }
+  proponerPerfil(id: number, esquema: EsquemaSalarial, respaldo: string, vigenteDesde: string): Promise<PerfilPago> {
+    return this.api.post(`/planillas/personas/${id}/perfiles`, { esquema, respaldo, vigenteDesde });
+  }
+  porRevisar(): Promise<PorRevisar[]> { return this.api.get('/planillas/revision'); }
+  /** propuestoEn identifica la version revisada; iban solo aplica a cuentas (se copia del documento de respaldo). */
+  aprobarInsumo(x: PorRevisar, iban: string | null): Promise<void> {
+    return this.api.post(`/planillas/revision/${x.tipo}/${x.id}/aprobar`, { propuestoEn: x.propuestoEn, iban });
+  }
+  rechazarInsumo(x: PorRevisar, motivo: string): Promise<void> {
+    return this.api.post(`/planillas/revision/${x.tipo}/${x.id}/rechazar`, { propuestoEn: x.propuestoEn, motivo });
+  }
+
+  // Autoservicio: solo datos de quien consulta. La cuenta exige confirmar la clave.
+  miPlanilla(): Promise<MiPlanilla> { return this.api.get('/planillas/mi-planilla'); }
+  registrarCuenta(iban: string, respaldo: string): Promise<CuentaPago> { return this.stepUp.post('/planillas/mi-planilla/cuenta', { iban, respaldo }); }
+  declararCredito(d: DependienteCredito, respaldo: string, vigenteDesde: string): Promise<CreditoFiscal> {
+    return this.api.post('/planillas/mi-planilla/creditos', { tipo: d.tipo, identificacion: d.identificacion, respaldo, vigenteDesde });
+  }
+  cerrarCredito(id: number, hasta: string): Promise<CreditoFiscal> { return this.api.post(`/planillas/mi-planilla/creditos/${id}/cerrar`, { hasta }); }
 
   // Pluses salariales y su estructura.
   pluses(): Promise<Plus[]> { return this.api.get('/planillas/pluses'); }

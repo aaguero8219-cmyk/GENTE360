@@ -73,6 +73,14 @@ public sealed class GeneradorEventos(
         ["carrera_paso_por_aprobar"] = ["carrera_paso_por_aprobar"],
         ["carrera_paso_rechazado"] = ["carrera_paso_rechazado"],
         ["carrera_resolucion_firmada_sin_aplicar"] = ["carrera_resolucion_pendiente_aplicar"],
+        // Inc 33: insumos de planilla (entidad persona_planilla, EntidadId = persona).
+        ["planilla_cuenta_propuesta"] = ["planilla_cuenta_solicitada", "planilla_insumo_por_revisar"],
+        ["planilla_credito_propuesta"] = ["planilla_insumo_por_revisar"],
+        ["planilla_perfil_propuesta"] = ["planilla_insumo_por_revisar"],
+        ["planilla_cuenta_aprobada"] = ["planilla_insumo_resuelto"],
+        ["planilla_cuenta_rechazada"] = ["planilla_insumo_resuelto"],
+        ["planilla_credito_aprobada"] = ["planilla_insumo_resuelto"],
+        ["planilla_credito_rechazada"] = ["planilla_insumo_resuelto"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -256,6 +264,18 @@ public sealed class GeneradorEventos(
             $"Devoluci\u00f3n de Manual de Puesto: {detalle?.Cargo}",
             $"La versi\u00f3n {detalle?.Version} del Manual de Puesto de {detalle?.Cargo} fue devuelta para correcci\u00f3n el {FechaHoraCr(detalle!.Fecha)} por {detalle.Actor}. Observaci\u00f3n: {detalle.Texto}",
             "/manual-puestos"),
+        "planilla_cuenta_solicitada" => (
+            "Cambio de cuenta de pago solicitado",
+            "Se registr\u00f3 una cuenta nueva para el pago de tu salario; regir\u00e1 cuando la aprueben. Si no la registraste t\u00fa, avisa de inmediato a Recursos Humanos y cambia tu clave.",
+            "/mi-planilla"),
+        "planilla_insumo_por_revisar" => (
+            "Datos de planilla por revisar",
+            "Hay una solicitud de esquema salarial, cuenta o cr\u00e9dito fiscal pendiente de revisi\u00f3n.",
+            "/planillas/revision"),
+        "planilla_insumo_resuelto" => (
+            (accion.Contains("cuenta", StringComparison.Ordinal) ? "Cuenta de pago " : "Cr\u00e9dito fiscal ") + (rechazada ? "no aprobado" : "aprobado"),
+            rechazada ? "Tu solicitud no fue aprobada. Consulta el motivo en Mi planilla." : "Tu solicitud fue aprobada. Consulta el detalle en Mi planilla.",
+            "/mi-planilla"),
         "solicitud_vacaciones_resuelta" => (
             rechazada ? "Solicitud de vacaciones rechazada" : "Solicitud de vacaciones aprobada",
             rechazada ? "Tu solicitud de vacaciones fue rechazada." : "Tu solicitud de vacaciones fue aprobada.",

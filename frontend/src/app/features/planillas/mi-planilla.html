@@ -1,0 +1,96 @@
+<div class="ph">
+  <div>
+    <h1>Mi planilla</h1>
+    <div class="sub">Su cuenta de pago y sus cr&eacute;ditos fiscales</div>
+  </div>
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+
+@if (datos(); as d) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Cuenta de pago</h3></div>
+    <div class="card-pad">
+      @if (d.cuentaVigente; as c) {
+        <div style="margin-bottom:8px">Su cuenta aprobada termina en <b class="mono">{{ c.ultimos4 }}</b>, vigente desde {{ fecha(c.vigenteDesde) }}.</div>
+      } @else { <div class="muted" style="margin-bottom:8px">A&uacute;n no tiene una cuenta aprobada.</div> }
+      @if (d.cuentaPendiente; as c) {
+        <div class="nota n-in" style="margin-bottom:12px">La cuenta terminada en {{ c.ultimos4 }} espera revisi&oacute;n. Si la registra otra vez, sustituye a esta solicitud.</div>
+      }
+      @if (d.cuentaRechazada; as c) {
+        <div class="nota n-av" style="margin-bottom:12px">La cuenta terminada en {{ c.ultimos4 }} no fue aprobada: {{ c.motivoRechazo }}</div>
+      }
+      <form (submit)="$event.preventDefault(); registrarCuenta()" novalidate>
+        <div class="fila f2">
+          <div class="campo">
+            <label for="mp-iban">Cuenta IBAN</label>
+            <input id="mp-iban" name="mp-iban" class="inp mono" maxlength="40" autocomplete="off" placeholder="CR" aria-describedby="mp-iban-ayuda" [ngModel]="iban()" (ngModelChange)="iban.set($event)">
+            <div id="mp-iban-ayuda" class="hint">CR y 20 d&iacute;gitos. Al guardarla se pide su clave y solo se mostrar&aacute;n los &uacute;ltimos cuatro.</div>
+          </div>
+          <div class="campo">
+            <label for="mp-resp">Documento que demuestra que es suya</label>
+            <input id="mp-resp" name="mp-resp" class="inp" maxlength="300" placeholder="Certificaci&oacute;n bancaria n&uacute;mero&hellip;" [ngModel]="respaldoCuenta()" (ngModelChange)="respaldoCuenta.set($event)">
+          </div>
+        </div>
+        @if (errorCuenta()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorCuenta() }}</div> }
+        <button type="submit" class="btn" [disabled]="enviando()"><span>Registrar cuenta</span></button>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h3>Cr&eacute;ditos fiscales</h3></div>
+    <div class="card-pad">
+      <table class="tbl" style="margin-bottom:14px">
+        <thead><tr><th scope="col">Dependiente</th><th scope="col">Vigencia</th><th scope="col">Estado</th><th scope="col"><span class="muted">Acciones</span></th></tr></thead>
+        <tbody>
+          @for (c of d.creditos; track c.id) {
+            <tr>
+              <td>{{ c.dependiente ?? 'Ya no est&aacute; en su expediente' }}<div class="muted" style="font-size:12px">{{ c.tipo === 'Hijo' ? 'Hijo o hija' : 'C&oacute;nyuge' }}</div></td>
+              <td>desde {{ fecha(c.vigenteDesde) }}{{ c.vigenteHasta ? ' hasta antes del ' + fecha(c.vigenteHasta) : '' }}</td>
+              <td><span [class]="'badge ' + clase(c.estado)">{{ estado(c.estado) }}</span>@if (c.motivoRechazo) { <div class="muted" style="font-size:12px">{{ c.motivoRechazo }}</div> }</td>
+              <td>
+                @if (cerrando() === c.id) {
+                  <div class="row" style="gap:8px;align-items:center">
+                    <input class="inp" type="date" aria-label="Deja de aplicarse desde" [ngModel]="hasta()" (ngModelChange)="hasta.set($event)">
+                    <button type="button" class="btn btn-ghost" [disabled]="enviando()" (click)="cerrar(c)"><span>Confirmar</span></button>
+                    <button type="button" class="btn btn-ghost" (click)="cerrando.set(null)"><span>Cancelar</span></button>
+                  </div>
+                  @if (errorCierre()) { <div class="nota n-er" role="alert" style="margin-top:6px">{{ errorCierre() }}</div> }
+                } @else if (c.estado === 'Aprobado' && !c.vigenteHasta) {
+                  <button type="button" class="btn btn-ghost" [attr.aria-label]="'Terminar el crédito de ' + (c.dependiente ?? 'dependiente')" (click)="abrirCierre(c)"><span>Terminar</span></button>
+                }
+              </td>
+            </tr>
+          } @empty { <tr><td colspan="4" class="muted">No ha solicitado cr&eacute;ditos.</td></tr> }
+        </tbody>
+      </table>
+      @if (dependientes().length) {
+        <form (submit)="$event.preventDefault(); declarar()" novalidate>
+          <div class="fila f3">
+            <div class="campo">
+              <label for="mp-dep">Dependiente</label>
+              <select id="mp-dep" name="mp-dep" class="inp" [ngModel]="dependiente()" (ngModelChange)="dependiente.set($event)">
+                <option value="">Seleccione&hellip;</option>
+                @for (x of dependientes(); track $index) { <option [value]="$index">{{ x.nombre }} ({{ x.tipo === 'Hijo' ? 'hijo o hija' : 'c&oacute;nyuge' }})</option> }
+              </select>
+            </div>
+            <div class="campo">
+              <label for="mp-resp-cr">Documento de respaldo</label>
+              <input id="mp-resp-cr" name="mp-resp-cr" class="inp" maxlength="300" [ngModel]="respaldoCredito()" (ngModelChange)="respaldoCredito.set($event)">
+            </div>
+            <div class="campo">
+              <label for="mp-desde">Aplicar desde</label>
+              <input id="mp-desde" name="mp-desde" class="inp" type="date" [ngModel]="desde()" (ngModelChange)="desde.set($event)">
+            </div>
+          </div>
+          @if (errorCredito()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorCredito() }}</div> }
+          <button type="submit" class="btn" [disabled]="enviando()"><span>Solicitar cr&eacute;dito</span></button>
+        </form>
+      } @else {
+        <div class="nota n-in">Para solicitar un cr&eacute;dito, registre primero a su hijo o c&oacute;nyuge en <a routerLink="/mis-datos">Mis datos</a>.</div>
+      }
+    </div>
+  </div>
+} @else if (!error()) { <div class="muted" role="status">Cargando&hellip;</div> }
