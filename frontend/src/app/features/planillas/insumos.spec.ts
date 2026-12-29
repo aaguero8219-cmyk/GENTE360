@@ -331,6 +331,20 @@ describe('Insumos de planilla', () => {
     expect(el.querySelector('#mp-dep')).toBeNull();
   });
 
+  it('mi_planilla_sin_vinculo_confirmado_explica_y_oculta_formularios', async () => {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: '7', institucion_id: '1', role: 'th', permisos: [] }));
+    const f = TestBed.createComponent(MiPlanillaComponent);
+    await f.whenStable();
+    http.expectOne(`${base}/mi-planilla`).flush({ error: 'vinculo_no_confirmado', mensaje: 'x' }, { status: 403, statusText: 'Forbidden' });
+    await esperar(f);
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Su usuario a\u00fan no est\u00e1 confirmado para planilla; consulte a Recursos Humanos.');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.querySelector('#mp-iban')).toBeNull();
+    expect(el.querySelector('#mp-dep')).toBeNull();
+    expect(el.querySelector('#mp-resp-cr')).toBeNull();
+  });
+
   it('ninguna_pantalla_de_planilla_dice_pagar', async () => {
     const { f, el } = await abrirPersona([componente]);
     pulsar(el, 'Proponer plus');

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
-import { AccesoPorConfirmar, AccesoRegistrado, AccesosReservadosApi } from '@core/api/accesos-reservados.api';
+import { AccesoPorConfirmar, AccesoRegistrado, AccesosReservadosApi, VinculoPorConfirmar } from '@core/api/accesos-reservados.api';
 import { StepUpCancelado } from '@core/api/errores-api';
 import { SesionStore } from '@core/auth/sesion.store';
 import { ShellService } from '@shared/layout/shell.service';
@@ -27,6 +27,7 @@ export class AccesosPlanillaComponent implements OnInit {
 
   protected readonly pendientes = signal<AccesoPorConfirmar[]>([]);
   protected readonly registrados = signal<AccesoRegistrado[]>([]);
+  protected readonly vinculos = signal<VinculoPorConfirmar[]>([]);
   protected readonly cargando = signal(true);
   protected readonly sinCustodia = signal(false);
   protected readonly error = signal('');
@@ -37,6 +38,11 @@ export class AccesosPlanillaComponent implements OnInit {
   protected readonly confirmando = signal<AccesoPorConfirmar | null>(null);
   protected readonly verificado = signal(false);
   protected readonly errorVerificado = signal('');
+
+  /** Vinculo usuario-persona que se esta confirmando (tambien exige declarar la verificacion). */
+  protected readonly confirmandoVinculo = signal<VinculoPorConfirmar | null>(null);
+  protected readonly verificadoVinculo = signal(false);
+  protected readonly errorVinculo = signal('');
 
   /** Acceso que se esta suspendiendo (pide el motivo). */
   protected readonly suspendiendo = signal<AccesoRegistrado | null>(null);
@@ -54,6 +60,11 @@ export class AccesosPlanillaComponent implements OnInit {
       this.pendientes.set(r?.pendientes ?? []);
       this.registrados.set(r?.registrados ?? []);
       this.sinCustodia.set(false);
+      try {
+        this.vinculos.set((await this.api.vinculos(RECURSO)) ?? []);
+      } catch (ev) {
+        this.error.set(mensajePlanillas(ev, 'ver los v\u00ednculos por confirmar'));
+      }
     } catch (e) {
       if (e instanceof HttpErrorResponse && e.status === 403) this.sinCustodia.set(true);
       else this.error.set(mensajePlanillas(e, 'ver los accesos de planilla'));
@@ -104,6 +115,50 @@ export class AccesosPlanillaComponent implements OnInit {
       await this.cargar();
     } catch (e) {
       if (!(e instanceof StepUpCancelado)) this.error.set(mensajePlanillas(e, 'confirmar accesos'));
+    } finally {
+      this.trabajando.set(false);
+    }
+  }
+
+  /** Motivo por el que un vinculo pendiente aun no se puede confirmar (texto vacio = se puede). */
+  protected bloqueoVinculo(v: VinculoPorConfirmar): string {
+    if (this.propio(v.usuarioId)) return 'V\u00ednculo propio: lo confirma otra persona custodia.';
+    if (v.claveTemporal) return 'La persona a\u00fan usa una clave temporal: debe cambiarla antes de confirmar el v\u00ednculo.';
+    return '';
+  }
+
+  protected pedirVinculo(v: VinculoPorConfirmar): void {
+    if (this.bloqueoVinculo(v)) return;
+    this.confirmandoVinculo.set(v);
+    this.verificadoVinculo.set(false);
+    this.errorVinculo.set('');
+    this.exito.set('');
+  }
+
+  protected cancelarVinculo(): void { this.confirmandoVinculo.set(null); }
+
+  protected marcarVinculo(ev: Event): void {
+    this.verificadoVinculo.set((ev.target as HTMLInputElement).checked);
+    this.errorVinculo.set('');
+  }
+
+  protected async confirmarVinculo(): Promise<void> {
+    const v = this.confirmandoVinculo();
+    if (!v || this.trabajando()) return;
+    if (!this.verificadoVinculo()) {
+      this.errorVinculo.set('Verif\u00edquelo con la persona y marque la casilla antes de confirmar.');
+      return;
+    }
+    this.error.set('');
+    this.exito.set('');
+    this.trabajando.set(true);
+    try {
+      await this.api.confirmarVinculo(RECURSO, v.usuarioId);
+      this.exito.set(`V\u00ednculo de ${v.nombre} con ${v.persona} confirmado.`);
+      this.confirmandoVinculo.set(null);
+      await this.cargar();
+    } catch (e) {
+      if (!(e instanceof StepUpCancelado)) this.error.set(mensajePlanillas(e, 'confirmar v\u00ednculos'));
     } finally {
       this.trabajando.set(false);
     }

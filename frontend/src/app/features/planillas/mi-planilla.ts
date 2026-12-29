@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { CreditoFiscal, MiPlanilla, PlanillasApi } from '@core/api/planillas.api';
 import { StepUpCancelado } from '@core/api/errores-api';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ShellService } from '@shared/layout/shell.service';
 import { claseEstado, fechaCr, mensajePlanillas, textoEstado } from './cifras';
 
@@ -13,6 +14,13 @@ export function ibanCrValido(texto: string): boolean {
   let resto = 0;
   for (const d of `${iban.slice(4)}1227${iban.slice(2, 4)}`) resto = (resto * 10 + Number(d)) % 97;
   return resto === 1;
+}
+
+/** 403 con {error:'vinculo_no_confirmado'}: el usuario aun no esta ligado a su persona por la custodia. */
+function vinculoSinConfirmar(e: unknown): boolean {
+  if (!(e instanceof HttpErrorResponse) || e.status !== 403) return false;
+  const c = (e.error && typeof e.error === 'object' ? e.error : {}) as Record<string, unknown>;
+  return c['error'] === 'vinculo_no_confirmado';
 }
 
 /** Autoservicio: la persona registra su cuenta (confirmando su clave) y sus creditos fiscales. Rigen cuando otra persona los aprueba. */
@@ -30,6 +38,8 @@ export class MiPlanillaComponent implements OnInit {
   protected readonly error = signal('');
   protected readonly exito = signal('');
   protected readonly enviando = signal(false);
+  /** La custodia aun no confirma el vinculo usuario-persona: la API responde 403 vinculo_no_confirmado. */
+  protected readonly sinConfirmar = signal(false);
 
   protected readonly iban = signal('');
   protected readonly respaldoCuenta = signal('');
@@ -58,7 +68,8 @@ export class MiPlanillaComponent implements OnInit {
     try {
       this.datos.set(await this.api.miPlanilla());
     } catch (e) {
-      this.error.set(mensajePlanillas(e, 'ver sus datos de planilla'));
+      if (vinculoSinConfirmar(e)) this.sinConfirmar.set(true);
+      else this.error.set(mensajePlanillas(e, 'ver sus datos de planilla'));
     }
   }
 
@@ -121,7 +132,8 @@ export class MiPlanillaComponent implements OnInit {
       await this.cargar();
     } catch (e) {
       // Cancelar la confirmacion de clave no es un error: se conserva lo escrito.
-      if (!(e instanceof StepUpCancelado)) destino.set(mensajePlanillas(e, accion));
+      if (vinculoSinConfirmar(e)) this.sinConfirmar.set(true);
+      else if (!(e instanceof StepUpCancelado)) destino.set(mensajePlanillas(e, accion));
     } finally {
       this.enviando.set(false);
     }
