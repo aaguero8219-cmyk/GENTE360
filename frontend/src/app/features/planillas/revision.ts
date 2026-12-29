@@ -16,7 +16,7 @@ import { fechaCr, mensajePlanillas } from './cifras';
     <div class="ph">
       <div>
         <h1>Por revisar</h1>
-        <div class="sub">Esquemas salariales, cuentas de pago y cr\u00e9ditos fiscales que otra persona propuso</div>
+        <div class="sub">Esquemas salariales, cuentas de pago, cr\u00e9ditos fiscales y pluses reconocidos que otra persona propuso</div>
       </div>
     </div>
     @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
@@ -81,7 +81,7 @@ export class RevisionPlanillaComponent implements OnInit {
   }
 
   protected titulo(x: PorRevisar): string {
-    return x.tipo === 'perfil' ? 'Esquema salarial' : x.tipo === 'cuenta' ? 'Cuenta de pago' : 'Cr\u00e9dito fiscal';
+    return x.tipo === 'perfil' ? 'Esquema salarial' : x.tipo === 'cuenta' ? 'Cuenta de pago' : x.tipo === 'componente' ? 'Plus reconocido' : 'Cr\u00e9dito fiscal';
   }
 
   private async cargar(): Promise<void> {

@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { EsquemaSalarial, PersonaPlanilla, PersonaPlanillaDetalle, PlanillasApi } from '@core/api/planillas.api';
+import { ActivatedRoute } from '@angular/router';
+import { ComponentePlus, EsquemaSalarial, PersonaPlanilla, PersonaPlanillaDetalle, PlanillasApi, Plus } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { ShellService } from '@shared/layout/shell.service';
-import { claseEstado, fechaCr, mensajePlanillas, textoEstado } from './cifras';
+import { claseEstado, fechaCr, mensajePlanillas, montoValido, textoEstado } from './cifras';
 
 const TAMANO = 50;
 
@@ -13,11 +14,13 @@ const TAMANO = 50;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   templateUrl: './personas.html',
+  styles: [`.err{color:var(--error);font-size:11.5px;margin-top:6px}`],
 })
 export class PersonasPlanillaComponent implements OnInit {
   private readonly api = inject(PlanillasApi);
   private readonly auth = inject(Autorizacion);
   private readonly shell = inject(ShellService);
+  private readonly ruta = inject(ActivatedRoute);
 
   protected readonly personas = signal<PersonaPlanilla[]>([]);
   protected readonly total = signal(0);
@@ -36,6 +39,22 @@ export class PersonasPlanillaComponent implements OnInit {
   protected readonly errorForm = signal('');
   protected readonly enviando = signal(false);
 
+  // Pluses reconocidos (se cargan aparte, al abrir el detalle).
+  protected readonly componentes = signal<ComponentePlus[]>([]);
+  protected readonly errorComponentes = signal('');
+  protected readonly formPlus = signal(false);
+  protected readonly pluses = signal<Plus[]>([]);
+  protected readonly coPlus = signal('');
+  protected readonly coCantidad = signal('');
+  protected readonly coMonto = signal('');
+  protected readonly coDesde = signal('');
+  protected readonly coRespaldo = signal('');
+  protected readonly erroresPlus = signal<Record<string, string>>({});
+  protected readonly errorPlus = signal('');
+  protected readonly cierreId = signal<number | null>(null);
+  protected readonly cierreHasta = signal('');
+  protected readonly errorCierre = signal('');
+
   protected readonly fecha = fechaCr;
   protected readonly estado = textoEstado;
   protected readonly clase = claseEstado;
@@ -43,6 +62,8 @@ export class PersonasPlanillaComponent implements OnInit {
   ngOnInit(): void {
     this.shell.migas.set(['Planillas', 'Personas de planilla']);
     void this.cargar(1);
+    const persona = Number(this.ruta.snapshot?.queryParamMap.get('persona'));
+    if (persona > 0) void this.abrir(persona); // enlace desde Datos faltantes
   }
 
   protected puedeProponer(): boolean { return this.auth.tienePermiso('planilla.calcular'); }
@@ -72,6 +93,9 @@ export class PersonasPlanillaComponent implements OnInit {
       this.esquema.set(d.esquemaSugerido ?? '');
       this.respaldo.set('');
       this.desde.set('');
+      this.formPlus.set(false);
+      this.cierreId.set(null);
+      await this.cargarComponentes(id);
       window.scrollTo?.({ top: 0 }); // el detalle abre sobre la lista
     } catch (e) {
       this.error.set(mensajePlanillas(e, 'ver los datos de planilla de la persona'));
@@ -93,6 +117,89 @@ export class PersonasPlanillaComponent implements OnInit {
       await Promise.all([this.abrir(d.id, true), this.cargar(this.pagina())]);
     } catch (e) {
       this.errorForm.set(mensajePlanillas(e, 'proponer el esquema salarial'));
+    } finally {
+      this.enviando.set(false);
+    }
+  }
+
+  protected err(k: string): string { return this.erroresPlus()[k] ?? ''; }
+  protected monto(c: ComponentePlus): string { return c.monto ? '\u20a1' + c.monto : '\u2014'; }
+
+  private async cargarComponentes(id: number): Promise<void> {
+    this.errorComponentes.set('');
+    try {
+      this.componentes.set(await this.api.componentes(id));
+    } catch (e) {
+      this.componentes.set([]);
+      this.errorComponentes.set(mensajePlanillas(e, 'ver los pluses reconocidos'));
+    }
+  }
+
+  protected async abrirFormPlus(): Promise<void> {
+    this.formPlus.set(true);
+    this.cierreId.set(null);
+    this.coPlus.set('');
+    this.coCantidad.set('');
+    this.coMonto.set('');
+    this.coDesde.set('');
+    this.coRespaldo.set('');
+    this.erroresPlus.set({});
+    this.errorPlus.set('');
+    this.exito.set('');
+    try {
+      this.pluses.set((await this.api.pluses()).filter((p) => p.activo && p.estadoPago === 'Listo' && p.tipo !== 'Puntos'));
+    } catch (e) {
+      this.errorPlus.set(mensajePlanillas(e, 'ver los pluses'));
+    }
+  }
+
+  protected async proponerPlus(): Promise<void> {
+    const d = this.detalle();
+    if (!d || !this.puedeProponer() || this.enviando()) return;
+    const e: Record<string, string> = {};
+    if (!this.coPlus()) e['plus'] = 'Elija el plus.';
+    const cantidad = this.coCantidad().trim();
+    if (!montoValido(cantidad)) e['cantidad'] = 'La cantidad lleva punto decimal y hasta dos decimales.';
+    const monto = this.coMonto().trim();
+    if (monto && !montoValido(monto)) e['monto'] = 'El monto lleva punto decimal y hasta dos decimales; d\u00e9jelo vac\u00edo si lo calcula la estructura salarial.';
+    if (!this.coRespaldo().trim()) e['respaldo'] = 'Indique el respaldo del reconocimiento.';
+    if (!this.coDesde()) e['desde'] = 'Indique desde cu\u00e1ndo rige.';
+    this.erroresPlus.set(e);
+    this.errorPlus.set('');
+    if (Object.keys(e).length > 0) return;
+    this.enviando.set(true);
+    try {
+      await this.api.proponerComponente(d.id, { plusId: Number(this.coPlus()), cantidad, monto: monto || null, respaldo: this.coRespaldo().trim(), vigenteDesde: this.coDesde() });
+      this.formPlus.set(false);
+      this.exito.set('Plus propuesto. Otra persona debe aprobarlo en \u00abPor revisar\u00bb.');
+      await Promise.all([this.cargarComponentes(d.id), this.cargar(this.pagina())]);
+    } catch (ex) {
+      this.errorPlus.set(mensajePlanillas(ex, 'proponer el plus'));
+    } finally {
+      this.enviando.set(false);
+    }
+  }
+
+  protected abrirCierre(c: ComponentePlus): void {
+    this.cierreId.set(c.id);
+    this.cierreHasta.set('');
+    this.errorCierre.set('');
+    this.formPlus.set(false);
+  }
+
+  protected async cerrarPlus(c: ComponentePlus): Promise<void> {
+    const d = this.detalle();
+    if (!d || this.enviando()) return;
+    if (!this.cierreHasta()) { this.errorCierre.set('Indique la fecha de cierre.'); return; }
+    this.errorCierre.set('');
+    this.enviando.set(true);
+    try {
+      await this.api.cerrarComponente(c.id, this.cierreHasta());
+      this.cierreId.set(null);
+      this.exito.set(`Plus ${c.codigoPlus} cerrado.`);
+      await this.cargarComponentes(d.id);
+    } catch (ex) {
+      this.errorCierre.set(mensajePlanillas(ex, 'cerrar el plus'));
     } finally {
       this.enviando.set(false);
     }

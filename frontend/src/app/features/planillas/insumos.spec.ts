@@ -100,6 +100,8 @@ describe('Insumos de planilla', () => {
     pulsar(el, 'Ver');
     http.expectOne(`${base}/personas/5`).flush(detalle);
     await esperar(f);
+    http.expectOne(`${base}/personas/5/componentes`).flush([]);
+    await esperar(f);
     expect((el.querySelector('#pp-esquema') as HTMLSelectElement).value).toBe('Global');
     pulsar(el, 'Proponer esquema');
     http.expectNone(`${base}/personas/5/perfiles`);
@@ -113,8 +115,91 @@ describe('Insumos de planilla', () => {
     http.expectOne(`${base}/personas/5`).flush({ ...detalle, perfiles: [{ id: 1, esquema: 'Global', respaldo: 'R', vigenteDesde: '2027-01-01', vigenteHasta: null, estado: 'Propuesto', motivoRechazo: null }] });
     http.expectOne(lista).flush({ total: 1, pagina: 1, personas: [{ ...fila, pendientes: 1 }] });
     await esperar(f);
+    http.expectOne(`${base}/personas/5/componentes`).flush([]);
+    await esperar(f);
     expect(el.querySelector('#pp-esquema')).toBeNull();
     expect(el.querySelector('[role="status"]')?.textContent).toContain('Otra persona debe aprobarlo');
+  });
+
+  const plusListo = { id: 9, codigo: 'PLUS-A', descripcion: 'Dedicaci\u00f3n', tipo: 'Cantidad', activo: true, columnas: [], concepto: null, estadoPago: 'Listo' };
+  const componente = { id: 21, plusId: 9, codigoPlus: 'PLUS-A', tipoPlus: 'Cantidad', cantidad: '2.00', monto: null, respaldo: 'Oficio 5', vigenteDesde: '2027-01-01',
+    vigenteHasta: null as string | null, estado: 'Aprobado', propuestoPor: 9, propuestoEn: '2026-12-29T10:00:00.123456Z', motivoRechazo: null };
+
+  async function abrirPersona(componentes: object[]) {
+    const lista = `${base}/personas?q=&pagina=1`;
+    const r = await abrir(PersonasPlanillaComponent, lista, { total: 1, pagina: 1, personas: [fila] });
+    pulsar(r.el, 'Ver');
+    http.expectOne(`${base}/personas/5`).flush(detalle);
+    await esperar(r.f);
+    http.expectOne(`${base}/personas/5/componentes`).flush(componentes);
+    await esperar(r.f);
+    return { ...r, lista };
+  }
+
+  it('personas_lista_los_pluses_y_propone_uno', async () => {
+    const { f, el, lista } = await abrirPersona([componente]);
+    expect(el.textContent).toContain('Pluses reconocidos');
+    expect(el.textContent).toContain('PLUS-A');
+    pulsar(el, 'Proponer plus');
+    http.expectOne(`${base}/pluses`).flush([plusListo, { ...plusListo, id: 10, codigo: 'PLUS-B', estadoPago: 'SinConcepto' }, { ...plusListo, id: 11, codigo: 'PLUS-P', tipo: 'Puntos' }]);
+    await esperar(f);
+    expect(el.querySelectorAll('#co-plus option').length).toBe(2); // el vacio y el unico plus listo
+    pulsar(el, 'Guardar plus');
+    await esperar(f);
+    http.expectNone(`${base}/personas/5/componentes`);
+    expect(el.querySelector('#co-plus')!.getAttribute('aria-invalid')).toBe('true');
+    llenar(el, 'co-plus', '9');
+    llenar(el, 'co-cantidad', '3.555');
+    llenar(el, 'co-desde', '2027-02-01');
+    llenar(el, 'co-respaldo', 'Oficio 7');
+    pulsar(el, 'Guardar plus');
+    await esperar(f);
+    http.expectNone(`${base}/personas/5/componentes`);
+    expect(el.querySelector('#co-cantidad')!.getAttribute('aria-describedby')).toBe('co-cantidad-err');
+    llenar(el, 'co-cantidad', '3');
+    pulsar(el, 'Guardar plus');
+    const r = http.expectOne(`${base}/personas/5/componentes`);
+    expect(r.request.body).toEqual({ plusId: 9, cantidad: '3', monto: null, respaldo: 'Oficio 7', vigenteDesde: '2027-02-01' });
+    r.flush({}, { status: 201, statusText: 'Created' });
+    await esperar(f);
+    http.expectOne(`${base}/personas/5/componentes`).flush([componente, { ...componente, id: 22, estado: 'Propuesto', vigenteDesde: '2027-02-01' }]);
+    http.expectOne(lista).flush({ total: 1, pagina: 1, personas: [{ ...fila, pendientes: 1 }] });
+    await esperar(f);
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('Otra persona debe aprobarlo');
+    expect(el.textContent).toContain('Propuesto, por aprobar');
+    expect(el.querySelector('#co-plus')).toBeNull();
+  });
+
+  it('personas_cierra_un_plus_aprobado_y_abierto', async () => {
+    const { f, el } = await abrirPersona([componente, { ...componente, id: 22, estado: 'Propuesto' }, { ...componente, id: 23, vigenteHasta: '2027-03-01' }]);
+    const cerrar = botones(el).filter((b) => (b.getAttribute('aria-label') ?? '').startsWith('Cerrar plus'));
+    expect(cerrar.length).toBe(1); // solo el aprobado con vigencia abierta
+    cerrar[0].click();
+    await esperar(f);
+    pulsar(el, 'Confirmar cierre');
+    await esperar(f);
+    http.expectNone(`${base}/componentes/21/cerrar`);
+    llenar(el, 'co-hasta', '2027-06-01');
+    pulsar(el, 'Confirmar cierre');
+    const r = http.expectOne(`${base}/componentes/21/cerrar`);
+    expect(r.request.body).toEqual({ hasta: '2027-06-01' });
+    r.flush({});
+    await esperar(f);
+    http.expectOne(`${base}/personas/5/componentes`).flush([{ ...componente, vigenteHasta: '2027-06-01' }]);
+    await esperar(f);
+    expect(el.textContent).toContain('hasta antes del 01/06/2027');
+  });
+
+  it('personas_en_consulta_no_ofrece_proponer_ni_cerrar_pluses', async () => {
+    const lista = `${base}/personas?q=&pagina=1`;
+    const { f, el } = await abrir(PersonasPlanillaComponent, lista, { total: 1, pagina: 1, personas: [fila] }, ['planilla.ver']);
+    pulsar(el, 'Ver');
+    http.expectOne(`${base}/personas/5`).flush(detalle);
+    await esperar(f);
+    http.expectOne(`${base}/personas/5/componentes`).flush([componente]);
+    await esperar(f);
+    expect(el.textContent).toContain('PLUS-A');
+    expect(botones(el).some((b) => (b.textContent ?? '').includes('Proponer plus') || (b.getAttribute('aria-label') ?? '').startsWith('Cerrar plus'))).toBe(false);
   });
 
   // ---- revision
@@ -138,6 +223,35 @@ describe('Insumos de planilla', () => {
     http.expectOne(`${base}/revision`).flush([]);
     await esperar(f);
     expect(el.textContent).toContain('No hay solicitudes por revisar');
+  });
+
+  it('revision_de_componente_se_aprueba_directo', async () => {
+    const plus = { ...cuenta, tipo: 'componente', id: 21, detalle: 'PLUS-A, cantidad 2.00', alertas: [] };
+    const { f, el } = await abrir(RevisionPlanillaComponent, `${base}/revision`, [plus]);
+    expect(el.textContent).toContain('Plus reconocido');
+    pulsar(el, 'Aprobar');
+    const r = http.expectOne(`${base}/revision/componente/21/aprobar`);
+    expect(r.request.body).toEqual({ propuestoEn: plus.propuestoEn, iban: null });
+    r.flush(null);
+    await esperar(f);
+    http.expectOne(`${base}/revision`).flush([]);
+    await esperar(f);
+    expect(el.textContent).toContain('Plus reconocido de Ana Mora: solicitud aprobada');
+  });
+
+  it('revision_de_componente_rechaza_con_motivo', async () => {
+    const plus = { ...cuenta, tipo: 'componente', id: 21, detalle: 'PLUS-A', alertas: [] };
+    const { f, el } = await abrir(RevisionPlanillaComponent, `${base}/revision`, [plus]);
+    pulsar(el, 'Rechazar');
+    await esperar(f);
+    llenar(el, 'rv-texto', 'Falta el oficio');
+    pulsar(el, 'Confirmar rechazo');
+    const r = http.expectOne(`${base}/revision/componente/21/rechazar`);
+    expect(r.request.body).toEqual({ propuestoEn: plus.propuestoEn, motivo: 'Falta el oficio' });
+    r.flush(null);
+    await esperar(f);
+    http.expectOne(`${base}/revision`).flush([]);
+    await esperar(f);
   });
 
   it('revision_de_credito_se_aprueba_directo_y_el_rechazo_exige_motivo', async () => {
@@ -199,5 +313,13 @@ describe('Insumos de planilla', () => {
     const { el } = await abrir(MiPlanillaComponent, `${base}/mi-planilla`, { ...mia, dependientes: [] }, []);
     expect(el.querySelector('a[href="/mis-datos"]')).not.toBeNull();
     expect(el.querySelector('#mp-dep')).toBeNull();
+  });
+
+  it('ninguna_pantalla_de_planilla_dice_pagar', async () => {
+    const { f, el } = await abrirPersona([componente]);
+    pulsar(el, 'Proponer plus');
+    http.expectOne(`${base}/pluses`).flush([plusListo]);
+    await esperar(f);
+    expect(el.textContent).not.toMatch(/pagar/i);
   });
 });
