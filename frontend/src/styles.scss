@@ -304,6 +304,7 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xm
 .n-in{background:var(--info-fondo);border-color:var(--info-borde);color:#1f3f8f}
 .n-ok{background:var(--ok-fondo);border-color:var(--ok-borde);color:#125c40}
 .n-av{background:var(--aviso-fondo);border-color:var(--aviso-borde);color:#7a460a}
+.n-er{background:var(--error-fondo);border-color:var(--error-borde);color:#8a2424}
 .n-ia{background:#f3f0fd;border-color:#ddd2f7;color:#523a9e}
 
 /* Util */
@@ -458,6 +459,7 @@ body.oscuro{
   --sombra-flotante:0 10px 30px rgba(0,0,0,.5);
 }
 body.oscuro .top{background:rgba(17,28,54,.82)}
+body.oscuro .n-er{color:#f3b9b9}
 body.oscuro .info-fondo,body.oscuro .b-in{background:#14244a;border-color:#2a3f6e}
 
 /* Densidad compacta */

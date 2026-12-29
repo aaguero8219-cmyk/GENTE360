@@ -170,6 +170,22 @@ public class PlusConceptoTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
     }
 
     [Fact]
+    public async Task Los_conceptos_de_salario_son_unicos_y_no_se_vinculan_a_un_plus()
+    {
+        var (_, inst, cfg, _, _) = await Escenario("pc-salario");
+        var plus = await Plus(cfg);
+        foreach (var origen in new[] { "SalarioBase", "SalarioGlobal" })
+        {
+            var c = await Concepto(cfg, Alta(Codigo("SB"), origen));
+            Assert.Equal(HttpStatusCode.Conflict, (await cfg.PostAsJsonAsync("/planillas/conceptos", Alta(Codigo("SB"), origen))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Vincular(cfg, plus.Id, c.Id)).StatusCode);
+            Assert.Equal("23503", await EnBd(inst, "UPDATE planilla.plus_salarial SET concepto_id = @c WHERE id = @p", ("c", c.Id), ("p", plus.Id)));
+            Assert.Equal(HttpStatusCode.BadRequest, (await cfg.PostAsJsonAsync("/planillas/conceptos", Alta(Codigo("SR"), origen, "Rebajo"))).StatusCode);
+        }
+        await Concepto(cfg, Alta(Codigo("CA"), "CarreraProfesional"));
+    }
+
+    [Fact]
     public async Task Origen_invalido_o_carrera_que_no_es_pago_da_400()
     {
         var (_, _, cfg, _, _) = await Escenario("pc-inval");

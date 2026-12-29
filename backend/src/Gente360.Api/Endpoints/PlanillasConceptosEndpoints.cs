@@ -121,20 +121,20 @@ public static partial class PlanillasConceptosEndpoints
         if (cuerpo.Origen is not null)
         {
             if (!Enum.GetNames<OrigenConcepto>().Contains(cuerpo.Origen, StringComparer.Ordinal))
-                errores["origen"] = ["El origen debe ser General o CarreraProfesional."];
+                errores["origen"] = ["El origen debe ser General, CarreraProfesional, SalarioBase o SalarioGlobal."];
             else origen = Enum.Parse<OrigenConcepto>(cuerpo.Origen);
         }
-        if (origen == OrigenConcepto.CarreraProfesional && naturaleza != NaturalezaConcepto.Pago && !errores.ContainsKey("naturaleza"))
-            errores["origen"] = ["El concepto de carrera profesional debe ser de naturaleza Pago."];
+        if (origen != OrigenConcepto.General && naturaleza != NaturalezaConcepto.Pago && !errores.ContainsKey("naturaleza"))
+            errores["origen"] = ["Un concepto de carrera profesional o de salario debe ser de naturaleza Pago."];
 
         var v = await ValidarVersionAsync(cuerpo.Version(), inst, db, errores, ct);
         if (v is null || errores.Count > 0) return Results.ValidationProblem(errores);
 
         if (await db.Conceptos.AsNoTracking().AnyAsync(x => x.InstitucionId == inst && x.Codigo == codigo, ct))
             return CodigoRepetido();
-        if (origen == OrigenConcepto.CarreraProfesional
-            && await db.Conceptos.AsNoTracking().AnyAsync(x => x.InstitucionId == inst && x.Origen == OrigenConcepto.CarreraProfesional, ct))
-            return CarreraRepetida();
+        if (origen != OrigenConcepto.General
+            && await db.Conceptos.AsNoTracking().AnyAsync(x => x.InstitucionId == inst && x.Origen == origen, ct))
+            return OrigenRepetido(origen);
 
         var ahora = reloj.GetUtcNow();
         v.Version = 1;
@@ -153,7 +153,7 @@ public static partial class PlanillasConceptosEndpoints
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {
-            return pg.ConstraintName == "ux_concepto_carrera_por_institucion" ? CarreraRepetida() : CodigoRepetido();
+            return pg.ConstraintName == "ux_concepto_origen_reservado" ? OrigenRepetido(origen) : CodigoRepetido();
         }
 
         await bitacora.Registrar("concepto_propuesto", EntidadConcepto, Id(c.Id),
@@ -366,8 +366,13 @@ public static partial class PlanillasConceptosEndpoints
     private static IResult CodigoRepetido() =>
         Results.Conflict(new { mensaje = "Ya existe un concepto con ese c\u00f3digo en la instituci\u00f3n." });
 
-    private static IResult CarreraRepetida() =>
-        Results.Conflict(new { mensaje = "La instituci\u00f3n ya tiene un concepto para los puntos de carrera profesional; proponga una versi\u00f3n nueva de ese concepto." });
+    private static IResult OrigenRepetido(OrigenConcepto origen) =>
+        Results.Conflict(new { mensaje = $"La instituci\u00f3n ya tiene un concepto para {(origen switch
+        {
+            OrigenConcepto.SalarioBase => "el salario base",
+            OrigenConcepto.SalarioGlobal => "el salario global",
+            _ => "los puntos de carrera profesional",
+        })}; proponga una versi\u00f3n nueva de ese concepto." });
 
     private static IResult PropuestaPendiente() =>
         Results.Conflict(new { mensaje = "El concepto ya tiene una versi\u00f3n propuesta; res\u00faelvala antes de proponer otra." });

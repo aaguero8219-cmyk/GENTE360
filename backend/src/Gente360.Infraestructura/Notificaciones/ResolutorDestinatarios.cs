@@ -101,6 +101,9 @@ public sealed class ResolutorDestinatarios(Gente360DbContext db, IResolutorAprob
         if (!long.TryParse(entidadId, out var id)) return (null, null);
         switch (entidadTipo)
         {
+            // Insumos de planilla: la bitacora ya lleva el id de la persona (este contexto no lee el esquema planilla).
+            case "persona_planilla":
+                return (id, null);
             case "solicitudvacaciones":
                 return (await db.SolicitudesVacaciones.Where(x => x.Id == id && x.InstitucionId == inst)
                     .Select(x => (long?)x.PersonaId).FirstOrDefaultAsync(ct), null);

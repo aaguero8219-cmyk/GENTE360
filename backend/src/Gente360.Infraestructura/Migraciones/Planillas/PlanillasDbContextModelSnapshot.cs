@@ -71,14 +71,14 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
 
                     b.HasKey("Id");
 
-                    b.HasIndex("InstitucionId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_concepto_carrera_por_institucion")
-                        .HasFilter("origen = 'CarreraProfesional'");
-
                     b.HasIndex("InstitucionId", "Codigo")
                         .IsUnique()
                         .HasDatabaseName("ux_concepto_institucion_codigo");
+
+                    b.HasIndex("InstitucionId", "Origen")
+                        .IsUnique()
+                        .HasDatabaseName("ux_concepto_origen_reservado")
+                        .HasFilter("origen <> 'General'");
 
                     b.ToTable("concepto", "planilla");
                 });
@@ -245,6 +245,317 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasDatabaseName("ux_configuracion_planilla_institucion");
 
                     b.ToTable("configuracion_planilla", "planilla");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Insumos.CreditoFiscal", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("DependienteIdentificacion")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("dependiente_identificacion");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo_rechazo");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<DateTimeOffset>("PropuestoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("propuesto_en");
+
+                    b.Property<long>("PropuestoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("propuesto_por");
+
+                    b.Property<string>("Respaldo")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("respaldo");
+
+                    b.Property<DateTimeOffset?>("ResueltoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resuelto_en");
+
+                    b.Property<long?>("ResueltoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelto_por");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_desde");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_hasta");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "DependienteIdentificacion")
+                        .HasDatabaseName("ix_credito_fiscal_dependiente");
+
+                    b.HasIndex("InstitucionId", "PersonaId", "DependienteIdentificacion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_credito_fiscal_una_propuesta")
+                        .HasFilter("estado = 'Propuesto'");
+
+                    b.ToTable("credito_fiscal", "planilla");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Insumos.CuentaPago", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<string>("IbanCifrado")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("iban_cifrado");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo_rechazo");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<DateTimeOffset>("PropuestoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("propuesto_en");
+
+                    b.Property<long>("PropuestoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("propuesto_por");
+
+                    b.Property<string>("Respaldo")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("respaldo");
+
+                    b.Property<DateTimeOffset?>("ResueltoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resuelto_en");
+
+                    b.Property<long?>("ResueltoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelto_por");
+
+                    b.Property<string>("Ultimos4")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("ultimos4");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_desde");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_hasta");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PersonaId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_cuenta_pago_una_propuesta")
+                        .HasFilter("estado = 'Propuesto'");
+
+                    b.ToTable("cuenta_pago", "planilla");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Insumos.PerfilPago", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Esquema")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("esquema");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo_rechazo");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<DateTimeOffset>("PropuestoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("propuesto_en");
+
+                    b.Property<long>("PropuestoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("propuesto_por");
+
+                    b.Property<string>("Respaldo")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("respaldo");
+
+                    b.Property<DateTimeOffset?>("ResueltoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resuelto_en");
+
+                    b.Property<long?>("ResueltoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelto_por");
+
+                    b.Property<DateOnly>("VigenteDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_desde");
+
+                    b.Property<DateOnly?>("VigenteHasta")
+                        .HasColumnType("date")
+                        .HasColumnName("vigente_hasta");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PersonaId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_perfil_pago_una_propuesta")
+                        .HasFilter("estado = 'Propuesto'");
+
+                    b.ToTable("perfil_pago", "planilla");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Insumos.PeriodoPago", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<DateOnly>("CorteNovedades")
+                        .HasColumnType("date")
+                        .HasColumnName("corte_novedades");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<long>("CreadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creado_por");
+
+                    b.Property<DateOnly>("Desde")
+                        .HasColumnType("date")
+                        .HasColumnName("desde");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateOnly>("FechaPago")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_pago");
+
+                    b.Property<string>("Frecuencia")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("frecuencia");
+
+                    b.Property<DateOnly>("Hasta")
+                        .HasColumnType("date")
+                        .HasColumnName("hasta");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<int>("Numero")
+                        .HasColumnType("integer")
+                        .HasColumnName("numero");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "Anio", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ux_periodo_pago_numero");
+
+                    b.ToTable("periodo_pago", "planilla");
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Planillas.Parametros.ParametroInstitucion", b =>

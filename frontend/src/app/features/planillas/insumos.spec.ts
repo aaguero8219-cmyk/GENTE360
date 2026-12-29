@@ -1,0 +1,187 @@
+import { TestBed } from '@angular/core/testing';
+import { Type } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { provideRouter } from '@angular/router';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { SesionStore } from '@core/auth/sesion.store';
+import { proveerStepUpDirecto } from '@shared/step-up/step-up.testing';
+import { environment } from '@env/environment';
+import { PeriodosComponent } from './periodos';
+import { PersonasPlanillaComponent } from './personas';
+import { RevisionPlanillaComponent } from './revision';
+import { MiPlanillaComponent, ibanCrValido } from './mi-planilla';
+import { fechaCr } from './cifras';
+import { botones, esperar, jwt, llenar, pulsar } from './planillas.testing';
+
+const base = `${environment.apiBase}/planillas`;
+const IBAN = 'CR05015202001026284066'; // ejemplo publico del registro de IBAN
+
+describe('Insumos de planilla', () => {
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.configureTestingModule({ providers: [proveerStepUpDirecto(), provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => { http.verify(); localStorage.clear(); });
+
+  async function abrir<T>(c: Type<T>, url: string, respuesta: unknown, permisos = ['planilla.ver', 'planilla.calcular', 'planilla.configurar', 'planilla.revisar']) {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: '7', institucion_id: '1', role: 'th', permisos }));
+    const f = TestBed.createComponent(c);
+    await f.whenStable();
+    http.expectOne(url).flush(respuesta as object);
+    await esperar(f);
+    return { f, el: f.nativeElement as HTMLElement };
+  }
+
+  it('valida_el_iban_y_muestra_fechas_sin_corrimiento', () => {
+    expect(ibanCrValido(IBAN)).toBe(true);
+    expect(ibanCrValido('cr05 0152 0200 1026 2840 66')).toBe(true);
+    expect(ibanCrValido('CR06015202001026284066')).toBe(false);
+    expect(ibanCrValido('CR05')).toBe(false);
+    expect(fechaCr('2027-01-01')).toBe('01/01/2027');
+    expect(fechaCr(null)).toBe('');
+  });
+
+  // ---- calendario
+  const periodo = (id: number, anio: number, numero: number) => ({
+    id, anio, numero, frecuencia: 'Mensual', desde: `${anio}-01-01`, hasta: `${anio}-01-31`, corteNovedades: `${anio}-01-20`, fechaPago: `${anio}-01-29`, estado: 'Abierto',
+  });
+
+  it('calendario_genera_el_anio_siguiente_y_muestra_el_resultado', async () => {
+    const { f, el } = await abrir(PeriodosComponent, `${base}/periodos`, [periodo(1, 2026, 1)]);
+    expect(el.textContent).toContain('01/01/2026 al 31/01/2026');
+    pulsar(el, 'Generar un a');
+    await esperar(f);
+    expect(el.querySelector('#pe-inicio')).toBeNull(); // ya hay calendario: continua solo
+    llenar(el, 'pe-corte', 'x');
+    pulsar(el, 'Generar periodos');
+    http.expectNone(`${base}/periodos/generar`);
+    llenar(el, 'pe-corte', '3');
+    pulsar(el, 'Generar periodos');
+    const r = http.expectOne(`${base}/periodos/generar`);
+    expect(r.request.body).toEqual({ anio: 2027, inicio: null, diasPagoAntes: 0, diasCorteAntes: 3 });
+    r.flush([periodo(2, 2027, 1)]);
+    await esperar(f);
+    http.expectOne(`${base}/periodos`).flush([periodo(1, 2026, 1), periodo(2, 2027, 1)]);
+    await esperar(f);
+    expect(el.textContent).toContain('01/01/2027 al 31/01/2027');
+  });
+
+  it('calendario_en_consulta_no_ofrece_cambios', async () => {
+    const { el } = await abrir(PeriodosComponent, `${base}/periodos`, [periodo(1, 2026, 1)], ['planilla.ver']);
+    expect(botones(el).length).toBe(0);
+  });
+
+  // ---- personas
+  const fila = { id: 5, nombre: 'Ana Mora', identificacion: '1-1', esquema: null, tieneCuenta: false, creditos: 0, pendientes: 0 };
+  const detalle = { id: 5, nombre: 'Ana Mora', identificacion: '1-1', puesto: 'Analista', plaza: '10', esquemaSugerido: 'Global', perfiles: [] as object[], cuentas: [], creditos: [] };
+
+  it('personas_propone_el_esquema_sugerido_y_no_ofrece_otro_mientras_este_pendiente', async () => {
+    const lista = `${base}/personas?q=&pagina=1`;
+    const { f, el } = await abrir(PersonasPlanillaComponent, lista, { total: 1, pagina: 1, personas: [fila] });
+    expect(el.textContent).toContain('Sin definir');
+    pulsar(el, 'Ver');
+    http.expectOne(`${base}/personas/5`).flush(detalle);
+    await esperar(f);
+    expect((el.querySelector('#pp-esquema') as HTMLSelectElement).value).toBe('Global');
+    pulsar(el, 'Proponer esquema');
+    http.expectNone(`${base}/personas/5/perfiles`);
+    llenar(el, 'pp-respaldo', 'Resoluci\u00f3n 1');
+    llenar(el, 'pp-desde', '2027-01-01');
+    pulsar(el, 'Proponer esquema');
+    const r = http.expectOne(`${base}/personas/5/perfiles`);
+    expect(r.request.body).toEqual({ esquema: 'Global', respaldo: 'Resoluci\u00f3n 1', vigenteDesde: '2027-01-01' });
+    r.flush({}, { status: 201, statusText: 'Created' });
+    await esperar(f);
+    http.expectOne(`${base}/personas/5`).flush({ ...detalle, perfiles: [{ id: 1, esquema: 'Global', respaldo: 'R', vigenteDesde: '2027-01-01', vigenteHasta: null, estado: 'Propuesto', motivoRechazo: null }] });
+    http.expectOne(lista).flush({ total: 1, pagina: 1, personas: [{ ...fila, pendientes: 1 }] });
+    await esperar(f);
+    expect(el.querySelector('#pp-esquema')).toBeNull();
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('Otra persona debe aprobarlo');
+  });
+
+  // ---- revision
+  const cuenta = { tipo: 'cuenta', id: 3, personaId: 5, persona: 'Ana Mora', detalle: 'Cuenta terminada en 4066', respaldo: 'Cert', vigenteDesde: '2026-12-28', propuestoEn: '2026-12-28T10:00:00.123456Z', propio: false, alertas: ['Otra persona ya usa esta misma cuenta.'] };
+
+  it('revision_de_cuenta_pide_copiarla_del_documento', async () => {
+    const { f, el } = await abrir(RevisionPlanillaComponent, `${base}/revision`, [cuenta, { ...cuenta, tipo: 'perfil', id: 4, detalle: 'Salario global', propio: true, alertas: [] }]);
+    expect(el.textContent).toContain('misma cuenta');
+    expect(botones(el).filter((b) => b.textContent?.includes('Aprobar')).length).toBe(1); // la propia no se ofrece
+    pulsar(el, 'Aprobar');
+    await esperar(f);
+    pulsar(el, 'Confirmar cuenta');
+    http.expectNone(`${base}/revision/cuenta/3/aprobar`);
+    llenar(el, 'rv-texto', IBAN);
+    pulsar(el, 'Confirmar cuenta');
+    const r = http.expectOne(`${base}/revision/cuenta/3/aprobar`);
+    expect(r.request.body).toEqual({ propuestoEn: cuenta.propuestoEn, iban: IBAN });
+    r.flush(null);
+    await esperar(f);
+    http.expectOne(`${base}/revision`).flush([]);
+    await esperar(f);
+    expect(el.textContent).toContain('No hay solicitudes por revisar');
+  });
+
+  it('revision_de_credito_se_aprueba_directo_y_el_rechazo_exige_motivo', async () => {
+    const credito = { ...cuenta, tipo: 'credito', id: 8, detalle: 'Hijo o hija: Luis', alertas: [] };
+    const { f, el } = await abrir(RevisionPlanillaComponent, `${base}/revision`, [credito]);
+    pulsar(el, 'Rechazar');
+    await esperar(f);
+    pulsar(el, 'Confirmar rechazo');
+    http.expectNone(`${base}/revision/credito/8/rechazar`);
+    pulsar(el, 'Cancelar');
+    await esperar(f);
+    pulsar(el, 'Aprobar');
+    http.expectOne(`${base}/revision/credito/8/aprobar`).flush({ mensaje: 'La solicitud ya fue resuelta.' }, { status: 409, statusText: 'Conflict' });
+    await esperar(f);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('ya fue resuelta');
+  });
+
+  // ---- autoservicio
+  const mia = { cuentaVigente: null, cuentaPendiente: null, cuentaRechazada: null, creditos: [], dependientes: [{ identificacion: '1-2', nombre: 'Luis', tipo: 'Hijo' }] };
+
+  it('mi_planilla_registra_la_cuenta_y_no_la_vuelve_a_mostrar', async () => {
+    const url = `${base}/mi-planilla`;
+    const { f, el } = await abrir(MiPlanillaComponent, url, mia, []);
+    llenar(el, 'mp-iban', 'CR99');
+    llenar(el, 'mp-resp', 'Certificaci\u00f3n');
+    pulsar(el, 'Registrar cuenta');
+    http.expectNone(`${url}/cuenta`);
+    await esperar(f);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('20 d');
+    llenar(el, 'mp-iban', IBAN);
+    pulsar(el, 'Registrar cuenta');
+    const r = http.expectOne(`${url}/cuenta`);
+    expect(r.request.body).toEqual({ iban: IBAN, respaldo: 'Certificaci\u00f3n' });
+    r.flush({});
+    await esperar(f);
+    http.expectOne(url).flush({ ...mia, cuentaPendiente: { id: 1, ultimos4: '4066', respaldo: 'x', vigenteDesde: '2026-12-28', vigenteHasta: null, estado: 'Propuesto', motivoRechazo: null } });
+    await esperar(f);
+    expect((el.querySelector('#mp-iban') as HTMLInputElement).value).toBe('');
+    expect(el.textContent).toContain('4066 espera revisi');
+    expect(el.textContent).not.toContain('0152020010');
+  });
+
+  it('mi_planilla_solicita_el_credito_del_dependiente_elegido', async () => {
+    const url = `${base}/mi-planilla`;
+    const { f, el } = await abrir(MiPlanillaComponent, url, mia, []);
+    llenar(el, 'mp-dep', '0');
+    llenar(el, 'mp-resp-cr', 'Declaraci\u00f3n');
+    llenar(el, 'mp-desde', '2027-01-01');
+    pulsar(el, 'Solicitar cr');
+    const r = http.expectOne(`${url}/creditos`);
+    expect(r.request.body).toEqual({ tipo: 'Hijo', identificacion: '1-2', respaldo: 'Declaraci\u00f3n', vigenteDesde: '2027-01-01' });
+    r.flush({});
+    await esperar(f);
+    http.expectOne(url).flush(mia);
+    await esperar(f);
+  });
+
+  it('mi_planilla_sin_dependientes_explica_donde_registrarlos', async () => {
+    const { el } = await abrir(MiPlanillaComponent, `${base}/mi-planilla`, { ...mia, dependientes: [] }, []);
+    expect(el.querySelector('a[href="/mis-datos"]')).not.toBeNull();
+    expect(el.querySelector('#mp-dep')).toBeNull();
+  });
+});

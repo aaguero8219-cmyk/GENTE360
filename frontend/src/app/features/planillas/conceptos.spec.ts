@@ -163,7 +163,7 @@ describe('Conceptos de planilla', () => {
     expect(el.querySelector('tbody tr')?.textContent).toContain('Reservado para los puntos de carrera');
     pulsar(el, 'Nuevo concepto');
     await esperar(f);
-    expect([...el.querySelectorAll<HTMLOptionElement>('#co-origen option')].map((o) => o.value)).toEqual(['General']);
+    expect([...el.querySelectorAll<HTMLOptionElement>('#co-origen option')].map((o) => o.value)).toEqual(['General', 'SalarioBase', 'SalarioGlobal']);
   });
 
   it('sin_planilla_configurar_no_se_ofrece_crear', async () => {

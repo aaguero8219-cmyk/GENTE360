@@ -164,6 +164,11 @@ export const rutas: Routes = [
       { path: 'planillas/parametros', loadComponent: () => import('@features/planillas/parametros').then((m) => m.ParametrosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/conceptos', loadComponent: () => import('@features/planillas/conceptos').then((m) => m.ConceptosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/pluses', loadComponent: () => import('@features/planillas/pluses').then((m) => m.PlusesComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/periodos', loadComponent: () => import('@features/planillas/periodos').then((m) => m.PeriodosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/personas', loadComponent: () => import('@features/planillas/personas').then((m) => m.PersonasPlanillaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/revision', loadComponent: () => import('@features/planillas/revision').then((m) => m.RevisionPlanillaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.revisar')] },
+      // Autoservicio: cada persona ve solo lo suyo; basta el modulo activo.
+      { path: 'mi-planilla', loadComponent: () => import('@features/planillas/mi-planilla').then((m) => m.MiPlanillaComponent), canActivate: [moduloGuard('planillas')] },
       // Accesos: la custodia no es un permiso (ser custodia no da acceso a planilla): la API valida la custodia vigente.
       { path: 'planillas/accesos', loadComponent: () => import('@features/planillas/accesos').then((m) => m.AccesosPlanillaComponent), canActivate: [moduloGuard('planillas')] },
     ],

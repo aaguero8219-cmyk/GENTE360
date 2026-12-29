@@ -17,7 +17,7 @@ interface Opcion { ruta: string; titulo: string; texto: string; permiso?: string
     <div class="ph">
       <div>
         <h1>Planillas</h1>
-        <div class="sub">Cimientos de la planilla de la instituci\u00f3n: configuraci\u00f3n, par\u00e1metros y conceptos</div>
+        <div class="sub">Personas, calendario y configuraci\u00f3n de la planilla de la instituci\u00f3n</div>
       </div>
     </div>
     <div class="grid g3" style="gap:14px">
@@ -35,6 +35,9 @@ export class PlanillasComponent implements OnInit {
   private readonly auth = inject(Autorizacion);
 
   private readonly todas: Opcion[] = [
+    { ruta: '/planillas/personas', titulo: 'Personas', texto: 'Esquema salarial, cuenta y cr\u00e9ditos de cada persona.', permiso: 'planilla.ver' },
+    { ruta: '/planillas/revision', titulo: 'Por revisar', texto: 'Solicitudes que otra persona propuso.', permiso: 'planilla.revisar' },
+    { ruta: '/planillas/periodos', titulo: 'Calendario de pagos', texto: 'Periodos, cortes de novedades y fechas de pago.', permiso: 'planilla.ver' },
     { ruta: '/planillas/configuracion', titulo: 'Configuraci\u00f3n', texto: 'Tipo de instituci\u00f3n, aguinaldo, frecuencia y pendientes.', permiso: 'planilla.configurar' },
     { ruta: '/planillas/parametros', titulo: 'Par\u00e1metros', texto: 'Excepciones de la instituci\u00f3n a los valores nacionales.', permiso: 'planilla.ver' },
     { ruta: '/planillas/conceptos', titulo: 'Conceptos', texto: 'Pagos, rebajos y cargas, con sus versiones.', permiso: 'planilla.ver' },

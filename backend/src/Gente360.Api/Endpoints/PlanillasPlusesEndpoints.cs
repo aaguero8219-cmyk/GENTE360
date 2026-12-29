@@ -169,6 +169,8 @@ public static partial class PlanillasPlusesEndpoints
             return ConceptoInvalido("No existe ese concepto en la instituci\u00f3n.");
         if (concepto.Origen == OrigenConcepto.CarreraProfesional)
             return ConceptoInvalido("Ese concepto est\u00e1 reservado para los puntos que llegan del m\u00f3dulo de carrera profesional; vincularlo a un plus los pagar\u00eda dos veces.");
+        if (concepto.Origen != OrigenConcepto.General)
+            return ConceptoInvalido("Ese concepto est\u00e1 reservado para pagar el salario; elija uno de origen General.");
         if (concepto.Naturaleza != NaturalezaConcepto.Pago)
             return ConceptoInvalido("Un plus solo se paga con un concepto de naturaleza Pago.");
         return await CambiarConceptoAsync(id, conceptoId, "plus_concepto_vinculado", inst, db, usuario, bitacora, dia, ct);

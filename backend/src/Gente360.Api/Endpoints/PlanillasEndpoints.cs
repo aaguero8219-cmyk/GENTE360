@@ -37,5 +37,9 @@ public static class PlanillasEndpoints
 
         // Pluses salariales (RQ 08-17): catalogo de mantenimiento; alta y edicion con planilla.configurar.
         g.MapPlanillasPluses();
+
+        // Inc 33: calendario, personas de planilla (esquema salarial) y revision de insumos.
+        g.MapPlanillasPeriodos();
+        g.MapPlanillasPersonas();
     }
 }
