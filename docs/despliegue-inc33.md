@@ -60,7 +60,7 @@ ausente o pierde el acceso, se designa a otra en la configuración; sin responsa
 - El sistema no comprueba los requisitos legales de cada crédito (edad, estudios, discapacidad): los valida la persona responsable. El
   cierre automático se activará cuando se confirmen con la norma vigente.
 - El monto del adelanto (porcentaje y sobre qué base) se definirá con el motor de cálculo, en el Inc 35.
-- El aviso previo al corte de novedades se incluirá en la entrega 33.3.
+- El aviso previo al corte de novedades se entrega en el Inc 33.2 (ver `docs/despliegue-inc33-2.md`).
 
 ## 6. Cambio que se nota en todo el sistema
 
