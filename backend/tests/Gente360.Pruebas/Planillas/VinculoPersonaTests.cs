@@ -7,9 +7,11 @@ using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Pruebas.Integracion;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -370,6 +372,47 @@ public class VinculoPersonaTests(PostgresFixture pg) : IClassFixture<PostgresFix
             Assert.Equal(EstadoAccesoReservado.Suspendido, fila.Estado);
             Assert.Equal("vinculo_persona_cambiado", fila.MotivoSuspension);
         }
+    }
+
+    /// <summary>Custodia cuya suspension falla: sirve para probar que religar falla cerrado.</summary>
+    public class CustodiaQueFalla : System.Reflection.DispatchProxy
+    {
+        protected override object? Invoke(System.Reflection.MethodInfo? metodo, object?[]? args) =>
+            throw new InvalidOperationException("suspension no disponible");
+    }
+
+    [Fact]
+    public async Task Religar_falla_cerrado_si_no_se_pueden_suspender_los_accesos()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("vin-cerrado");
+        await ActivarModulo(d, inst);
+        var admin = await d.Usuario(inst, "adm@vin-cerrado.test", admin: true);
+        var p1 = await Persona(d, inst, "vin-cerrado-1");
+        var p2 = await Persona(d, inst, "vin-cerrado-2");
+        var u = await d.UsuarioPlanilla(inst, "ana@vin-cerrado.test", "ver");
+        await Ligar(d, u, p1, confirmado: true);
+
+        var fabrica = new FabricaApi(pg.CadenaApp).WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.AddScoped(_ => System.Reflection.DispatchProxy.Create<ICustodiaAccesos, CustodiaQueFalla>())));
+        var c = fabrica.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", admin.ToString());
+        c.DefaultRequestHeaders.Add("X-Institucion", inst.ToString());
+        try
+        {
+            var r = await c.PutAsJsonAsync($"/usuarios/{u}/persona", new { personaId = p2 });
+            Assert.False(r.IsSuccessStatusCode);
+        }
+        catch (InvalidOperationException)
+        {
+            // el TestServer puede propagar la excepcion: igual cuenta como falla
+        }
+
+        // el vinculo no cambio: sigue la persona y la confirmacion de antes
+        await using var db = d.Admin();
+        Assert.Equal(p1, await db.Database.SqlQueryRaw<long?>("SELECT persona_id AS \"Value\" FROM usuario WHERE id = {0}", u).SingleAsync());
+        Assert.Equal(p1, await Confirmada(d, u));
+        Assert.False(await db.Bitacora.AnyAsync(x => x.InstitucionId == inst && x.Accion == "usuario_persona_asignada"));
     }
 
     [Fact]

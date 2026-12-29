@@ -73,6 +73,11 @@ public static class UsuariosEndpoints
             var anterior = usuario.PersonaId;
             if (anterior == cuerpo.PersonaId) return Results.NoContent();
 
+            // ANTES de cambiar el vinculo (falla cerrada, como desactivar y restablecer la clave): quien cambia el vinculo
+            // podria redirigir la planilla de otra persona, asi que los accesos de planilla se reconfirman. Si suspender falla,
+            // el vinculo no cambia.
+            await custodia.SuspenderAccesoAsync(inst, id, RecursosReservados.Planilla, null, "vinculo_persona_cambiado", ct);
+
             // Inc 33.2 (R11): el vinculo nuevo queda sin confirmar hasta que una custodia de planilla lo confirme (el trigger
             // usuario_vinculo_sin_confirmar lo garantiza tambien para cualquier otra via).
             usuario.PersonaId = cuerpo.PersonaId;
@@ -82,8 +87,6 @@ public static class UsuariosEndpoints
             var accion = cuerpo.PersonaId is null ? "usuario_persona_desligada" : "usuario_persona_asignada";
             await bitacora.Registrar(accion, "usuario", id.ToString(),
                 $"{{\"personaId\":{(anterior?.ToString() ?? "null")}}}", ct);
-            // Quien cambia el vinculo podria redirigir la planilla de otra persona: los accesos de planilla se reconfirman.
-            await custodia.SuspenderAccesoAsync(inst, id, RecursosReservados.Planilla, null, "vinculo_persona_cambiado", ct);
             return Results.NoContent();
         });
     }
