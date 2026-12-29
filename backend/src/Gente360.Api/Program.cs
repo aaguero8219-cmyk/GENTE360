@@ -128,6 +128,8 @@ builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorAsis
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorNormativaPlanillas>();
 // Inc 28: parametros legales nacionales (solo aprobados, por vigencia) para planillas.
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Parametros.IParametrosLegales, Gente360.Infraestructura.Planillas.ParametrosLegales>();
+// Inc 33.2: sincronizacion de novedades de Gente 360 a planilla (a pedido y en el pase diario).
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.SincronizadorNovedadesPlanilla>();
 // Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
 // el procesador despacha cada entrega al que coincide por Canal. Un canal sin configurar NO falla, solo omite.
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.ICanalEntrega, Gente360.Infraestructura.Notificaciones.Canales.CanalCorreo>();

@@ -176,7 +176,10 @@ public sealed class DatosDosInstituciones
                     INSERT INTO planilla.plus_salarial (institucion_id, codigo, descripcion, tipo, activo, creado_por, creado_en)
                     VALUES (@i, @cod, @m, 'Anios', true, @u, now()) RETURNING id)
                   INSERT INTO planilla.componente_persona (institucion_id, persona_id, plus_id, cantidad, respaldo, vigente_desde, estado, propuesto_por, propuesto_en)
-                    SELECT @i, @pe, id, 1, @m, DATE '2040-01-01', 'Propuesto', @u, now() FROM p;", adm);
+                    SELECT @i, @pe, id, 1, @m, DATE '2040-01-01', 'Propuesto', @u, now() FROM p;
+                  INSERT INTO planilla.novedad_planilla (institucion_id, persona_id, origen, origen_id, version, huella, tipo, fecha_rige, detalle,
+                      estado, registrado_en)
+                    VALUES (@i, @pe, 'Nombramiento', @cod, 1, repeat('a', 64), 'Ingreso', DATE '2040-01-15', '{}', 'Recibida', now());", adm);
             cmd.Parameters.AddWithValue("i", inst);
             cmd.Parameters.AddWithValue("u", usuario);
             cmd.Parameters.AddWithValue("cod", "NF_" + marca);
