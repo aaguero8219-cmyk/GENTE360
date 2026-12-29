@@ -31,8 +31,8 @@ import { fechaCr, mensajePlanillas } from './cifras';
               <div class="muted" style="font-size:12.5px">Respaldo: {{ x.respaldo }}@if (x.tipo !== 'cuenta') { \u00b7 Rige desde {{ fecha(x.vigenteDesde) }} }</div>
               @for (a of x.alertas; track a) { <div class="nota n-av" style="margin-top:8px">{{ a }}</div> }
             </div>
-            @if (x.propio) {
-              <span class="muted">Usted la propuso o es sobre sus datos: la resuelve otra persona</span>
+            @if (x.impedimento) {
+              <span class="muted" style="max-width:320px">{{ x.impedimento }}</span>
             } @else if (abierto() !== x) {
               <div class="row" style="gap:8px">
                 <button type="button" class="btn btn-ghost" [attr.aria-label]="'Aprobar ' + titulo(x).toLowerCase() + ' de ' + x.persona" [disabled]="enviando()" (click)="aprobar(x)"><span>Aprobar</span></button>

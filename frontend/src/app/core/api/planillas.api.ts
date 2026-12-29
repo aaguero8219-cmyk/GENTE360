@@ -34,12 +34,19 @@ export type FrecuenciaPago = 'Semanal' | 'Bisemanal' | 'Quincenal' | 'Mensual';
 export interface ConfiguracionPlanilla {
   tipoInstitucion: TipoInstitucionPublica | null; aguinaldoMesInicio: number | null; aguinaldoValidado: boolean;
   frecuenciaPago: FrecuenciaPago | null; redondeoDecimales: number | null;
+  /** Solo con frecuencia Mensual. */
+  adelantoQuincenal: boolean;
+  /** Usuario que valida los creditos fiscales. */
+  responsableCreditosId: number | null; responsableCreditos: string | null;
 }
+
+export interface RevisorPlanilla { id: number; nombre: string }
 
 /** PUT: null u omitido = sin cambio; lo enviado queda validado por la institucion. */
 export interface CambioConfiguracion {
   tipoInstitucion?: TipoInstitucionPublica | null; aguinaldoMesInicio?: number | null;
   frecuenciaPago?: FrecuenciaPago | null; redondeoDecimales?: number | null;
+  adelantoQuincenal?: boolean; responsableCreditosId?: number;
 }
 
 export interface PendientePlanilla { codigo: string; mensaje: string; referencia?: string | null }
@@ -88,7 +95,7 @@ export interface ColumnaEstructura { nombre: string; tipoDato: TipoDatoColumna }
 /** Inc 33: calendario, esquema salarial, cuenta de pago y creditos fiscales. Las fechas viajan como YYYY-MM-DD. */
 export interface PeriodoPago {
   id: number; anio: number; numero: number; frecuencia: FrecuenciaPago; desde: string; hasta: string; corteNovedades: string;
-  fechaPago: string; estado: 'Abierto' | 'Cerrado';
+  fechaAdelanto: string | null; fechaPago: string; estado: 'Abierto' | 'Cerrado';
 }
 export interface GeneracionPeriodos { anio: number; inicio: string | null; diasPagoAntes: number; diasCorteAntes: number }
 
@@ -108,7 +115,8 @@ export interface PersonaPlanillaDetalle {
 
 export interface PorRevisar {
   tipo: 'perfil' | 'cuenta' | 'credito'; id: number; personaId: number; persona: string; detalle: string; respaldo: string;
-  vigenteDesde: string; propuestoEn: string; propio: boolean; alertas: string[];
+  vigenteDesde: string; propuestoEn: string; /** Por que quien consulta no puede resolverla; null = puede. */
+  impedimento: string | null; alertas: string[];
 }
 
 export interface DependienteCredito { identificacion: string; nombre: string; tipo: TipoCredito }
@@ -142,6 +150,7 @@ export class PlanillasApi {
   // Configuracion institucional.
   configuracion(): Promise<ConfiguracionPlanilla> { return this.api.get('/planillas/configuracion'); }
   guardarConfiguracion(c: CambioConfiguracion): Promise<ConfiguracionPlanilla> { return this.api.put('/planillas/configuracion', c); }
+  revisores(): Promise<RevisorPlanilla[]> { return this.api.get('/planillas/configuracion/revisores'); }
   pendientes(): Promise<PendientePlanilla[]> { return this.api.get('/planillas/configuracion/pendientes'); }
 
   // Excepciones institucionales a los parametros nacionales.
@@ -166,8 +175,8 @@ export class PlanillasApi {
   // Calendario de pagos.
   periodos(anio?: number): Promise<PeriodoPago[]> { return this.api.get(`/planillas/periodos${anio ? `?anio=${anio}` : ''}`); }
   generarPeriodos(g: GeneracionPeriodos): Promise<PeriodoPago[]> { return this.api.post('/planillas/periodos/generar', g); }
-  ajustarPeriodo(id: number, corteNovedades: string, fechaPago: string): Promise<PeriodoPago> {
-    return this.api.put(`/planillas/periodos/${id}`, { corteNovedades, fechaPago });
+  ajustarPeriodo(id: number, corteNovedades: string, fechaPago: string, fechaAdelanto: string | null): Promise<PeriodoPago> {
+    return this.api.put(`/planillas/periodos/${id}`, { corteNovedades, fechaPago, fechaAdelanto });
   }
 
   // Personas de planilla y revision de insumos.

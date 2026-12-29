@@ -24,10 +24,14 @@ namespace Gente360.Api.Endpoints;
 public static class PlanillasConfiguracionEndpoints
 {
     public sealed record ConfiguracionDto(string? TipoInstitucion, int? AguinaldoMesInicio, bool AguinaldoValidado,
-        string? FrecuenciaPago, int? RedondeoDecimales);
+        string? FrecuenciaPago, int? RedondeoDecimales, bool AdelantoQuincenal, long? ResponsableCreditosId, string? ResponsableCreditos);
+
+    /// <summary>Persona que puede designarse responsable de los creditos fiscales.</summary>
+    public sealed record RevisorDto(long Id, string Nombre);
 
     /// <summary>PUT: null = sin cambio. Un valor enviado de forma explicita queda VALIDADO por la institucion.</summary>
-    public sealed record CambioConfiguracion(string? TipoInstitucion, int? AguinaldoMesInicio, string? FrecuenciaPago, int? RedondeoDecimales);
+    public sealed record CambioConfiguracion(string? TipoInstitucion, int? AguinaldoMesInicio, string? FrecuenciaPago, int? RedondeoDecimales,
+        bool? AdelantoQuincenal = null, long? ResponsableCreditosId = null);
 
     /// <summary>Elemento de la lista de pendientes: codigo estable, mensaje y referencia opcional (p. ej. el codigo del parametro).</summary>
     public sealed record Pendiente(string Codigo, string Mensaje, string? Referencia = null);
@@ -61,6 +65,7 @@ public static class PlanillasConfiguracionEndpoints
 
         var configurar = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "configurar");
         configurar.MapPut("/configuracion", ActualizarAsync);
+        configurar.MapGet("/configuracion/revisores", RevisoresAsync);
         configurar.MapPost("/parametros", ProponerAsync);
 
         var revisar = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "revisar");
@@ -70,18 +75,26 @@ public static class PlanillasConfiguracionEndpoints
 
     // ---------------------------------------------------------------- configuracion
 
-    private static async Task<IResult> ObtenerAsync(IContextoInstitucion ctx, PlanillasDbContext db, CancellationToken ct)
+    private static async Task<IResult> ObtenerAsync(IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general, CancellationToken ct)
     {
         var inst = ctx.InstitucionId!.Value;
         var c = await db.Configuraciones.AsNoTracking().FirstOrDefaultAsync(x => x.InstitucionId == inst, ct);
-        return Results.Ok(Mapear(c));
+        return Results.Ok(Mapear(c, await NombreAsync(general, inst, c?.ResponsableCreditosId, ct)));
     }
+
+    private static async Task<IResult> RevisoresAsync(IContextoInstitucion ctx, Gente360DbContext general, CancellationToken ct) =>
+        Results.Ok(await PlanillasInsumosComun.Revisores(general, ctx.InstitucionId!.Value).OrderBy(u => u.Nombre).ThenBy(u => u.Id)
+            .Select(u => new RevisorDto(u.Id, u.Nombre)).ToListAsync(ct));
+
+    private static async Task<string?> NombreAsync(Gente360DbContext general, long inst, long? usuario, CancellationToken ct) =>
+        usuario is null ? null
+            : await general.Usuarios.AsNoTracking().Where(u => u.Id == usuario && u.InstitucionId == inst).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
 
     /// <summary>
     /// Actualiza (o crea) la configuracion. Si cambia el tipo de institucion y no se envia el mes de aguinaldo, el
     /// paquete institucional PROPONE el del tipo y queda sin validar. Lo enviado explicitamente queda validado.
     /// </summary>
-    private static async Task<IResult> ActualizarAsync(CambioConfiguracion cuerpo, IContextoInstitucion ctx, PlanillasDbContext db,
+    private static async Task<IResult> ActualizarAsync(CambioConfiguracion cuerpo, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
         IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
     {
         if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -106,6 +119,8 @@ public static class PlanillasConfiguracionEndpoints
             errores["aguinaldoMesInicio"] = ["El mes de inicio del aguinaldo debe estar entre 1 y 12."];
         if (cuerpo.RedondeoDecimales is { } dec && (dec < 0 || dec > 2))
             errores["redondeoDecimales"] = ["El redondeo admite de 0 a 2 decimales."];
+        if (cuerpo.ResponsableCreditosId is { } resp && !await PlanillasInsumosComun.Revisores(general, inst).AnyAsync(u => u.Id == resp, ct))
+            errores["responsableCreditosId"] = ["La persona responsable debe tener acceso confirmado para revisar planilla."];
         if (errores.Count > 0) return Results.ValidationProblem(errores);
 
         var c = await db.Configuraciones.FirstOrDefaultAsync(x => x.InstitucionId == inst, ct);
@@ -114,6 +129,9 @@ public static class PlanillasConfiguracionEndpoints
             c = new ConfiguracionPlanilla { InstitucionId = inst };
             db.Configuraciones.Add(c);
         }
+
+        if (cuerpo.AdelantoQuincenal == true && (frecuencia ?? c.FrecuenciaPago) != FrecuenciaPago.Mensual)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["adelantoQuincenal"] = ["El adelanto solo aplica al pago mensual."] });
 
         var campos = new List<string>();
         if (tipo is { } t && t != c.TipoInstitucion)
@@ -138,6 +156,17 @@ public static class PlanillasConfiguracionEndpoints
         {
             c.FrecuenciaPago = f;
             campos.Add("frecuenciaPago");
+            if (f != FrecuenciaPago.Mensual) c.AdelantoQuincenal = false;
+        }
+        if (cuerpo.AdelantoQuincenal is { } adelanto)
+        {
+            c.AdelantoQuincenal = adelanto;
+            campos.Add("adelantoQuincenal");
+        }
+        if (cuerpo.ResponsableCreditosId is { } responsable)
+        {
+            c.ResponsableCreditosId = responsable;
+            campos.Add("responsableCreditosId");
         }
         if (cuerpo.RedondeoDecimales is { } r)
         {
@@ -157,8 +186,8 @@ public static class PlanillasConfiguracionEndpoints
         }
 
         await bitacora.Registrar("configuracion_planilla_actualizada", EntidadConfig, Id(c.Id),
-            JsonSerializer.Serialize(new { campos }), ct);
-        return Results.Ok(Mapear(c));
+            JsonSerializer.Serialize(new { campos, responsableCreditos = c.ResponsableCreditosId }), ct);
+        return Results.Ok(Mapear(c, await NombreAsync(general, inst, c.ResponsableCreditosId, ct)));
     }
 
     /// <summary>
@@ -233,7 +262,13 @@ public static class PlanillasConfiguracionEndpoints
                 ? new("plus_sin_concepto", $"El plus {p.Codigo} no tiene un concepto que lo pague.", p.Codigo)
                 : new("plus_concepto_no_vigente", $"El concepto que paga el plus {p.Codigo} no tiene una versi\u00f3n aprobada y vigente.", p.Codigo));
 
-        // Despues de las consultas de planilla (una conexion a la vez): custodias vigentes en el esquema public.
+        // Despues de las consultas de planilla (una conexion a la vez): esquema public.
+        if (c?.ResponsableCreditosId is not { } encargado)
+            lista.Add(new("responsable_creditos", "Designe a la persona responsable de validar los cr\u00e9ditos fiscales."));
+        else if (!await PlanillasInsumosComun.Revisores(general, inst).AnyAsync(u => u.Id == encargado, ct))
+            lista.Add(new("responsable_creditos", "La persona responsable de los cr\u00e9ditos fiscales ya no puede revisar planilla; designe a otra."));
+
+        // Custodias vigentes en el esquema public.
         var custodios = await general.CustodiosAcceso.AsNoTracking()
             .CountAsync(x => x.InstitucionId == inst && x.Recurso == RecursosReservados.Planilla && x.RetiradoEn == null, ct);
         if (custodios < CustodiosMinimos)
@@ -458,11 +493,11 @@ public static class PlanillasConfiguracionEndpoints
         return null;
     }
 
-    private static ConfiguracionDto Mapear(ConfiguracionPlanilla? c) =>
+    private static ConfiguracionDto Mapear(ConfiguracionPlanilla? c, string? responsable) =>
         c is null
-            ? new ConfiguracionDto(null, null, false, null, null)
+            ? new ConfiguracionDto(null, null, false, null, null, false, null, null)
             : new ConfiguracionDto(c.TipoInstitucion?.ToString(), c.AguinaldoMesInicio, c.AguinaldoValidado,
-                c.FrecuenciaPago?.ToString(), c.RedondeoDecimales);
+                c.FrecuenciaPago?.ToString(), c.RedondeoDecimales, c.AdelantoQuincenal, c.ResponsableCreditosId, responsable);
 
     private static ExcepcionDto Mapear(ParametroInstitucion p,
         IReadOnlyDictionary<string, List<(DateOnly Desde, DateOnly? Hasta, DateTimeOffset? AprobadoEn)>> nacionales)

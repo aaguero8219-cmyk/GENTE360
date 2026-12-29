@@ -61,7 +61,7 @@
   <table class="tbl">
     <caption class="muted" style="text-align:left;padding:12px 16px 8px">Periodos{{ anioVisto() ? ' de ' + anioVisto() : '' }}</caption>
     <thead>
-      <tr><th scope="col">N.&ordm;</th><th scope="col">Periodo</th><th scope="col">Corte de novedades</th><th scope="col">Pago</th><th scope="col">Estado</th><th scope="col"><span class="muted">Acciones</span></th></tr>
+      <tr><th scope="col">N.&ordm;</th><th scope="col">Periodo</th><th scope="col">Corte de novedades</th>@if (conAdelanto()) { <th scope="col">Adelanto</th> }<th scope="col">Pago</th><th scope="col">Estado</th><th scope="col"><span class="muted">Acciones</span></th></tr>
     </thead>
     <tbody>
       @for (p of visibles(); track p.id) {
@@ -70,12 +70,14 @@
           <td>{{ fecha(p.desde) }} al {{ fecha(p.hasta) }}</td>
           @if (editando() === p.id) {
             <td><input class="inp" type="date" aria-label="Corte de novedades" [ngModel]="corte()" (ngModelChange)="corte.set($event)"></td>
+            @if (conAdelanto()) { <td><input class="inp" type="date" aria-label="Fecha del adelanto" [ngModel]="adelanto()" (ngModelChange)="adelanto.set($event)"></td> }
             <td>
               <input class="inp" type="date" aria-label="Fecha de pago" [ngModel]="pago()" (ngModelChange)="pago.set($event)">
               @if (errorFila()) { <div class="nota n-er" role="alert" style="margin-top:6px">{{ errorFila() }}</div> }
             </td>
           } @else {
             <td>{{ fecha(p.corteNovedades) }}</td>
+            @if (conAdelanto()) { <td>{{ p.fechaAdelanto ? fecha(p.fechaAdelanto) : '&mdash;' }}</td> }
             <td>{{ fecha(p.fechaPago) }}</td>
           }
           <td>{{ p.estado }}</td>
@@ -91,7 +93,7 @@
           </td>
         </tr>
       } @empty {
-        <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando&hellip;' : 'A&uacute;n no hay periodos. Defina la frecuencia de pago en la configuraci&oacute;n y genere el primer a&ntilde;o.' }}</td></tr>
+        <tr><td [attr.colspan]="conAdelanto() ? 7 : 6" class="muted">{{ cargando() ? 'Cargando&hellip;' : 'A&uacute;n no hay periodos. Defina la frecuencia de pago en la configuraci&oacute;n y genere el primer a&ntilde;o.' }}</td></tr>
       }
     </tbody>
   </table>

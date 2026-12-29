@@ -46,7 +46,7 @@ describe('Insumos de planilla', () => {
 
   // ---- calendario
   const periodo = (id: number, anio: number, numero: number) => ({
-    id, anio, numero, frecuencia: 'Mensual', desde: `${anio}-01-01`, hasta: `${anio}-01-31`, corteNovedades: `${anio}-01-20`, fechaPago: `${anio}-01-29`, estado: 'Abierto',
+    id, anio, numero, frecuencia: 'Mensual', desde: `${anio}-01-01`, hasta: `${anio}-01-31`, corteNovedades: `${anio}-01-20`, fechaAdelanto: null as string | null, fechaPago: `${anio}-01-29`, estado: 'Abierto',
   });
 
   it('calendario_genera_el_anio_siguiente_y_muestra_el_resultado', async () => {
@@ -72,6 +72,21 @@ describe('Insumos de planilla', () => {
   it('calendario_en_consulta_no_ofrece_cambios', async () => {
     const { el } = await abrir(PeriodosComponent, `${base}/periodos`, [periodo(1, 2026, 1)], ['planilla.ver']);
     expect(botones(el).length).toBe(0);
+  });
+
+  it('calendario_con_adelanto_permite_ajustar_las_tres_fechas', async () => {
+    const { f, el } = await abrir(PeriodosComponent, `${base}/periodos`, [{ ...periodo(1, 2027, 1), fechaAdelanto: '2027-01-15' }]);
+    expect(el.textContent).toContain('15/01/2027');
+    pulsar(el, 'Ajustar');
+    await esperar(f);
+    expect(el.querySelectorAll('input[type=date]').length).toBe(3);
+    pulsar(el, 'Guardar');
+    const r = http.expectOne(`${base}/periodos/1`);
+    expect(r.request.body).toEqual({ corteNovedades: '2027-01-20', fechaPago: '2027-01-29', fechaAdelanto: '2027-01-15' });
+    r.flush({});
+    await esperar(f);
+    http.expectOne(`${base}/periodos`).flush([periodo(1, 2027, 1)]);
+    await esperar(f);
   });
 
   // ---- personas
@@ -103,10 +118,11 @@ describe('Insumos de planilla', () => {
   });
 
   // ---- revision
-  const cuenta = { tipo: 'cuenta', id: 3, personaId: 5, persona: 'Ana Mora', detalle: 'Cuenta terminada en 4066', respaldo: 'Cert', vigenteDesde: '2026-12-28', propuestoEn: '2026-12-28T10:00:00.123456Z', propio: false, alertas: ['Otra persona ya usa esta misma cuenta.'] };
+  const cuenta = { tipo: 'cuenta', id: 3, personaId: 5, persona: 'Ana Mora', detalle: 'Cuenta terminada en 4066', respaldo: 'Cert', vigenteDesde: '2026-12-28', propuestoEn: '2026-12-28T10:00:00.123456Z', impedimento: null as string | null, alertas: ['Otra persona ya usa esta misma cuenta.'] };
 
   it('revision_de_cuenta_pide_copiarla_del_documento', async () => {
-    const { f, el } = await abrir(RevisionPlanillaComponent, `${base}/revision`, [cuenta, { ...cuenta, tipo: 'perfil', id: 4, detalle: 'Salario global', propio: true, alertas: [] }]);
+    const { f, el } = await abrir(RevisionPlanillaComponent, `${base}/revision`, [cuenta, { ...cuenta, tipo: 'perfil', id: 4, detalle: 'Salario global', impedimento: 'La valida Rosa Solano, responsable de los cr\u00e9ditos fiscales.', alertas: [] }]);
+    expect(el.textContent).toContain('La valida Rosa Solano');
     expect(el.textContent).toContain('misma cuenta');
     expect(botones(el).filter((b) => b.textContent?.includes('Aprobar')).length).toBe(1); // la propia no se ofrece
     pulsar(el, 'Aprobar');

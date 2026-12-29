@@ -24,6 +24,12 @@ public class ConfiguracionPlanilla
     /// <summary>Decimales a los que se redondea el pago (0 a 2); null = sin definir.</summary>
     public int? RedondeoDecimales { get; set; }
 
+    /// <summary>Solo con frecuencia Mensual: a mitad de mes se paga un adelanto del mismo periodo. No cambia el periodo de calculo.</summary>
+    public bool AdelantoQuincenal { get; set; }
+
+    /// <summary>Usuario que valida los requisitos de los creditos fiscales; null = sin designar y ningun credito puede resolverse.</summary>
+    public long? ResponsableCreditosId { get; set; }
+
     public long ActualizadoPor { get; set; }
     public DateTimeOffset ActualizadoEn { get; set; }
 }

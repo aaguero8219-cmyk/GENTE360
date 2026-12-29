@@ -47,6 +47,17 @@ public static class PlanillasInsumosComun
         general.DependientesFamiliares.AsNoTracking()
             .Where(d => d.InstitucionId == inst && d.Activo && personas.Contains(d.PersonaId)).ToListAsync(ct);
 
+    /// <summary>
+    /// Usuarios activos con acceso EFECTIVO a planilla.revisar: rol activo con el permiso, acceso confirmado, sin clave temporal
+    /// y sin ser custodia. Misma regla que ResolutorDestinatarios y AutorizacionServicio.PuedeReservado.
+    /// </summary>
+    public static IQueryable<Usuario> Revisores(Gente360DbContext general, long inst) =>
+        general.Usuarios.AsNoTracking().Where(u => u.InstitucionId == inst && u.Activo && !u.DebeCambiarClave
+            && u.Roles.Any(r => r.Rol.Activo && r.Rol.Permisos.Any(p => p.Permiso.Recurso == RecursosReservados.Planilla && p.Permiso.Accion == "revisar"))
+            && u.AccesosReservados.Any(a => a.InstitucionId == inst && a.Recurso == RecursosReservados.Planilla && a.Accion == "revisar"
+                && a.Estado == EstadoAccesoReservado.Confirmado)
+            && !u.CustodiasAcceso!.Any(c => c.InstitucionId == inst && c.Recurso == RecursosReservados.Planilla && c.RetiradoEn == null));
+
     public static string? ValidarRespaldo(string? valor, Dictionary<string, string[]> errores)
     {
         var r = valor?.Trim() ?? "";

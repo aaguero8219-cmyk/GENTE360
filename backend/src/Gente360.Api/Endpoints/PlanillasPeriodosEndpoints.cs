@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Instituciones;
+using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
@@ -18,14 +19,14 @@ namespace Gente360.Api.Endpoints;
 public static class PlanillasPeriodosEndpoints
 {
     public sealed record PeriodoDto(long Id, int Anio, int Numero, string Frecuencia, DateOnly Desde, DateOnly Hasta,
-        DateOnly CorteNovedades, DateOnly FechaPago, string Estado);
+        DateOnly CorteNovedades, DateOnly? FechaAdelanto, DateOnly FechaPago, string Estado);
 
     /// <param name="Inicio">Primer dia del calendario; solo se admite cuando la institucion aun no tiene periodos.</param>
     /// <param name="DiasPagoAntes">Dias entre el pago y el fin del periodo.</param>
     /// <param name="DiasCorteAntes">Dias entre el corte de novedades y el pago.</param>
     public sealed record Generacion(int? Anio, DateOnly? Inicio, int? DiasPagoAntes, int? DiasCorteAntes);
 
-    public sealed record AjusteFechas(DateOnly? CorteNovedades, DateOnly? FechaPago);
+    public sealed record AjusteFechas(DateOnly? CorteNovedades, DateOnly? FechaPago, DateOnly? FechaAdelanto = null);
 
     private const int MaxDias = 15;
 
@@ -63,8 +64,8 @@ public static class PlanillasPeriodosEndpoints
         if (cuerpo.DiasCorteAntes is not (>= 0 and <= MaxDias)) errores["diasCorteAntes"] = [$"Indique de 0 a {MaxDias} d\u00edas."];
         if (errores.Count > 0) return Results.ValidationProblem(errores);
 
-        var frecuencia = await db.Configuraciones.AsNoTracking().Where(x => x.InstitucionId == inst).Select(x => x.FrecuenciaPago).FirstOrDefaultAsync(ct);
-        if (frecuencia is not { } frec)
+        var config = await db.Configuraciones.AsNoTracking().FirstOrDefaultAsync(x => x.InstitucionId == inst, ct);
+        if (config?.FrecuenciaPago is not { } frec)
             return Results.Conflict(new { mensaje = "Defina primero la frecuencia de pago en la configuraci\u00f3n de planilla." });
 
         var ultimo = await db.Periodos.AsNoTracking().Where(x => x.InstitucionId == inst).OrderByDescending(x => x.Hasta).FirstOrDefaultAsync(ct);
@@ -99,10 +100,16 @@ public static class PlanillasPeriodosEndpoints
                 {
                     ["diasCorteAntes"] = [$"El corte quedar\u00eda antes de iniciar el periodo del {Fecha(t.Desde)}; use menos d\u00edas."],
                 });
+            DateOnly? adelanto = config.AdelantoQuincenal ? GeneradorPeriodos.Adelanto(t.Desde) : null;
+            if (adelanto >= pago)
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["diasPagoAntes"] = ["El pago final quedar\u00eda antes del adelanto; use menos d\u00edas."],
+                });
             nuevos.Add(new PeriodoPago
             {
                 InstitucionId = inst, Anio = anio, Numero = ++numero, Frecuencia = frec, Desde = t.Desde, Hasta = t.Hasta,
-                CorteNovedades = corte, FechaPago = pago, CreadoPor = actor, CreadoEn = ahora,
+                CorteNovedades = corte, FechaAdelanto = adelanto, FechaPago = pago, CreadoPor = actor, CreadoEn = ahora,
             });
         }
 
@@ -139,22 +146,26 @@ public static class PlanillasPeriodosEndpoints
 
         var corte = cuerpo.CorteNovedades ?? p.CorteNovedades;
         var pago = cuerpo.FechaPago ?? p.FechaPago;
+        var adelanto = cuerpo.FechaAdelanto ?? p.FechaAdelanto;
         var errores = new Dictionary<string, string[]>();
         if (corte < p.Desde) errores["corteNovedades"] = ["El corte no puede ser anterior al inicio del periodo."];
         else if (corte > pago) errores["corteNovedades"] = ["El corte no puede ser posterior al pago."];
         if (pago > p.Hasta.AddDays(MaxDias)) errores["fechaPago"] = [$"El pago no puede pasar de {MaxDias} d\u00edas despu\u00e9s del fin del periodo."];
+        if (adelanto is not null && p.Frecuencia != FrecuenciaPago.Mensual) errores["fechaAdelanto"] = ["El adelanto solo aplica al pago mensual."];
+        else if (adelanto < p.Desde || adelanto >= pago) errores["fechaAdelanto"] = ["El adelanto debe estar dentro del periodo y antes del pago final."];
         if (errores.Count > 0) return Results.ValidationProblem(errores);
 
         p.CorteNovedades = corte;
+        p.FechaAdelanto = adelanto;
         p.FechaPago = pago;
         await db.SaveChangesAsync(ct);
         await bitacora.Registrar("periodo_ajustado", "periodo_pago", id.ToString(CultureInfo.InvariantCulture),
-            JsonSerializer.Serialize(new { p.Anio, p.Numero, corte, pago }), ct);
+            JsonSerializer.Serialize(new { p.Anio, p.Numero, corte, adelanto, pago }), ct);
         return Results.Ok(Mapear(p));
     }
 
     private static string Fecha(DateOnly d) => d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
     private static PeriodoDto Mapear(PeriodoPago p) => new(p.Id, p.Anio, p.Numero, p.Frecuencia.ToString(), p.Desde, p.Hasta,
-        p.CorteNovedades, p.FechaPago, p.Estado.ToString());
+        p.CorteNovedades, p.FechaAdelanto, p.FechaPago, p.Estado.ToString());
 }

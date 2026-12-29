@@ -11,7 +11,7 @@ Diseño comentable: https://claude.ai/artifact/YUSbEQ8SpxDSk1uo8S4Znd
 
 ## 2. Migración
 
-`Inc33BasePago`, contexto `PlanillasDbContext`, con el mismo comando de `docs/despliegue-inc28.md`, paso 2. No siembra datos.
+`Inc33BasePago` y `Inc33AdelantoResponsable`, contexto `PlanillasDbContext`, con el mismo comando de `docs/despliegue-inc28.md`, paso 2. No siembra datos.
 
 | Cambio | Reglas en la base de datos |
 | --- | --- |
@@ -19,6 +19,7 @@ Diseño comentable: https://claude.ai/artifact/YUSbEQ8SpxDSk1uo8S4Znd
 | `perfil_pago`, `cuenta_pago`, `credito_fiscal` | Otra persona aprueba; nadie resuelve lo propio; lo aprobado solo se cierra; sin traslapes |
 | `cuenta_pago` | Rechaza un IBAN sin cifrar |
 | `credito_fiscal` | Un solo cónyuge vigente a la vez |
+| `configuracion_planilla` | Adelanto a mitad de mes, solo con pago mensual, y persona responsable de los créditos fiscales |
 | `concepto.origen` | Agrega `SalarioBase` y `SalarioGlobal`, uno de cada uno por institución |
 
 Las cuatro tablas llevan `aislamiento_institucion` y ninguna otorga DELETE a la aplicación. `Down` elimina las cuatro tablas
@@ -32,12 +33,13 @@ Sin permisos nuevos.
 | --- | --- |
 | Mi planilla | Ninguno: módulo activo y usuario ligado a un funcionario. Registrar la cuenta pide la clave |
 | Personas de planilla | `planilla.ver`; proponer el esquema, `planilla.calcular` |
-| Por revisar | `planilla.revisar` |
+| Por revisar | `planilla.revisar`; los créditos fiscales, solo la persona responsable |
 | Calendario de pagos | `planilla.ver`; generar y ajustar, `planilla.configurar` |
 
 ## 4. Puesta en marcha por institución
 
-1. Definir la frecuencia de pago en «Configuración de planilla».
+1. En «Configuración de planilla», definir la frecuencia de pago (semanal, bisemanal, quincenal o mensual), el adelanto a
+   mitad de mes si el pago es mensual y la persona responsable de los créditos fiscales. Para el IFAM: mensual con adelanto.
 2. Generar el calendario del año y ajustar a mano los pagos que coincidan con feriados.
 3. Proponer y aprobar los conceptos de salario base y de salario global.
 4. Proponer el esquema de cada persona y aprobarlo con otra.
@@ -46,11 +48,18 @@ Sin permisos nuevos.
 Para aprobar una cuenta, quien revisa la escribe otra vez desde el documento de respaldo. El sistema la compara y nunca la
 muestra completa.
 
+Con adelanto, el periodo de cálculo sigue siendo el mes: la fecha del adelanto es el 15 o, si cae en fin de semana, el viernes
+anterior. Los periodos mensuales ya generados no cambian solos; se les puede agregar la fecha del adelanto uno por uno por la API.
+
+Solo la persona responsable resuelve los créditos fiscales. Los suyos los resuelve otra persona con `planilla.revisar`. Si está
+ausente o pierde el acceso, se designa a otra en la configuración; sin responsable, los créditos quedan pendientes.
+
 ## 5. Límites de esta entrega
 
 - El respaldo se registra como referencia de texto; todavía no se adjunta el archivo.
-- El sistema no comprueba los requisitos legales de cada crédito (edad, estudios, discapacidad): los valida quien revisa. El
+- El sistema no comprueba los requisitos legales de cada crédito (edad, estudios, discapacidad): los valida la persona responsable. El
   cierre automático se activará cuando se confirmen con la norma vigente.
+- El monto del adelanto (porcentaje y sobre qué base) se definirá con el motor de cálculo, en el Inc 35.
 - El aviso previo al corte de novedades se incluirá en la entrega 33.3.
 
 ## 6. Cambio que se nota en todo el sistema

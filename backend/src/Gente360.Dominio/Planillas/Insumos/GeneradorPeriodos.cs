@@ -32,6 +32,9 @@ public static class GeneradorPeriodos
         return lista;
     }
 
+    /// <summary>Fecha del adelanto de un mes: el 15 o, si cae en fin de semana, el viernes anterior.</summary>
+    public static DateOnly Adelanto(DateOnly mes) => DiaHabilAnterior(new DateOnly(mes.Year, mes.Month, 15));
+
     /// <summary>Si cae sabado o domingo, el viernes anterior.</summary>
     public static DateOnly DiaHabilAnterior(DateOnly d) => d.DayOfWeek switch
     {

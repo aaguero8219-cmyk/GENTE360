@@ -59,6 +59,8 @@ public class InsumosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var calcula = await UsuarioPlanilla(d, inst, $"c@{cod}.test", null, "ver", "calcular");
         var configura = await UsuarioPlanilla(d, inst, $"g@{cod}.test", null, "ver", "configurar");
         var ver = await UsuarioPlanilla(d, inst, $"v@{cod}.test", null, "ver");
+        // Responsable de los creditos: la persona que revisa en estas pruebas.
+        await Json(await d.Cliente(configura, inst).PutAsJsonAsync("/planillas/configuracion", new { responsableCreditosId = revisa }));
         return new Mundo(d, inst, p1, p2, titular, revisa, d.Cliente(titular, inst), d.Cliente(otra, inst), d.Cliente(calcula, inst),
             d.Cliente(revisa, inst), d.Cliente(configura, inst), d.Cliente(ver, inst));
     }
@@ -192,7 +194,7 @@ public class InsumosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         // Revisa tambien puede calcular: propone para otra persona y no puede aprobarlo.
         await Json(await m.Revisa.PostAsJsonAsync($"/planillas/personas/{m.Persona}/perfiles", new { esquema = "Compuesto", respaldo = "R", vigenteDesde = "2026-01-01" }), HttpStatusCode.Created);
         var f = await Pendiente(m.Revisa, "perfil");
-        Assert.True(f.GetProperty("propio").GetBoolean());
+        Assert.Contains("otra persona", f.GetProperty("impedimento").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await Resolver(m.Revisa, f, "aprobar")).StatusCode);
 
         // Un esquema de la persona ligada a quien revisa, propuesto por otra.
@@ -200,7 +202,7 @@ public class InsumosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         await using (var db = m.D.Admin()) propia = (await db.Usuarios.AsNoTracking().SingleAsync(u => u.Id == m.UsuarioRevisa)).PersonaId!.Value;
         await Json(await m.Calcula.PostAsJsonAsync($"/planillas/personas/{propia}/perfiles", new { esquema = "Global", respaldo = "R", vigenteDesde = "2026-01-01" }), HttpStatusCode.Created);
         var suya = (await Leer(m.Revisa, "/planillas/revision")).EnumerateArray().Single(x => x.GetProperty("personaId").GetInt64() == propia);
-        Assert.True(suya.GetProperty("propio").GetBoolean());
+        Assert.Contains("otra persona", suya.GetProperty("impedimento").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await Resolver(m.Revisa, suya, "aprobar")).StatusCode);
         Assert.Equal("23514", await EnBd(m.Inst, "UPDATE planilla.perfil_pago SET estado = 'Aprobado', resuelto_por = @u, resuelto_en = now() WHERE id = @id",
             ("u", m.UsuarioRevisa), ("id", suya.GetProperty("id").GetInt64())));
@@ -330,6 +332,77 @@ public class InsumosTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.DoesNotContain("ins-dup-1", await r.Content.ReadAsStringAsync());
         await Json(r);
         Assert.Contains("ins-dup-1", (await Pendiente(m.Revisa, "credito")).GetProperty("alertas")[0].GetString());
+    }
+
+    [Fact]
+    public async Task Los_creditos_los_resuelve_solo_la_persona_responsable_y_los_suyos_otra()
+    {
+        var m = await Armar("ins-res");
+        var otraRevisora = await UsuarioPlanilla(m.D, m.Inst, "r2@ins-res.test", null, "ver", "revisar");
+        var otra = m.D.Cliente(otraRevisora, m.Inst);
+        async Task<long> PersonaDe(long u) { await using var db = m.D.Admin(); return (await db.Usuarios.Where(x => x.Id == u).Select(x => x.PersonaId).SingleAsync())!.Value; }
+        var personaRevisa = await PersonaDe(m.UsuarioRevisa);
+        await Dependiente(m, m.Persona, ("1-2345-6789", "Ana", Parentesco.Hijo));
+        await Dependiente(m, personaRevisa, ("5-5555-5555", "Eva", Parentesco.Hijo));
+        object Alta(string id) => new { tipo = "Hijo", identificacion = id, respaldo = "D", vigenteDesde = "2026-01-01" };
+
+        // Otra revisora ve la solicitud, con el motivo por el que no la resuelve.
+        await Json(await m.Titular.PostAsJsonAsync(Mi + "/creditos", Alta("1-2345-6789")));
+        var f = await Pendiente(otra, "credito");
+        Assert.Contains("responsable", f.GetProperty("impedimento").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await Resolver(otra, f, "aprobar")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Resolver(otra, f, "rechazar", motivo: "x")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Pendiente(m.Revisa, "credito")).GetProperty("impedimento").ValueKind);
+        await Json(await Resolver(m.Revisa, f, "aprobar"), HttpStatusCode.NoContent);
+
+        // El credito de la responsable lo resuelve otra persona.
+        await Json(await m.Revisa.PostAsJsonAsync(Mi + "/creditos", Alta("5-5555-5555")));
+        f = await Pendiente(otra, "credito");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Resolver(m.Revisa, f, "aprobar")).StatusCode);
+        await Json(await Resolver(otra, f, "aprobar"), HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task Sin_responsable_designada_no_se_resuelven_creditos()
+    {
+        var m = await Armar("ins-sin");
+        await Dependiente(m, m.Persona, ("1-2345-6789", "Ana", Parentesco.Hijo));
+        await Json(await m.Titular.PostAsJsonAsync(Mi + "/creditos", new { tipo = "Hijo", identificacion = "1-2345-6789", respaldo = "D", vigenteDesde = "2026-01-01" }));
+        await EnBd(m.Inst, "UPDATE planilla.configuracion_planilla SET responsable_creditos_id = NULL");
+        Assert.Equal(HttpStatusCode.Conflict, (await Resolver(m.Revisa, await Pendiente(m.Revisa, "credito"), "aprobar")).StatusCode);
+        Assert.Contains((await Leer(m.Ver, "/planillas/configuracion/pendientes")).EnumerateArray(), x => x.GetProperty("codigo").GetString() == "responsable_creditos");
+
+        // Solo se designa a quien tiene acceso para revisar en la MISMA institucion.
+        var ajena = await Armar("ins-sin-b");
+        foreach (var id in new[] { m.UsuarioTitular, ajena.UsuarioRevisa, 0 })
+            Assert.Equal(HttpStatusCode.BadRequest, (await m.Configura.PutAsJsonAsync("/planillas/configuracion", new { responsableCreditosId = id })).StatusCode);
+        var revisores = (await Leer(m.Configura, "/planillas/configuracion/revisores")).EnumerateArray().Select(x => x.GetProperty("id").GetInt64());
+        Assert.Equal([m.UsuarioRevisa], revisores);
+        Assert.Equal(HttpStatusCode.Forbidden, (await m.Ver.GetAsync("/planillas/configuracion/revisores")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pago_mensual_con_adelanto_a_mitad_de_mes()
+    {
+        var m = await Armar("ins-ade");
+        Task<HttpResponseMessage> Configurar(object c) => m.Configura.PutAsJsonAsync("/planillas/configuracion", c);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Configurar(new { frecuenciaPago = "Semanal", adelantoQuincenal = true })).StatusCode);
+        Assert.True((await Json(await Configurar(new { frecuenciaPago = "Mensual", adelantoQuincenal = true }))).GetProperty("adelantoQuincenal").GetBoolean());
+
+        const int anio = 2027; // 15 de mayo y 15 de agosto caen en fin de semana
+        var lista = (await Json(await m.Configura.PostAsJsonAsync("/planillas/periodos/generar", new { anio, diasPagoAntes = 0, diasCorteAntes = 3 }))).EnumerateArray().ToList();
+        Assert.Equal(12, lista.Count); // sigue siendo un periodo por mes
+        Assert.Equal(["2027-01-15", "2027-05-14", "2027-08-13"], new[] { 0, 4, 7 }.Select(i => lista[i].GetProperty("fechaAdelanto").GetString()));
+
+        var id = lista[0].GetProperty("id").GetInt64();
+        await Json(await m.Configura.PutAsJsonAsync($"/planillas/periodos/{id}", new { fechaAdelanto = "2027-01-14" }));
+        foreach (var mala in new[] { "2026-12-31", "2027-01-29" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await m.Configura.PutAsJsonAsync($"/planillas/periodos/{id}", new { fechaAdelanto = mala })).StatusCode);
+        Assert.Equal("23514", await EnBd(m.Inst, "UPDATE planilla.periodo_pago SET fecha_adelanto = fecha_pago WHERE id = @id", ("id", id)));
+        Assert.Equal("23514", await EnBd(m.Inst, "UPDATE planilla.periodo_pago SET hasta = hasta - 1 WHERE id = @id", ("id", id)));
+
+        // Cambiar a otra frecuencia quita el adelanto.
+        Assert.False((await Json(await Configurar(new { frecuenciaPago = "Quincenal" }))).GetProperty("adelantoQuincenal").GetBoolean());
     }
 
     [Fact]

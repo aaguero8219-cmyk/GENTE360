@@ -99,6 +99,8 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.AguinaldoValidado).HasColumnName("aguinaldo_validado").IsRequired();
             e.Property(x => x.FrecuenciaPago).HasColumnName("frecuencia_pago").HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.RedondeoDecimales).HasColumnName("redondeo_decimales");
+            e.Property(x => x.AdelantoQuincenal).HasColumnName("adelanto_quincenal").HasDefaultValue(false).IsRequired();
+            e.Property(x => x.ResponsableCreditosId).HasColumnName("responsable_creditos_id");
             e.Property(x => x.ActualizadoPor).HasColumnName("actualizado_por").IsRequired();
             e.Property(x => x.ActualizadoEn).HasColumnName("actualizado_en").IsRequired();
             e.HasIndex(x => x.InstitucionId).HasDatabaseName("ux_configuracion_planilla_institucion").IsUnique();
@@ -224,6 +226,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.Hasta).HasColumnName("hasta").IsRequired();
             e.Property(x => x.CorteNovedades).HasColumnName("corte_novedades").IsRequired();
             e.Property(x => x.FechaPago).HasColumnName("fecha_pago").IsRequired();
+            e.Property(x => x.FechaAdelanto).HasColumnName("fecha_adelanto");
             e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
             e.Property(x => x.CreadoPor).HasColumnName("creado_por").IsRequired();
             e.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();

@@ -16,7 +16,8 @@ namespace Gente360.Api.Endpoints;
 /// <summary>
 /// Personas de planilla (HU-PLA-08) y revision de insumos (HU-PLA-10 y 11). Dentro del grupo /planillas: consulta con
 /// planilla.ver, propone el esquema planilla.calcular y resuelve planilla.revisar. Quien propone no resuelve y nadie resuelve
-/// lo propio (tambien lo impide la BD). La cuenta se aprueba escribiendola otra vez desde el documento de respaldo: el
+/// lo propio (tambien lo impide la BD). Los creditos los resuelve la persona RESPONSABLE designada en la configuracion; los de
+/// ella misma, cualquier otra con planilla.revisar. La cuenta se aprueba escribiendola otra vez desde el documento de respaldo: el
 /// servidor compara y la pantalla nunca la muestra completa.
 /// </summary>
 public static class PlanillasPersonasEndpoints
@@ -31,9 +32,9 @@ public static class PlanillasPersonasEndpoints
 
     public sealed record AltaPerfil(string? Esquema, string? Respaldo, DateOnly? VigenteDesde);
 
-    /// <summary>Insumo por resolver. <c>Propio</c>: la persona que consulta no puede resolverlo.</summary>
+    /// <summary>Insumo por resolver. <c>Impedimento</c>: por que quien consulta no puede resolverlo; null = puede.</summary>
     public sealed record PorRevisar(string Tipo, long Id, long PersonaId, string Persona, string Detalle, string Respaldo, DateOnly VigenteDesde,
-        DateTimeOffset PropuestoEn, bool Propio, IReadOnlyList<string> Alertas);
+        DateTimeOffset PropuestoEn, string? Impedimento, IReadOnlyList<string> Alertas);
 
     /// <param name="PropuestoEn">Version que la persona vio: si la propuesta cambio despues, no se resuelve.</param>
     /// <param name="Iban">Solo cuentas: el IBAN copiado del documento de respaldo.</param>
@@ -194,9 +195,15 @@ public static class PlanillasPersonasEndpoints
             .ToDictionary(p => p.Id, NombreCompleto);
         var dependientes = await DependientesAsync(general, inst, creditos.Select(x => x.PersonaId).Distinct().ToList(), ct);
 
+        var responsable = await ResponsableAsync(db, general, inst, ct);
+
+        string? Impedimento(InsumoPropuesto x) =>
+            x.PropuestoPor == actor.Id || x.PersonaId == actor.PersonaId ? "Usted la propuso o es sobre sus datos: la resuelve otra persona."
+                : x is CreditoFiscal ? ImpedimentoCredito(x, actor.Id, responsable) : null;
+
         PorRevisar Fila(string tipo, InsumoPropuesto x, string detalle, params string?[] alertas) =>
             new(tipo, x.Id, x.PersonaId, nombres.GetValueOrDefault(x.PersonaId, ""), detalle, x.Respaldo, x.VigenteDesde, x.PropuestoEn,
-                x.PropuestoPor == actor.Id || x.PersonaId == actor.PersonaId, alertas.Where(a => a is not null).Select(a => a!).ToList());
+                Impedimento(x), alertas.Where(a => a is not null).Select(a => a!).ToList());
 
         var filas = perfiles.Select(x => Fila("perfil", x, $"Salario {x.Esquema.ToString().ToLowerInvariant()}"))
             .Concat(cuentas.Select(x => Fila("cuenta", x, $"Cuenta terminada en {x.Ultimos4}", repetidas.Contains(x.Id) ? "Otra persona ya usa esta misma cuenta." : null)))
@@ -211,18 +218,30 @@ public static class PlanillasPersonasEndpoints
         return Results.Ok(filas.OrderBy(x => x.PropuestoEn).ToList());
     }
 
+    private static async Task<Usuario?> ResponsableAsync(PlanillasDbContext db, Gente360DbContext general, long inst, CancellationToken ct)
+    {
+        var id = await db.Configuraciones.AsNoTracking().Where(x => x.InstitucionId == inst).Select(x => x.ResponsableCreditosId).FirstOrDefaultAsync(ct);
+        return id is null ? null : await general.Usuarios.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id && u.InstitucionId == inst, ct);
+    }
+
+    /// <summary>El responsable no puede validar los suyos: esos quedan para otra persona con planilla.revisar.</summary>
+    private static string? ImpedimentoCredito(InsumoPropuesto x, long actor, Usuario? responsable) =>
+        responsable is null ? "Falta designar en la configuraci\u00f3n a la persona responsable de validar los cr\u00e9ditos fiscales."
+        : responsable.Id == actor || (responsable.PersonaId is { } p && p == x.PersonaId) ? null
+        : $"La valida {responsable.Nombre}, responsable de los cr\u00e9ditos fiscales.";
+
     private static void Resolucion<T>(RouteGroupBuilder g, string tipo, string tabla) where T : InsumoPropuesto
     {
-        g.MapPost($"/{tipo}/{{id:long}}/aprobar", (long id, Aprobacion cuerpo, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db,
+        g.MapPost($"/{tipo}/{{id:long}}/aprobar", (long id, Aprobacion cuerpo, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
             IProtectorCuentas protector, IBitacoraServicio bitacora, IReloj dia, TimeProvider reloj, CancellationToken ct) =>
-            ResolverAsync<T>(true, tipo, tabla, id, cuerpo.PropuestoEn, cuerpo.Iban, null, http, ctx, db, protector, bitacora, dia, reloj, ct));
-        g.MapPost($"/{tipo}/{{id:long}}/rechazar", (long id, Rechazo cuerpo, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db,
+            ResolverAsync<T>(true, tipo, tabla, id, cuerpo.PropuestoEn, cuerpo.Iban, null, http, ctx, db, general, protector, bitacora, dia, reloj, ct));
+        g.MapPost($"/{tipo}/{{id:long}}/rechazar", (long id, Rechazo cuerpo, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
             IProtectorCuentas protector, IBitacoraServicio bitacora, IReloj dia, TimeProvider reloj, CancellationToken ct) =>
-            ResolverAsync<T>(false, tipo, tabla, id, cuerpo.PropuestoEn, null, cuerpo.Motivo, http, ctx, db, protector, bitacora, dia, reloj, ct));
+            ResolverAsync<T>(false, tipo, tabla, id, cuerpo.PropuestoEn, null, cuerpo.Motivo, http, ctx, db, general, protector, bitacora, dia, reloj, ct));
     }
 
     private static async Task<IResult> ResolverAsync<T>(bool aprobar, string tipo, string tabla, long id, DateTimeOffset? propuestoEn, string? iban, string? motivo,
-        HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db, IProtectorCuentas protector, IBitacoraServicio bitacora, IReloj dia,
+        HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general, IProtectorCuentas protector, IBitacoraServicio bitacora, IReloj dia,
         TimeProvider reloj, CancellationToken ct) where T : InsumoPropuesto
     {
         var actor = await ActorHelper.CargarAsync(http, ct);
@@ -231,6 +250,8 @@ public static class PlanillasPersonasEndpoints
         if (propuestoEn is null) return Error("propuestoEn", "Indique la versi\u00f3n que revis\u00f3.");
         var texto = motivo?.Trim() ?? "";
         if (!aprobar && texto.Length is 0 or > 500) return Error("motivo", "El motivo del rechazo es obligatorio (m\u00e1ximo 500 caracteres).");
+
+        var responsable = typeof(T) == typeof(CreditoFiscal) ? await ResponsableAsync(db, general, inst, ct) : null;
 
         T x;
         try
@@ -244,6 +265,9 @@ public static class PlanillasPersonasEndpoints
             if (x.Estado != EstadoPropuesta.Propuesto) return Results.Conflict(new { mensaje = "La solicitud ya fue resuelta." });
             if (x.PropuestoPor == actor.Id || x.PersonaId == actor.PersonaId)
                 return Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: "Debe resolverla otra persona: usted la propuso o es sobre sus propios datos.");
+            if (x is CreditoFiscal && ImpedimentoCredito(x, actor.Id, responsable) is { } impedimento)
+                return responsable is null ? Results.Conflict(new { mensaje = impedimento })
+                    : Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: impedimento);
             if (x.PropuestoEn != propuestoEn)
                 return Results.Conflict(new { mensaje = "La solicitud cambi\u00f3 despu\u00e9s de que usted la abri\u00f3; rev\u00edsela otra vez." });
 

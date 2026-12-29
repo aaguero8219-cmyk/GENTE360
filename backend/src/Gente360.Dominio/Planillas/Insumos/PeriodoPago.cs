@@ -10,7 +10,7 @@ public enum EstadoPeriodo
 
 /// <summary>
 /// Periodo de pago de UNA institucion (tabla planilla.periodo_pago, RLS). Desde y Hasta son INCLUSIVOS. Los periodos son
-/// continuos: la BD rechaza traslapes y dias sin cubrir. Tras crearlo solo cambian el corte, la fecha de pago y el estado.
+/// continuos: la BD rechaza traslapes y dias sin cubrir. Tras crearlo solo cambian el corte, las fechas de pago y el estado.
 /// </summary>
 public class PeriodoPago
 {
@@ -26,6 +26,8 @@ public class PeriodoPago
     /// <summary>Ultimo dia para registrar novedades del periodo.</summary>
     public DateOnly CorteNovedades { get; set; }
     public DateOnly FechaPago { get; set; }
+    /// <summary>Pago del adelanto de mitad de mes (solo Mensual); null = el periodo no lleva adelanto.</summary>
+    public DateOnly? FechaAdelanto { get; set; }
     public EstadoPeriodo Estado { get; set; } = EstadoPeriodo.Abierto;
     public long CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }

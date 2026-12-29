@@ -210,6 +210,12 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("bigint")
                         .HasColumnName("actualizado_por");
 
+                    b.Property<bool>("AdelantoQuincenal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("adelanto_quincenal");
+
                     b.Property<int?>("AguinaldoMesInicio")
                         .HasColumnType("integer")
                         .HasColumnName("aguinaldo_mes_inicio");
@@ -230,6 +236,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     b.Property<int?>("RedondeoDecimales")
                         .HasColumnType("integer")
                         .HasColumnName("redondeo_decimales");
+
+                    b.Property<long?>("ResponsableCreditosId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("responsable_creditos_id");
 
                     b.Property<string>("TipoInstitucion")
                         .HasMaxLength(30)
@@ -524,6 +534,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("estado");
+
+                    b.Property<DateOnly?>("FechaAdelanto")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_adelanto");
 
                     b.Property<DateOnly>("FechaPago")
                         .HasColumnType("date")

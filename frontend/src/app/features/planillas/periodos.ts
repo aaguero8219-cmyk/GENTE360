@@ -38,6 +38,8 @@ export class PeriodosComponent implements OnInit {
   protected readonly editando = signal<number | null>(null);
   protected readonly corte = signal('');
   protected readonly pago = signal('');
+  protected readonly adelanto = signal('');
+  protected readonly conAdelanto = computed(() => this.visibles().some((p) => p.fechaAdelanto));
   protected readonly errorFila = signal('');
 
   protected readonly fecha = fechaCr;
@@ -99,19 +101,20 @@ export class PeriodosComponent implements OnInit {
     this.editando.set(p.id);
     this.corte.set(p.corteNovedades);
     this.pago.set(p.fechaPago);
+    this.adelanto.set(p.fechaAdelanto ?? '');
     this.errorFila.set('');
     this.exito.set('');
   }
 
   protected async guardar(p: PeriodoPago): Promise<void> {
     this.errorFila.set('');
-    if (!this.corte() || !this.pago()) {
-      this.errorFila.set('Indique las dos fechas.');
+    if (!this.corte() || !this.pago() || (p.fechaAdelanto && !this.adelanto())) {
+      this.errorFila.set('Indique todas las fechas.');
       return;
     }
     this.enviando.set(true);
     try {
-      await this.api.ajustarPeriodo(p.id, this.corte(), this.pago());
+      await this.api.ajustarPeriodo(p.id, this.corte(), this.pago(), this.adelanto() || null);
       this.exito.set(`Periodo ${p.numero} actualizado.`);
       this.editando.set(null);
       await this.cargar();
