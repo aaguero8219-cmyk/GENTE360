@@ -35,7 +35,7 @@ Sin permisos nuevos.
 
 | Pantalla | Permiso |
 | --- | --- |
-| Novedades (sincronizadas y manuales) | `planilla.ver`; sincronizar y proponer, `planilla.calcular`; aprobar, rechazar o anular, `planilla.revisar` |
+| Novedades (sincronizadas y manuales) | `planilla.ver`; sincronizar y proponer, `planilla.calcular`; aprobar y rechazar, `planilla.revisar`; anular una propuesta, `planilla.calcular`; anular una aprobada, `planilla.revisar` |
 | Datos faltantes | `planilla.ver` |
 | Pluses reconocidos (en Personas de planilla) | `planilla.ver`; proponer, `planilla.calcular`; aprobar o rechazar, `planilla.revisar` (en «Por revisar») |
 | Vínculos usuario-persona (en Accesos reservados) | Solo la custodia de planilla, con reautenticación |
@@ -53,7 +53,7 @@ Sin permisos nuevos.
    su huella. Repetirla sin cambios en los datos no genera novedades nuevas.
 4. Reconocer a cada persona los pluses que le correspondan (proponer y aprobar con otra persona) y revisar «Datos faltantes» antes
    del corte.
-5. El aviso previo al corte de novedades se muestra antes del cierre del periodo, con las novedades todavía pendientes.
+5. Dos días antes del corte de novedades de cada periodo abierto, llega un correo a quienes tienen `planilla.calcular` o `planilla.revisar` si quedan pendientes (novedades propuestas o con error, y esquemas, pluses, cuentas o créditos por resolver). El aviso solo lleva conteos y fechas, sin montos. Si no hay pendientes, no se envía.
 
 ## 5. Límites de esta entrega
 
