@@ -139,7 +139,7 @@
                   <button type="button" class="btn btn-ghost" [attr.aria-label]="'Rechazar novedad ' + n.id" [disabled]="trabajando()" (click)="rechazar(n)"><span>Rechazar</span></button>
                 }
               }
-              @if (anulable(n) && puedeCalcular()) {
+              @if (anulable(n)) {
                 <button type="button" class="btn btn-ghost" [attr.aria-label]="'Anular novedad ' + n.id" [disabled]="trabajando()" (click)="anular(n)"><span>Anular</span></button>
               }
             </td>

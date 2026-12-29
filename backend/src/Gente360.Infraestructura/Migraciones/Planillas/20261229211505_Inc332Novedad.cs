@@ -37,7 +37,8 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     registrado_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     resuelto_por = table.Column<long>(type: "bigint", nullable: true),
                     resuelto_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    anulada_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                    anulada_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    anulada_por = table.Column<long>(type: "bigint", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -94,11 +95,13 @@ ALTER TABLE planilla.novedad_planilla
   ADD CONSTRAINT ck_novedad_planilla_dos_personas CHECK (resuelto_por IS NULL OR resuelto_por <> registrado_por),
   ADD CONSTRAINT ck_novedad_planilla_resolucion
     CHECK (estado NOT IN ('Aprobada', 'Rechazada') OR (resuelto_por IS NOT NULL AND resuelto_en IS NOT NULL)),
-  ADD CONSTRAINT ck_novedad_planilla_anulada CHECK ((estado = 'Anulada') = (anulada_en IS NOT NULL));
+  ADD CONSTRAINT ck_novedad_planilla_anulada CHECK ((estado = 'Anulada') = (anulada_en IS NOT NULL)),
+  ADD CONSTRAINT fk_novedad_planilla_anulada_por FOREIGN KEY (anulada_por) REFERENCES public.usuario (id),
+  ADD CONSTRAINT ck_novedad_planilla_anulada_por CHECK ((anulada_en IS NULL) = (anulada_por IS NULL));
 
 -- Unicas transiciones: Error -> Recibida|Error (cambian detalle, huella, mensaje y, si la fila origen cambio mientras fallaba,
 -- tipo y fecha de rige), Recibida -> Sustituida, Propuesta -> Aprobada|Rechazada (con resuelto_*), Aprobada|Propuesta ->
--- Anulada (con anulada_en). La columna generada se excluye: en un BEFORE UPDATE aun no esta calculada en NEW.
+-- Anulada (con anulada_en y anulada_por, las dos a la vez). La columna generada se excluye: en un BEFORE UPDATE aun no esta calculada en NEW.
 CREATE FUNCTION planilla.proteger_novedad() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     antes jsonb := to_jsonb(OLD) - 'concepto_admite_plus';
@@ -117,8 +120,9 @@ BEGIN
        AND (despues - ARRAY['estado', 'resuelto_por', 'resuelto_en']) = (antes - ARRAY['estado', 'resuelto_por', 'resuelto_en']) THEN
         RETURN NEW;
     END IF;
-    IF OLD.estado IN ('Aprobada', 'Propuesta') AND NEW.estado = 'Anulada' AND OLD.anulada_en IS NULL
-       AND (despues - ARRAY['estado', 'anulada_en']) = (antes - ARRAY['estado', 'anulada_en']) THEN
+    IF OLD.estado IN ('Aprobada', 'Propuesta') AND NEW.estado = 'Anulada' AND OLD.anulada_en IS NULL AND OLD.anulada_por IS NULL
+       AND NEW.anulada_en IS NOT NULL AND NEW.anulada_por IS NOT NULL
+       AND (despues - ARRAY['estado', 'anulada_en', 'anulada_por']) = (antes - ARRAY['estado', 'anulada_en', 'anulada_por']) THEN
         RETURN NEW;
     END IF;
     RAISE EXCEPTION 'novedad de planilla: cambio no permitido de % a %', OLD.estado, NEW.estado USING ERRCODE = 'check_violation';
@@ -127,6 +131,19 @@ CREATE TRIGGER tr_novedad_planilla_proteger BEFORE UPDATE ON planilla.novedad_pl
   FOR EACH ROW EXECUTE FUNCTION planilla.proteger_novedad();");
 
             migrationBuilder.Sql("CREATE TRIGGER tr_novedad_planilla_propio BEFORE INSERT OR UPDATE ON planilla.novedad_planilla FOR EACH ROW EXECUTE FUNCTION planilla.impedir_resolver_propio();");
+            // Nadie anula una novedad sobre sus propios datos, tampoco escribiendo directo en la BD (mismo patron que
+            // impedir_resolver_propio: SECURITY DEFINER para no depender de lo que la RLS deje ver en usuario).
+            migrationBuilder.Sql(@"
+CREATE FUNCTION planilla.impedir_anular_propio() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+BEGIN
+    IF NEW.anulada_por IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.usuario u WHERE u.id = NEW.anulada_por AND u.persona_id = NEW.persona_id) THEN
+        RAISE EXCEPTION 'nadie anula una novedad sobre sus propios datos' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $fn$;
+CREATE TRIGGER tr_novedad_planilla_anular_propio BEFORE INSERT OR UPDATE ON planilla.novedad_planilla
+  FOR EACH ROW EXECUTE FUNCTION planilla.impedir_anular_propio();");
             migrationBuilder.Sql("ALTER TABLE planilla.novedad_planilla ENABLE ROW LEVEL SECURITY;");
             migrationBuilder.Sql(@"CREATE POLICY aislamiento_institucion ON planilla.novedad_planilla USING (institucion_id IS NOT DISTINCT FROM NULLIF(current_setting('app.institucion_id', true), '')::bigint);");
             migrationBuilder.Sql("GRANT SELECT, INSERT, UPDATE ON planilla.novedad_planilla TO gente360_app;");
@@ -139,6 +156,7 @@ CREATE TRIGGER tr_novedad_planilla_proteger BEFORE UPDATE ON planilla.novedad_pl
                 name: "novedad_planilla",
                 schema: "planilla");
             migrationBuilder.Sql("DROP FUNCTION IF EXISTS planilla.proteger_novedad();");
+            migrationBuilder.Sql("DROP FUNCTION IF EXISTS planilla.impedir_anular_propio();");
         }
     }
 }

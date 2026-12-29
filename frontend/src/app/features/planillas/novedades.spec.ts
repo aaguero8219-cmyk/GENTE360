@@ -45,6 +45,20 @@ describe('Novedades de planilla', () => {
     expect(e).toContain('Aprobar novedad 2');
   });
 
+  const aprobada = { ...manual, id: 4, estado: 'Aprobada' };
+
+  it('calcular_anula_la_propuesta_pero_no_la_aprobada', async () => {
+    const e = etiquetas((await abrir([manual, aprobada], ['planilla.ver', 'planilla.calcular'])).nativeElement as HTMLElement);
+    expect(e).toContain('Anular novedad 2');
+    expect(e).not.toContain('Anular novedad 4');
+  });
+
+  it('anular_una_aprobada_solo_lo_ofrece_a_revisar', async () => {
+    const e = etiquetas((await abrir([manual, aprobada], ['planilla.ver', 'planilla.revisar'])).nativeElement as HTMLElement);
+    expect(e).not.toContain('Anular novedad 2');
+    expect(e).toContain('Anular novedad 4');
+  });
+
   it('no_se_aprueba_la_novedad_propia', async () => {
     const f = await abrir([propia]);
     const e = etiquetas(f.nativeElement as HTMLElement);

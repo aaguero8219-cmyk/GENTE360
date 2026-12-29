@@ -9,6 +9,7 @@ using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Infraestructura.Seguridad;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using static Gente360.Api.Endpoints.PlanillasInsumosComun;
 
 namespace Gente360.Api.Endpoints;
@@ -270,8 +271,10 @@ public static class PlanillasPersonasEndpoints
             if (fila is null) return Results.NotFound();
             x = fila;
             if (x.Estado != EstadoPropuesta.Propuesto) return Results.Conflict(new { mensaje = "La solicitud ya fue resuelta." });
-            if (x.PropuestoPor == actor.Id || x.PersonaId == actor.PersonaId)
-                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: "Debe resolverla otra persona: usted la propuso o es sobre sus propios datos.");
+            if (x.PropuestoPor == actor.Id)
+                return Prohibido("misma_persona", "Debe resolverla otra persona: usted la propuso.");
+            if (x.PersonaId == actor.PersonaId)
+                return Prohibido("datos_propios", "Debe resolverla otra persona: es sobre sus propios datos.");
             if (x is CreditoFiscal && ImpedimentoCredito(x, actor.Id, responsable) is { } impedimento)
                 return responsable is null ? Results.Conflict(new { mensaje = impedimento })
                     : Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: impedimento);
@@ -339,6 +342,13 @@ public static class PlanillasPersonasEndpoints
         }
         catch (DbUpdateException ex) when (EsConflicto(ex))
         {
+            // Dos componentes aprobados del mismo plus no se traslapan (EXCLUDE ex_componente_persona_sin_solape).
+            if (typeof(T) == typeof(ComponentePersona) && ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation })
+                return Results.Conflict(new
+                {
+                    codigo = "componente_traslapado",
+                    mensaje = "La persona ya tiene este plus aprobado en una vigencia que se traslapa; ci\u00e9rrelo antes de aprobar este. No se cambi\u00f3 nada.",
+                });
             return Results.Conflict(new { mensaje = "La vigencia se traslapa con otro registro aprobado de la persona; no se cambi\u00f3 nada." });
         }
 

@@ -298,6 +298,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
             e.Property(x => x.ResueltoEn).HasColumnName("resuelto_en");
             e.Property(x => x.AnuladaEn).HasColumnName("anulada_en");
+            e.Property(x => x.AnuladaPor).HasColumnName("anulada_por");
             e.HasIndex(x => new { x.InstitucionId, x.Origen, x.OrigenId, x.Version }).HasDatabaseName("ux_novedad_planilla_origen_version").IsUnique();
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.FechaRige }).HasDatabaseName("ix_novedad_planilla_persona_fecha");
             e.HasIndex(x => new { x.ConceptoId, x.InstitucionId }).HasDatabaseName("ix_novedad_planilla_concepto");

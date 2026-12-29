@@ -298,7 +298,9 @@ public class ComponentePersonaTests(PostgresFixture pg) : IClassFixture<Postgres
         var plus = await PlusListo(m);
         var a = await Aprobado(m, plus.Id, "2027-01-01");
         var b = await ReconocerOk(m.Calcula, m.Persona, plus.Id, "2027-06-01");
-        Assert.Equal(HttpStatusCode.Conflict, (await Aprobar(m.Revisa, b)).StatusCode);
+        var choque = await Aprobar(m.Revisa, b);
+        Assert.Equal(HttpStatusCode.Conflict, choque.StatusCode);
+        Assert.Equal("componente_traslapado", (await choque.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
         Assert.Equal(("Propuesto", (DateOnly?)null), (await Listar(m.Ver, m.Persona)).Where(x => x.Id != a.Id).Select(x => (x.Estado, x.VigenteHasta)).Single());
         Assert.Null((await Listar(m.Ver, m.Persona)).Single(x => x.Id == a.Id).VigenteHasta);
 
@@ -314,7 +316,9 @@ public class ComponentePersonaTests(PostgresFixture pg) : IClassFixture<Postgres
         // lo propuso quien revisa
         var suyo = await ReconocerOk(m.Revisa, m.Persona, plus.Id);
         Assert.NotEqual(JsonValueKind.Null, (await Fila(m.Revisa, "componente", suyo.Id)).GetProperty("impedimento").ValueKind);
-        Assert.Equal(HttpStatusCode.Forbidden, (await Aprobar(m.Revisa, suyo)).StatusCode);
+        var r403 = await Aprobar(m.Revisa, suyo);
+        Assert.Equal(HttpStatusCode.Forbidden, r403.StatusCode);
+        Assert.Equal("misma_persona", (await r403.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
         // es sobre los datos de quien revisa
         var propio = await ReconocerOk(m.Calcula, m.PersonaRevisa, plus.Id);
         Assert.NotEqual(JsonValueKind.Null, (await Fila(m.Revisa, "componente", propio.Id)).GetProperty("impedimento").ValueKind);

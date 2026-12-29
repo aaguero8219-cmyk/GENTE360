@@ -67,7 +67,10 @@ export class NovedadesComponent implements OnInit {
   protected valor(n: Novedad): string { return n.monto ? '\u20a1' + n.monto : (n.cantidad ?? '\u2014'); }
   protected manual(n: Novedad): boolean { return n.origen === 'Manual'; }
   protected resoluble(n: Novedad): boolean { return this.manual(n) && n.estado === 'Propuesta'; }
-  protected anulable(n: Novedad): boolean { return this.manual(n) && (n.estado === 'Propuesta' || n.estado === 'Aprobada'); }
+  /** La propuesta la retira calcular; la aprobada (doble control) solo revisar. Lo propio lo bloquea la API (403). */
+  protected anulable(n: Novedad): boolean {
+    return this.manual(n) && ((n.estado === 'Propuesta' && this.puedeCalcular()) || (n.estado === 'Aprobada' && this.puedeRevisar()));
+  }
   protected claseEstado(e: string): string {
     return e === 'Aprobada' || e === 'Recibida' ? 'b-ok' : e === 'Error' ? 'b-er' : e === 'Propuesta' ? 'b-av' : 'b-gris';
   }

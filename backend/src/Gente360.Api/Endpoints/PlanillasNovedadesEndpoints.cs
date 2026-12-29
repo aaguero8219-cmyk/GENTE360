@@ -15,8 +15,9 @@ namespace Gente360.Api.Endpoints;
 /// <summary>
 /// Novedades de planilla (Inc 33.2, HU-PLA-07 y 09). Se montan DENTRO del grupo /planillas (autenticacion -> modulo activo ->
 /// planilla.ver). Las sincronizadas de Gente 360 entran como Recibida y no se editan ni se anulan; las manuales (concepto de
-/// pago general y monto o cantidad) se registran y anulan con planilla.calcular y las aprueba o rechaza otra persona con
-/// planilla.revisar (R6), nunca sobre sus propios datos (403, y el trigger impedir_resolver_propio en la BD). Se resuelven en esta pantalla, no en la bandeja Por revisar. Montos y cantidades viajan como texto con punto decimal; la bitacora lleva ids y el codigo del
+/// pago general y monto o cantidad) se registran con planilla.calcular y las aprueba o rechaza otra persona con
+/// planilla.revisar (R6), nunca sobre sus propios datos (403, y el trigger impedir_resolver_propio en la BD). La propuesta la
+/// anula calcular; la aprobada solo revisar, y nadie anula lo propio (impedir_anular_propio); queda quien anulo (anulada_por). Se resuelven en esta pantalla, no en la bandeja Por revisar. Montos y cantidades viajan como texto con punto decimal; la bitacora lleva ids y el codigo del
 /// concepto, nunca montos ni cantidades.
 /// </summary>
 public static class PlanillasNovedadesEndpoints
@@ -35,11 +36,12 @@ public static class PlanillasNovedadesEndpoints
     public static void MapPlanillasNovedades(this RouteGroupBuilder planillas)
     {
         planillas.MapGet("/novedades", ListarAsync);
+        // Anular decide el permiso segun el estado: la propuesta la retira calcular; la aprobada (doble control) solo revisar.
+        planillas.MapPost("/novedades/{id:long}/anular", AnularAsync);
 
         var calcular = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "calcular");
         calcular.MapPost("/novedades", RegistrarAsync);
         calcular.MapPost("/novedades/sincronizar", SincronizarAsync);
-        calcular.MapPost("/novedades/{id:long}/anular", AnularAsync);
 
         var revisar = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "revisar");
         revisar.MapPost("/novedades/{id:long}/aprobar", AprobarAsync);
@@ -182,11 +184,11 @@ public static class PlanillasNovedadesEndpoints
         return Results.Ok(r);
     }
 
-    private static IResult MismaPersona() => Results.Conflict(new
-    {
-        codigo = "misma_persona",
-        mensaje = "Quien registra una novedad no puede aprobarla ni rechazarla: debe resolverla otra persona.",
-    });
+    private static IResult MismaPersona() =>
+        PlanillasInsumosComun.Prohibido("misma_persona", "Quien registra una novedad no puede aprobarla ni rechazarla: debe resolverla otra persona.");
+
+    private static IResult DatosPropios(string accion) =>
+        PlanillasInsumosComun.Prohibido("datos_propios", $"Debe {accion}la otra persona: la novedad es sobre sus propios datos.");
 
     private static IResult NoResoluble() => Results.Conflict(new
     {
@@ -221,8 +223,7 @@ public static class PlanillasNovedadesEndpoints
         var inst = ctx.InstitucionId!.Value;
         var previo = await db.Novedades.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.InstitucionId == inst, ct);
         if (previo is null) return Results.NotFound();
-        if (usuario.PersonaId == previo.PersonaId)
-            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: "Debe resolverla otra persona: la novedad es sobre sus propios datos.");
+        if (usuario.PersonaId == previo.PersonaId) return DatosPropios("resolver");
         if (previo.Origen != OrigenNovedad.Manual || previo.Estado != EstadoNovedad.Propuesta) return NoResoluble();
         if (previo.RegistradoPor == actor) return MismaPersona();
         var persona = await NombreAsync(gente, inst, previo.PersonaId, ct);
@@ -250,16 +251,27 @@ public static class PlanillasNovedadesEndpoints
         return Results.Ok(Mapear(n, persona));
     }
 
-    /// <summary>Anula una novedad manual propuesta o aprobada (nada se borra: queda con anulada_en). Las recibidas de Gente 360 no se anulan.</summary>
-    private static async Task<IResult> AnularAsync(long id, IContextoInstitucion ctx, Gente360DbContext gente, PlanillasDbContext db,
-        IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
+    /// <summary>
+    /// Anula una novedad manual propuesta o aprobada (nada se borra: queda con anulada_en y anulada_por). La propuesta la retira
+    /// planilla.calcular; la aprobada ya paso por dos personas, asi que deshacerla exige planilla.revisar. Nadie anula una novedad
+    /// sobre sus propios datos (403, y el trigger impedir_anular_propio en la BD). Las recibidas de Gente 360 no se anulan.
+    /// </summary>
+    private static async Task<IResult> AnularAsync(long id, HttpContext http, IContextoInstitucion ctx, IAutorizacion autorizacion,
+        Gente360DbContext gente, PlanillasDbContext db, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
     {
+        var usuario = await ActorHelper.CargarAsync(http, ct);
+        if (usuario is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        bool Puede(string accion) => autorizacion.Puede(usuario, RecursosReservados.Planilla, accion);
+        if (!Puede("calcular") && !Puede("revisar")) return Results.StatusCode(StatusCodes.Status403Forbidden);
+
         var inst = ctx.InstitucionId!.Value;
         var previo = await db.Novedades.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.InstitucionId == inst, ct);
         if (previo is null) return Results.NotFound();
+        if (usuario.PersonaId == previo.PersonaId) return DatosPropios("anular");
         var persona = await NombreAsync(gente, inst, previo.PersonaId, ct);
 
         NovedadPlanilla n;
+        string estadoAnterior;
         try
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -267,9 +279,14 @@ public static class PlanillasNovedadesEndpoints
             if (bloqueada is null) return Results.NotFound();
             if (bloqueada.Origen != OrigenNovedad.Manual || bloqueada.Estado is not (EstadoNovedad.Propuesta or EstadoNovedad.Aprobada))
                 return NoAnulable();
+            // El permiso se decide sobre la fila bloqueada: el estado no cambia hasta el commit.
+            if (!Puede(bloqueada.Estado == EstadoNovedad.Aprobada ? "revisar" : "calcular"))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
             n = bloqueada;
+            estadoAnterior = n.Estado.ToString();
             n.Estado = EstadoNovedad.Anulada;
             n.AnuladaEn = reloj.GetUtcNow();
+            n.AnuladaPor = usuario.Id;
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
@@ -278,7 +295,10 @@ public static class PlanillasNovedadesEndpoints
             return NoAnulable();
         }
 
-        await bitacora.Registrar("novedad_anulada", Entidad, Id(n.Id), JsonSerializer.Serialize(new { personaId = n.PersonaId, concepto = await CodigoConceptoAsync(db, n, inst, ct) }), ct);
+        await bitacora.Registrar("novedad_anulada", Entidad, Id(n.Id), JsonSerializer.Serialize(new
+        {
+            personaId = n.PersonaId, concepto = await CodigoConceptoAsync(db, n, inst, ct), estadoAnterior, anuladaPor = n.AnuladaPor,
+        }), ct);
         return Results.Ok(Mapear(n, persona));
     }
 

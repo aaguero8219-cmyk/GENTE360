@@ -20,7 +20,7 @@ public class NovedadesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     private sealed record ConceptoDto(long Id);
 
     private sealed record Entorno(DatosTenant D, long Inst, long Persona, HttpClient Cfg, HttpClient Calc, HttpClient Rev, HttpClient Ver,
-        long UsuarioCalc);
+        long UsuarioCalc, long UsuarioRev);
 
     private static string Codigo(string p) => (p + "_" + Guid.NewGuid().ToString("N")[..8]).ToUpperInvariant();
 
@@ -35,7 +35,7 @@ public class NovedadesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var rev = await d.UsuarioPlanilla(inst, $"rev@{codigo}.test", "ver", "revisar");
         var ver = await d.UsuarioPlanilla(inst, $"ver@{codigo}.test", "ver");
         return new Entorno(d, inst, await Persona(d, inst, codigo), d.Cliente(cfg, inst), d.Cliente(calc, inst), d.Cliente(rev, inst),
-            d.Cliente(ver, inst), calc);
+            d.Cliente(ver, inst), calc, rev);
     }
 
     private static async Task<long> Persona(DatosTenant d, long inst, string codigo)
@@ -174,8 +174,12 @@ public class NovedadesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         var concepto = await Concepto(e.Cfg);
         var ambos = e.D.Cliente(await e.D.UsuarioPlanilla(e.Inst, "ambos@nov-dos.test", "ver", "calcular", "revisar"), e.Inst);
         var propia = await RegistrarOk(ambos, e.Persona, concepto);
-        Assert.Contains("misma_persona", await (await ambos.PostAsync($"/planillas/novedades/{propia.Id}/aprobar", null)).Content.ReadAsStringAsync());
-        Assert.Contains("misma_persona", await (await ambos.PostAsync($"/planillas/novedades/{propia.Id}/rechazar", null)).Content.ReadAsStringAsync());
+        foreach (var accion in new[] { "aprobar", "rechazar" })
+        {
+            var rm = await ambos.PostAsync($"/planillas/novedades/{propia.Id}/{accion}", null);
+            Assert.Equal(HttpStatusCode.Forbidden, rm.StatusCode);
+            Assert.Contains("misma_persona", await rm.Content.ReadAsStringAsync());
+        }
 
         var n = await RegistrarOk(e.Calc, e.Persona, concepto);
         var r = await e.Rev.PostAsync($"/planillas/novedades/{n.Id}/aprobar", null);
@@ -242,9 +246,10 @@ public class NovedadesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(HttpStatusCode.OK, (await e.Rev.PostAsync($"/planillas/novedades/{rechazada.Id}/rechazar", null)).StatusCode);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await e.Rev.PostAsync($"/planillas/novedades/{propuesta.Id}/anular", null)).StatusCode);
-        foreach (var id in new[] { propuesta.Id, aprobada.Id })
+        // la propuesta la anula calcular; la aprobada, revisar
+        foreach (var (id, c) in new[] { (propuesta.Id, e.Calc), (aprobada.Id, e.Rev) })
         {
-            var r = await e.Calc.PostAsync($"/planillas/novedades/{id}/anular", null);
+            var r = await c.PostAsync($"/planillas/novedades/{id}/anular", null);
             Assert.Equal(HttpStatusCode.OK, r.StatusCode);
             Assert.Equal("Anulada", (await r.Content.ReadFromJsonAsync<NovedadDto>())!.Estado);
         }
@@ -263,6 +268,93 @@ public class NovedadesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
         Assert.Equal(2L, (long)(await cmd.ExecuteScalarAsync())!);
         await using var db = e.D.Admin();
         Assert.Equal(2, await db.Bitacora.CountAsync(x => x.InstitucionId == e.Inst && x.Accion == "novedad_anulada"));
+    }
+
+    private async Task<(string Estado, long? AnuladaPor)> Fila(long inst, long id)
+    {
+        await using var cn = await ConexionApp(inst);
+        await using var cmd = new NpgsqlCommand("SELECT estado, anulada_por FROM planilla.novedad_planilla WHERE id = @id", cn);
+        cmd.Parameters.AddWithValue("id", id);
+        await using var rd = await cmd.ExecuteReaderAsync();
+        Assert.True(await rd.ReadAsync());
+        return (rd.GetString(0), rd.IsDBNull(1) ? null : rd.GetInt64(1));
+    }
+
+    [Fact]
+    public async Task Anular_novedad_aprobada_exige_revisar()
+    {
+        var e = await Escenario("nov-anu-rev");
+        var concepto = await Concepto(e.Cfg);
+        var aprobada = await RegistrarOk(e.Calc, e.Persona, concepto);
+        Assert.Equal(HttpStatusCode.OK, (await e.Rev.PostAsync($"/planillas/novedades/{aprobada.Id}/aprobar", null)).StatusCode);
+
+        // calcular registra y retira su propuesta, pero no deshace lo que aprobaron dos personas
+        Assert.Equal(HttpStatusCode.Forbidden, (await e.Calc.PostAsync($"/planillas/novedades/{aprobada.Id}/anular", null)).StatusCode);
+        Assert.Equal("Aprobada", (await Fila(e.Inst, aprobada.Id)).Estado);
+        // solo ver tampoco
+        Assert.Equal(HttpStatusCode.Forbidden, (await e.Ver.PostAsync($"/planillas/novedades/{aprobada.Id}/anular", null)).StatusCode);
+
+        var r = await e.Rev.PostAsync($"/planillas/novedades/{aprobada.Id}/anular", null);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Equal("Anulada", (await Fila(e.Inst, aprobada.Id)).Estado);
+    }
+
+    [Fact]
+    public async Task Nadie_anula_una_novedad_sobre_si_mismo()
+    {
+        var e = await Escenario("nov-anu-self");
+        var concepto = await Concepto(e.Cfg);
+        // usuario con calcular y revisar ligado (y confirmado) a la persona de la novedad
+        var yoId = await e.D.UsuarioPlanilla(e.Inst, "yo@nov-anu-self.test", "ver", "calcular", "revisar");
+        await using (var db = e.D.Admin())
+            await db.Database.ExecuteSqlRawAsync("UPDATE usuario SET persona_id = {0} WHERE id = {1}; UPDATE usuario SET persona_confirmada_id = persona_id WHERE id = {1}",
+                e.Persona, yoId);
+        var yo = e.D.Cliente(yoId, e.Inst);
+        var propuesta = await RegistrarOk(e.Calc, e.Persona, concepto);
+        var aprobada = await RegistrarOk(e.Calc, e.Persona, concepto);
+        Assert.Equal(HttpStatusCode.OK, (await e.Rev.PostAsync($"/planillas/novedades/{aprobada.Id}/aprobar", null)).StatusCode);
+
+        foreach (var (id, estado) in new[] { (propuesta.Id, "Propuesta"), (aprobada.Id, "Aprobada") })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await yo.PostAsync($"/planillas/novedades/{id}/anular", null)).StatusCode);
+            Assert.Equal(estado, (await Fila(e.Inst, id)).Estado);
+            // la BD tampoco: anular directo con el usuario de esa persona
+            Assert.Equal("23514", await EnBd(e.Inst,
+                "UPDATE planilla.novedad_planilla SET estado = 'Anulada', anulada_en = now(), anulada_por = @u WHERE id = @id",
+                ("u", yoId), ("id", id)));
+        }
+    }
+
+    [Fact]
+    public async Task Anular_registra_quien_anula()
+    {
+        var e = await Escenario("nov-anu-quien");
+        var concepto = await Concepto(e.Cfg);
+        var propuesta = await RegistrarOk(e.Calc, e.Persona, concepto);
+        var aprobada = await RegistrarOk(e.Calc, e.Persona, concepto);
+        Assert.Equal(HttpStatusCode.OK, (await e.Rev.PostAsync($"/planillas/novedades/{aprobada.Id}/aprobar", null)).StatusCode);
+
+        // anulada_en y anulada_por van juntas: la BD rechaza una sin la otra
+        Assert.Equal("23514", await EnBd(e.Inst,
+            "UPDATE planilla.novedad_planilla SET estado = 'Anulada', anulada_en = now() WHERE id = @id", ("id", propuesta.Id)));
+        Assert.Equal("23514", await EnBd(e.Inst,
+            "UPDATE planilla.novedad_planilla SET estado = 'Anulada', anulada_por = @u WHERE id = @id", ("u", e.UsuarioCalc), ("id", propuesta.Id)));
+
+        Assert.Equal(HttpStatusCode.OK, (await e.Calc.PostAsync($"/planillas/novedades/{propuesta.Id}/anular", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await e.Rev.PostAsync($"/planillas/novedades/{aprobada.Id}/anular", null)).StatusCode);
+        Assert.Equal(("Anulada", (long?)e.UsuarioCalc), await Fila(e.Inst, propuesta.Id));
+        Assert.Equal(("Anulada", (long?)e.UsuarioRev), await Fila(e.Inst, aprobada.Id));
+
+        // ya anulada, quien anula no se reescribe
+        Assert.Equal("23514", await EnBd(e.Inst,
+            "UPDATE planilla.novedad_planilla SET anulada_por = @u WHERE id = @id", ("u", e.UsuarioRev), ("id", propuesta.Id)));
+
+        await using var db = e.D.Admin();
+        var b = await db.Bitacora.AsNoTracking().Where(x => x.InstitucionId == e.Inst && x.Accion == "novedad_anulada")
+            .OrderBy(x => x.Id).ToListAsync();
+        Assert.Equal(new long?[] { e.UsuarioCalc, e.UsuarioRev }, b.Select(x => x.UsuarioId).ToArray());
+        Assert.Contains($"\"anuladaPor\":{e.UsuarioRev}", b[1].ValorAnterior);
+        Assert.All(b, x => Assert.DoesNotContain("15000", (x.ValorAnterior ?? "") + (x.ValorNuevo ?? "")));
     }
 
     [Fact]

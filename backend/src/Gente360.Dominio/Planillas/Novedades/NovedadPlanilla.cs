@@ -37,4 +37,7 @@ public class NovedadPlanilla
     public long? ResueltoPor { get; set; }
     public DateTimeOffset? ResueltoEn { get; set; }
     public DateTimeOffset? AnuladaEn { get; set; }
+
+    /// <summary>Usuario que anulo (va junto con AnuladaEn; nunca uno de la misma persona de la novedad).</summary>
+    public long? AnuladaPor { get; set; }
 }

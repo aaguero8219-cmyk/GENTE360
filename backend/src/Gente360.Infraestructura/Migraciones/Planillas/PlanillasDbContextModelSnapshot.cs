@@ -670,6 +670,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("anulada_en");
 
+                    b.Property<long?>("AnuladaPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("anulada_por");
+
                     b.Property<decimal?>("Cantidad")
                         .HasColumnType("numeric(9,2)")
                         .HasColumnName("cantidad");

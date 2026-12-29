@@ -90,5 +90,9 @@ public static class PlanillasInsumosComun
     public static IResult Error(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
 
+    /// <summary>403 con el mismo cuerpo en insumos, componentes y novedades: { codigo, mensaje }.</summary>
+    public static IResult Prohibido(string codigo, string mensaje) =>
+        Results.Json(new { codigo, mensaje }, statusCode: StatusCodes.Status403Forbidden);
+
     public static bool Rige(InsumoPropuesto x, DateOnly fecha) => x.RigeEn(fecha);
 }
