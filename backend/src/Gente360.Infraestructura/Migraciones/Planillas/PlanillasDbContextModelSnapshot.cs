@@ -62,7 +62,19 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("character varying(200)")
                         .HasColumnName("nombre");
 
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("origen")
+                        .HasDefaultValueSql("'General'");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("InstitucionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_concepto_carrera_por_institucion")
+                        .HasFilter("origen = 'CarreraProfesional'");
 
                     b.HasIndex("InstitucionId", "Codigo")
                         .IsUnique()
@@ -453,6 +465,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("character varying(60)")
                         .HasColumnName("codigo");
 
+                    b.Property<long?>("ConceptoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("concepto_id");
+
                     b.Property<DateTimeOffset>("CreadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creado_en");
@@ -478,6 +494,9 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnName("tipo");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ConceptoId", "InstitucionId")
+                        .HasDatabaseName("ix_plus_salarial_concepto");
 
                     b.HasIndex("InstitucionId", "Codigo")
                         .IsUnique()

@@ -15,7 +15,7 @@ const v1 = {
 };
 const v2ajena = { ...v1, id: 11, version: 2, cotiza: false, orden: 2, estado: 'Propuesto', propuestoPor: 8, resueltoPor: null, resueltoEn: null };
 const v2propia = { ...v2ajena, propuestoPor: 7 };
-const salario = (v2: unknown) => ({ id: 1, codigo: 'SALARIO_BASE', nombre: 'Salario base', naturaleza: 'Pago', versiones: [v1, v2], vigente: v1 });
+const salario = (v2: unknown) => ({ id: 1, codigo: 'SALARIO_BASE', nombre: 'Salario base', naturaleza: 'Pago', origen: 'General', versiones: [v1, v2], vigente: v1 });
 
 const todo = ['planilla.ver', 'planilla.configurar', 'planilla.revisar'];
 const EFECTOS = ['cotiza', 'gravaRenta', 'sumaAguinaldo', 'sumaSalarioEscolar', 'permiteSalarioGlobal'];
@@ -86,7 +86,7 @@ describe('Conceptos de planilla', () => {
     const r = http.expectOne(url);
     expect(r.request.method).toBe('POST');
     expect(r.request.body).toEqual({
-      codigo: 'SALARIO_BASE', nombre: 'Salario base', naturaleza: 'Pago',
+      codigo: 'SALARIO_BASE', nombre: 'Salario base', naturaleza: 'Pago', origen: 'General',
       cotiza: true, gravaRenta: true, sumaAguinaldo: true, sumaSalarioEscolar: true, permiteSalarioGlobal: false,
       tipoCalculo: 'MontoMensual', parametroCodigo: null, orden: 1, norma: 'Ley de Salarios', vigenteDesde: '2026-01-01', vigenteHasta: null,
     });
@@ -133,6 +133,37 @@ describe('Conceptos de planilla', () => {
     await esperar(f);
     http.expectOne(url).flush([salario({ ...v2ajena, estado: 'Aprobado' })]);
     await esperar(f);
+  });
+
+  it('el_concepto_de_carrera_se_propone_con_su_origen_y_exige_naturaleza_pago', async () => {
+    const f = await abrir([]);
+    const el = f.nativeElement as HTMLElement;
+    await llenarConcepto(f, el);
+    for (const e of EFECTOS) el.querySelector<HTMLInputElement>(`#co-${e}-si`)!.click();
+    llenar(el, 'co-origen', 'CarreraProfesional');
+    llenar(el, 'co-naturaleza', 'Rebajo');
+    pulsar(el, 'Proponer concepto');
+    http.expectNone(url);
+    await esperar(f);
+    expect(el.querySelector('#co-naturaleza-err')?.textContent).toContain('Pago');
+    expect(el.querySelector('#co-origen-ayuda')?.textContent).toContain('reservado');
+    llenar(el, 'co-naturaleza', 'Pago');
+    pulsar(el, 'Proponer concepto');
+    const r = http.expectOne(url);
+    expect(r.request.body.origen).toBe('CarreraProfesional');
+    r.flush(salario(v2ajena));
+    await esperar(f);
+    http.expectOne(url).flush([]);
+    await esperar(f);
+  });
+
+  it('si_ya_hay_concepto_de_carrera_no_se_ofrece_otro_y_la_lista_lo_marca', async () => {
+    const f = await abrir([{ ...salario(v2ajena), origen: 'CarreraProfesional' }]);
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector('tbody tr')?.textContent).toContain('Reservado para los puntos de carrera');
+    pulsar(el, 'Nuevo concepto');
+    await esperar(f);
+    expect([...el.querySelectorAll<HTMLOptionElement>('#co-origen option')].map((o) => o.value)).toEqual(['General']);
   });
 
   it('sin_planilla_configurar_no_se_ofrece_crear', async () => {

@@ -111,8 +111,13 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(60).IsRequired();
             e.Property(x => x.Nombre).HasColumnName("nombre").HasMaxLength(200).IsRequired();
             e.Property(x => x.Naturaleza).HasColumnName("naturaleza").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.Origen).HasColumnName("origen").HasConversion<string>().HasMaxLength(30).IsRequired()
+                .HasDefaultValueSql("'General'").ValueGeneratedNever();
             e.Property(x => x.CreadoPor).HasColumnName("creado_por").IsRequired();
             e.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();
+            // Los puntos de carrera se pagan por un solo concepto en cada institucion.
+            e.HasIndex(x => x.InstitucionId).HasDatabaseName("ux_concepto_carrera_por_institucion").IsUnique()
+                .HasFilter("origen = 'CarreraProfesional'");
             // Unico por institucion; el mismo codigo puede existir en otra institucion.
             e.HasIndex(x => new { x.InstitucionId, x.Codigo }).HasDatabaseName("ux_concepto_institucion_codigo").IsUnique();
             e.HasMany(x => x.Versiones).WithOne()
@@ -171,6 +176,9 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.Descripcion).HasColumnName("descripcion").HasMaxLength(200).IsRequired();
             e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20).IsRequired();
             e.Property(x => x.Activo).HasColumnName("activo").IsRequired();
+            // La llave foranea hacia concepto (institucion + admite_plus) va por SQL en la migracion Inc31PlusConcepto.
+            e.Property(x => x.ConceptoId).HasColumnName("concepto_id");
+            e.HasIndex(x => new { x.ConceptoId, x.InstitucionId }).HasDatabaseName("ix_plus_salarial_concepto");
             e.Property(x => x.CreadoPor).HasColumnName("creado_por").IsRequired();
             e.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();
             e.HasIndex(x => new { x.InstitucionId, x.Codigo }).HasDatabaseName("ux_plus_salarial_institucion_codigo").IsUnique();
