@@ -5,6 +5,7 @@ using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Planillas.Escala;
+using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Infraestructura.Planillas.Escala;
@@ -170,6 +171,8 @@ public static class PlanillasEscalasEndpoints
         if (cuerpo.MontoBase is not > 0) errores["montoBase"] = ["El monto base es obligatorio y debe ser mayor que cero."];
         if (tipo == TipoCategoriaSalarial.Global && cuerpo.MontoGlobal is not > 0)
             errores["montoGlobal"] = ["El monto global es obligatorio y debe ser mayor que cero en una categor\u00eda global."];
+        else if (tipo == TipoCategoriaSalarial.BaseMasPluses && cuerpo.MontoGlobal is not null and not > 0)
+            errores["montoGlobal"] = ["El monto global, si se indica, debe ser mayor que cero."];
         if (errores.Count > 0) return Results.ValidationProblem(errores);
 
         long categoriaId;
@@ -183,7 +186,7 @@ public static class PlanillasEscalasEndpoints
                 .FirstOrDefaultAsync(l => l.Id == lineaId && l.EscalaId == id && l.InstitucionId == inst && l.RetiradaEn == null, ct);
             if (linea is null) return Results.NotFound();
             linea.MontoBase = Redondear(cuerpo.MontoBase!.Value);
-            linea.MontoGlobal = linea.Tipo == TipoCategoriaSalarial.Global ? Redondear(cuerpo.MontoGlobal!.Value) : null;
+            linea.MontoGlobal = cuerpo.MontoGlobal is { } mg ? Redondear(mg) : null;
             linea.AjustadaAMano = true;
             categoriaId = linea.CategoriaSalarialId;
             await db.SaveChangesAsync(ct);
@@ -199,12 +202,14 @@ public static class PlanillasEscalasEndpoints
     // ---------------------------------------------------------------- ciclo
 
     private static async Task<IResult> EnviarAsync(long id, IContextoInstitucion ctx, IContextoUsuario usuario, PlanillasDbContext db,
-        Gente360DbContext general, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
+        Gente360DbContext general, IFuenteInsumos insumos, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
     {
         if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
-        if (!await db.EscalasSalariales.AsNoTracking().AnyAsync(e => e.Id == id && e.InstitucionId == inst, ct)) return Results.NotFound();
+        var previa = await db.EscalasSalariales.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id && e.InstitucionId == inst, ct);
+        if (previa is null) return Results.NotFound();
         var codigos = await CodigosAsync(general, inst, ct);
+        var conPersonas = await CategoriasConPersonasAsync(insumos, inst, previa, ct);
 
         EscalaSalarial escala;
         try
@@ -217,7 +222,9 @@ public static class PlanillasEscalasEndpoints
                 return Conflicto("escala_no_borrador", "Solo se puede enviar una escala que est\u00e9 en borrador.");
             if (escala.FechaAplicacion is null)
                 return Conflicto("fecha_requerida", "Indique la fecha de aplicaci\u00f3n antes de enviar la escala.");
-            if (await Validar(db, escala, inst, codigos, ct) is { } error) return error;
+            if (escala.FechaAplicacion != previa.FechaAplicacion || escala.AplicaSalarioGlobal != previa.AplicaSalarioGlobal)
+                return Conflicto("escala_modificada", "La escala cambi\u00f3 mientras se enviaba; vuelva a intentarlo.");
+            if (await Validar(db, escala, inst, codigos, conPersonas, ct) is { } error) return error;
 
             escala.Estado = EstadoEscala.PorAprobar;
             escala.EnviadaPor = actor;
@@ -232,14 +239,14 @@ public static class PlanillasEscalasEndpoints
     }
 
     private static Task<IResult> AprobarAsync(long id, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
-        IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia, CopiadorEscalaCatalogo copiador,
+        IFuenteInsumos insumos, IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia, CopiadorEscalaCatalogo copiador,
         ILoggerFactory logs, CancellationToken ct) =>
-        ResolverAsync(true, id, null, http, ctx, db, general, stepUp, bitacora, reloj, dia, copiador, logs, ct);
+        ResolverAsync(true, id, null, http, ctx, db, general, insumos, stepUp, bitacora, reloj, dia, copiador, logs, ct);
 
     private static Task<IResult> RechazarAsync(long id, MotivoRechazo? cuerpo, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db,
-        Gente360DbContext general, IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia,
+        Gente360DbContext general, IFuenteInsumos insumos, IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia,
         CopiadorEscalaCatalogo copiador, ILoggerFactory logs, CancellationToken ct) =>
-        ResolverAsync(false, id, cuerpo, http, ctx, db, general, stepUp, bitacora, reloj, dia, copiador, logs, ct);
+        ResolverAsync(false, id, cuerpo, http, ctx, db, general, insumos, stepUp, bitacora, reloj, dia, copiador, logs, ct);
 
     /// <summary>
     /// Aprobar o rechazar: elegibilidad (404, 409, 403 misma_persona) -> motivo (rechazo) -> step-up -> transaccion con la fila
@@ -247,8 +254,8 @@ public static class PlanillasEscalasEndpoints
     /// bitacora y, si se aprobo, copia al catalogo (su fallo solo se registra: la aprobacion se mantiene y el worker reintenta).
     /// </summary>
     private static async Task<IResult> ResolverAsync(bool aprobar, long id, MotivoRechazo? cuerpo, HttpContext http, IContextoInstitucion ctx,
-        PlanillasDbContext db, Gente360DbContext general, IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia,
-        CopiadorEscalaCatalogo copiador, ILoggerFactory logs, CancellationToken ct)
+        PlanillasDbContext db, Gente360DbContext general, IFuenteInsumos insumos, IVerificadorStepUp stepUp, IBitacoraServicio bitacora,
+        TimeProvider reloj, IReloj dia, CopiadorEscalaCatalogo copiador, ILoggerFactory logs, CancellationToken ct)
     {
         if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -261,6 +268,7 @@ public static class PlanillasEscalasEndpoints
         if (await stepUp.VerificarAsync(http, actor, inst, Entidad, id, ct) is { } errStepUp) return errStepUp;
 
         var codigos = aprobar ? await CodigosAsync(general, inst, ct) : [];
+        var conPersonas = aprobar ? await CategoriasConPersonasAsync(insumos, inst, previa!, ct) : new HashSet<long>();
         EscalaSalarial escala;
         try
         {
@@ -270,7 +278,7 @@ public static class PlanillasEscalasEndpoints
             escala = bloqueada!;
             if (aprobar)
             {
-                if (await Validar(db, escala, inst, codigos, ct) is { } error) return error;
+                if (await Validar(db, escala, inst, codigos, conPersonas, ct) is { } error) return error;
                 escala.Estado = EstadoEscala.Aprobada;
             }
             else
@@ -341,7 +349,8 @@ public static class PlanillasEscalasEndpoints
     }
 
     /// <summary>Montos obligatorios en las lineas vigentes de la escala (no retiradas) y fecha estrictamente posterior a toda aprobada.</summary>
-    private static async Task<IResult?> Validar(PlanillasDbContext db, EscalaSalarial escala, long inst, Dictionary<long, string> codigos, CancellationToken ct)
+    private static async Task<IResult?> Validar(PlanillasDbContext db, EscalaSalarial escala, long inst, Dictionary<long, string> codigos,
+        IReadOnlySet<long> categoriasConPersonas, CancellationToken ct)
     {
         var lineas = await db.LineasEscalaSalarial.AsNoTracking()
             .Where(l => l.InstitucionId == inst && l.EscalaId == escala.Id && l.RetiradaEn == null).ToListAsync(ct);
@@ -354,12 +363,31 @@ public static class PlanillasEscalasEndpoints
         if (faltan.Count > 0)
             return Conflicto("linea_sin_monto", "Faltan montos en las categor\u00edas: " + string.Join(", ", faltan) + ". Corr\u00edjalos antes de continuar.");
 
+        if (escala.AplicaSalarioGlobal)
+        {
+            var sinGlobal = lineas
+                .Where(l => l.Tipo == TipoCategoriaSalarial.BaseMasPluses && l.MontoGlobal is not > 0 && categoriasConPersonas.Contains(l.CategoriaSalarialId))
+                .Select(l => codigos.GetValueOrDefault(l.CategoriaSalarialId, "#" + l.CategoriaSalarialId))
+                .Order(StringComparer.Ordinal).ToList();
+            if (sinGlobal.Count > 0)
+                return Conflicto("categorias_sin_monto_global", "Faltan montos globales en las categor\u00edas: " + string.Join(", ", sinGlobal)
+                    + ". La escala aplica al salario global y esas categor\u00edas tienen personas nombradas; indique el monto global antes de continuar.");
+        }
+
         var ultima = await db.EscalasSalariales.AsNoTracking()
             .Where(e => e.InstitucionId == inst && e.Estado == EstadoEscala.Aprobada && e.Id != escala.Id)
             .MaxAsync(e => e.FechaAplicacion, ct);
         if (ultima is { } u && escala.FechaAplicacion is { } f && f <= u)
             return Conflicto("fecha_no_posterior", $"La fecha de aplicaci\u00f3n debe ser posterior a la de la \u00faltima escala aprobada ({u:dd/MM/yyyy}).");
         return null;
+    }
+
+    /// <summary>Categorias con al menos una persona nombrada a la fecha de aplicacion (se lee antes de abrir la transaccion de planilla).</summary>
+    private static async Task<IReadOnlySet<long>> CategoriasConPersonasAsync(IFuenteInsumos insumos, long inst, EscalaSalarial escala, CancellationToken ct)
+    {
+        if (!escala.AplicaSalarioGlobal || escala.FechaAplicacion is not { } fecha) return new HashSet<long>();
+        return (await insumos.NombramientosVigentesAsync(inst, fecha, ct))
+            .Where(n => n.CategoriaSalarialId != null).Select(n => n.CategoriaSalarialId!.Value).ToHashSet();
     }
 
     private static IResult? Negativos(ArmadoEscala d) =>

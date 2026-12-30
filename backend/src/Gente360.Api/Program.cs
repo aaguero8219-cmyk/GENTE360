@@ -139,6 +139,7 @@ builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IFuenteInsumos, Ge
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IEscalaSalarial>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.IEscalasAprobadas>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.ILineasEscala>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.CopiadorEscalaCatalogo>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IReporteDatosFaltantes, Gente360.Infraestructura.Planillas.ReporteDatosFaltantes>();
 // Inc 34: estructura salarial legal del puesto (lectura; costura para el Inc 35).
