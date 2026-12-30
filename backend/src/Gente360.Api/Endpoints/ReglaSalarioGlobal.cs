@@ -2,6 +2,7 @@ using Gente360.Dominio.Planillas.Conceptos;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Parametros;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Planillas;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Endpoints;
@@ -19,8 +20,7 @@ public static class ReglaSalarioGlobal
     /// cada tabla) no se verian entre si. Solo dentro de una transaccion abierta (se libera al terminarla).
     /// </summary>
     public static Task BloquearPersonaAsync(PlanillasDbContext db, long inst, long personaId, CancellationToken ct) =>
-        db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtextextended('planilla.salario_global:' || {0}::text || ':' || {1}::text, 0))",
-            [inst, personaId], ct);
+        BloqueosPlanilla.BloquearPersonaAsync(db, inst, personaId, ct);
 
     /// <summary>
     /// True si algun perfil Global aprobado de la persona se traslapa con [desde, hasta) y el concepto vigente en
