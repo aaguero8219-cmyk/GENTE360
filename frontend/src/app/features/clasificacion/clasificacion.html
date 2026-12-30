@@ -70,7 +70,10 @@
             </select>
           } @else {
             <label [for]="'cl-' + c.k">{{ c.t }}@if (!c.req) { <span class="muted"> (opcional)</span> }</label>
-            <input class="inp" [id]="'cl-' + c.k" [name]="'cl-' + c.k" [type]="c.tipo" [ngModel]="texto(c.k)" (ngModelChange)="cambiar(c.k, $event)">
+            <input class="inp" [id]="'cl-' + c.k" [name]="'cl-' + c.k" [type]="c.tipo" [readOnly]="soloLectura(c.k)" [ngModel]="texto(c.k)" (ngModelChange)="cambiar(c.k, $event)">
+            @if (soloLectura(c.k)) {
+              <div class="muted">Los montos los fija la escala salarial aprobada. <a [routerLink]="['/planillas/escalas']">Ver escalas</a></div>
+            }
           }
         </div>
       }

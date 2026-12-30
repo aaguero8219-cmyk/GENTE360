@@ -1,0 +1,61 @@
+<form class="card-pad" (submit)="$event.preventDefault(); enviar()" novalidate>
+  <div class="form-sec" style="margin-top:0">Datos de la escala</div>
+  <div class="fila f3">
+    <div class="campo">
+      <label for="es-fecha">Fecha de aplicaci&oacute;n</label>
+      <input id="es-fecha" name="es-fecha" class="inp" type="date" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)">
+    </div>
+    <div class="campo">
+      <label for="es-resolucion">Resoluci&oacute;n <span class="muted">(opcional)</span></label>
+      <input id="es-resolucion" name="es-resolucion" class="inp" type="text" maxlength="200" [ngModel]="resolucion()" (ngModelChange)="resolucion.set($event)">
+    </div>
+    <div class="campo">
+      <label><input id="es-global" name="es-global" type="checkbox" [checked]="global()" (change)="global.set($any($event.target).checked)"> Salario global</label>
+    </div>
+  </div>
+  <div class="fila f3">
+    <div class="campo">
+      <label for="es-tipo-prof">Aumento profesional</label>
+      <select id="es-tipo-prof" name="es-tipo-prof" class="inp" [ngModel]="tipoProf()" (ngModelChange)="tipoProf.set($event)">
+        <option value="">&mdash; Sin aumento &mdash;</option>
+        <option value="Monto">Monto</option>
+        <option value="Porcentaje">Porcentaje</option>
+      </select>
+    </div>
+    <div class="campo">
+      <label for="es-val-prof">Valor</label>
+      <input id="es-val-prof" name="es-val-prof" class="inp" type="text" inputmode="decimal" autocomplete="off"
+             [attr.aria-invalid]="err('valProf') ? true : null" [attr.aria-describedby]="err('valProf') ? 'es-val-prof-err' : null"
+             [ngModel]="valProf()" (ngModelChange)="valProf.set($event)">
+      @if (err('valProf')) { <div id="es-val-prof-err" class="err" role="alert">{{ err('valProf') }}</div> }
+    </div>
+  </div>
+  <div class="fila f3">
+    <div class="campo">
+      <label for="es-tipo-no">Aumento no profesional</label>
+      <select id="es-tipo-no" name="es-tipo-no" class="inp" [ngModel]="tipoNo()" (ngModelChange)="tipoNo.set($event)">
+        <option value="">&mdash; Sin aumento &mdash;</option>
+        <option value="Monto">Monto</option>
+        <option value="Porcentaje">Porcentaje</option>
+      </select>
+    </div>
+    <div class="campo">
+      <label for="es-val-no">Valor</label>
+      <input id="es-val-no" name="es-val-no" class="inp" type="text" inputmode="decimal" autocomplete="off"
+             [attr.aria-invalid]="err('valNo') ? true : null" [attr.aria-describedby]="err('valNo') ? 'es-val-no-err' : null"
+             [ngModel]="valNo()" (ngModelChange)="valNo.set($event)">
+      @if (err('valNo')) { <div id="es-val-no-err" class="err" role="alert">{{ err('valNo') }}</div> }
+    </div>
+  </div>
+  <div class="campo">
+    <label for="es-obs">Observaci&oacute;n <span class="muted">(opcional)</span></label>
+    <input id="es-obs" name="es-obs" class="inp" type="text" maxlength="1000" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)">
+  </div>
+  @if (avisoProfesional()) {
+    <div class="nota n-av" role="status" style="margin-bottom:12px">Ninguna categor&iacute;a est&aacute; marcada como profesional: el aumento profesional no se aplicar&iacute;a a nadie. Marque las categor&iacute;as en la clasificaci&oacute;n de puestos.</div>
+  }
+  <div class="row" style="gap:10px">
+    <button type="submit" class="btn" [disabled]="enviando()"><span>{{ enviando() ? 'Guardando…' : etiqueta() }}</span></button>
+    <button type="button" class="btn btn-sec" (click)="cancelar.emit()"><span>Cancelar</span></button>
+  </div>
+</form>

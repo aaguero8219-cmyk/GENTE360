@@ -1,0 +1,48 @@
+<div class="ph">
+  <div>
+    <h1>Escala salarial</h1>
+    <div class="sub">Montos por categor&iacute;a salarial, con aprobaci&oacute;n de otra persona y fecha de aplicaci&oacute;n</div>
+  </div>
+  @if (puedeConfigurar() && !armando()) {
+    <div class="ph-act">
+      <button type="button" class="btn" (click)="armar()"><span>Armar escala</span></button>
+    </div>
+  }
+</div>
+
+@if (!puedeConfigurar()) {
+  <div class="nota n-in" style="margin-bottom:14px">Consulta solamente: armar escalas requiere el permiso &laquo;planilla.configurar&raquo;.</div>
+}
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+
+@if (armando()) {
+  <div class="card" style="margin-bottom:16px">
+    @if (errorForm()) { <div class="nota n-er" role="alert" style="margin:14px">{{ errorForm() }}</div> }
+    <g360-escala-form [hayProfesionales]="hayProfesionales()" [enviando]="enviando()" (guardar)="guardar($event)" (cancelar)="armando.set(false)" />
+  </div>
+}
+
+@if (cargando()) {
+  <div class="muted" role="status">Cargando&hellip;</div>
+}
+
+<div class="card">
+  <table class="tbl">
+    <thead>
+      <tr><th>N&uacute;mero</th><th>Estado</th><th>Fecha de aplicaci&oacute;n</th><th>Categor&iacute;as</th><th></th></tr>
+    </thead>
+    <tbody>
+      @for (e of items(); track e.id) {
+        <tr>
+          <td>{{ e.numero }}</td>
+          <td><span [class]="'badge ' + clase(e.estado)">{{ estado(e.estado) }}</span></td>
+          <td>{{ fecha(e.fechaAplicacion) || '—' }}</td>
+          <td>{{ e.lineas }}</td>
+          <td><a class="btn btn-ghost" [routerLink]="['/planillas/escalas', e.id]"><span>Ver</span></a></td>
+        </tr>
+      } @empty {
+        <tr><td colspan="5" class="muted">No hay escalas salariales.</td></tr>
+      }
+    </tbody>
+  </table>
+</div>

@@ -92,6 +92,7 @@ export class ShellComponent {
       { t: 'Par\u00e1metros de planilla', i: 'param', ruta: '/planillas/parametros', permiso: 'planilla.ver' },
       { t: 'Conceptos de planilla', i: 'rep', ruta: '/planillas/conceptos', permiso: 'planilla.ver' },
       { t: 'Pluses salariales', i: 'rep', ruta: '/planillas/pluses', permiso: 'planilla.ver' },
+      { t: 'Escala salarial', i: 'rep', ruta: '/planillas/escalas', permiso: ['planilla.configurar', 'planilla.revisar'] },
     ] },
     { g: 'Autoservicio', items: [
       { t: 'Mi portal', i: 'auto', ruta: '/portal' },
