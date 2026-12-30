@@ -137,6 +137,8 @@ builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IFuenteInsumos, Ge
 // Inc 33.2 (R1): escala salarial sin aprobar (siempre null). El Inc 32 reemplaza este registro por la escala aprobada y versionada.
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IEscalaSalarial, Gente360.Infraestructura.Planillas.EscalaSalarialSinAprobar>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IReporteDatosFaltantes, Gente360.Infraestructura.Planillas.ReporteDatosFaltantes>();
+// Inc 34: estructura salarial legal del puesto (lectura; costura para el Inc 35).
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Pluses.IEstructuraSalarial, Gente360.Infraestructura.Planillas.EstructuraSalarial>();
 // Inc 33.2: aviso diario dos dias antes del corte de novedades si hay pendientes.
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorCortePlanillas>();
 // Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
