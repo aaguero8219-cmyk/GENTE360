@@ -32,6 +32,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<CuentaPago> CuentasPago => Set<CuentaPago>();
     public DbSet<CreditoFiscal> CreditosFiscales => Set<CreditoFiscal>();
     public DbSet<ComponentePersona> ComponentesPersona => Set<ComponentePersona>();
+    public DbSet<ValorPlusPuesto> ValoresPlusPuesto => Set<ValorPlusPuesto>();
     public DbSet<NovedadPlanilla> Novedades => Set<NovedadPlanilla>();
 
     protected override void OnModelCreating(ModelBuilder mb)
@@ -205,6 +206,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
         {
             e.ToTable("columna_estructura_plus");
             e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
             e.Property(x => x.PlusId).HasColumnName("plus_id").IsRequired();
@@ -221,6 +223,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
         {
             e.ToTable("plus_puesto");
             e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
             e.Property(x => x.PlazaId).HasColumnName("plaza_id").IsRequired();
@@ -239,6 +242,38 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
                 .HasForeignKey(x => new { x.PlusId, x.InstitucionId })
                 .HasPrincipalKey(p => new { p.Id, p.InstitucionId })
                 .HasConstraintName("fk_plus_puesto_plus")
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Valores de plus por puesto (Inc 34): CHECK, EXCLUDE de vigencia, trigger de inmutabilidad, FK a institucion, RLS y GRANT van por SQL
+        // en la migracion Inc34ValorPlusPuesto. Cuelga de la asignacion y de la columna por FK compuesta con institucion_id.
+        mb.Entity<ValorPlusPuesto>(e =>
+        {
+            e.ToTable("valor_plus_puesto");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.PlusPuestoId).HasColumnName("plus_puesto_id").IsRequired();
+            e.Property(x => x.ColumnaId).HasColumnName("columna_id").IsRequired();
+            e.Property(x => x.Modo).HasColumnName("modo").HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.ValorNumero).HasColumnName("valor_numero").HasColumnType("numeric(18,4)");
+            e.Property(x => x.ValorTexto).HasColumnName("valor_texto").HasMaxLength(200);
+            e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde").IsRequired();
+            e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por").IsRequired();
+            e.Property(x => x.RegistradoEn).HasColumnName("registrado_en").IsRequired();
+            e.Property(x => x.CerradoPor).HasColumnName("cerrado_por");
+            e.Property(x => x.CerradoEn).HasColumnName("cerrado_en");
+            e.HasIndex(x => new { x.InstitucionId, x.PlusPuestoId }).HasDatabaseName("ix_valor_plus_puesto_asignacion");
+            e.HasOne<PlusPuesto>().WithMany()
+                .HasForeignKey(x => new { x.PlusPuestoId, x.InstitucionId })
+                .HasPrincipalKey(p => new { p.Id, p.InstitucionId })
+                .HasConstraintName("fk_valor_plus_puesto_asignacion")
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<ColumnaEstructuraPlus>().WithMany()
+                .HasForeignKey(x => new { x.ColumnaId, x.InstitucionId })
+                .HasPrincipalKey(p => new { p.Id, p.InstitucionId })
+                .HasConstraintName("fk_valor_plus_puesto_columna")
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
