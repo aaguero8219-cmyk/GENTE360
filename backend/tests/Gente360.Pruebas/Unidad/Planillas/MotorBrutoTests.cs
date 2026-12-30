@@ -116,4 +116,48 @@ public class MotorBrutoTests
         Assert.False(l.Cotiza); Assert.True(l.GravaRenta);
         Assert.Equal(1_575_000.00m, r.Bruto);
     }
+
+    private static ComponenteTramo CDesde(string d, long id = 7) => new(id, D(d), D("2027-12-31"), 1000m, EstadoPlusPuesto.SegunPersona, Anual);
+
+    [Fact]
+    public void Mes_completo_base_con_centavos_no_deriva_por_componente_que_inicia_el_16()
+    {
+        var r = MotorPlanilla.Calcular(I([T(b: 100.01m)], [CDesde("2027-01-16")]), P, Mes);
+        Assert.Equal(100.01m, Assert.Single(r.Lineas, x => x.Origen == "Escala").Monto);
+    }
+
+    [Fact]
+    public void Base_con_dos_cambios_de_componente_suma_exacto()
+    {
+        var r = MotorPlanilla.Calcular(I([T(b: 100.00m)], [CDesde("2027-01-11", 7), CDesde("2027-01-21", 8)]), P, Mes);
+        Assert.Equal(100.00m, r.Lineas.Where(x => x.Origen == "Escala").Sum(x => x.Monto));
+    }
+
+    [Fact]
+    public void Nombramientos_contiguos_con_igual_base_se_funden()
+    {
+        var r = MotorPlanilla.Calcular(I([T("2027-01-01", "2027-01-15", b: 100.01m, id: 1), T("2027-01-16", "2027-01-31", b: 100.01m, id: 2)]), P, Mes);
+        Assert.Equal(100.01m, Assert.Single(r.Lineas, x => x.Origen == "Escala").Monto);
+    }
+
+    [Fact]
+    public void Montos_distintos_dan_dos_lineas()
+    {
+        var r = MotorPlanilla.Calcular(I([T("2027-01-01", "2027-01-15", b: 100m, id: 1), T("2027-01-16", "2027-01-31", b: 200m, id: 2)]), P, Mes);
+        Assert.Equal(2, r.Lineas.Count(x => x.Origen == "Escala"));
+        Assert.Equal(150m, r.Bruto);
+    }
+
+    [Fact]
+    public void No_aplica_global_en_compuesto_sin_valor_es_plus_sin_valor() =>
+        Assert.Equal("plus_sin_valor", Err(I([T(e: EsquemaSalarial.Compuesto)], [C(null, EstadoPlusPuesto.NoAplicaSalarioGlobal)])));
+
+    [Fact]
+    public void Tramo_de_solo_el_31_no_genera_linea()
+    {
+        var r = MotorPlanilla.Calcular(I([T("2027-01-31", "2027-01-31")]), P, Mes);
+        Assert.False(r.ConError);
+        Assert.Empty(r.Lineas);
+        Assert.Equal(0m, r.Bruto);
+    }
 }

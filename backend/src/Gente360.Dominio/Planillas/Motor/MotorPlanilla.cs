@@ -35,38 +35,49 @@ public static class MotorPlanilla
         if (tramos.Any(x => x.T.ProporcionJornada is null)) return Error("jornada_sin_proporcion");
         if (items.Any(x => x.Comp.Concepto is null)) return Error("plus_sin_concepto");
         if (items.Any(x => x.Comp.EstadoInc34 is EstadoPlusPuesto.SinValores or EstadoPlusPuesto.SinEscala
-                           || (x.Comp.MontoMensual is null && x.Comp.EstadoInc34 != EstadoPlusPuesto.NoAplicaSalarioGlobal)))
+                           || (x.Comp.MontoMensual is null && !(x.Comp.EstadoInc34 == EstadoPlusPuesto.NoAplicaSalarioGlobal && x.Tramo.EsquemaEscala == EsquemaSalarial.Global))))
             return Error("plus_sin_valor");
-        if (items.Any(x => x.Comp.EstadoInc34 == EstadoPlusPuesto.NoAplicaSalarioGlobal
+        if (items.Any(x => (x.Comp.EstadoInc34 == EstadoPlusPuesto.NoAplicaSalarioGlobal && x.Tramo.EsquemaEscala == EsquemaSalarial.Global)
                            || (x.Tramo.EsquemaEscala == EsquemaSalarial.Global && !x.Comp.Concepto!.PermiteSalarioGlobal)))
             return Error("componente_no_permitido_en_global");
         if (i.EsquemaPerfil is { } ep && tramos.Any(x => x.T.EsquemaEscala is { } ee && ee != ep))
             return Error("esquema_inconsistente");
 
-        var lineas = new List<LineaResultado>();
-
+        var segs = new List<Seg>();
         foreach (var (t, d, h) in tramos)
-        {
-            var dias = DiasComerciales.Contar(d, h);
-            lineas.Add(Pago(i.ConceptoBase, "Escala", t.BaseMensual!.Value, t.ProporcionJornada!.Value, dias, $"Escala {i.ConceptoBase.Nombre}"));
-        }
-
+            segs.Add(new Seg("B", "Escala", i.ConceptoBase, t.BaseMensual!.Value, t.ProporcionJornada!.Value, d, h, $"Escala {i.ConceptoBase.Nombre}"));
         foreach (var it in items)
+            segs.Add(new Seg("C" + it.Comp.ComponenteId, "Componente", it.Comp.Concepto!, it.Comp.MontoMensual!.Value, it.Tramo.ProporcionJornada!.Value, it.D, it.H, $"Componente {it.Comp.Concepto!.Nombre}"));
+        for (var k = 0; k < i.Carrera.Count; k++)
         {
-            var dias = DiasComerciales.Contar(it.D, it.H);
-            lineas.Add(Pago(it.Comp.Concepto!, "Componente", it.Comp.MontoMensual!.Value, it.Tramo.ProporcionJornada!.Value, dias, $"Componente {it.Comp.Concepto!.Nombre}"));
-        }
-
-        foreach (var c in i.Carrera)
+            var c = i.Carrera[k];
             foreach (var (t, td, th) in tramos)
             {
                 var d = Max(td, c.Desde);
                 var h = Min(th, c.Hasta);
                 if (d > h) continue;
-                var mensual = Redondear(c.Puntos * c.ValorPunto);
-                lineas.Add(Pago(c.Concepto, "Carrera", mensual, t.ProporcionJornada!.Value, DiasComerciales.Contar(d, h),
+                segs.Add(new Seg("K" + k, "Carrera", c.Concepto, Redondear(c.Puntos * c.ValorPunto), t.ProporcionJornada!.Value, d, h,
                     $"Carrera: {c.Puntos} puntos x {c.ValorPunto}"));
             }
+        }
+
+        // Se funden tramos contiguos de la misma fuente con igual monto y jornada: un mes completo paga el monto mensual exacto.
+        var lineas = new List<LineaResultado>();
+        foreach (var g in segs.GroupBy(s => s.Clave))
+        {
+            Seg? cur = null;
+            foreach (var s in g.OrderBy(s => s.D))
+            {
+                if (cur is not null && s.D <= cur.H.AddDays(1) && s.Mensual == cur.Mensual && s.Jornada == cur.Jornada)
+                    cur = cur with { H = Max(cur.H, s.H) };
+                else
+                {
+                    if (cur is not null) AgregarPago(lineas, cur);
+                    cur = s;
+                }
+            }
+            if (cur is not null) AgregarPago(lineas, cur);
+        }
 
         foreach (var m in i.PagosManuales)
         {
@@ -79,6 +90,15 @@ public static class MotorPlanilla
 
         var bruto = lineas.Sum(l => l.Monto);
         return new ResultadoCalculo(false, null, lineas, [], bruto, 0m, 0m, 0m, bruto, 0m, false);
+    }
+
+    private sealed record Seg(string Clave, string Origen, ConceptoPago Concepto, decimal Mensual, decimal Jornada, DateOnly D, DateOnly H, string Desc);
+
+    private static void AgregarPago(List<LineaResultado> lineas, Seg s)
+    {
+        var dias = DiasComerciales.Contar(s.D, s.H);
+        if (dias == 0) return;
+        lineas.Add(Pago(s.Concepto, s.Origen, s.Mensual, s.Jornada, dias, s.Desc));
     }
 
     private static LineaResultado Pago(ConceptoPago c, string origen, decimal mensual, decimal jornada, int dias, string desc)
