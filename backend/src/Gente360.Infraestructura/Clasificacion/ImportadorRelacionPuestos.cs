@@ -40,6 +40,7 @@ public sealed class ImportadorRelacionPuestos(Gente360DbContext db, IPlazaReposi
 
     public async Task<ResultadoImportacion> ImportarAsync(long inst, long? usuarioId, string csv, DateOnly hoy, CancellationToken ct = default)
     {
+        hayEscala = null;
         var filas = LectorCsv.Leer(csv).ToList();
         var errores = new List<ErrorImportacion>();
         if (filas.Count == 0) return new(0, 0, 0, [new(1, "El archivo est\u00e1 vac\u00edo.")]);
@@ -70,6 +71,10 @@ public sealed class ImportadorRelacionPuestos(Gente360DbContext db, IPlazaReposi
         return new(creados, actualizados, omitidos, errores);
     }
 
+    private bool? hayEscala; // una consulta por lote de importacion
+
+    private async Task<bool> HayEscalaAsync(long inst, CancellationToken ct) => hayEscala ??= await escalas.HayAlgunaAsync(inst, ct);
+
     /// <summary>Devuelve true si la fila creo algo nuevo; false si solo actualizo registros existentes.</summary>
     private async Task<bool> ProcesarAsync(long inst, long? usuarioId, Fila f, DateOnly hoy, CancellationToken ct)
     {
@@ -95,7 +100,7 @@ public sealed class ImportadorRelacionPuestos(Gente360DbContext db, IPlazaReposi
                 if (!decimal.TryParse(sb, NumberStyles.Number, CultureInfo.InvariantCulture, out var monto) || monto < 0 || monto > 999999999999.99m)
                     throw new ErrorFila("El salario base no es un monto v\u00e1lido (use punto decimal, sin separador de miles).");
                 // Con escala aprobada el monto de una categoria existente lo fija la escala; una nueva si lo recibe.
-                if (creoCategoria || !await escalas.HayAlgunaAsync(inst, ct)) cat.SalarioBase = monto;
+                if (creoCategoria || !await HayEscalaAsync(inst, ct)) cat.SalarioBase = monto;
             }
         }
 
