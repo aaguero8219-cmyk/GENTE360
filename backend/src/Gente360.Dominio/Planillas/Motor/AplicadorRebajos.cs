@@ -37,6 +37,12 @@ public static class AplicadorRebajos
             .Select(r => (R: r, Dias: DiasComerciales.Contar(r.Desde > periodo.Desde ? r.Desde : periodo.Desde, r.Hasta < periodo.Hasta ? r.Hasta : periodo.Hasta)))
             .Where(x => x.Dias > 0).ToList();
 
+        // Valor requerido por la forma: sin el no hay calculo posible.
+        if (activos.Any(x => (x.R.Forma == FormaRebajo.Porcentaje && x.R.Tasa is null)
+                          || (x.R.Forma == FormaRebajo.MontoFijo && x.R.MontoMensual is null)
+                          || (x.R.Forma == FormaRebajo.ParteEmbargable && x.R.SaldoInicial is null)))
+            return new ResultadoRebajos("rebajo_invalido", [], [], 0m, false);
+
         var lim = p.LimitesRebajo;
         decimal? Limite(string k) => lim is not null && lim.TryGetValue(k, out var v) ? v : null;
 
@@ -59,7 +65,7 @@ public static class AplicadorRebajos
         decimal Solicitado((RebajoInsumo R, int Dias) x)
         {
             var s = x.R.Forma == FormaRebajo.Porcentaje
-                ? MotorPlanilla.Redondear(netoLegal * (x.R.Tasa ?? 0m))
+                ? MotorPlanilla.Redondear(netoLegal * (x.R.Tasa ?? 0m) * x.Dias / diasPeriodo)
                 : MotorPlanilla.Redondear((x.R.MontoMensual ?? 0m) * x.Dias / 30m);
             if (x.R.SaldoInicial is { } saldo) s = Math.Min(s, saldo);
             return s;
@@ -71,7 +77,7 @@ public static class AplicadorRebajos
                 r.Forma == FormaRebajo.Porcentaje ? r.Tasa : null, aplicado, solicitado, explicacion, false, false, false, false));
             restante -= aplicado;
             total += aplicado;
-            if (aplicado < solicitado)
+            if (aplicado < solicitado || (r.Forma == FormaRebajo.ParteEmbargable && aplicado == 0m))
             {
                 if (pension) { Alerta("pension_parcial"); pensionParcial = true; }
                 else Alerta(aplicado == 0m ? "rebajo_no_aplicado" : "rebajo_parcial");
@@ -109,7 +115,7 @@ public static class AplicadorRebajos
                 decimal sol;
                 if (x.R.Forma == FormaRebajo.ParteEmbargable)
                 {
-                    sol = Math.Min(cap, x.R.SaldoInicial ?? decimal.MaxValue);
+                    sol = Math.Min(cap, x.R.SaldoInicial!.Value);
                 }
                 else sol = Solicitado(x);
                 var apl = Math.Max(0m, Math.Min(sol, Math.Min(cap, restante)));
