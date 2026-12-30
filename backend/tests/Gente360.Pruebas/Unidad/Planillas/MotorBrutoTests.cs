@@ -1,0 +1,119 @@
+using Gente360.Dominio.Planillas.Configuracion;
+using Gente360.Dominio.Planillas.Insumos;
+using Gente360.Dominio.Planillas.Motor;
+using Gente360.Dominio.Planillas.Pluses;
+using Xunit;
+
+namespace Gente360.Pruebas.Unidad.Planillas;
+
+public class MotorBrutoTests
+{
+    private static readonly ConceptoPago Salario = new(1, "SAL", "Salario", true, true, true, true, true, 1);
+    private static readonly ConceptoPago Anual = new(2, "ANU", "Anualidades", true, true, true, true, true, 2);
+    private static readonly ConceptoPago Carrera = new(3, "CAR", "Carrera", true, true, true, true, true, 3);
+    private static readonly ConceptoPago Manual = new(4, "MAN", "Manual", false, true, false, false, true, 4);
+    private static readonly ConceptoPago NoGlobal = new(5, "NG", "NoGlobal", true, true, true, true, false, 5);
+    private static DateOnly D(string s) => DateOnly.Parse(s);
+    private static readonly PeriodoCalculo Mes = new(D("2027-01-01"), D("2027-01-31"), FrecuenciaPago.Mensual, 1);
+    private static readonly ParametrosPeriodo P = new(new Dictionary<string, decimal>(), null, null, null, null, null, new HashSet<string>());
+
+    private static TramoNombramiento T(string d = "2027-01-01", string h = "2027-01-31", decimal? j = 1m, decimal? b = 1_500_000m,
+        EsquemaSalarial? e = EsquemaSalarial.Compuesto, long id = 1) => new(id, D(d), D(h), j, b, e);
+
+    private static InsumosPersona I(IReadOnlyList<TramoNombramiento> t, IReadOnlyList<ComponenteTramo>? c = null,
+        IReadOnlyList<CarreraTramo>? ca = null, IReadOnlyList<PagoManual>? pm = null, EsquemaSalarial? perfil = null) =>
+        new(1, t, perfil, Salario, c ?? [], ca ?? [], pm ?? [], 0, 0, true, []);
+
+    private static ComponenteTramo C(decimal? monto, EstadoPlusPuesto? e = EstadoPlusPuesto.SegunPersona, ConceptoPago? c = null, bool sinConcepto = false) =>
+        new(1, D("2027-01-01"), D("2027-12-31"), monto, e, sinConcepto ? null : c ?? Anual);
+
+    [Fact]
+    public void Mes_completo_paga_base() =>
+        Assert.Equal(1_500_000.00m, MotorPlanilla.Calcular(I([T()]), P, Mes).Bruto);
+
+    [Fact]
+    public void Ingreso_dia_16() =>
+        Assert.Equal(600_000.00m, MotorPlanilla.Calcular(I([T("2027-01-16", b: 1_200_000m)]), P, Mes).Bruto);
+
+    private static CarreraTramo Car() => new(D("2027-01-01"), D("2027-12-31"), 17m, 2273m, Carrera);
+
+    [Fact]
+    public void Compuesto_con_carrera()
+    {
+        var r = MotorPlanilla.Calcular(I([T(b: 800_000m)], [C(120_000m)], [Car()]), P, Mes);
+        Assert.Equal(958_641.00m, r.Bruto);
+        var l = Assert.Single(r.Lineas, x => x.Descripcion == "Carrera");
+        Assert.Equal(38_641.00m, l.Monto);
+    }
+
+    [Fact]
+    public void Plus_puntos_del_puesto_no_duplica_carrera()
+    {
+        var sin = MotorPlanilla.Calcular(I([T(b: 800_000m)], [C(120_000m)], [Car()]), P, Mes);
+        var con = MotorPlanilla.Calcular(I([T(b: 800_000m)], [C(120_000m), C(null, EstadoPlusPuesto.SegunCarrera, Carrera)], [Car()]), P, Mes);
+        Assert.Equal(sin.Lineas.Count, con.Lineas.Count);
+        Assert.Equal(958_641.00m, con.Bruto);
+    }
+
+    [Fact]
+    public void Punto_que_vence_el_15()
+    {
+        var car = new CarreraTramo(D("2027-01-01"), D("2027-01-15"), 10m, 2273m, Carrera);
+        var r = MotorPlanilla.Calcular(I([T(b: 800_000m)], ca: [car]), P, Mes);
+        Assert.Equal(11_365.00m, Assert.Single(r.Lineas, x => x.Descripcion == "Carrera").Monto);
+    }
+
+    [Fact]
+    public void Dos_nombramientos_en_el_periodo()
+    {
+        var r = MotorPlanilla.Calcular(I([T("2027-01-01", "2027-01-10", b: 900_000m, id: 1), T("2027-01-20", "2027-01-31", b: 900_000m, id: 2)]), P, Mes);
+        Assert.False(r.ConError);
+        Assert.Equal(630_000.00m, r.Bruto);
+    }
+
+    [Fact]
+    public void Error_sin_escala() => Assert.Equal("sin_escala", Err(I([T(b: null)])));
+    [Fact]
+    public void Error_jornada() => Assert.Equal("jornada_sin_proporcion", Err(I([T(j: null)])));
+    [Fact]
+    public void Error_plus_sin_concepto() => Assert.Equal("plus_sin_concepto", Err(I([T()], [C(1000m, sinConcepto: true)])));
+    [Theory]
+    [InlineData(EstadoPlusPuesto.SinValores)]
+    [InlineData(EstadoPlusPuesto.SinEscala)]
+    public void Error_plus_sin_valor(EstadoPlusPuesto e) => Assert.Equal("plus_sin_valor", Err(I([T()], [C(null, e)])));
+    [Fact]
+    public void Error_global_concepto_no_permitido() =>
+        Assert.Equal("componente_no_permitido_en_global", Err(I([T(e: EsquemaSalarial.Global)], [C(1000m, c: NoGlobal)])));
+    [Fact]
+    public void Error_global_estado_no_aplica() =>
+        Assert.Equal("componente_no_permitido_en_global", Err(I([T(e: EsquemaSalarial.Global)], [C(null, EstadoPlusPuesto.NoAplicaSalarioGlobal)])));
+    [Fact]
+    public void Error_esquema_inconsistente() =>
+        Assert.Equal("esquema_inconsistente", Err(I([T()], perfil: EsquemaSalarial.Global)));
+
+    private static string? Err(InsumosPersona i)
+    {
+        var r = MotorPlanilla.Calcular(i, P, Mes);
+        Assert.True(r.ConError);
+        Assert.Empty(r.Lineas);
+        return r.CodigoError;
+    }
+
+    [Fact]
+    public void Solo_informativo_no_genera_linea()
+    {
+        var r = MotorPlanilla.Calcular(I([T()], [C(null, EstadoPlusPuesto.SoloInformativo)]), P, Mes);
+        Assert.False(r.ConError);
+        Assert.Single(r.Lineas);
+    }
+
+    [Fact]
+    public void Pago_manual_en_el_periodo()
+    {
+        var r = MotorPlanilla.Calcular(I([T()], pm: [new PagoManual(9, D("2027-01-15"), 75_000m, Manual)]), P, Mes);
+        var l = Assert.Single(r.Lineas, x => x.Origen == "PagoManual");
+        Assert.Equal(75_000.00m, l.Monto);
+        Assert.False(l.Cotiza); Assert.True(l.GravaRenta);
+        Assert.Equal(1_575_000.00m, r.Bruto);
+    }
+}
