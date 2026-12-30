@@ -412,6 +412,7 @@ app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();
 app.MapManualPuestosEstructura();
+app.MapManualPuestosEstructuraSalarial();
 app.MapManualPuestosResoluciones();
 app.MapManualPuestosEspecifico();
 app.MapOrganigrama();
