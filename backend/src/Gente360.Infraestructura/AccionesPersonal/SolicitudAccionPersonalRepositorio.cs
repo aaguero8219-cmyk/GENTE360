@@ -105,13 +105,13 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             select new
             {
                 s.Id, s.PersonaId, p.Nombre, p.PrimerApellido, p.SegundoApellido, p.UnidadId,
-                s.TipoAccionPersonalId, TipoNombre = t.Nombre, s.NivelActual, s.FechaEfectiva, s.FechaCreacion,
+                s.TipoAccionPersonalId, TipoNombre = t.Nombre, s.NivelActual, s.FechaEfectiva, s.FechaCreacion, t.Clase,
             };
         var total = await consulta.CountAsync(ct);
         var filas = await consulta.Skip((Math.Max(pagina, 1) - 1) * tamano).Take(tamano).ToListAsync(ct);
         var items = filas.Select(f => new ItemBandejaAccion(f.Id, f.PersonaId,
             string.Join(' ', new[] { f.Nombre, f.PrimerApellido, f.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x))),
-            f.UnidadId, f.TipoAccionPersonalId, f.TipoNombre, f.NivelActual, f.FechaEfectiva, f.FechaCreacion)).ToList();
+            f.UnidadId, f.TipoAccionPersonalId, f.TipoNombre, f.NivelActual, f.FechaEfectiva, f.FechaCreacion, f.Clase)).ToList();
         return (items, total);
     }
 
@@ -291,7 +291,10 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
 
     private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;
 
-    /// <summary>Cancelacion condicional: solo prospera si la solicitud sigue EnAprobacion (la autorizacion del actor la resuelve el endpoint).</summary>
+    /// <summary>
+    /// Cancelacion condicional: solo prospera si la solicitud sigue EnAprobacion o PendienteEnviar (Inc 38) (la autorizacion del
+    /// actor la resuelve el endpoint).
+    /// </summary>
     public async Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -299,7 +302,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             return ResultadoResolucionAccion.NoEncontrada;
         var ahora = DateTimeOffset.UtcNow;
         var n = await db.SolicitudesAccionPersonal
-            .Where(x => x.InstitucionId == inst && x.Id == id && x.Estado == EstadoSolicitudAccion.EnAprobacion)
+            .Where(x => x.InstitucionId == inst && x.Id == id
+                && (x.Estado == EstadoSolicitudAccion.EnAprobacion || x.Estado == EstadoSolicitudAccion.PendienteEnviar))
             .ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.Estado, EstadoSolicitudAccion.Cancelada)
                 .SetProperty(x => x.ResueltoPor, usuarioId)
@@ -310,6 +314,61 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         await tx.CommitAsync(ct);
         return ResultadoResolucionAccion.Resuelta;
     }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Envio a firmar de las acciones generadas por la escala (Inc 38). Nacen PendienteEnviar, sin pasos y con NivelActual 0.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    public async Task<IReadOnlyList<PasoEnvio>> PasosDelTipoAsync(long inst, long tipoAccionId, CancellationToken ct = default) =>
+        await (
+            from t in db.TiposAccionPersonal.AsNoTracking()
+            join p in db.PasosAprobacionTipo.AsNoTracking() on new { Id = t.TipoAprobacionId, t.InstitucionId } equals new { Id = p.TipoAprobacionId, p.InstitucionId }
+            where t.InstitucionId == inst && t.Id == tipoAccionId
+            orderby p.Orden, p.AprobadorPersonaId
+            select new PasoEnvio(p.Orden, p.AprobadorPersonaId)).ToListAsync(ct);
+
+    public async Task<bool> EnviarAsync(long inst, long id, IReadOnlyList<PasoEnvio> pasos, long usuarioId, long? solicitudFirmaId,
+        CancellationToken ct = default)
+    {
+        if (pasos.Count == 0) throw new InvalidOperationException("El env\u00edo exige al menos un paso de aprobaci\u00f3n.");
+        var estado = solicitudFirmaId is null ? EstadoSolicitudAccion.EnAprobacion : EstadoSolicitudAccion.EnFirma;
+        var nivel = pasos.Min(p => p.Orden);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Transicion CONDICIONAL: ante dos envios concurrentes, el UPDATE bloquea la fila y solo el primero la encuentra PendienteEnviar.
+        var n = await db.SolicitudesAccionPersonal
+            .Where(x => x.InstitucionId == inst && x.Id == id && x.Estado == EstadoSolicitudAccion.PendienteEnviar)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Estado, estado)
+                .SetProperty(x => x.NivelActual, nivel)
+                .SetProperty(x => x.SolicitadoPor, usuarioId)
+                .SetProperty(x => x.MotivoRechazo, (string?)null), ct);
+        if (n == 0) return false;
+
+        var escalaNumero = await db.SolicitudesAccionPersonal.AsNoTracking()
+            .Where(x => x.InstitucionId == inst && x.Id == id).Select(x => x.EscalaNumero).FirstAsync(ct);
+        db.AprobacionesAccion.AddRange(pasos.Select(p => new AprobacionAccion
+        {
+            InstitucionId = inst, SolicitudId = id, Orden = p.Orden, AprobadorPersonaId = p.AprobadorPersonaId,
+            Estado = EstadoPasoAprobacion.Pendiente,
+        }));
+        // Solo ids y numero de escala: nunca montos.
+        Registrar(inst, id, "accion_personal_propuesta", usuarioId, new
+        {
+            escalaNumero,
+            pasos = pasos.Select(p => new { orden = p.Orden, aprobadorPersonaId = p.AprobadorPersonaId }),
+        });
+        if (solicitudFirmaId is { } firma)
+            Registrar(inst, id, "accion_personal_en_firma", usuarioId, new { solicitudFirmaId = firma, estado = estado.ToString() });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> MarcarNoEnviadaAsync(long inst, long id, string motivo, CancellationToken ct = default) =>
+        await db.SolicitudesAccionPersonal
+            .Where(x => x.InstitucionId == inst && x.Id == id && x.Estado == EstadoSolicitudAccion.PendienteEnviar)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.MotivoRechazo, motivo), ct) > 0;
 
     // ---------------------------------------------------------------------------------------------------------------
     // Firma digital por la cadena (Inc 14, 7.2). Solo se ejercen con Rubrica:Habilitado=true (el endpoint hace el gate).

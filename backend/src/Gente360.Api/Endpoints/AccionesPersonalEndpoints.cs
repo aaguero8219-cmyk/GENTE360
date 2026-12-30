@@ -5,6 +5,7 @@ using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Firma;
+using Gente360.Dominio.Organigrama;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Firma;
 using Gente360.Infraestructura.Persistencia;
@@ -31,15 +32,34 @@ public static class AccionesPersonalEndpoints
         long Id, long PersonaId, long TipoAccionPersonalId, string Puesto, string Clase, string? Especialidad, long? UnidadId,
         string Jornada, string Condicion, DateOnly FechaEfectiva, string? NumeroAccionPersonal, string? Justificacion,
         string Estado, int NivelActual, long SolicitadoPor, DateTimeOffset FechaCreacion, DateTimeOffset? FechaResolucion,
-        string? MotivoRechazo, long? NombramientoResultanteId, DateOnly? VigenciaHastaDestino = null, long? PlazaIdDestino = null);
+        string? MotivoRechazo, long? NombramientoResultanteId, DateOnly? VigenciaHastaDestino = null, long? PlazaIdDestino = null,
+        string? ClaseMovimiento = null, int? EscalaNumero = null);
 
     public sealed record DetalleDto(SolicitudDto Solicitud, IReadOnlyList<PasoCadenaDto> Cadena);
 
     public sealed record DocFirmaDto(int Orden, string Estado);
     public sealed record AvancePaqueteDto(string EstadoPaquete, IReadOnlyList<DocFirmaDto> Documentos);
     public sealed record FirmaDto(string? Codigo, string Estado, string? UrlFirma, AvancePaqueteDto? Avance);
-    /// <summary>Detalle con el bloque de firma (Inc 14); <c>Firma</c> es null cuando no hay paquete (flujo viejo o sin firma).</summary>
-    public sealed record DetalleFirmaDto(SolicitudDto Solicitud, IReadOnlyList<PasoCadenaDto> Cadena, FirmaDto? Firma);
+
+    /// <summary>Bloque de salario de una accion salarial (Inc 38): montos como texto "0.00". Solo con planilla.ver o siendo aprobador.</summary>
+    public sealed record SalarioAccionDto(int EscalaNumero, string Resultado, string EsquemaAnterior, string EsquemaNuevo, string MontoAnterior,
+        string MontoNuevo, DateOnly RigeDesde, DateTimeOffset? AplicadoEn);
+
+    /// <summary>
+    /// Detalle con el bloque de firma (Inc 14); <c>Firma</c> es null cuando no hay paquete (flujo viejo o sin firma).
+    /// <c>Salario</c> (Inc 38) solo para clases salariales y solo con planilla.ver o siendo aprobador de la cadena.
+    /// </summary>
+    public sealed record DetalleFirmaDto(SolicitudDto Solicitud, IReadOnlyList<PasoCadenaDto> Cadena, FirmaDto? Firma, SalarioAccionDto? Salario = null);
+
+    /// <summary>Lote de acciones a enviar a firmar (Inc 38): de 1 a 200 ids, sin repetidos.</summary>
+    public sealed record IdsAcciones(IReadOnlyList<long>? Ids);
+    public sealed record EnvioOk(long Id, string Estado);
+    public sealed record EnvioFallido(long Id, string Codigo, string Mensaje);
+    public sealed record ResultadoEnvio(IReadOnlyList<EnvioOk> Enviadas, IReadOnlyList<EnvioFallido> NoEnviadas);
+
+    /// <summary>Tramite con que una delegacion PorTramite cubre el envio de acciones de personal (Inc 21).</summary>
+    private const string TramiteAccion = "accion_personal";
+    private const int MaximoLote = 200;
 
     public sealed record MotivoRechazo(string? Motivo);
 
@@ -117,9 +137,10 @@ public static class AccionesPersonalEndpoints
             return Results.Created($"/acciones-personal/{destino.Id}", Dto(destino));
         });
 
-        // Seguimiento: el proponente ve las suyas; el admin de institucion, las de toda la institucion.
+        // Seguimiento: el proponente ve las suyas; el admin de institucion, las de toda la institucion. Inc 38: con
+        // planilla.calcular, el filtro PendienteEnviar lista todas las de la institucion. Nunca lleva montos.
         g.MapGet("/", async (string? estado, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -131,24 +152,32 @@ public static class AccionesPersonalEndpoints
                 filtro = e;
             }
             IReadOnlyList<SolicitudAccionPersonal> lista;
-            if (ActorHelper.EsAdminInstitucion(actor)) lista = await solicitudes.ListarPorInstitucionAsync(inst, filtro, ct);
+            if (filtro == EstadoSolicitudAccion.PendienteEnviar && await PlanillaReservada.PuedeAsync(http, "calcular", ct))
+                lista = await solicitudes.ListarPorInstitucionAsync(inst, filtro, ct);
+            else if (ActorHelper.EsAdminInstitucion(actor)) lista = await solicitudes.ListarPorInstitucionAsync(inst, filtro, ct);
             else
             {
                 lista = await solicitudes.ListarPorProponenteAsync(inst, actor.Id, ct);
                 if (filtro is { } f) lista = lista.Where(s => s.Estado == f).ToList();
             }
-            return Results.Ok(lista.Select(Dto).ToList());
+            var clases = (await tipos.ListarAsync(inst, false, ct)).ToDictionary(t => t.Id, t => t.Clase);
+            return Results.Ok(lista.Select(s => Dto(s, clases.TryGetValue(s.TipoAccionPersonalId, out var c) ? c : null)).ToList());
         });
 
         g.MapGet("/{id:long}", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, IOptions<RubricaOpciones> rubricaOpc, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, IOptions<RubricaOpciones> rubricaOpc,
+            CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
             // Visible para el proponente, el admin o un aprobador de la cadena; el resto no ve que exista.
+            // Inc 38: una accion salarial la ve tambien quien tiene planilla.calcular (la envia a firmar).
             var esAprobador = actor.PersonaId is { } pid && det.Cadena.Any(c => c.AprobadorPersonaId == pid);
-            if (!ActorHelper.EsAdminInstitucion(actor) && det.Solicitud.SolicitadoPor != actor.Id && !esAprobador)
+            var clase = (await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct))?.Clase;
+            var salarial = clase?.EsSalarial() == true;
+            if (!ActorHelper.EsAdminInstitucion(actor) && det.Solicitud.SolicitadoPor != actor.Id && !esAprobador
+                && !(salarial && await PlanillaReservada.PuedeAsync(http, "calcular", ct)))
                 return Results.NotFound();
             var cadena = det.Cadena.OrderBy(c => c.Orden).ThenBy(c => c.AprobadorPersonaId)
                 .Select(c => new PasoCadenaDto(c.Orden, c.AprobadorPersonaId, c.Estado.ToString(), c.Fecha, c.Motivo)).ToList();
@@ -170,7 +199,12 @@ public static class AccionesPersonalEndpoints
                 }
                 firma = new FirmaDto(sf.CodigoRubrica, sf.Estado.ToString(), UrlFirma(rubricaOpc.Value, sf), avance);
             }
-            return Results.Ok(new DetalleFirmaDto(Dto(det.Solicitud), cadena, firma));
+
+            // Montos (Inc 38): solo clases salariales, y solo con planilla.ver (sin bypass de admin) o siendo aprobador de la cadena.
+            SalarioAccionDto? salario = null;
+            if (salarial && (esAprobador || await PlanillaReservada.PuedeAsync(http, "ver", ct)))
+                salario = await SalarioAsync(http, inst, id, ct);
+            return Results.Ok(new DetalleFirmaDto(Dto(det.Solicitud, clase), cadena, firma, salario));
         });
 
         g.MapPost("/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -179,13 +213,88 @@ public static class AccionesPersonalEndpoints
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
-            if (det.Solicitud.SolicitadoPor != actor.Id && !ActorHelper.EsAdminInstitucion(actor)) return Results.NotFound();
+            var propia = det.Solicitud.SolicitadoPor == actor.Id || ActorHelper.EsAdminInstitucion(actor);
+            if (det.Solicitud.Estado == EstadoSolicitudAccion.PendienteEnviar)
+            {
+                // Inc 38: una accion pendiente de enviar la cancela quien tiene planilla.calcular (quien la envia a firmar).
+                if (!await PlanillaReservada.PuedeAsync(http, "calcular", ct))
+                    return propia ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.NotFound();
+            }
+            else if (!propia) return Results.NotFound();
             return await solicitudes.CancelarAsync(inst, id, actor.Id, ct) switch
             {
                 ResultadoResolucionAccion.Resuelta => Results.NoContent(),
                 ResultadoResolucionAccion.NoEncontrada => Results.NotFound(),
-                _ => Results.Conflict(new { error = "Solo se puede cancelar una acci\u00f3n de personal en aprobaci\u00f3n." }),
+                _ => Results.Conflict(new { error = "Solo se puede cancelar una acci\u00f3n de personal en aprobaci\u00f3n o pendiente de enviar." }),
             };
+        });
+
+        // Inc 38: enviar a firmar en lote las acciones generadas por la escala (PendienteEnviar). Cada una en su transaccion.
+        g.MapPost("/enviar", async (IdsAcciones? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, IDelegacionRepositorio delegaciones,
+            IReloj reloj, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!await PlanillaReservada.PuedeAsync(http, "calcular", ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var ids = cuerpo?.Ids;
+            if (ids is null || ids.Count is 0 or > MaximoLote || ids.Distinct().Count() != ids.Count)
+                return Invalido("ids", "Indique de 1 a 200 acciones, sin repetir.");
+
+            var hoy = reloj.HoyCR();
+            var enviadas = new List<EnvioOk>();
+            var fallidas = new List<EnvioFallido>();
+            foreach (var id in ids.Order())
+            {
+                var det = await solicitudes.ObtenerAsync(inst, id, ct);
+                var tipo = det is null ? null : await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct);
+                if (det is null || tipo is null || !tipo.Clase.EsSalarial())
+                {
+                    fallidas.Add(new EnvioFallido(id, "no_encontrada", "La acci\u00f3n de personal no existe."));
+                    continue;
+                }
+                if (det.Solicitud.Estado != EstadoSolicitudAccion.PendienteEnviar)
+                {
+                    fallidas.Add(new EnvioFallido(id, "estado_invalido", "La acci\u00f3n de personal no est\u00e1 pendiente de enviar."));
+                    continue;
+                }
+                var pasosTipo = await solicitudes.PasosDelTipoAsync(inst, tipo.Id, ct);
+                if (pasosTipo.Count == 0)
+                {
+                    fallidas.Add(new EnvioFallido(id, "sin_pasos", "El tipo de aprobaci\u00f3n del tipo de acci\u00f3n no tiene pasos."));
+                    continue;
+                }
+
+                // Suplentes (decision del plan): solo resuelven este conflicto; la cadena de acciones no aplica delegaciones.
+                var suplentes = new Dictionary<long, long>();
+                foreach (var persona in new[] { actor.PersonaId, (long?)det.Solicitud.PersonaId })
+                    if (persona is { } p && !suplentes.ContainsKey(p) && pasosTipo.Any(x => x.AprobadorPersonaId == p)
+                        && await SuplenteAsync(delegaciones, inst, p, hoy, ct) is { } suplente)
+                        suplentes[p] = suplente;
+
+                var (pasos, conflicto) = CadenaEnvio.Resolver(pasosTipo, actor.PersonaId, det.Solicitud.PersonaId, suplentes);
+                if (conflicto != ConflictoEnvio.Ninguno)
+                {
+                    var (codigo, mensaje) = conflicto switch
+                    {
+                        ConflictoEnvio.RemitenteEnCadena => ("remitente_en_cadena",
+                            "Quien env\u00eda la acci\u00f3n est\u00e1 en la cadena de aprobaci\u00f3n y no puede firmarla: use otro remitente o registre una delegaci\u00f3n de aprobaci\u00f3n."),
+                        ConflictoEnvio.DestinatarioEnCadena => ("destinatario_en_cadena",
+                            "La persona destinataria est\u00e1 en la cadena de aprobaci\u00f3n y no puede firmar su propia acci\u00f3n: use otro remitente o registre una delegaci\u00f3n de aprobaci\u00f3n."),
+                        _ => ("sin_pasos", "El tipo de aprobaci\u00f3n del tipo de acci\u00f3n no tiene pasos."),
+                    };
+                    if (conflicto != ConflictoEnvio.SinPasos) await solicitudes.MarcarNoEnviadaAsync(inst, id, mensaje, ct);
+                    fallidas.Add(new EnvioFallido(id, codigo, mensaje));
+                    continue;
+                }
+
+                // Sin RUBRICA: cadena por clave (EnAprobacion). Con RUBRICA lo completa la T10.
+                if (await solicitudes.EnviarAsync(inst, id, pasos, actor.Id, solicitudFirmaId: null, ct))
+                    enviadas.Add(new EnvioOk(id, EstadoSolicitudAccion.EnAprobacion.ToString()));
+                else
+                    fallidas.Add(new EnvioFallido(id, "estado_invalido", "La acci\u00f3n de personal no est\u00e1 pendiente de enviar."));
+            }
+            return Results.Ok(new ResultadoEnvio(enviadas, fallidas));
         });
 
         // Bandeja (auth, sin permiso): el aprobador del NIVEL ACTUAL ve lo que le toca; el admin de institucion ve todo EnAprobacion.
@@ -456,10 +565,43 @@ public static class AccionesPersonalEndpoints
             _ => Results.Conflict(new { error = "La acci\u00f3n de personal no permite esta operaci\u00f3n en su estado actual." }),
         };
 
-    public static SolicitudDto Dto(SolicitudAccionPersonal s) => new(
+    public static SolicitudDto Dto(SolicitudAccionPersonal s) => Dto(s, null);
+
+    /// <summary>DTO de la solicitud; <paramref name="clase"/> es la clase de movimiento de su TIPO (Inc 38). Nunca lleva montos.</summary>
+    public static SolicitudDto Dto(SolicitudAccionPersonal s, ClaseMovimiento? clase) => new(
         s.Id, s.PersonaId, s.TipoAccionPersonalId, s.Puesto, s.Clase, s.Especialidad, s.UnidadId, s.Jornada,
         s.Condicion.ToString(), s.FechaEfectiva, s.NumeroAccionPersonal, s.Justificacion, s.Estado.ToString(), s.NivelActual,
-        s.SolicitadoPor, s.FechaCreacion, s.FechaResolucion, s.MotivoRechazo, s.NombramientoResultanteId, s.VigenciaHastaDestino, s.PlazaIdDestino);
+        s.SolicitadoPor, s.FechaCreacion, s.FechaResolucion, s.MotivoRechazo, s.NombramientoResultanteId, s.VigenciaHastaDestino, s.PlazaIdDestino,
+        clase?.ToString(), s.EscalaNumero);
+
+    /// <summary>
+    /// Suplente vigente hoy del delegante para el envio de acciones (Inc 21): alcance Todos, o PorTramite igual a
+    /// <c>accion_personal</c> (la especifica gana; luego la de menor id). Null si no hay.
+    /// </summary>
+    private static async Task<long?> SuplenteAsync(IDelegacionRepositorio delegaciones, long inst, long delegante, DateOnly hoy, CancellationToken ct) =>
+        (await delegaciones.VigentesDeDeleganteAsync(inst, delegante, hoy, ct))
+            .Where(x => x.InstitucionId == inst && (x.Alcance == AlcanceDelegacion.Todos
+                || (x.Alcance == AlcanceDelegacion.PorTramite
+                    && string.Equals(x.TipoTramite?.Trim(), TramiteAccion, StringComparison.OrdinalIgnoreCase))))
+            .OrderByDescending(x => x.Alcance == AlcanceDelegacion.PorTramite).ThenBy(x => x.Id)
+            .Select(x => (long?)x.PersonaSuplenteId).FirstOrDefault();
+
+    /// <summary>Bloque de salario de la accion: su fila de planilla.salario_reconocido (la mas reciente) con el numero de su escala.</summary>
+    private static async Task<SalarioAccionDto?> SalarioAsync(HttpContext http, long inst, long accionId, CancellationToken ct)
+    {
+        var planillas = http.RequestServices.GetRequiredService<PlanillasDbContext>();
+        var fila = await (
+            from r in planillas.SalariosReconocidos.AsNoTracking()
+            join e in planillas.EscalasSalariales.AsNoTracking() on r.EscalaId equals e.Id
+            where r.InstitucionId == inst && e.InstitucionId == inst && r.AccionId == accionId
+            orderby r.Id descending
+            select new { e.Numero, r.Resultado, r.EsquemaAnterior, r.EsquemaNuevo, r.MontoAnterior, r.MontoNuevo, r.RigeDesde, r.AplicadoEn })
+            .FirstOrDefaultAsync(ct);
+        return fila is null ? null : new SalarioAccionDto(fila.Numero, fila.Resultado.ToString(), fila.EsquemaAnterior.ToString(),
+            fila.EsquemaNuevo.ToString(), Dinero(fila.MontoAnterior), Dinero(fila.MontoNuevo), fila.RigeDesde, fila.AplicadoEn);
+    }
+
+    private static string Dinero(decimal m) => m.ToString("0.00", CultureInfo.InvariantCulture);
 
     private static IResult Invalido(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });

@@ -20,9 +20,12 @@ public record FirmanteCadena(int Orden, long PersonaId, string Nombre, string? C
 public record DatosFirmaAccion(string InstitucionNombre, string PersonaDestinoNombre, string? UnidadDestinoNombre,
     IReadOnlyList<FirmanteCadena> Firmantes);
 
-/// <summary>Fila de la bandeja de aprobacion de acciones de personal (proyeccion ligera con nombre de persona y de tipo).</summary>
+/// <summary>
+/// Fila de la bandeja de aprobacion de acciones de personal (proyeccion ligera con nombre de persona y de tipo).
+/// <c>Clase</c> es la clase de movimiento del TIPO de accion (Inc 38: la bandeja distingue las salariales).
+/// </summary>
 public record ItemBandejaAccion(long Id, long PersonaId, string PersonaNombre, long? UnidadId, long TipoAccionPersonalId,
-    string TipoAccionNombre, int NivelActual, DateOnly FechaEfectiva, DateTimeOffset FechaCreacion);
+    string TipoAccionNombre, int NivelActual, DateOnly FechaEfectiva, DateTimeOffset FechaCreacion, ClaseMovimiento Clase);
 
 public interface ISolicitudAccionPersonalRepositorio
 {
@@ -41,7 +44,22 @@ public interface ISolicitudAccionPersonalRepositorio
     // Transaccionales (T4): aprobar avanza la cadena y, en el ultimo paso, aplica el nombramiento atomicamente.
     Task<ResultadoResolucionAccion> AprobarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, CancellationToken ct = default);
     Task<ResultadoResolucionAccion> RechazarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default);
+    /// <summary>Cancela una solicitud <c>EnAprobacion</c> o <c>PendienteEnviar</c> (Inc 38); en otro estado, EstadoInvalido.</summary>
     Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default);
+
+    // --- Envio a firmar de las acciones generadas por la escala (Inc 38). ---
+
+    /// <summary>Pasos (orden, aprobador) de la cadena vigente del tipo de accion, en orden; vacio si el tipo no existe o no tiene pasos.</summary>
+    Task<IReadOnlyList<PasoEnvio>> PasosDelTipoAsync(long inst, long tipoAccionId, CancellationToken ct = default);
+
+    /// <summary>
+    /// PendienteEnviar -> EnAprobacion (solicitudFirmaId nulo) o EnFirma; snapshot de pasos; SolicitadoPor = usuarioId; false si ya
+    /// no esta PendienteEnviar. Limpia el motivo de un envio fallido anterior. Una sola transaccion.
+    /// </summary>
+    Task<bool> EnviarAsync(long inst, long id, IReadOnlyList<PasoEnvio> pasos, long usuarioId, long? solicitudFirmaId, CancellationToken ct = default);
+
+    /// <summary>Deja en <c>MotivoRechazo</c> por que no se pudo enviar una accion que sigue PendienteEnviar; false si ya no lo esta.</summary>
+    Task<bool> MarcarNoEnviadaAsync(long inst, long id, string motivo, CancellationToken ct = default);
 
     // --- Firma digital por la cadena (Inc 14, 7.2). Solo se usan cuando Rubrica:Habilitado=true. ---
 
