@@ -216,7 +216,7 @@ public static partial class PlanillasPlusesEndpoints
     private static async Task<IResult> GuardarEstructuraAsync(long id, EstructuraEntrada? cuerpo, IContextoInstitucion ctx,
         PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia, CancellationToken ct)
     {
-        if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
         if (!await db.Pluses.AsNoTracking().AnyAsync(x => x.Id == id && x.InstitucionId == inst, ct))
             return Results.NotFound();
@@ -283,7 +283,11 @@ public static partial class PlanillasPlusesEndpoints
             // (el indice unico es parcial sobre las vigentes y orden >= 0); (3) fijar nombre y orden final; (4) insertar las nuevas.
             var ahora = reloj.GetUtcNow();
             var conservadas = pedidas.Where(x => x.Id is not null).Select(x => x.Id!.Value).ToList();
-            retiradas = vigentes.Count(c => !conservadas.Contains(c.Id));
+            var idsRetiradas = vigentes.Where(c => !conservadas.Contains(c.Id)).Select(c => c.Id).ToArray();
+            retiradas = idsRetiradas.Length;
+            // Inc 34: los valores abiertos de las columnas que se retiran se cierran en esta transaccion (bloqueo por id despues del
+            // del plus); quien guarda es quien los cierra.
+            await PlanillasValoresPuestoEndpoints.CerrarAbiertosAsync(db, inst, null, idsRetiradas, actor, ahora, dia.HoyCR(), ct);
             await db.ColumnasEstructuraPlus
                 .Where(c => c.PlusId == id && c.InstitucionId == inst && c.RetiradaEn == null && !conservadas.Contains(c.Id))
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.RetiradaEn, (DateTimeOffset?)ahora), ct);
