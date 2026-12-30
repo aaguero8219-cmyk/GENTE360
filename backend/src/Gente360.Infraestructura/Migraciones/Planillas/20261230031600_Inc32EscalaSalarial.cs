@@ -125,7 +125,10 @@ ALTER TABLE planilla.escala_salarial
     resuelta_por IS NULL OR (resuelta_por <> creada_por AND resuelta_por IS DISTINCT FROM enviada_por)),
   ADD CONSTRAINT ck_escala_salarial_aumentos CHECK (
     coalesce(valor_aumento_profesional, 0) >= 0 AND coalesce(valor_aumento_no_profesional, 0) >= 0),
-  ADD CONSTRAINT ck_escala_salarial_envio CHECK (estado = 'Borrador' OR fecha_aplicacion IS NOT NULL);
+  ADD CONSTRAINT ck_escala_salarial_envio CHECK (estado = 'Borrador' OR fecha_aplicacion IS NOT NULL),
+  ADD CONSTRAINT ck_escala_salarial_envio_quien CHECK (estado NOT IN ('PorAprobar', 'Aprobada', 'Rechazada') OR (enviada_por IS NOT NULL AND enviada_en IS NOT NULL)),
+  ADD CONSTRAINT ck_escala_salarial_resuelta_quien CHECK (estado NOT IN ('Aprobada', 'Rechazada') OR (resuelta_por IS NOT NULL AND resuelta_en IS NOT NULL)),
+  ADD CONSTRAINT ck_escala_salarial_anulada_quien CHECK (estado <> 'Anulada' OR (anulada_por IS NOT NULL AND anulada_en IS NOT NULL));
 ALTER TABLE planilla.escala_salarial_linea
   ADD CONSTRAINT fk_escala_salarial_linea_institucion FOREIGN KEY (institucion_id) REFERENCES public.institucion (id),
   ADD CONSTRAINT fk_escala_salarial_linea_escala FOREIGN KEY (escala_id, institucion_id) REFERENCES planilla.escala_salarial (id, institucion_id),
@@ -158,6 +161,15 @@ CREATE FUNCTION planilla.proteger_linea_escala() RETURNS trigger LANGUAGE plpgsq
 DECLARE
     est text;
 BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.escala_id <> OLD.escala_id OR NEW.institucion_id <> OLD.institucion_id OR NEW.categoria_salarial_id <> OLD.categoria_salarial_id THEN
+            RAISE EXCEPTION 'una linea no cambia de escala, institucion ni categoria' USING ERRCODE = 'check_violation';
+        END IF;
+        SELECT estado INTO est FROM planilla.escala_salarial WHERE id = OLD.escala_id AND institucion_id = OLD.institucion_id;
+        IF est IS DISTINCT FROM 'Borrador' THEN
+            RAISE EXCEPTION 'las lineas de una escala solo se escriben mientras esta en borrador' USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
     SELECT estado INTO est FROM planilla.escala_salarial WHERE id = NEW.escala_id AND institucion_id = NEW.institucion_id;
     IF est IS DISTINCT FROM 'Borrador' THEN
         RAISE EXCEPTION 'las lineas de una escala solo se escriben mientras esta en borrador' USING ERRCODE = 'check_violation';

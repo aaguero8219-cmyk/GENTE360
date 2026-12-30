@@ -27,12 +27,12 @@ public class EscalaEsquemaTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         return (inst, u1, u2, u3);
     }
 
-    private async Task<long> Escala(long inst, int numero, string estado, long creada, long? enviada = null, string? fecha = null)
+    private async Task<long> Escala(long inst, int numero, string estado, long creada, long? enviada = null, string? fecha = null, long? resuelta = null)
     {
         return (long)(await Admin(@"INSERT INTO planilla.escala_salarial
-            (institucion_id, numero, estado, fecha_aplicacion, aplica_salario_global, creada_por, creada_en, enviada_por, enviada_en)
-            VALUES (@i, @n, @e, @f::date, false, @c, now(), @v, CASE WHEN @v::bigint IS NULL THEN NULL ELSE now() END) RETURNING id",
-            ("i", inst), ("n", numero), ("e", estado), ("f", fecha), ("c", creada), ("v", enviada)))!;
+            (institucion_id, numero, estado, fecha_aplicacion, aplica_salario_global, creada_por, creada_en, enviada_por, enviada_en, resuelta_por, resuelta_en)
+            VALUES (@i, @n, @e, @f::date, false, @c, now(), @v, CASE WHEN @v::bigint IS NULL THEN NULL ELSE now() END, @r, CASE WHEN @r::bigint IS NULL THEN NULL ELSE now() END) RETURNING id",
+            ("i", inst), ("n", numero), ("e", estado), ("f", fecha), ("c", creada), ("v", enviada), ("r", resuelta)))!;
     }
 
     private async Task<long> Categoria(long inst) =>
@@ -102,9 +102,9 @@ public class EscalaEsquemaTests(PostgresFixture pg) : IClassFixture<PostgresFixt
     public async Task Dos_aprobadas_con_la_misma_fecha_fallan()
     {
         var m = await Mundo();
-        await Escala(m.Inst, 1, "Aprobada", m.U1, m.U2, "2026-01-01");
-        var ex = await Falla(@"INSERT INTO planilla.escala_salarial (institucion_id, numero, estado, fecha_aplicacion, aplica_salario_global, creada_por, creada_en)
-            VALUES (@i, 2, 'Aprobada', '2026-01-01', false, @c, now())", ("i", m.Inst), ("c", m.U1));
+        await Escala(m.Inst, 1, "Aprobada", m.U1, m.U2, "2026-01-01", m.U3);
+        var ex = await Falla(@"INSERT INTO planilla.escala_salarial (institucion_id, numero, estado, fecha_aplicacion, aplica_salario_global, creada_por, creada_en, enviada_por, enviada_en, resuelta_por, resuelta_en)
+            VALUES (@i, 2, 'Aprobada', '2026-01-01', false, @c, now(), @v, now(), @r, now())", ("i", m.Inst), ("c", m.U1), ("v", m.U2), ("r", m.U3));
         Assert.Equal("23505", ex.SqlState);
         Assert.Contains("ux_escala_salarial_aprobada_fecha", ex.ConstraintName);
     }
@@ -179,5 +179,45 @@ public class EscalaEsquemaTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         Assert.Equal("23514", ex.SqlState);
         var ex2 = await Falla("UPDATE planilla.escala_salarial SET estado = 'PorAprobar', enviada_por = @u, enviada_en = now() WHERE id = @id", ("u", m.U2), ("id", e));
         Assert.Equal("23514", ex2.SqlState);
+    }
+
+    private async Task<long> Linea(long inst, long escala, long cat) =>
+        (long)(await Admin("INSERT INTO planilla.escala_salarial_linea (institucion_id, escala_id, categoria_salarial_id, profesional, tipo, ajustada_a_mano) VALUES (@i,@e,@c,false,'BaseMasPluses',false) RETURNING id",
+            ("i", inst), ("e", escala), ("c", cat)))!;
+
+    [Fact]
+    public async Task Lineas_de_escala_enviada_o_aprobada_no_se_escriben_ni_se_mueven()
+    {
+        var m = await Mundo();
+        var cat = await Categoria(m.Inst);
+        var e = await Escala(m.Inst, 1, "Borrador", m.U1);
+        var linea = await Linea(m.Inst, e, cat);
+        await Admin("UPDATE planilla.escala_salarial SET fecha_aplicacion = '2026-01-01', estado = 'PorAprobar', enviada_por = @u, enviada_en = now() WHERE id = @id", ("u", m.U2), ("id", e));
+        Assert.Equal("23514", (await Falla("UPDATE planilla.escala_salarial_linea SET monto_base = 5 WHERE id = @id", ("id", linea))).SqlState);
+
+        await Admin("UPDATE planilla.escala_salarial SET estado = 'Aprobada', resuelta_por = @u, resuelta_en = now() WHERE id = @id", ("u", m.U3), ("id", e));
+        Assert.Equal("23514", (await Falla("UPDATE planilla.escala_salarial_linea SET monto_base = 5 WHERE id = @id", ("id", linea))).SqlState);
+        var cat2 = await Categoria(m.Inst);
+        Assert.Equal("23514", (await Falla("INSERT INTO planilla.escala_salarial_linea (institucion_id, escala_id, categoria_salarial_id, profesional, tipo, ajustada_a_mano) VALUES (@i,@e,@c,false,'BaseMasPluses',false)",
+            ("i", m.Inst), ("e", e), ("c", cat2))).SqlState);
+
+        // Mover la linea a una escala en borrador tampoco vale.
+        var borrador = await Escala(m.Inst, 2, "Borrador", m.U1);
+        Assert.Equal("23514", (await Falla("UPDATE planilla.escala_salarial_linea SET escala_id = @b WHERE id = @id", ("b", borrador), ("id", linea))).SqlState);
+    }
+
+    [Fact]
+    public async Task Doble_control_exige_quien_envio_resolvio_y_anulo()
+    {
+        var m = await Mundo();
+        var e = await Escala(m.Inst, 1, "Borrador", m.U1);
+        await Admin("UPDATE planilla.escala_salarial SET fecha_aplicacion = '2026-01-01' WHERE id = @id", ("id", e));
+        // A PorAprobar sin quien envio.
+        Assert.Equal("23514", (await Falla("UPDATE planilla.escala_salarial SET estado = 'PorAprobar' WHERE id = @id", ("id", e))).SqlState);
+        await Admin("UPDATE planilla.escala_salarial SET estado = 'PorAprobar', enviada_por = @u, enviada_en = now() WHERE id = @id", ("u", m.U2), ("id", e));
+        // Aprobar o rechazar sin quien resuelve; anular sin quien anula.
+        Assert.Equal("23514", (await Falla("UPDATE planilla.escala_salarial SET estado = 'Aprobada' WHERE id = @id", ("id", e))).SqlState);
+        Assert.Equal("23514", (await Falla("UPDATE planilla.escala_salarial SET estado = 'Rechazada' WHERE id = @id", ("id", e))).SqlState);
+        Assert.Equal("23514", (await Falla("UPDATE planilla.escala_salarial SET estado = 'Anulada' WHERE id = @id", ("id", e))).SqlState);
     }
 }
