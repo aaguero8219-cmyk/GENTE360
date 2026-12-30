@@ -4,8 +4,11 @@ using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Infraestructura.Planillas.AumentoEscala;
+using Gente360.Infraestructura.Planillas.Escala;
 using Gente360.Pruebas.Integracion;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gente360.Pruebas.Planillas.SemillaAumentoEscala;
 
@@ -266,5 +269,56 @@ public class GeneradorAccionesEscalaTests(PostgresFixture pg) : IClassFixture<Po
         Assert.All(deB, f => Assert.Contains(f.PersonaId, b.Personas.Select(x => x.Id)));
         Assert.Empty(await s.EnAlcance<IGeneradorAccionesEscala, IReadOnlyList<(long PersonaId, long NombramientoId)>>(b.Inst,
             g => g.SinAccionAsync(b.Inst, a.Escala2, default)));
+    }
+
+    [Fact]
+    public async Task fila_concurrente_cuenta_como_ya_existia_y_no_deja_accion_huerfana()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        // Costura: al leer la base de P1 (despues de filtrar las filas existentes y antes de escribir) otra "generacion" crea su
+        // accion y su fila viva de (escala 2, P1, C). La escritura de P1 choca con ux_salario_reconocido_escala_persona.
+        await using var base0 = new FabricaApi(pg.CadenaApp);
+        await using var fabrica = base0.WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.AddScoped<ISalarioReconocido>(sp => new SalarioConCostura(ActivatorUtilities.CreateInstance<SalarioReconocidoLector>(sp),
+                m.P1.NombramientoId, () => s.AumentoC(m, m.P1)))));
+
+        var r = await s.EnAlcance<IGeneradorAccionesEscala, ResultadoGeneracion>(m.Inst,
+            g => g.GenerarAsync(m.Inst, m.Escala2, m.Calc, default), fabrica);
+
+        Assert.Equal(1, r.YaExistian);
+        Assert.Equal(3, r.Generadas);
+        Assert.Equal(4, (await Filas(m.Inst)).Count);
+        await using var db = m.D.Admin();
+        Assert.Equal(1, await db.SolicitudesAccionPersonal.CountAsync(x => x.InstitucionId == m.Inst && x.PersonaId == m.P1.Id && x.EscalaNumero == 2));
+        Assert.Equal(4, await db.SolicitudesAccionPersonal.CountAsync(x => x.InstitucionId == m.Inst && x.EscalaNumero == 2));
+    }
+
+    /// <summary>
+    /// Por que el generador no deduplica candidatos por (persona, categoria): la BD no admite dos nombramientos vigentes a la vez
+    /// de la misma persona (<c>ex_nombramiento_sin_solape</c>), asi que en A hay a lo sumo uno por persona.
+    /// </summary>
+    [Fact]
+    public async Task una_persona_no_tiene_dos_nombramientos_vigentes_a_la_vez()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var plaza = await s.Plaza(m, m.CategoriaC);
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => s.Nombrar(m, m.P1.Id, plaza, new DateOnly(2021, 1, 1)));
+
+        Assert.Equal("ex_nombramiento_sin_solape", Assert.IsType<PostgresException>(ex.InnerException).ConstraintName);
+    }
+
+    /// <summary>Decorador de <see cref="ISalarioReconocido"/> que ejecuta <paramref name="antes"/> la primera vez que se lee el nombramiento dado.</summary>
+    private sealed class SalarioConCostura(ISalarioReconocido interno, long nombramientoId, Func<Task> antes) : ISalarioReconocido
+    {
+        private int _hecho;
+
+        public async Task<SalarioBase?> BaseAsync(long institucionId, long nombramiento, DateOnly fecha, CancellationToken ct)
+        {
+            if (nombramiento == nombramientoId && Interlocked.Exchange(ref _hecho, 1) == 0) await antes();
+            return await interno.BaseAsync(institucionId, nombramiento, fecha, ct);
+        }
     }
 }
