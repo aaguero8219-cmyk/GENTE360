@@ -90,7 +90,7 @@ export interface Plus {
 }
 export interface AltaPlus { codigo: string; descripcion: string; tipo: TipoPlus }
 export interface EdicionPlus { descripcion: string; tipo: TipoPlus; activo: boolean }
-export interface ColumnaEstructura { nombre: string; tipoDato: TipoDatoColumna }
+export interface ColumnaEstructura { id?: number; nombre: string; tipoDato: TipoDatoColumna }
 
 /** Inc 33: calendario, esquema salarial, cuenta de pago y creditos fiscales. Las fechas viajan como YYYY-MM-DD. */
 export interface PeriodoPago {
