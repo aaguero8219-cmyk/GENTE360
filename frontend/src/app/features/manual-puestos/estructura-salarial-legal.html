@@ -20,7 +20,7 @@
                 @if (d.veMontos) {
                   <div style="margin-bottom:8px">
                     @if (f.estadoBase === 'Disponible') {
-                      <div>Salario base: <strong>{{ f.base }}</strong> <span class="chip">{{ f.esquema === 'Global' ? 'Salario global' : 'Salario compuesto' }}</span></div>
+                      <div>Salario base: <strong>{{ fmt(f.base) }}</strong> <span class="chip">{{ f.esquema === 'Global' ? 'Salario global' : 'Salario compuesto' }}</span></div>
                     } @else {
                       <div class="muted">{{ textoBase(f) }}</div>
                     }
@@ -33,7 +33,7 @@
                     <thead>
                       <tr>
                         <th>Plus</th>
-                        @if (d.veMontos) { <th>Estado</th><th>Monto</th><th>Acciones</th> }
+                        @if (d.veMontos) { <th>Valor en este puesto</th><th>Monto</th><th>Estado</th><th>Acciones</th> }
                       </tr>
                     </thead>
                     <tbody>
@@ -41,11 +41,12 @@
                         <tr>
                           <td>{{ p.codigo }} &middot; {{ p.nombre }}</td>
                           @if (d.veMontos) {
-                            <td><span class="chip">{{ estado(p) }}</span></td>
+                            <td>{{ valorEnPuesto(f, p) }}</td>
                             <td>
-                              @if (p.montoFijo !== null) { {{ p.montoFijo }} }
-                              @if (p.montoPorUnidad !== null) { {{ p.montoPorUnidad }} por unidad }
+                              @if (p.montoFijo !== null) { {{ fmt(p.montoFijo) }} }
+                              @if (p.montoPorUnidad !== null) { {{ fmt(p.montoPorUnidad) }} por unidad }
                             </td>
+                            <td><span class="chip">{{ estado(p) }}</span></td>
                             <td>
                               @if (puedeValores(p)) {
                                 <button type="button" class="btn btn-sec" [attr.aria-label]="'Valores de ' + p.nombre" (click)="abrir(f, p)"><span>Valores</span></button>
@@ -58,7 +59,7 @@
                   </table>
                 }
                 @if (d.veMontos && f.totalFijo !== null) {
-                  <div style="margin-top:8px">Total fijo: <strong>{{ f.totalFijo }}</strong></div>
+                  <div style="margin-top:8px">Total fijo: <strong>{{ fmt(f.totalFijo) }}</strong></div>
                 }
               </div>
             }

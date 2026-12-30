@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { EstructuraSalarialLegalComponent } from './estructura-salarial-legal';
-import { EstadoPlusPuesto, EstructuraSalarialClase, PlusMonto, PuestoSalarial } from './manual-puestos.service';
+import { ColumnaValor, EstadoPlusPuesto, EstructuraSalarialClase, EstructuraSalarialPuesto, PlusMonto, PuestoSalarial, ValorPuesto } from './manual-puestos.service';
 import { SesionStore } from '@core/auth/sesion.store';
 import { environment } from '@env/environment';
 
@@ -50,8 +50,27 @@ describe('EstructuraSalarialLegal', () => {
 
   const el = (f: { nativeElement: unknown }) => f.nativeElement as HTMLElement;
   const boton = (e: HTMLElement, texto: string) => [...e.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes(texto));
-  async function expandir(f: { whenStable(): Promise<unknown>; nativeElement: unknown }) {
-    el(f).querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+  const NBSP = '\u00a0';
+  const detalleVacio = (plazaId: number): EstructuraSalarialPuesto => ({
+    veMontos: true, puesto: puesto({ plazaId }), pluses: [],
+  });
+  const val = (o: Partial<ValorPuesto>): ValorPuesto => ({
+    id: 1, columnaId: 5, columna: 'Col', columnaRetirada: false, modo: null, numero: null, texto: null, vigenteDesde: '2026-01-01', vigenteHasta: null,
+    registradoPor: 1, registradoEn: '2026-01-01T00:00:00Z', cerradoPor: null, cerradoEn: null, ...o,
+  });
+  const col = (o: Partial<ColumnaValor>): ColumnaValor => ({ columnaId: 5, nombre: 'Col', tipoDato: 'Monetario', orden: 1, vigente: null, ...o });
+  const detallePlus = (plazaId: number, plusId: number, columnas: ColumnaValor[]): EstructuraSalarialPuesto => ({
+    ...detalleVacio(plazaId),
+    pluses: [{ ...plus({ plusId }), asignadoDesde: null, columnas, historial: [] }],
+  });
+
+  /** Expande todos los puestos y responde las peticiones de detalle (por defecto, sin valores). */
+  async function expandir(f: { whenStable(): Promise<unknown>; nativeElement: unknown }, det: (plazaId: number) => EstructuraSalarialPuesto = detalleVacio) {
+    for (const b of el(f).querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')) b.click();
+    for (const r of http.match((x) => x.url.startsWith(`${base}/puestos/`))) {
+      const id = Number(/puestos\/(\d+)\//.exec(r.request.url)![1]);
+      r.flush(det(id));
+    }
     await esperar(f);
   }
 
@@ -60,18 +79,19 @@ describe('EstructuraSalarialLegal', () => {
     expect(el(f).textContent).toContain('P-1 Profesional');
     const b = el(f).querySelector('button[aria-expanded]')!;
     expect(b.getAttribute('aria-expanded')).toBe('false');
-    expect(el(f).textContent).not.toContain('812500.00');
+    expect(el(f).textContent).not.toContain('812');
     await expandir(f);
     expect(el(f).querySelector('button[aria-expanded]')!.getAttribute('aria-expanded')).toBe('true');
     const t = el(f).textContent!;
-    expect(t).toContain('1250000.00');
-    expect(t).toContain('812500.00');
-    expect(t).toContain('2062500.00');
+    expect(t).toContain(`₡${NBSP}1${NBSP}250${NBSP}000,00`);
+    expect(t).toContain(`₡${NBSP}812${NBSP}500,00`);
+    expect(t).toContain(`₡${NBSP}2${NBSP}062${NBSP}500,00`);
+    expect(t).not.toContain('1250000.00');
   });
 
   it('muestra_el_texto_de_cada_estado', async () => {
     const estados: [EstadoPlusPuesto, string][] = [
-      ['Calculado', '555.00'], ['SinValores', 'Sin valores'], ['SinEscala', 'Sin escala aprobada'],
+      ['Calculado', `₡${NBSP}555,00`], ['SinValores', 'Sin valores'], ['SinEscala', 'Sin escala aprobada'],
       ['SegunPersona', 'Seg\u00fan la persona'], ['SegunCarrera', 'Seg\u00fan carrera profesional'],
       ['NoAplicaSalarioGlobal', 'No aplica (salario global)'], ['SoloInformativo', 'Solo informativo'],
     ];
@@ -80,7 +100,7 @@ describe('EstructuraSalarialLegal', () => {
     await expandir(f);
     const t = el(f).textContent!;
     for (const [, texto] of estados) expect(t).toContain(texto);
-    expect(t).toContain('1200.00');
+    expect(t).toContain(`₡${NBSP}1${NBSP}200,00 por unidad`);
   });
 
   it('muestra_el_texto_de_la_base_sin_categoria_y_sin_escala', async () => {
@@ -88,8 +108,7 @@ describe('EstructuraSalarialLegal', () => {
       puesto({ plazaId: 1, puesto: 'A', estadoBase: 'SinCategoria', base: null, totalFijo: null, pluses: [] }),
       puesto({ plazaId: 2, puesto: 'B', estadoBase: 'SinEscala', base: null, totalFijo: null, pluses: [] }),
     ]));
-    for (const b of el(f).querySelectorAll<HTMLButtonElement>('button[aria-expanded]')) b.click();
-    await esperar(f);
+    await expandir(f);
     expect(el(f).textContent).toContain('Puesto sin categor\u00eda salarial');
     expect(el(f).textContent).toContain('Sin escala aprobada');
   });
@@ -117,6 +136,50 @@ describe('EstructuraSalarialLegal', () => {
     const botones = [...el(f2).querySelectorAll('button')].filter((b) => (b.textContent ?? '').includes('Valores'));
     expect(botones.length).toBe(1);
     expect(botones[0].getAttribute('aria-label')).toContain('Anualidad');
+  });
+
+  it('al_expandir_pide_el_detalle_y_muestra_el_valor_en_el_puesto', async () => {
+    const pluses = [plus({ plusId: 7, codigo: 'A', nombre: 'Aa' }), plus({ plusId: 8, codigo: 'B', nombre: 'Bb' }), plus({ plusId: 9, codigo: 'C', nombre: 'Cc' }), plus({ plusId: 10, codigo: 'D', nombre: 'Dd', estado: 'SegunCarrera', montoFijo: null })];
+    const f = await abrir(['manual-puestos.ver', 'planilla.ver'], clase([puesto({ pluses })]));
+    expect(http.match((x) => x.url.startsWith(`${base}/puestos/`)).length).toBe(0);
+    await expandir(f, (id) => ({
+      ...detalleVacio(id),
+      pluses: [
+        { ...plus({ plusId: 7 }), asignadoDesde: null, historial: [], columnas: [col({ tipoDato: 'MontoOPorcentaje', vigente: val({ modo: 'Porcentaje', numero: '65.0000' }) })] },
+        { ...plus({ plusId: 8 }), asignadoDesde: null, historial: [], columnas: [col({ tipoDato: 'CantidadDeMontoOPorcentaje', vigente: val({ modo: 'Monto', numero: '18000.0000' }) })] },
+        { ...plus({ plusId: 9 }), asignadoDesde: null, historial: [], columnas: [
+          col({ columnaId: 1, nombre: 'Tope', tipoDato: 'Monetario', vigente: val({ numero: '500.0000' }) }),
+          col({ columnaId: 2, nombre: 'Nota', orden: 2, tipoDato: 'Texto', vigente: val({ texto: 'abc' }) }),
+          col({ columnaId: 3, nombre: 'Vacia', orden: 3, tipoDato: 'Texto', vigente: null })] },
+      ],
+    }));
+    const filas = [...el(f).querySelectorAll('tbody tr')].map((r) => r.textContent!);
+    expect(el(f).textContent).toContain('Valor en este puesto');
+    expect(filas[0]).toContain('65 % del salario base');
+    expect(filas[1]).toContain(`₡${NBSP}18${NBSP}000,00 por unidad`);
+    expect(filas[2]).toContain(`Tope: ₡${NBSP}500,00; Nota: abc`);
+    expect(filas[3]).toContain('—');
+  });
+
+  it('sin_veMontos_no_pide_el_detalle_ni_muestra_la_columna', async () => {
+    const sinMontos = puesto({ estadoBase: null, esquema: null, base: null, totalFijo: null, pluses: [plus({ tipo: null, estado: null, montoFijo: null })] });
+    const f = await abrir(['manual-puestos.ver'], clase([sinMontos], false));
+    el(f).querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+    await esperar(f);
+    http.expectNone((x) => x.url.startsWith(`${base}/puestos/`));
+    expect(el(f).textContent).not.toContain('Valor en este puesto');
+  });
+
+  it('si_el_detalle_falla_la_fila_sigue_mostrando_monto_y_estado', async () => {
+    const f = await abrir(['manual-puestos.ver', 'planilla.ver'], clase([puesto({})]));
+    el(f).querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+    http.expectOne(`${base}/puestos/1/estructura-salarial`).flush({ codigo: 'x', mensaje: 'boom' }, { status: 500, statusText: 'Error' });
+    await esperar(f);
+    const t = el(f).textContent!;
+    expect(t).toContain(`₡${NBSP}812${NBSP}500,00`);
+    expect(t).toContain('Calculado');
+    expect(t).toContain('P-1 Profesional');
+    expect(t).toContain('—');
   });
 
   it('clase_sin_plazas_muestra_estado_vacio', async () => {

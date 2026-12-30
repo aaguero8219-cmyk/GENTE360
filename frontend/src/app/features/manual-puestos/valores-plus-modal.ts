@@ -2,20 +2,10 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, ou
 import { FormsModule } from '@angular/forms';
 import { PlanillasApi, ValorPuestoEntrada } from '@core/api/planillas.api';
 import { ColumnaValor, ManualPuestosApi, PlusDetalle, ValorPuesto } from './manual-puestos.service';
-import { diaAnteriorIso, diaSiguienteIso, hoyIso, mensajeEstructura } from './mensaje-estructura';
+import { diaAnteriorIso, diaSiguienteIso, hoyIso, mensajeEstructura, numeroCanonico } from './mensaje-estructura';
 import { ModalFocoDirective } from './modal-foco.directive';
 
 interface Campo { modo: 'Monto' | 'Porcentaje'; numero: string; texto: string }
-
-/** Forma canonica para comparar numeros que llegan con la escala de la base ("65.0000" == "65"). Solo se compara; nunca se envia. */
-function canon(s: string | null | undefined): string {
-  const t = (s ?? '').trim();
-  const m = /^(\d+)(?:\.(\d*))?$/.exec(t);
-  if (!m) return t;
-  const e = m[1].replace(/^0+(?=\d)/, '');
-  const f = (m[2] ?? '').replace(/0+$/, '');
-  return f ? `${e}.${f}` : e;
-}
 
 const CON_MODO = ['MontoOPorcentaje', 'CantidadDeMontoOPorcentaje'];
 
@@ -137,7 +127,7 @@ export class ValoresPlusModalComponent implements OnInit {
         this.plus.set(p);
         const campos: Record<number, Campo> = {};
         for (const c of p?.columnas ?? []) {
-          campos[c.columnaId] = { modo: c.vigente?.modo ?? 'Monto', numero: canon(c.vigente?.numero), texto: c.vigente?.texto ?? '' };
+          campos[c.columnaId] = { modo: c.vigente?.modo ?? 'Monto', numero: numeroCanonico(c.vigente?.numero), texto: c.vigente?.texto ?? '' };
         }
         this.campos.set(campos);
         this.cargando.set(false);
@@ -169,7 +159,7 @@ export class ValoresPlusModalComponent implements OnInit {
     }
     const n = k.numero.trim();
     if (!n) return null;
-    const cambioNum = canon(n) !== canon(v?.numero);
+    const cambioNum = numeroCanonico(n) !== numeroCanonico(v?.numero);
     if (this.conModo(c)) {
       const cambioModo = k.modo !== (v?.modo ?? 'Monto') || !v;
       return cambioNum || cambioModo ? { columnaId: c.columnaId, modo: k.modo, numero: n } : null;
