@@ -96,7 +96,7 @@ export class LotesRebajosComponent implements OnInit {
       const l = await this.api.cargarLote(f);
       this.lote.set(l);
       this.exito.set(l.filasError > 0
-        ? 'Lote cargado con filas que no se pudieron leer. Corrija el archivo y vu\u00e9lvalo a cargar, o apruebe solo las filas v\u00e1lidas.'
+        ? 'Lote cargado. Las filas con error no se incorporan; si se aprueba el lote, solo se incorporan las filas v\u00e1lidas. Para incluir las dem\u00e1s, corrija el archivo y c\u00e1rguelo de nuevo.'
         : 'Lote cargado. Otra persona debe aprobarlo desde Por revisar.');
     } catch (e) {
       this.error.set(mensajeCarga(e));

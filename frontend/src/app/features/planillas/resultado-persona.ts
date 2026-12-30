@@ -32,6 +32,11 @@ export class ResultadoPersonaComponent implements OnInit {
     void this.cargar();
   }
 
+  protected estadoCorrida(e: string): string {
+    const m: Record<string, string> = { Pendiente: 'pendiente', EnProceso: 'en proceso', Terminada: 'terminada', Sustituida: 'sustituida por una corrida posterior', Anulada: 'anulada', Fallida: 'fallida' };
+    return m[e] ?? e;
+  }
+
   protected titulo(clase: string): string { return GRUPOS[clase] ?? clase; }
 
   /** La tasa llega como decimal ("0.0433") y se muestra como porcentaje ("4.33 %"), moviendo el punto sobre el texto. */

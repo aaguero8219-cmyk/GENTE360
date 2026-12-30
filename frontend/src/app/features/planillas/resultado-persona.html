@@ -6,7 +6,7 @@
   <div class="ph">
     <div>
       <h1>{{ r.nombre }}</h1>
-      <div class="sub">{{ r.identificacion }} &middot; corrida {{ r.corridaId }} ({{ r.estadoCorrida }})</div>
+      <div class="sub">{{ r.identificacion }} &middot; corrida {{ r.corridaId }} ({{ estadoCorrida(r.estadoCorrida) }})</div>
     </div>
     <div class="ph-act">
       <a class="btn btn-sec" routerLink="/planillas/precalculo" [queryParams]="{ corrida: r.corridaId }"><span>Volver al prec&aacute;lculo</span></a>

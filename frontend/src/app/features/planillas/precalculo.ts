@@ -25,6 +25,10 @@ export class PrecalculoComponent implements OnInit {
   private readonly shell = inject(ShellService);
   private readonly ruta = inject(ActivatedRoute);
   private temporizador: ReturnType<typeof setTimeout> | null = null;
+  private destruido = false;
+  /** Identifica la ultima consulta de resultados: las respuestas de una seleccion anterior se descartan. */
+  private consulta = 0;
+  private fallos = 0;
 
   protected readonly periodos = signal<PeriodoPago[]>([]);
   protected readonly periodoId = signal('');
@@ -51,7 +55,7 @@ export class PrecalculoComponent implements OnInit {
   protected readonly c = colones;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.detener());
+    inject(DestroyRef).onDestroy(() => { this.destruido = true; this.detener(); });
   }
 
   ngOnInit(): void {
@@ -101,6 +105,7 @@ export class PrecalculoComponent implements OnInit {
     try {
       const lista = await this.api.corridas(id);
       this.corridas.set(lista);
+      this.cargando.set(false);
       const vigente = lista.find((x) => x.id === preferida) ?? lista.find((x) => x.estado !== 'Anulada' && x.estado !== 'Sustituida') ?? lista[0] ?? null;
       this.corridaId.set(vigente?.id ?? null);
       this.pagina.set(1);
@@ -120,10 +125,15 @@ export class PrecalculoComponent implements OnInit {
   }
 
   private async cargarResultados(): Promise<void> {
+    if (this.destruido) return;
     const c = this.corrida();
+    const mia = ++this.consulta;
     if (!c) { this.datos.set(null); return; }
     try {
       const d = await this.api.resultados(c.id, this.pagina(), this.alerta() || undefined);
+      if (this.destruido || mia !== this.consulta) return;
+      this.fallos = 0;
+      this.error.set('');
       this.datos.set(d);
       this.corridas.update((l) => l.map((x) => (x.id === d.corrida.id ? d.corrida : x)));
       const vistos = new Map(this.codigos().map((a) => [a.codigo, a]));
@@ -131,15 +141,19 @@ export class PrecalculoComponent implements OnInit {
       this.codigos.set([...vistos.values()]);
       this.programar();
     } catch (e) {
+      if (this.destruido || mia !== this.consulta) return;
       this.error.set(mensajePlanillas(e, 'ver los resultados'));
+      this.fallos++;
+      this.programar();
     }
   }
 
   /** Mientras la corrida esta pendiente o en proceso se vuelve a consultar su avance. */
   private programar(): void {
     this.detener();
-    if (!this.enCurso()) return;
-    this.temporizador = setTimeout(() => { void this.cargarResultados(); }, REFRESCO_MS);
+    // Acotado: tras 5 fallos seguidos se deja de insistir y la persona puede recargar.
+    if (this.destruido || !this.enCurso() || this.fallos >= 5) return;
+    this.temporizador = setTimeout(() => { void this.cargarResultados(); }, REFRESCO_MS * (this.fallos + 1));
   }
 
   private detener(): void {

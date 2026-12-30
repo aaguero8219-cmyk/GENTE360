@@ -102,4 +102,70 @@ describe('Precalculo de planilla', () => {
     await esperar(f);
     expect(el.querySelector('[role=alert]')?.textContent).toContain('ya tiene una corrida');
   });
+
+  async function iniciar(corridas: object[], permisos = ['planilla.ver', 'planilla.calcular']) {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: '7', institucion_id: '1', role: 'th', permisos }));
+    const f = TestBed.createComponent(PrecalculoComponent);
+    await f.whenStable();
+    http.expectOne(`${base}/periodos`).flush([periodo]);
+    await esperar(f);
+    http.expectOne(`${base}/corridas?periodoId=4`).flush(corridas);
+    await esperar(f);
+    return { f, el: f.nativeElement as HTMLElement };
+  }
+
+  it('destruido_con_una_consulta_en_vuelo_no_vuelve_a_programar_ni_a_consultar', async () => {
+    const c = corrida({ estado: 'EnProceso', total: 10, listas: 4 });
+    const { f } = await iniciar([c]);
+    const pendiente = http.expectOne(`${base}/corridas/9/resultados?pagina=1`);
+    const espia = vi.spyOn(globalThis, 'setTimeout');
+    f.destroy();
+    pendiente.flush(pagina(c, [fila(1)]));
+    await new Promise((r) => setTimeout(r));
+    expect(espia.mock.calls.some((a) => a[1] === 3000)).toBe(false);
+    espia.mockRestore();
+  });
+
+  it('la_respuesta_de_una_seleccion_anterior_se_descarta', async () => {
+    const a = corrida({ id: 9 });
+    const b = corrida({ id: 10 });
+    const { f, el } = await iniciar([a, b]);
+    const primera = http.expectOne(`${base}/corridas/9/resultados?pagina=1`);
+    await esperar(f);
+    botones(el).find((b) => b.getAttribute('aria-label') === 'Ver resultados de la corrida 10')!.click();
+    const segunda = http.expectOne(`${base}/corridas/10/resultados?pagina=1`);
+    segunda.flush(pagina(b, [fila(2)]));
+    await esperar(f);
+    primera.flush(pagina(a, [fila(1)]));
+    await esperar(f);
+    expect(el.textContent).toContain('Persona 2');
+    expect(el.textContent).not.toContain('Persona 1');
+  });
+
+  it('un_refresco_fallido_se_reintenta_y_el_error_se_limpia_al_tener_exito', async () => {
+    const c = corrida({ estado: 'EnProceso', total: 10, listas: 4 });
+    const tareas: (() => void)[] = [];
+    const original = globalThis.setTimeout;
+    const espia = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number, ...a: unknown[]) => {
+      if (ms !== undefined && ms >= 3000) { tareas.push(fn); return 0 as unknown as ReturnType<typeof setTimeout>; }
+      return original(fn, ms, ...a);
+    }) as typeof setTimeout);
+    try {
+      const { f, el } = await iniciar([c]);
+      http.expectOne(`${base}/corridas/9/resultados?pagina=1`).flush(pagina(c, [fila(1)]));
+      await esperar(f);
+      expect(tareas.length).toBe(1);
+      tareas.shift()!();
+      http.expectOne(`${base}/corridas/9/resultados?pagina=1`).flush({}, { status: 500, statusText: 'Error' });
+      await esperar(f);
+      expect(el.querySelector('[role=alert]')).not.toBeNull();
+      expect(tareas.length).toBe(1);
+      tareas.shift()!();
+      http.expectOne(`${base}/corridas/9/resultados?pagina=1`).flush(pagina(c, [fila(1)]));
+      await esperar(f);
+      expect(el.querySelector('[role=alert]')).toBeNull();
+    } finally {
+      espia.mockRestore();
+    }
+  });
 });
