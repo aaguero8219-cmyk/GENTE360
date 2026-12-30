@@ -108,6 +108,19 @@ sin DELETE, declarada en `NoFugaTests`.
 
 Una fila aplicada no se edita ni se borra (trigger, como `valor_plus_puesto`).
 
+### 6.3. Cambio a la escala salarial (Inc 32)
+
+- Una categoría `BaseMasPluses` puede llevar también su **monto global**: `CategoriaSalarial.MontoGlobal` y
+  `escala_salarial_linea.monto_global` / `monto_global_anterior` dejan de ser exclusivos de las categorías
+  `Global`. Es opcional: sin monto global, la categoría no participa del traslado (§7.2).
+- Al armar una escala, el aumento se aplica también a ese monto global, con la misma regla de la línea; se puede
+  corregir a mano como cualquier otro monto.
+- Una escala con «aplica salario global» no se puede enviar a aprobar si alguna categoría `BaseMasPluses` con
+  personas nombradas no tiene monto global: se listan las categorías que faltan.
+- `IEscalaSalarial.MontoAprobadoAsync` no cambia (sigue devolviendo la base para `BaseMasPluses`). Se agrega una
+  lectura que devuelve los dos montos de la línea, para §7.1 y §7.2.
+- La pantalla de la escala y la de categorías muestran la columna de monto global también en esas categorías.
+
 ## 7. Reglas
 
 ### 7.1. Salario reconocido a una fecha
@@ -254,13 +267,12 @@ Además:
 10. Ni el remitente ni la persona destinataria firman la acción; no se salta el paso, se bloquea el envío.
 11. Sin proceso diario: «Generar acciones» es repetible y el reporte de datos faltantes avisa.
 
-## 11 bis. Preguntas abiertas para el usuario
+## 11 bis. Resuelto con el usuario (30 de diciembre de 2026)
 
-1. **De dónde sale el salario global de una categoría de salario compuesto.** Hoy una categoría es de base más
-   pluses o es global, y la escala guarda un solo monto por categoría. Propuesta: que las categorías de base más
-   pluses lleven también su monto global en la escala (cambio al Inc 32).
-2. **Qué pluses se cierran en el traslado.** Propuesta: se comparan todos, y se cierran los que su concepto no
-   permite con salario global; los marcados como compatibles siguen.
+1. **El salario global de una categoría de salario compuesto va en la escala** (decisión del usuario). Ver §6.3.
+2. **Pluses en el traslado** (mi propuesta, pendiente de su aval): para decidir se suman todos los componentes de la
+   persona; al trasladar se cierran los que su concepto no permite con salario global
+   (`ConceptoVersion.PermiteSalarioGlobal = false`); los compatibles siguen.
 
 ## 12. Lo que queda al constructor
 
