@@ -57,6 +57,14 @@ public static class AccionesPersonalEndpoints
     public sealed record EnvioFallido(long Id, string Codigo, string Mensaje);
     public sealed record ResultadoEnvio(IReadOnlyList<EnvioOk> Enviadas, IReadOnlyList<EnvioFallido> NoEnviadas);
 
+    /// <summary>
+    /// Resultado por accion de la aprobacion en lote (Inc 38). <c>Codigo</c>: aprobada | no_encontrada | clase_no_admitida |
+    /// no_es_aprobador | estado_invalido | misma_persona. <c>Estado</c>: el de la accion despues (null si no se encontro).
+    /// </summary>
+    public sealed record LoteItem(long Id, string Codigo, string? Estado);
+    public sealed record ResultadoLote(IReadOnlyList<LoteItem> Resultados);
+    private const int MaximoLoteAprobar = 50;
+
     /// <summary>Tramite con que una delegacion PorTramite cubre el envio de acciones de personal (Inc 21).</summary>
     private const string TramiteAccion = "accion_personal";
     private const int MaximoLote = 200;
@@ -221,7 +229,8 @@ public static class AccionesPersonalEndpoints
                     return propia ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.NotFound();
             }
             else if (!propia) return Results.NotFound();
-            return await solicitudes.CancelarAsync(inst, id, actor.Id, ct) switch
+            // La autorizacion depende del estado leido: se cancela solo si sigue en ese estado (TOCTOU, revision T8).
+            return await solicitudes.CancelarAsync(inst, id, actor.Id, ct, estadoEsperado: det.Solicitud.Estado) switch
             {
                 ResultadoResolucionAccion.Resuelta => Results.NoContent(),
                 ResultadoResolucionAccion.NoEncontrada => Results.NotFound(),
@@ -311,7 +320,8 @@ public static class AccionesPersonalEndpoints
         });
 
         g.MapPost("/{id:long}/aprobar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, IOptions<RubricaOpciones> rubricaOpc, IVerificadorStepUp stepUp, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, IOptions<RubricaOpciones> rubricaOpc,
+            IVerificadorStepUp stepUp, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -324,9 +334,52 @@ public static class AccionesPersonalEndpoints
                 return Results.Conflict(new { error = "Esta acci\u00f3n se firma digitalmente en R\u00daBRICA; el aprobar por clic no aplica.",
                     urlFirma = UrlFirma(rubricaOpc.Value, firma) });
             }
-            if (Elegibilidad(actor, det) is { } err) return err;
+            var salarial = (await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct))?.Clase.EsSalarial() == true;
+            if (Elegibilidad(actor, det, salarial) is { } err) return err;
             if (await stepUp.VerificarAsync(http, actor, inst, "accion_personal", id, ct) is { } errStepUp) return errStepUp;
             return await Finalizar(await solicitudes.AprobarAsync(inst, id, actor.PersonaId, actor.Id, ct), inst, id, solicitudes, ct);
+        });
+
+        // Inc 38: aprobar en lote las acciones de escala con UNA confirmacion de identidad (step-up). Sin bypass de administracion:
+        // cada una la aprueba solo el aprobador de su nivel actual; nunca el proponente ni la persona destinataria.
+        g.MapPost("/aprobar-lote", async (IdsAcciones? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
+            ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, IVerificadorStepUp stepUp, CancellationToken ct) =>
+        {
+            if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var ids = cuerpo?.Ids;
+            if (ids is null || ids.Count is 0 or > MaximoLoteAprobar || ids.Distinct().Count() != ids.Count)
+                return Invalido("ids", "Indique de 1 a 50 acciones, sin repetir.");
+            if (await stepUp.VerificarAsync(http, actor, inst, "accion_personal_lote", ids.Min(), ct) is { } errStepUp) return errStepUp;
+
+            var resultados = new List<LoteItem>();
+            foreach (var id in ids.Order())
+            {
+                var det = await solicitudes.ObtenerAsync(inst, id, ct);
+                if (det is null) { resultados.Add(new LoteItem(id, "no_encontrada", null)); continue; }
+                var s = det.Solicitud;
+                var tipo = await tipos.ObtenerAsync(inst, s.TipoAccionPersonalId, ct);
+                if (tipo is null || !tipo.Clase.EsSalarial()) { resultados.Add(new LoteItem(id, "clase_no_admitida", s.Estado.ToString())); continue; }
+                if (actor.PersonaId is not { } pid
+                    || !det.Cadena.Any(c => c.Orden == s.NivelActual && c.AprobadorPersonaId == pid && c.Estado == EstadoPasoAprobacion.Pendiente))
+                {
+                    resultados.Add(new LoteItem(id, "no_es_aprobador", s.Estado.ToString()));
+                    continue;
+                }
+                if (s.Estado != EstadoSolicitudAccion.EnAprobacion) { resultados.Add(new LoteItem(id, "estado_invalido", s.Estado.ToString())); continue; }
+                if (s.SolicitadoPor == actor.Id || s.PersonaId == pid) { resultados.Add(new LoteItem(id, "misma_persona", s.Estado.ToString())); continue; }
+
+                var r = await solicitudes.AprobarAsync(inst, id, pid, actor.Id, ct);
+                var estado = (await solicitudes.ObtenerAsync(inst, id, ct))?.Solicitud.Estado.ToString();
+                resultados.Add(new LoteItem(id, r switch
+                {
+                    ResultadoResolucionAccion.Resuelta => "aprobada",
+                    ResultadoResolucionAccion.NoEncontrada => "no_encontrada",
+                    ResultadoResolucionAccion.NoEsAprobador => "no_es_aprobador",
+                    _ => "estado_invalido",
+                }, estado));
+            }
+            return Results.Ok(new ResultadoLote(resultados));
         });
 
         g.MapPost("/{id:long}/rechazar", async (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -520,10 +573,20 @@ public static class AccionesPersonalEndpoints
     /// Quien no es admin ni esta en la cadena no debe saber que existe (404); quien esta pero no en el nivel actual, 403.
     /// Separacion de deberes: nadie resuelve la accion que propuso (409). Devuelve el error, o null si es elegible.
     /// </summary>
-    private static IResult? Elegibilidad(Usuario actor, SolicitudAccionDetalle det)
+    private static IResult? Elegibilidad(Usuario actor, SolicitudAccionDetalle det, bool salarial = false)
     {
         var s = det.Solicitud;
-        if (!ActorHelper.EsAdminInstitucion(actor))
+        if (salarial)
+        {
+            // Inc 38 (revision T8): en las acciones de escala la destinataria nunca aprueba la suya, y NO hay bypass de
+            // administracion: solo aprueba el aprobador del nivel actual.
+            if (actor.PersonaId is { } yo && yo == s.PersonaId)
+                return Results.Conflict(new { error = "Separaci\u00f3n de deberes: la persona destinataria no aprueba su propia acci\u00f3n." });
+            if (actor.PersonaId is not { } pid || !det.Cadena.Any(c => c.AprobadorPersonaId == pid)) return Results.NotFound();
+            if (!det.Cadena.Any(c => c.Orden == s.NivelActual && c.AprobadorPersonaId == pid && c.Estado == EstadoPasoAprobacion.Pendiente))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+        else if (!ActorHelper.EsAdminInstitucion(actor))
         {
             if (actor.PersonaId is not { } pid || !det.Cadena.Any(c => c.AprobadorPersonaId == pid)) return Results.NotFound();
             if (!det.Cadena.Any(c => c.Orden == s.NivelActual && c.AprobadorPersonaId == pid && c.Estado == EstadoPasoAprobacion.Pendiente))
@@ -562,6 +625,14 @@ public static class AccionesPersonalEndpoints
                 "No se pudo aplicar la acci\u00f3n: la plaza destino ya tiene un sustituto vigente en esas fechas." }),
             ResultadoResolucionAccion.SustitutoExcedeAusenciaAlAplicar => Results.Conflict(new { error =
                 "No se pudo aplicar la acci\u00f3n: la ausencia del titular ya tiene fecha de reintegro y el sustituto debe terminar a m\u00e1s tardar ese d\u00eda." }),
+            ResultadoResolucionAccion.SalarioReconocidoNoEncontradoAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: no tiene un salario reconocido vigente (se anul\u00f3 o no existe)." }),
+            ResultadoResolucionAccion.CategoriaCambiadaAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: la persona cambi\u00f3 de categor\u00eda salarial y la acci\u00f3n se anul\u00f3." }),
+            ResultadoResolucionAccion.TrasladoGlobalConflictoAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: el traslado a salario global choca con los pluses o el perfil de pago de la persona." }),
+            ResultadoResolucionAccion.MismaPersonaAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n: quien la envi\u00f3 y quien la firm\u00f3 deben ser personas distintas, y ninguno puede ser la persona destinataria." }),
             _ => Results.Conflict(new { error = "La acci\u00f3n de personal no permite esta operaci\u00f3n en su estado actual." }),
         };
 

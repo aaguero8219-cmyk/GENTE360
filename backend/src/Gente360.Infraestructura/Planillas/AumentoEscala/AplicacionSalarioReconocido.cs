@@ -1,0 +1,243 @@
+using System.Globalization;
+using System.Text.Json;
+using Gente360.Dominio.Comun;
+using Gente360.Dominio.Expediente.AccionesPersonal;
+using Gente360.Dominio.Planillas.Conceptos;
+using Gente360.Dominio.Planillas.Escala;
+using Gente360.Dominio.Planillas.Insumos;
+using Gente360.Dominio.Planillas.Parametros;
+using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Gente360.Infraestructura.Planillas.AumentoEscala;
+
+/// <summary>
+/// Aplicación de una acción de personal de escala (Inc 38, §7.4): escribe en los dos esquemas sobre la transacción abierta de
+/// <see cref="Gente360DbContext"/> (<see cref="TransaccionCompartida"/>). La bitácora va al contexto general y se confirma con él.
+/// </summary>
+public interface IAplicacionSalarioReconocido
+{
+    /// <summary>
+    /// Requiere transacción abierta en <paramref name="general"/>. No crea nombramiento. Marca <c>aplicado_en</c> de la fila de la
+    /// acción y, en el traslado a Global, cierra los pluses incompatibles y el perfil Compuesto y crea el perfil Global. Devuelve un
+    /// conflicto sin escribir lo que pueda prever; si la BD rechaza algo, el llamador debe revertir la transacción. Bitácora
+    /// <c>accion_personal_salario_aplicado</c> (ids, sin montos) agregada al contexto general (la guarda el llamador).
+    /// </summary>
+    Task<ResultadoResolucionAccion> AplicarAsync(Gente360DbContext general, long inst, SolicitudAccionPersonal sol, long? usuarioId, CancellationToken ct);
+
+    /// <summary>Anula (<c>anulado_en</c>) la fila viva no aplicada de la acción; no hace nada si no hay. Requiere transacción abierta.</summary>
+    Task AnularAsync(Gente360DbContext general, long inst, long accionId, CancellationToken ct);
+
+    /// <summary>
+    /// Tras aplicar un movimiento: cancela las acciones salariales vivas no aplicadas (salvo <c>EnFirma</c>) de la persona en otra
+    /// categoría y anula sus filas. Requiere transacción abierta; la bitácora la guarda el llamador.
+    /// </summary>
+    Task CancelarPorCambioCategoriaAsync(Gente360DbContext general, long inst, long personaId, long? categoriaNueva, long? usuarioId, CancellationToken ct);
+}
+
+public sealed class AplicacionSalarioReconocido(IReloj reloj) : IAplicacionSalarioReconocido
+{
+    /// <summary>Motivo con que se cancela la acción salarial cuando la persona cambió de categoría.</summary>
+    public const string MotivoCambioCategoria = "La persona cambi\u00f3 de categor\u00eda salarial; la acci\u00f3n se anul\u00f3.";
+
+    private const string Entidad = "solicitudaccionpersonal";
+
+    public async Task<ResultadoResolucionAccion> AplicarAsync(Gente360DbContext general, long inst, SolicitudAccionPersonal sol, long? usuarioId,
+        CancellationToken ct)
+    {
+        // (1) planillas sobre la misma conexion y transaccion; (2) candado por persona (misma llave que la regla del salario global).
+        await using var planillas = await TransaccionCompartida.PlanillasAsync(general, ct);
+        await BloqueosPlanilla.BloquearPersonaAsync(planillas, inst, sol.PersonaId, ct);
+
+        // (3) la fila de la accion, bloqueada.
+        var fila = (await planillas.SalariosReconocidos
+            .FromSqlInterpolated($"SELECT * FROM planilla.salario_reconocido WHERE institucion_id = {inst} AND accion_id = {sol.Id} ORDER BY id DESC LIMIT 1 FOR UPDATE")
+            .AsNoTracking().ToListAsync(ct)).FirstOrDefault();
+        if (fila is null || fila.AnuladoEn is not null) return ResultadoResolucionAccion.SalarioReconocidoNoEncontradoAlAplicar;
+        if (fila.AplicadoEn is not null) return ResultadoResolucionAccion.EstadoInvalido;
+
+        // (4) el nombramiento mas reciente a max(rige_desde, hoy) y la categoria de su plaza.
+        var hoy = reloj.HoyCR();
+        var corte = fila.RigeDesde > hoy ? fila.RigeDesde : hoy;
+        var reciente = await (
+            from n in general.Nombramientos.AsNoTracking()
+            where n.InstitucionId == inst && n.PersonaId == sol.PersonaId && n.VigenciaDesde <= corte
+            orderby n.VigenciaDesde descending, n.Id descending
+            select new
+            {
+                n.Id,
+                Categoria = general.Plazas.Where(p => p.InstitucionId == inst && p.Id == n.PlazaId).Select(p => p.CategoriaSalarialId).FirstOrDefault(),
+            }).FirstOrDefaultAsync(ct);
+        if (reciente is null) return ResultadoResolucionAccion.SinVigenteAlAplicar;
+        if (reciente.Categoria != fila.CategoriaSalarialId) return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
+
+        var ahora = DateTimeOffset.UtcNow;
+        var cerrados = new List<long>();
+        long? perfilId = null;
+        if (fila.Resultado == ResultadoAumento.AumentoConTraslado)
+        {
+            // (5) proponente = quien envio; resuelve = el ultimo firmante (clave: su usuario; RUBRICA: el usuario de su persona).
+            var propuestoPor = sol.SolicitadoPor;
+            var resueltoPor = await UltimoFirmanteAsync(general, inst, sol.Id, ct);
+            if (resueltoPor is not { } resuelve || resuelve == propuestoPor) return ResultadoResolucionAccion.MismaPersonaAlAplicar;
+            var personaResuelve = await general.Usuarios.AsNoTracking().Where(u => u.Id == resuelve).Select(u => u.PersonaId).FirstOrDefaultAsync(ct);
+            if (personaResuelve == sol.PersonaId) return ResultadoResolucionAccion.MismaPersonaAlAplicar;
+
+            var rige = fila.RigeDesde;
+            var componentes = await planillas.ComponentesPersona
+                .FromSqlInterpolated($@"SELECT * FROM planilla.componente_persona
+                    WHERE institucion_id = {inst} AND persona_id = {sol.PersonaId} AND estado = 'Aprobado'
+                      AND (vigente_hasta IS NULL OR vigente_hasta > {rige}) ORDER BY id FOR UPDATE")
+                .AsTracking().ToListAsync(ct);
+            var perfiles = await planillas.PerfilesPago
+                .FromSqlInterpolated($@"SELECT * FROM planilla.perfil_pago
+                    WHERE institucion_id = {inst} AND persona_id = {sol.PersonaId} AND estado = 'Aprobado'
+                      AND vigente_desde <= {rige} AND (vigente_hasta IS NULL OR vigente_hasta > {rige}) ORDER BY id FOR UPDATE")
+                .AsTracking().ToListAsync(ct);
+
+            // Se cierran solo los pluses que no admiten el salario global (concepto vigente en rige_desde con PermiteSalarioGlobal = false)
+            // o cuyo plus no tiene concepto (diseno §11 bis 2); los compatibles siguen.
+            var plusIds = componentes.Select(c => c.PlusId).Distinct().ToList();
+            var conceptos = await planillas.Pluses.AsNoTracking()
+                .Where(p => p.InstitucionId == inst && plusIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.ConceptoId, ct);
+            var conceptoIds = conceptos.Values.OfType<long>().Distinct().ToList();
+            var versiones = await planillas.ConceptoVersiones.AsNoTracking()
+                .Where(v => v.InstitucionId == inst && conceptoIds.Contains(v.ConceptoId) && v.Estado == EstadoPropuesta.Aprobado)
+                .ToListAsync(ct);
+            var aCerrar = componentes.Where(c =>
+                !conceptos.TryGetValue(c.PlusId, out var concepto) || concepto is not { } cid
+                || ConceptoVersion.VigenteEn(versiones.Where(v => v.ConceptoId == cid), rige) is { PermiteSalarioGlobal: false }).ToList();
+
+            var perfil = perfiles.FirstOrDefault();
+            if (perfil is null || perfiles.Count != 1 || perfil.Esquema != EsquemaSalarial.Compuesto
+                || perfil.VigenteDesde >= rige || perfil.VigenteHasta is not null
+                || aCerrar.Any(c => c.VigenteDesde >= rige || c.VigenteHasta is not null))
+                return ResultadoResolucionAccion.TrasladoGlobalConflictoAlAplicar;
+
+            foreach (var c in aCerrar)
+            {
+                c.VigenteHasta = rige;
+                cerrados.Add(c.Id);
+            }
+            perfil.VigenteHasta = rige;
+            var global = new PerfilPago
+            {
+                InstitucionId = inst, PersonaId = sol.PersonaId, Esquema = EsquemaSalarial.Global, VigenteDesde = rige,
+                Estado = EstadoPropuesta.Aprobado, PropuestoPor = propuestoPor, ResueltoPor = resuelve, PropuestoEn = ahora, ResueltoEn = ahora,
+                Respaldo = "Acci\u00f3n de personal AP-" + sol.Id.ToString(CultureInfo.InvariantCulture),
+            };
+            try
+            {
+                // (7) Dos guardados: primero los cierres (el Compuesto deja de solaparse) y despues el Global; la exclusion
+                // ex_perfil_pago_sin_solape se evalua fila a fila y EF no garantiza el orden entre updates e inserts de un mismo lote.
+                await planillas.SaveChangesAsync(ct);
+                planillas.PerfilesPago.Add(global);
+                await planillas.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (Pg(ex) is { } pgex
+                && pgex.SqlState is PostgresErrorCodes.CheckViolation or PostgresErrorCodes.ExclusionViolation)
+            {
+                return EsMismaPersona(pgex) ? ResultadoResolucionAccion.MismaPersonaAlAplicar : ResultadoResolucionAccion.TrasladoGlobalConflictoAlAplicar;
+            }
+            perfilId = global.Id;
+        }
+
+        // (6) la fila pasa a aplicada (condicional: sigue viva y sin aplicar).
+        var aplicadoEn = ahora;
+        var marcadas = await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET aplicado_en = {aplicadoEn}, aplicado_por = {usuarioId}
+            WHERE id = {fila.Id} AND institucion_id = {inst} AND accion_id = {sol.Id} AND aplicado_en IS NULL AND anulado_en IS NULL", ct);
+        if (marcadas == 0) return ResultadoResolucionAccion.EstadoInvalido;
+
+        // (8) bitacora: solo ids y codigos, nunca montos.
+        Registrar(general, inst, sol.Id, "accion_personal_salario_aplicado", usuarioId, new
+        {
+            salarioReconocidoId = fila.Id, escalaId = fila.EscalaId, resultado = fila.Resultado.ToString(),
+            componentesCerrados = cerrados, perfilId,
+        });
+        return ResultadoResolucionAccion.Resuelta;
+    }
+
+    public async Task AnularAsync(Gente360DbContext general, long inst, long accionId, CancellationToken ct)
+    {
+        await using var planillas = await TransaccionCompartida.PlanillasAsync(general, ct);
+        var ahora = DateTimeOffset.UtcNow;
+        await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET anulado_en = {ahora}
+            WHERE institucion_id = {inst} AND accion_id = {accionId} AND aplicado_en IS NULL AND anulado_en IS NULL", ct);
+    }
+
+    public async Task CancelarPorCambioCategoriaAsync(Gente360DbContext general, long inst, long personaId, long? categoriaNueva, long? usuarioId,
+        CancellationToken ct)
+    {
+        await using var planillas = await TransaccionCompartida.PlanillasAsync(general, ct);
+        await BloqueosPlanilla.BloquearPersonaAsync(planillas, inst, personaId, ct);
+        var filas = await planillas.SalariosReconocidos.AsNoTracking()
+            .Where(r => r.InstitucionId == inst && r.PersonaId == personaId && r.AplicadoEn == null && r.AnuladoEn == null
+                && (categoriaNueva == null || r.CategoriaSalarialId != categoriaNueva))
+            .Select(r => new { r.Id, r.AccionId }).ToListAsync(ct);
+        if (filas.Count == 0) return;
+
+        var vivas = new[]
+        {
+            EstadoSolicitudAccion.PendienteEnviar, EstadoSolicitudAccion.Solicitada, EstadoSolicitudAccion.EnAprobacion,
+            EstadoSolicitudAccion.FirmadaPendienteAplicar,
+        };
+        var terminales = new[] { EstadoSolicitudAccion.Rechazada, EstadoSolicitudAccion.Cancelada };
+        var ahora = DateTimeOffset.UtcNow;
+        foreach (var f in filas)
+        {
+            // EnFirma: el paquete de RUBRICA sigue en curso; la aplicacion lo detectara (CategoriaCambiadaAlAplicar).
+            var cancelada = await general.SolicitudesAccionPersonal
+                .Where(s => s.InstitucionId == inst && s.Id == f.AccionId && vivas.Contains(s.Estado))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Estado, EstadoSolicitudAccion.Cancelada)
+                    .SetProperty(x => x.MotivoRechazo, MotivoCambioCategoria)
+                    .SetProperty(x => x.ResueltoPor, usuarioId)
+                    .SetProperty(x => x.FechaResolucion, ahora), ct) > 0;
+            var huerfana = !cancelada && await general.SolicitudesAccionPersonal.AsNoTracking()
+                .AnyAsync(s => s.InstitucionId == inst && s.Id == f.AccionId && terminales.Contains(s.Estado), ct);
+            if (!cancelada && !huerfana) continue;
+            await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET anulado_en = {ahora}
+                WHERE id = {f.Id} AND institucion_id = {inst} AND aplicado_en IS NULL AND anulado_en IS NULL", ct);
+            if (cancelada)
+                Registrar(general, inst, f.AccionId, "accion_personal_cancelada", usuarioId, new
+                {
+                    estado = EstadoSolicitudAccion.Cancelada.ToString(), motivo = MotivoCambioCategoria, origen = "cambio_categoria",
+                });
+        }
+    }
+
+    /// <summary>
+    /// Usuario del último firmante: el paso de mayor orden; dentro de él, el aprobado con <c>ResueltoPor</c> (cadena por clave). Si
+    /// no hay, el usuario activo de menor id de la persona del paso de mayor (orden, aprobador) (RÚBRICA no marca pasos).
+    /// </summary>
+    private static async Task<long?> UltimoFirmanteAsync(Gente360DbContext general, long inst, long solicitudId, CancellationToken ct)
+    {
+        var pasos = await general.AprobacionesAccion.AsNoTracking()
+            .Where(a => a.InstitucionId == inst && a.SolicitudId == solicitudId).ToListAsync(ct);
+        if (pasos.Count == 0) return null;
+        var ultimoOrden = pasos.Max(p => p.Orden);
+        var delUltimo = pasos.Where(p => p.Orden == ultimoOrden).OrderByDescending(p => p.AprobadorPersonaId).ToList();
+        if (delUltimo.FirstOrDefault(p => p.ResueltoPor is not null) is { ResueltoPor: { } usuario }) return usuario;
+        var persona = delUltimo[0].AprobadorPersonaId;
+        return await general.Usuarios.AsNoTracking()
+            .Where(u => u.InstitucionId == inst && u.PersonaId == persona && u.Activo)
+            .OrderBy(u => u.Id).Select(u => (long?)u.Id).FirstOrDefaultAsync(ct);
+    }
+
+    private static bool EsMismaPersona(PostgresException ex) =>
+        ex.SqlState == PostgresErrorCodes.CheckViolation
+        && ((ex.ConstraintName?.EndsWith("_dos_personas", StringComparison.Ordinal) ?? false)
+            || ex.MessageText.Contains("propios datos", StringComparison.Ordinal));
+
+    private static PostgresException? Pg(Exception ex) => ex as PostgresException ?? ex.InnerException as PostgresException;
+
+    private static void Registrar(Gente360DbContext general, long inst, long id, string accion, long? usuarioId, object valor) =>
+        general.Bitacora.Add(new Bitacora
+        {
+            InstitucionId = inst, UsuarioId = usuarioId, Accion = accion, Entidad = Entidad,
+            EntidadId = id.ToString(CultureInfo.InvariantCulture), ValorNuevo = JsonSerializer.Serialize(valor), Fecha = DateTimeOffset.UtcNow,
+        });
+}

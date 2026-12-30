@@ -35,6 +35,8 @@ public sealed class GeneradorEventos(
         ["permiso_solicitud_rechazada"] = ["solicitud_permiso_resuelta"],
         ["accion_personal_aplicada"] = ["accion_personal_resuelta", "nombramiento_nuevo"],
         ["accion_personal_rechazada"] = ["accion_personal_resuelta"],
+        // Inc 38: la accion de escala aplicada (salario reconocido) avisa como resuelta; no hay nombramiento nuevo.
+        ["accion_personal_salario_aplicado"] = ["accion_personal_resuelta"],
         ["nombramiento_alta"] = ["nombramiento_nuevo"],
         ["incapacidad_alta"] = ["incapacidad_registrada"],
         ["atestado_verificado"] = ["atestado_resuelto"],

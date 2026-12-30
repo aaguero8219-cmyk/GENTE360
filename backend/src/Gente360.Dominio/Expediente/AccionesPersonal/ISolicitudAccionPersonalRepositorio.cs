@@ -4,7 +4,8 @@ namespace Gente360.Dominio.Expediente.AccionesPersonal;
 
 public enum ResultadoResolucionAccion { Resuelta, NoEncontrada, EstadoInvalido, NoEsAprobador,
     SinVigenteAlAplicar, RangoVacioAlAplicar, TraslapeAlAplicar, PlazaInvalidaAlAplicar, PlazaOcupadaAlAplicar,
-    SustitutoNoInterinoAlAplicar, PlazaConSustitutoAlAplicar, SustitutoTraslapadoAlAplicar, SustitutoExcedeAusenciaAlAplicar }
+    SustitutoNoInterinoAlAplicar, PlazaConSustitutoAlAplicar, SustitutoTraslapadoAlAplicar, SustitutoExcedeAusenciaAlAplicar,
+    SalarioReconocidoNoEncontradoAlAplicar, CategoriaCambiadaAlAplicar, TrasladoGlobalConflictoAlAplicar, MismaPersonaAlAplicar }
 
 /// <summary>Solicitud con su cadena de aprobacion.</summary>
 public record SolicitudAccionDetalle(SolicitudAccionPersonal Solicitud, IReadOnlyList<AprobacionAccion> Cadena);
@@ -44,8 +45,12 @@ public interface ISolicitudAccionPersonalRepositorio
     // Transaccionales (T4): aprobar avanza la cadena y, en el ultimo paso, aplica el nombramiento atomicamente.
     Task<ResultadoResolucionAccion> AprobarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, CancellationToken ct = default);
     Task<ResultadoResolucionAccion> RechazarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default);
-    /// <summary>Cancela una solicitud <c>EnAprobacion</c> o <c>PendienteEnviar</c> (Inc 38); en otro estado, EstadoInvalido.</summary>
-    Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default);
+    /// <summary>
+    /// Cancela una solicitud <c>EnAprobacion</c> o <c>PendienteEnviar</c> (Inc 38); en otro estado, EstadoInvalido. Con
+    /// <paramref name="estadoEsperado"/>, solo si sigue en ese estado (el que leyó el endpoint al autorizar). Anula su salario reconocido.
+    /// </summary>
+    Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default,
+        EstadoSolicitudAccion? estadoEsperado = null);
 
     // --- Envio a firmar de las acciones generadas por la escala (Inc 38). ---
 

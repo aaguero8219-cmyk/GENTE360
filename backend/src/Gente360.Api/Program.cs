@@ -206,6 +206,8 @@ builder.Services.AddScoped<Gente360.Dominio.HorasExtra.IParametrosHoraExtraRepos
 builder.Services.AddScoped<Gente360.Dominio.Seguridad.IParametrosStepUpRepositorio, Gente360.Infraestructura.Seguridad.ParametrosStepUpRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.HorasExtra.ISolicitudHoraExtraRepositorio, Gente360.Infraestructura.HorasExtra.SolicitudHoraExtraRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ITipoAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.TipoAccionPersonalRepositorio>();
+// Inc 38: aplicacion atomica de la accion de escala en los dos esquemas (dependencia opcional del repositorio de acciones).
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.AumentoEscala.IAplicacionSalarioReconocido, Gente360.Infraestructura.Planillas.AumentoEscala.AplicacionSalarioReconocido>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ISolicitudAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.SolicitudAccionPersonalRepositorio>();
 // Generador del PDF de la resolucion que la cadena firma via RUBRICA (Inc 14, 7.2). Puro (sin RUBRICA): siempre registrado.
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.IGeneradorResolucionAccionPdf, Gente360.Infraestructura.AccionesPersonal.GeneradorResolucionAccionPdf>();
