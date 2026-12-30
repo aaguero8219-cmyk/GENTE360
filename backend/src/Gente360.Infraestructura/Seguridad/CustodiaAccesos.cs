@@ -258,6 +258,46 @@ public sealed class CustodiaAccesos(Gente360DbContext db, IBitacoraServicio bita
         return filas.Count;
     }
 
+    public async Task<IReadOnlyList<VinculoPorConfirmar>> VinculosPorConfirmarAsync(long inst, CancellationToken ct) =>
+        await (
+            from u in db.Usuarios.AsNoTracking()
+            join p in db.Personas.AsNoTracking() on u.PersonaId equals p.Id
+            where u.InstitucionId == inst && u.Activo && p.InstitucionId == inst
+                && (u.PersonaConfirmadaId == null || u.PersonaConfirmadaId != u.PersonaId)
+            orderby u.Nombre, u.Id
+            select new VinculoPorConfirmar(u.Id, u.Nombre, u.Correo, p.Id,
+                (p.Nombre + " " + p.PrimerApellido + " " + (p.SegundoApellido ?? "")).Trim(), u.DebeCambiarClave))
+            .ToListAsync(ct);
+
+    public async Task<ResultadoConfirmacion> ConfirmarVinculoAsync(long inst, long custodioId, long usuarioId, bool verificado,
+        CancellationToken ct)
+    {
+        if (custodioId == usuarioId) return ResultadoConfirmacion.EsPropio;
+        if (!await EsCustodioAsync(inst, custodioId, RecursosReservados.Planilla, ct)
+            || await ValidarCandidatoAsync(inst, custodioId, ct) is not null)
+            return ResultadoConfirmacion.NoEsCustodio;
+
+        // Usuario de OTRA institucion, inactivo o sin persona: mismo resultado que inexistente.
+        var destino = await db.Usuarios.AsNoTracking()
+            .Where(u => u.Id == usuarioId && u.InstitucionId == inst && u.Activo && u.PersonaId != null)
+            .Select(u => new { PersonaId = u.PersonaId!.Value, u.DebeCambiarClave })
+            .FirstOrDefaultAsync(ct);
+        if (destino is null) return ResultadoConfirmacion.UsuarioInactivo;
+        // Quien administra conoce la clave temporal: podria entrar como esa persona y ver su planilla.
+        if (destino.DebeCambiarClave) return ResultadoConfirmacion.ClaveTemporal;
+
+        // Condicionado a la persona leida: si otro proceso la cambio entretanto, no se confirma una persona no revisada.
+        var filas = await db.Usuarios
+            .Where(u => u.Id == usuarioId && u.InstitucionId == inst && u.Activo && u.PersonaId == destino.PersonaId
+                && !u.DebeCambiarClave)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.PersonaConfirmadaId, destino.PersonaId), ct);
+        if (filas == 0) return ResultadoConfirmacion.UsuarioInactivo;
+
+        await bitacora.Registrar("usuario_persona_vinculo_confirmado", "usuario", usuarioId.ToString(),
+            JsonSerializer.Serialize(new { personaId = destino.PersonaId, verificadoConLaPersona = verificado }), ct);
+        return ResultadoConfirmacion.Confirmado;
+    }
+
     public async Task RevocarSinRespaldoAsync(long inst, CancellationToken ct)
     {
         var sinRespaldo = await db.AccesosReservados.AsNoTracking()

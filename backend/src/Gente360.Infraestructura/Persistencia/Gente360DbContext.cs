@@ -2550,6 +2550,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.MfaHabilitado).HasColumnName("mfa_habilitado").HasDefaultValue(false);
             e.Property(x => x.DebeCambiarClave).HasColumnName("debe_cambiar_clave").HasDefaultValue(false);
             e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            // Vinculo confirmado por custodia (Inc 33.2). Trigger y CHECK en la migracion Inc332VinculoPersona.
+            e.Property(x => x.PersonaConfirmadaId).HasColumnName("persona_confirmada_id");
             // FK compuesta: la persona ligada debe ser de la MISMA institucion (las FK no respetan RLS).
             e.HasOne<Persona>().WithMany()
                 .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })

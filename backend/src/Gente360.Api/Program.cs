@@ -128,6 +128,15 @@ builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorAsis
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorNormativaPlanillas>();
 // Inc 28: parametros legales nacionales (solo aprobados, por vigencia) para planillas.
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Parametros.IParametrosLegales, Gente360.Infraestructura.Planillas.ParametrosLegales>();
+// Inc 33.2: sincronizacion de novedades de Gente 360 a planilla (a pedido y en el pase diario).
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.SincronizadorNovedadesPlanilla>();
+// Inc 33.2: insumos de Gente 360 por nombramiento (solo lectura) y reporte de datos faltantes (el Inc 35 lo reutiliza).
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IFuenteInsumos, Gente360.Infraestructura.Planillas.FuenteInsumosGente360>();
+// Inc 33.2 (R1): escala salarial sin aprobar (siempre null). El Inc 32 reemplaza este registro por la escala aprobada y versionada.
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IEscalaSalarial, Gente360.Infraestructura.Planillas.EscalaSalarialSinAprobar>();
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IReporteDatosFaltantes, Gente360.Infraestructura.Planillas.ReporteDatosFaltantes>();
+// Inc 33.2: aviso diario dos dias antes del corte de novedades si hay pendientes.
+builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorCortePlanillas>();
 // Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
 // el procesador despacha cada entrega al que coincide por Canal. Un canal sin configurar NO falla, solo omite.
 builder.Services.AddScoped<Gente360.Dominio.Notificaciones.ICanalEntrega, Gente360.Infraestructura.Notificaciones.Canales.CanalCorreo>();

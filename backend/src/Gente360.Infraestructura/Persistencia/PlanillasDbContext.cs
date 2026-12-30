@@ -1,6 +1,7 @@
 using Gente360.Dominio.Planillas.Conceptos;
 using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Insumos;
+using Gente360.Dominio.Planillas.Novedades;
 using Gente360.Dominio.Planillas.Parametros;
 using Gente360.Dominio.Planillas.Pluses;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,8 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<PerfilPago> PerfilesPago => Set<PerfilPago>();
     public DbSet<CuentaPago> CuentasPago => Set<CuentaPago>();
     public DbSet<CreditoFiscal> CreditosFiscales => Set<CreditoFiscal>();
+    public DbSet<ComponentePersona> ComponentesPersona => Set<ComponentePersona>();
+    public DbSet<NovedadPlanilla> Novedades => Set<NovedadPlanilla>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -255,6 +258,50 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.DependienteIdentificacion).HasColumnName("dependiente_identificacion").HasMaxLength(60).IsRequired();
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.DependienteIdentificacion }).HasDatabaseName("ux_credito_fiscal_una_propuesta").IsUnique().HasFilter("estado = 'Propuesto'");
             e.HasIndex(x => new { x.InstitucionId, x.DependienteIdentificacion }).HasDatabaseName("ix_credito_fiscal_dependiente");
+        });
+
+        // Pluses reconocidos (Inc 33.2): FK compuesta al plus, CHECK, EXCLUDE, triggers, RLS y GRANT por SQL en Inc332ComponentePersona.
+        mb.Entity<ComponentePersona>(e =>
+        {
+            Insumo(e, "componente_persona");
+            e.Property(x => x.PlusId).HasColumnName("plus_id").IsRequired();
+            e.Property(x => x.Cantidad).HasColumnName("cantidad").HasColumnType("numeric(9,2)").IsRequired();
+            e.Property(x => x.Monto).HasColumnName("monto").HasColumnType("numeric(18,2)");
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.PlusId }).HasDatabaseName("ux_componente_persona_una_propuesta").IsUnique().HasFilter("estado = 'Propuesto'");
+            e.HasIndex(x => new { x.PlusId, x.InstitucionId }).HasDatabaseName("ix_componente_persona_plus");
+        });
+
+        // Novedades (Inc 33.2, R13 y R6): FK compuestas a public.persona y a concepto (con admite_plus, columna generada que EF no
+        // modela), CHECK, trigger proteger_novedad, RLS y GRANT (sin DELETE) van por SQL en la migracion Inc332Novedad.
+        mb.Entity<NovedadPlanilla>(e =>
+        {
+            e.ToTable("novedad_planilla");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.PersonaId).HasColumnName("persona_id").IsRequired();
+            e.Property(x => x.Origen).HasColumnName("origen").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.OrigenId).HasColumnName("origen_id").HasMaxLength(40).IsRequired();
+            e.Property(x => x.Version).HasColumnName("version").IsRequired();
+            e.Property(x => x.Huella).HasColumnName("huella").HasMaxLength(64).IsRequired();
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.FechaRige).HasColumnName("fecha_rige").IsRequired();
+            e.Property(x => x.DetalleJson).HasColumnName("detalle").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.ConceptoId).HasColumnName("concepto_id");
+            e.Property(x => x.Monto).HasColumnName("monto").HasColumnType("numeric(18,2)");
+            e.Property(x => x.Cantidad).HasColumnName("cantidad").HasColumnType("numeric(9,2)");
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.Mensaje).HasColumnName("mensaje").HasMaxLength(500);
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
+            e.Property(x => x.RegistradoEn).HasColumnName("registrado_en").IsRequired();
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.ResueltoEn).HasColumnName("resuelto_en");
+            e.Property(x => x.AnuladaEn).HasColumnName("anulada_en");
+            e.Property(x => x.AnuladaPor).HasColumnName("anulada_por");
+            e.HasIndex(x => new { x.InstitucionId, x.Origen, x.OrigenId, x.Version }).HasDatabaseName("ux_novedad_planilla_origen_version").IsUnique();
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.FechaRige }).HasDatabaseName("ix_novedad_planilla_persona_fecha");
+            e.HasIndex(x => new { x.ConceptoId, x.InstitucionId }).HasDatabaseName("ix_novedad_planilla_concepto");
         });
     }
 

@@ -1,7 +1,12 @@
+using System.Text.Json;
+using Gente360.Dominio.Instituciones;
+using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Carrera;
 using Gente360.Infraestructura.Notificaciones;
 using Gente360.Infraestructura.Notificaciones.Canales;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Planillas;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using IGeneradorNotificaciones = Gente360.Dominio.Notificaciones.IGeneradorNotificaciones;
 using IRepositorioInstituciones = Gente360.Dominio.Notificaciones.IRepositorioInstituciones;
@@ -168,6 +173,8 @@ public sealed class NotificacionesWorker(
                 await digest.GenerarDigestAsync(inst, hoy, ahora, ct);
                 await GenerarResumenAsistenciaAsync(scope, inst, hoy, ahora, ct);
                 await GenerarNormativaPlanillasAsync(scope, inst, ct);
+                await SincronizarNovedadesPlanillaAsync(scope, inst, ct);
+                await GenerarCortePlanillasAsync(scope, inst, ct);
                 await procesador.ProcesarEntregasAsync(inst, LoteEntregas, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -194,6 +201,50 @@ public sealed class NotificacionesWorker(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogError(ex, "Fallo la normativa de planillas de la institucion {Inst}.", inst);
+        }
+    }
+
+    /// <summary>
+    /// Inc 33.2 (R13): sincroniza a planilla las novedades de Gente 360 (nombramientos, ceses y carrera), solo si la institucion
+    /// tiene planillas activo. Va en su propio try/catch, como la normativa: si falla, se registra y el pase sigue. La bitacora
+    /// (sin usuario) se escribe solo si la corrida cambio algo, con conteos y nunca montos.
+    /// </summary>
+    private async Task SincronizarNovedadesPlanillaAsync(IServiceScope scope, long inst, CancellationToken ct)
+    {
+        try
+        {
+            var sincronizador = scope.ServiceProvider.GetService<SincronizadorNovedadesPlanilla>();
+            if (sincronizador is null) return;
+            var gente = scope.ServiceProvider.GetRequiredService<Gente360DbContext>();
+            var modulos = await gente.Instituciones.AsNoTracking().Where(i => i.Id == inst).Select(i => i.ModulosJson).FirstOrDefaultAsync(ct);
+            if (!ModulosInstitucion.Activo(modulos, ModulosInstitucion.Planillas)) return;
+
+            var r = await sincronizador.SincronizarAsync(inst, ct);
+            var bitacora = scope.ServiceProvider.GetService<IBitacoraServicio>();
+            if (bitacora is not null && r.Nuevas + r.Versionadas + r.ConError > 0)
+                await bitacora.Registrar("novedades_sincronizadas", "novedad_planilla", null, JsonSerializer.Serialize(r), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Fallo la sincronizacion de novedades de planilla de la institucion {Inst}.", inst);
+        }
+    }
+
+    /// <summary>
+    /// Inc 33.2: aviso de corte de novedades proximo (dos dias antes, si hay pendientes). El generador ya omite las instituciones sin
+    /// planillas activo. Va en su propio try/catch: si falla, se registra y el pase sigue.
+    /// </summary>
+    private async Task GenerarCortePlanillasAsync(IServiceScope scope, long inst, CancellationToken ct)
+    {
+        try
+        {
+            var corte = scope.ServiceProvider.GetService<GeneradorCortePlanillas>();
+            if (corte is null) return;
+            await corte.GenerarAsync(inst, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Fallo el aviso de corte de planilla de la institucion {Inst}.", inst);
         }
     }
 

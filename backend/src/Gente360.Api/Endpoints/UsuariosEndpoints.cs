@@ -53,7 +53,7 @@ public static class UsuariosEndpoints
         });
 
         g.MapPut("/{id:long}/persona", async (long id, AsignarPersona cuerpo, HttpContext http, Gente360DbContext db,
-            IBitacoraServicio bitacora, CancellationToken ct) =>
+            IBitacoraServicio bitacora, ICustodiaAccesos custodia, CancellationToken ct) =>
         {
             if (await Actor(http, "editar", ct) is not { InstitucionId: { } inst })
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -73,7 +73,15 @@ public static class UsuariosEndpoints
             var anterior = usuario.PersonaId;
             if (anterior == cuerpo.PersonaId) return Results.NoContent();
 
+            // ANTES de cambiar el vinculo (falla cerrada, como desactivar y restablecer la clave): quien cambia el vinculo
+            // podria redirigir la planilla de otra persona, asi que los accesos de planilla se reconfirman. Si suspender falla,
+            // el vinculo no cambia.
+            await custodia.SuspenderAccesoAsync(inst, id, RecursosReservados.Planilla, null, "vinculo_persona_cambiado", ct);
+
+            // Inc 33.2 (R11): el vinculo nuevo queda sin confirmar hasta que una custodia de planilla lo confirme (el trigger
+            // usuario_vinculo_sin_confirmar lo garantiza tambien para cualquier otra via).
             usuario.PersonaId = cuerpo.PersonaId;
+            usuario.PersonaConfirmadaId = null;
             await db.SaveChangesAsync(ct);
 
             var accion = cuerpo.PersonaId is null ? "usuario_persona_desligada" : "usuario_persona_asignada";
@@ -154,6 +162,8 @@ public static class UsuariosEndpoints
 
             var anterior = $"{{\"nombre\":\"{Escapar(usuario.Nombre)}\",\"activo\":{(usuario.Activo ? "true" : "false")}}}";
             usuario.Nombre = nombre;
+            // Inc 33.2 (R11): reactivar no restaura el vinculo usuario-persona; una custodia lo confirma otra vez.
+            if (cuerpo.Activo && !usuario.Activo) usuario.PersonaConfirmadaId = null;
             usuario.Activo = cuerpo.Activo;
             await db.SaveChangesAsync(ct);
 
@@ -215,6 +225,9 @@ public static class UsuariosEndpoints
             var clave = GeneradorClaves.Nueva();
             usuario.ContrasenaHash = HashContrasena.Hash(clave);
             usuario.DebeCambiarClave = true;
+            // Inc 33.2 (R11): quien conoce la temporal podria entrar como la persona; el vinculo se confirma otra vez
+            // (SuspenderAsync, arriba, ya suspendio los accesos de planilla).
+            usuario.PersonaConfirmadaId = null;
             await db.SaveChangesAsync(ct);
 
             await bitacora.Registrar("usuario_clave_reseteada", "usuario", id.ToString(), null, ct);

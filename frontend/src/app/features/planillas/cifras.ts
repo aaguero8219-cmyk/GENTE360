@@ -72,8 +72,9 @@ export function esPropia(propuestoPor: number, sub: string | undefined): boolean
 }
 
 /**
- * Mensaje de error de las pantallas de planilla. Los endpoints de planilla responden {mensaje} en 409/422 y un
- * ProblemDetails con detail en 403: se muestra el texto del servidor; sin texto, el mensaje generico de la app.
+ * Mensaje de error de las pantallas de planilla. Los endpoints de planilla responden {codigo, mensaje} (o {mensaje}) en
+ * 403/409/422, y algunos 403 heredados un ProblemDetails con detail: se muestra el texto del servidor; sin texto, el
+ * mensaje generico de la app.
  */
 export function mensajePlanillas(e: unknown, accion: string): string {
   if (e instanceof HttpErrorResponse && [403, 409, 422].includes(e.status)) {

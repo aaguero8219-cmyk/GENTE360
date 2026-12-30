@@ -5952,6 +5952,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(200)")
                         .HasColumnName("nombre");
 
+                    b.Property<long?>("PersonaConfirmadaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_confirmada_id");
+
                     b.Property<long?>("PersonaId")
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");

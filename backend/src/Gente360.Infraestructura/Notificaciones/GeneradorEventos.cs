@@ -77,6 +77,7 @@ public sealed class GeneradorEventos(
         ["planilla_cuenta_propuesta"] = ["planilla_cuenta_solicitada", "planilla_insumo_por_revisar"],
         ["planilla_credito_propuesta"] = ["planilla_insumo_por_revisar"],
         ["planilla_perfil_propuesta"] = ["planilla_insumo_por_revisar"],
+        ["planilla_componente_propuesta"] = ["planilla_insumo_por_revisar"],
         ["planilla_cuenta_aprobada"] = ["planilla_insumo_resuelto"],
         ["planilla_cuenta_rechazada"] = ["planilla_insumo_resuelto"],
         ["planilla_credito_aprobada"] = ["planilla_insumo_resuelto"],
@@ -270,7 +271,7 @@ public sealed class GeneradorEventos(
             "/mi-planilla"),
         "planilla_insumo_por_revisar" => (
             "Datos de planilla por revisar",
-            "Hay una solicitud de esquema salarial, cuenta o cr\u00e9dito fiscal pendiente de revisi\u00f3n.",
+            "Hay una solicitud de esquema salarial, plus reconocido, cuenta o cr\u00e9dito fiscal pendiente de revisi\u00f3n.",
             "/planillas/revision"),
         "planilla_insumo_resuelto" => (
             (accion.Contains("cuenta", StringComparison.Ordinal) ? "Cuenta de pago " : "Cr\u00e9dito fiscal ") + (rechazada ? "no aprobado" : "aprobado"),
