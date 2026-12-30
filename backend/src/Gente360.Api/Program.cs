@@ -132,6 +132,7 @@ builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorNorm
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Parametros.IParametrosLegales, Gente360.Infraestructura.Planillas.ParametrosLegales>();
 // Inc 33.2: sincronizacion de novedades de Gente 360 a planilla (a pedido y en el pase diario).
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.SincronizadorNovedadesPlanilla>();
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.ArmadorEscalaSalarial>();
 // Inc 33.2: insumos de Gente 360 por nombramiento (solo lectura) y reporte de datos faltantes (el Inc 35 lo reutiliza).
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IFuenteInsumos, Gente360.Infraestructura.Planillas.FuenteInsumosGente360>();
 // Inc 33.2 (R1): escala salarial sin aprobar (siempre null). El Inc 32 reemplaza este registro por la escala aprobada y versionada.
