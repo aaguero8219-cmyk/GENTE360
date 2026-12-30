@@ -54,8 +54,8 @@ Decisiones del usuario (29-dic-2026):
 - Monto: `IEscalaSalarial.MontoAprobadoAsync(inst, categoriaId, hoyCR)`. Si devuelve null, estado `SinEscala` (es el
   caso de todo el sistema mientras no entre el Inc 32). Nunca se usa `categoria_salarial.salario_base` ni
   `plaza.monto_base` como sustituto.
-- Esquema: lo da `MontoEscala.Tipo` (`BaseMasPluses` → compuesto, `Global` → global). Sin escala, se muestra el `Tipo`
-  de la categoría solo como etiqueta, sin monto.
+- Esquema: lo da `MontoEscala.Tipo` (`BaseMasPluses` → compuesto, `Global` → global). Sin escala, lo da el `Tipo` de
+  la categoría; solo el monto queda sin dato.
 
 ### 5.2. Valor de un plus en un puesto
 
@@ -78,20 +78,26 @@ Un valor es una fila por (plus asignado al puesto, columna vigente de la estruct
   aparte, el valor unitario de sus columnas `CantidadDeMontoOPorcentaje` («por unidad»).
 - Estados del cálculo de un plus: `Calculado`, `SinValores` (ninguna columna con valor vigente), `SinEscala` (hay un
   porcentaje y no hay base), `SegunPersona` (solo aporta por unidad), `SegunCarrera` (plus de tipo `Puntos`),
-  `NoAplicaSalarioGlobal` (el esquema del puesto es global).
+  `NoAplicaSalarioGlobal` (el esquema del puesto es global), `SoloInformativo` (las columnas con valor son solo
+  `Numerico` o `Texto`: `MontoFijo` y `MontoPorUnidad` nulos, no suma al total).
 - Pluses de tipo `Puntos`: no admiten valores en el puesto (400 `plus_puntos_desde_carrera`).
-- Puesto de salario global: se listan sus pluses, marcados `NoAplicaSalarioGlobal`; el total es el monto global.
+- Puesto de salario global: se listan sus pluses, marcados `NoAplicaSalarioGlobal`, haya o no escala (sin escala el
+  esquema sale del `Tipo` de la categoría); el total es el monto global y, sin escala, queda sin dato.
 - «Total fijo del puesto» = base + suma de los aportes fijos de los pluses en estado `Calculado`. Si la base no
   existe, no hay total.
 
 ### 5.3. Vigencia e historial
 
-- Cada valor tiene `vigente_desde` (fecha, obligatoria) y `vigente_hasta` (fecha, nula = abierta). Dos valores de la
-  misma (asignación, columna) no se traslapan.
-- Registrar un valor nuevo cierra el vigente en `vigente_desde − 1`. `vigente_desde` del nuevo debe ser posterior al
-  `vigente_desde` del que reemplaza.
+- Cada valor tiene `vigente_desde` (fecha, obligatoria) y `vigente_hasta` (fecha, nula = abierta). Misma convención que
+  los insumos (`InsumoPropuesto`): `vigente_hasta` es **exclusivo**, el rango es `[vigente_desde, vigente_hasta)`. Dos
+  valores de la misma (asignación, columna) no se traslapan.
+- Registrar un valor nuevo cierra el vigente con `vigente_hasta` = `vigente_desde` del nuevo. `vigente_desde` del nuevo
+  debe ser posterior al `vigente_desde` del que reemplaza.
 - Nunca se sobrescribe ni se borra. Quitar un valor = cerrarlo con fecha.
-- Retirar el plus del puesto (Inc 30) cierra sus valores abiertos a la fecha de hoy, en la misma operación.
+- Un valor que se cierra antes de regir (cierre automático o manual de un valor futuro) queda **anulado**:
+  `vigente_hasta = vigente_desde`, rango vacío; nunca cuenta y no choca con la exclusión.
+- Retirar el plus del puesto (Inc 30) cierra sus valores abiertos a la fecha de hoy
+  (`vigente_hasta = max(hoy, vigente_desde)`), en la misma operación.
 - Sin flujo de aprobación.
 
 ### 5.4. Estructura del plus (deuda §8.2)
@@ -129,16 +135,38 @@ Un valor es una fila por (plus asignado al puesto, columna vigente de la estruct
   Un `vigenteDesde` igual o anterior al del valor que reemplaza se rechaza (`fecha_invalida`).
 - **Fechas:** `vigenteDesde` no puede ser anterior a la fecha de asignación del plus al puesto; puede ser pasada o
   futura. Como nada paga antes del Inc 37, el efecto retroactivo sobre pagos se trata allí.
-- **Cerrar:** `vigenteHasta` mayor o igual a `vigente_desde`; puede ser futura.
-- **Columna retirada:** al guardar la estructura, los valores abiertos de las columnas retiradas se cierran con la fecha
-  de hoy y `cerrado_por` = quien guardó la estructura.
+- **Cerrar:** `hasta` (exclusivo: primer día en que el valor ya no rige) mayor o igual a `vigente_desde`; puede ser
+  futura. Igual a `vigente_desde` anula el valor.
+- **Columna retirada:** al guardar la estructura, los valores abiertos de las columnas retiradas se cierran con
+  `vigente_hasta = max(hoy, vigente_desde)` y `cerrado_por` = quien guardó la estructura.
 - **Reasignación:** si un plus se retira del puesto y luego se vuelve a asignar, es otra fila de `plus_puesto`; los
   valores no se heredan y se capturan de nuevo.
 - **Diff de estructura:** el orden es la posición en el arreglo. Un `id` que no es del plus o que ya está retirado da
   400 (`columna_no_vigente`).
 - **Bloqueos:** la captura de valores toma primero la fila del plus (`FOR SHARE`) y luego la de la plaza; el guardado de
-  estructura toma solo la del plus (`FOR UPDATE`). Así se serializan sin interbloqueo.
+  estructura toma solo la del plus (`FOR UPDATE`). Además, los tres escritores que cierran o crean filas de
+  `valor_plus_puesto` (captura, retiro del plus del puesto, guardado de estructura) bloquean primero las filas de valores
+  afectadas en orden de `id` (`SELECT id ... ORDER BY id FOR UPDATE`) y después actualizan. Sin reintento ante `40P01`.
 - **Sustitución:** los valores son del puesto (`plazaId`). Qué nombramiento los recibe lo resuelve el motor (Inc 35).
+
+Resoluciones del coordinador (29-dic-2026, tras el plan de implementación):
+
+- **Orden de incrementos:** el usuario aprobó construir este incremento ya, antes del Inc 32.
+- **Vigencia:** `vigente_hasta` exclusivo, como en los insumos; el valor cerrado antes de regir queda anulado (§5.3).
+- **Pantalla:** «rigió hasta» se muestra como el día anterior a `vigente_hasta`; un valor anulado se rotula «Anulado».
+- **Esquema sin escala:** sale del `Tipo` de la categoría; categoría Global marca `NoAplicaSalarioGlobal` haya o no escala.
+- **Solo columnas informativas:** estado `SoloInformativo`, montos nulos, no suma al total.
+- **«En la fecha»:** la asignación (`plus_puesto`) y la columna cuentan a la fecha pedida, tomando la fecha de Costa Rica
+  de sus marcas de tiempo (`asignado_en`, `retirado_en`, `retirada_en`); el día del retiro ya no cuentan.
+- **Forma del 400:** un solo `codigo` (precedencia `columna_no_vigente`, `valor_invalido`, `fecha_invalida`) más un
+  diccionario `errores` con todos los problemas. Cerrar un valor ya cerrado es 409 `valor_cerrado`.
+- **`numero`:** viaja como texto con punto decimal, igual que las cantidades y montos de los pluses de la persona.
+- **Sin `planilla.ver`:** se ocultan también el tipo del plus, el estado del cálculo, la fecha de asignación y la
+  estructura de columnas.
+- **Botón de captura:** visible solo con `veMontos` y `planilla.configurar`.
+- **Costura:** `IEstructuraSalarial` lleva además `PuestosAsync`, que resuelve varias plazas en bloque.
+- **Tipo de dato en pantalla:** el selector queda deshabilitado en las columnas ya guardadas; el servidor igual valida
+  `tipo_dato_inmutable`.
 
 ## 6. Enfoques considerados
 
@@ -165,11 +193,12 @@ Tabla `planilla.valor_plus_puesto`:
 | `valor_numero` | numeric(18,4) null | |
 | `valor_texto` | varchar(200) null | |
 | `vigente_desde` | date | |
-| `vigente_hasta` | date null | `>= vigente_desde` |
+| `vigente_hasta` | date null | exclusivo; `>= vigente_desde` (igual = anulado) |
 | `registrado_por`, `registrado_en` | bigint, timestamptz | |
 | `cerrado_por`, `cerrado_en` | bigint null, timestamptz null | |
 
-- `EXCLUDE` sin traslape por `(institucion_id, plus_puesto_id, columna_id)` sobre el rango de fechas.
+- `EXCLUDE` sin traslape por `(institucion_id, plus_puesto_id, columna_id)` sobre el rango de fechas
+  `daterange(vigente_desde, vigente_hasta, '[)')`; el rango vacío de un valor anulado no se traslapa con nada.
 - CHECK: exactamente uno de `valor_numero` / `valor_texto`; `modo` coherente; porcentaje en `(0, 100]`.
 - La coherencia valor↔`TipoDato` de la columna y «la columna pertenece al plus de la asignación» se validan en el
   servicio dentro de la transacción (con la fila de la plaza bloqueada, como en el Inc 30).
@@ -202,12 +231,16 @@ Bajo `/manual-puestos` (autenticado, `manual-puestos.ver`):
 Bajo `/planillas` (módulo activo + `planilla.configurar`):
 
 - `PUT /planillas/puestos/{plazaId}/pluses/{plusId}/valores` → cuerpo
-  `{ vigenteDesde, valores: [{ columnaId, modo?, numero?, texto? }] }`. Registra los valores enviados (cerrando los
-  que reemplaza) en una transacción. Todos los errores de validación juntos en un 400.
-- `POST /planillas/puestos/{plazaId}/pluses/{plusId}/valores/{valorId}/cerrar` → cuerpo `{ vigenteHasta }`.
+  `{ vigenteDesde, valores: [{ columnaId, modo?, numero?, texto? }] }`; `numero` es texto con punto decimal. Registra
+  los valores enviados (cerrando los que reemplaza) en una transacción. Todos los errores de validación juntos en un
+  400: un `codigo` (el primero que aplique de `columna_no_vigente`, `valor_invalido`, `fecha_invalida`), `mensaje` y un
+  diccionario `errores`.
+- `POST /planillas/puestos/{plazaId}/pluses/{plusId}/valores/{valorId}/cerrar` → cuerpo `{ hasta }`, con la misma
+  convención que el cerrar de los pluses de la persona (`PlanillasComponentesEndpoints`): `hasta` es exclusivo.
 
-Errores: `plus_no_asignado` (409), `plus_puntos_desde_carrera` (400), `columna_no_vigente` (400),
-`valor_invalido` (400), `fecha_invalida` (400).
+Errores: `plus_no_asignado` (409), `valor_cerrado` (409), `plus_puntos_desde_carrera` (400),
+`columna_no_vigente` (400), `valor_invalido` (400), `fecha_invalida` (400), `tipo_dato_inmutable` (400, en el `PUT` de
+estructura).
 
 Bitácora, después del commit, solo ids y códigos, nunca valores ni montos: `puesto_plus_valor_registrado`,
 `puesto_plus_valor_cerrado` (entidad `plaza`), como literales completos (`GeneradorVocabularioTests`).
@@ -242,7 +275,8 @@ Bitácora, después del commit, solo ids y códigos, nunca valores ni montos: `p
 
 1. Base 1.250.000 y columna `MontoOPorcentaje` en 65 % → 812.500; con escala nula → `SinEscala`, sin monto.
 2. Plus con columna `CantidadDeMontoOPorcentaje` de 18.000 → `SegunPersona`; con cantidad 7 → 126.000.
-3. Reemplazar un valor cierra el anterior el día previo; dos valores traslapados los rechaza la BD.
+3. Reemplazar un valor cierra el anterior con `vigente_hasta` = `vigente_desde` del nuevo (fin exclusivo: el anterior
+   rige hasta la víspera); dos valores traslapados los rechaza la BD; un valor cerrado antes de regir queda anulado.
 4. Guardar la estructura del plus renombrando una columna conserva su `id` y sus valores; retirarla deja de contarla.
 5. Con solo `manual-puestos.ver`: `veMontos = false` y ningún número en la respuesta.
 6. `manual-puestos.gestionar` sin `planilla.configurar` recibe 403 al capturar.
