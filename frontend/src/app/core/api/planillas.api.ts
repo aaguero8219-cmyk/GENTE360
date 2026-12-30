@@ -144,6 +144,8 @@ export interface MiPlanilla {
   creditos: CreditoFiscal[]; dependientes: DependienteCredito[];
 }
 
+export interface ValorPuestoEntrada { columnaId: number; modo?: 'Monto' | 'Porcentaje'; numero?: string; texto?: string }
+
 /** Cimientos de planilla (Inc 28): normativa nacional (plataforma), configuracion, excepciones y conceptos (institucion). */
 @Injectable({ providedIn: 'root' })
 export class PlanillasApi {
@@ -257,5 +259,14 @@ export class PlanillasApi {
   /** Reemplaza TODA la estructura; el servidor asigna el orden segun la posicion. [] la vacia. */
   guardarEstructura(id: number, columnas: ColumnaEstructura[]): Promise<Plus> {
     return this.api.put(`/planillas/pluses/${id}/estructura`, { columnas });
+  }
+
+  // Valores de un plus en un puesto (Inc 34).
+  guardarValoresPuesto(plazaId: number, plusId: number, c: { vigenteDesde: string; valores: ValorPuestoEntrada[] }): Promise<void> {
+    return this.api.put(`/planillas/puestos/${plazaId}/pluses/${plusId}/valores`, c);
+  }
+  /** hasta es EXCLUSIVO (primer dia sin el valor); igual al inicio = anular. Cuerpo { hasta }. */
+  cerrarValorPuesto(plazaId: number, plusId: number, valorId: number, hasta: string): Promise<void> {
+    return this.api.post(`/planillas/puestos/${plazaId}/pluses/${plusId}/valores/${valorId}/cerrar`, { hasta });
   }
 }

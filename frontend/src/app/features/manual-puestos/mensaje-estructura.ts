@@ -23,3 +23,10 @@ export function diaSiguienteIso(iso: string): string {
   const x = new Date(Date.UTC(a, m - 1, d + 1));
   return x.toISOString().slice(0, 10);
 }
+
+/** Dia anterior de una fecha yyyy-MM-dd (espejo de diaSiguienteIso). */
+export function diaAnteriorIso(iso: string): string {
+  const [a, m, d] = iso.split('-').map(Number);
+  const x = new Date(Date.UTC(a, m - 1, d - 1));
+  return x.toISOString().slice(0, 10);
+}
