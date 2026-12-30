@@ -158,8 +158,19 @@ public static class MotorPlanilla
         if (usados.Any(p.SinValidar.Contains)) alertas.Add("parametro_sin_validar");
         if (exceso) alertas.Add("renta_retenida_en_exceso");
 
-        var neto = bruto - cargas - renta;
-        return new ResultadoCalculo(false, null, lineas, alertas, bruto, cargas, renta, 0m, neto, patronales, exceso);
+        var netoLegal = bruto - cargas - renta;
+        var reb = AplicadorRebajos.Aplicar(i.Rebajos, netoLegal, p, periodo);
+        if (reb.CodigoError is not null) return Error(reb.CodigoError);
+        lineas.AddRange(reb.Lineas);
+        foreach (var a in reb.Alertas) alertas.Add(a);
+        if (!i.TieneCuenta) alertas.Add("cuenta_ausente");
+        if (p.MinimoInembargable is { } min
+            && netoLegal < Redondear(min * DiasComerciales.Contar(periodo.Desde, periodo.Hasta) / 30m))
+            alertas.Add("neto_bajo_minimo");
+
+        var neto = netoLegal - reb.Total;
+        if (neto < 0m) return Error("neto_negativo");
+        return new ResultadoCalculo(false, null, lineas, alertas, bruto, cargas, renta, reb.Total, neto, patronales, exceso || reb.PensionParcial);
     }
 
     private static decimal ImpuestoMensual(IReadOnlyList<TramoRenta> tramos, decimal baseMensual, decimal creditos)

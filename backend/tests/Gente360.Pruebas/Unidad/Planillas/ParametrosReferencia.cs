@@ -21,4 +21,16 @@ public static class ParametrosReferencia
             new TramoRenta(4_753_000m, null, 0.25m),
         ],
         1_720m, 2_600m, null, null, new HashSet<string>());
+
+    /// <summary>Referencia mas minimo inembargable y limites de rebajo (valores propuestos, Inc 35).</summary>
+    public static ParametrosPeriodo ConRebajos(decimal? minimo = 284_730.00m, decimal pensionTope = 0.50m)
+        => Crear() with
+        {
+            MinimoInembargable = minimo,
+            LimitesRebajo = new Dictionary<string, decimal>
+            {
+                ["PENSION_TOPE"] = pensionTope, ["EMBARGO_FRACCION_1"] = 0.125m,
+                ["EMBARGO_FRACCION_2"] = 0.25m, ["EMBARGO_MULTIPLO"] = 3m,
+            },
+        };
 }
