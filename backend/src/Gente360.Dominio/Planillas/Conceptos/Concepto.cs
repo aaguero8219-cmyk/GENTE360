@@ -14,6 +14,8 @@ public class Concepto
     public string Nombre { get; set; } = "";
     public NaturalezaConcepto Naturaleza { get; set; }
     public OrigenConcepto Origen { get; set; } = OrigenConcepto.General;
+    /// <summary>Clase de rebaja: obligatoria si la naturaleza es Rebajo, nula en otro caso; no cambia tras el alta.</summary>
+    public ClaseRebajo? ClaseRebajo { get; set; }
     public long CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 
