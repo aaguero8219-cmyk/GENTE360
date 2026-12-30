@@ -49,6 +49,18 @@
             </select>
             @if (err('naturaleza')) { <div id="co-naturaleza-err" class="err">{{ err('naturaleza') }}</div> }
           </div>
+          @if (naturaleza() === 'Rebajo') {
+            <div class="campo">
+              <label for="co-clase">Clase de rebajo</label>
+              <select id="co-clase" name="co-clase" class="inp"
+                      [attr.aria-invalid]="err('claseRebajo') ? true : null" [attr.aria-describedby]="err('claseRebajo') ? 'co-clase-err' : null"
+                      [ngModel]="claseRebajo()" (ngModelChange)="claseRebajo.set($event)">
+                <option value="">Seleccione…</option>
+                @for (k of clases; track k.v) { <option [value]="k.v">{{ k.t }}</option> }
+              </select>
+              @if (err('claseRebajo')) { <div id="co-clase-err" class="err">{{ err('claseRebajo') }}</div> }
+            </div>
+          }
           <div class="campo">
             <label for="co-origen">Origen de los datos</label>
             <select id="co-origen" name="co-origen" class="inp" aria-describedby="co-origen-ayuda"
@@ -152,7 +164,7 @@
         <tr>
           <td class="mono">{{ c.codigo }}</td>
           <td>{{ c.nombre }}@if (c.origen !== 'General') { <div class="muted" style="font-size:12px">Reservado para {{ textoOrigen(c.origen) }}</div> }</td>
-          <td>{{ textoNaturaleza(c.naturaleza) }}</td>
+          <td>{{ textoNaturaleza(c.naturaleza) }}@if (c.claseRebajo) { <span class="muted"> ({{ textoClase(c.claseRebajo) }})</span> }</td>
           <td>{{ c.vigente ? 'Versión ' + c.vigente.version : 'Ninguna aprobada' }}</td>
           <td>{{ propuesta(c) ? 'Versión ' + propuesta(c)!.version + ' por aprobar' : '—' }}</td>
           <td>

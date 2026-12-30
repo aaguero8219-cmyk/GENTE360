@@ -114,3 +114,11 @@ export function textoEstado(estado: string): string {
 export function claseEstado(estado: string): string {
   return estado === 'Aprobado' ? 'b-ok' : estado === 'Rechazado' ? 'b-gris' : 'b-av';
 }
+
+/** Monto (texto con punto decimal) para mostrar: miles separados por espacio fino y coma decimal. Solo opera sobre la cadena: no calcula. */
+export function colones(monto: string | null | undefined): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec((monto ?? '').trim());
+  if (!m) return '';
+  const miles = m[2].replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+  return `${m[1]}\u20a1${miles}${m[3] ? ',' + m[3] : ''}`;
+}

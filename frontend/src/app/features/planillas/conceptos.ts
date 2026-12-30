@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  Concepto, NaturalezaConcepto, OrigenConcepto, PlanillasApi, PropuestaVersion, TipoCalculo, VersionConcepto,
+  ClaseRebajo, Concepto, NaturalezaConcepto, OrigenConcepto, PlanillasApi, PropuestaVersion, TipoCalculo, VersionConcepto,
 } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { SesionStore } from '@core/auth/sesion.store';
@@ -63,6 +63,10 @@ export class ConceptosComponent implements OnInit {
   protected readonly codigo = signal('');
   protected readonly nombre = signal('');
   protected readonly naturaleza = signal('');
+  protected readonly clases: { v: ClaseRebajo; t: string }[] = [
+    { v: 'PensionAlimentaria', t: 'Pensi\u00f3n alimentaria' }, { v: 'Embargo', t: 'Embargo' }, { v: 'Voluntario', t: 'Voluntario' },
+  ];
+  protected readonly claseRebajo = signal('');
   protected readonly origen = signal<OrigenConcepto>('General');
   /** Los origenes reservados son unicos: si ya existe el concepto, no se ofrece crear otro. */
   protected readonly origenesLibres = computed(() => this.origenes.filter((o) => o.v === 'General' || !this.items().some((c) => c.origen === o.v)));
@@ -91,6 +95,7 @@ export class ConceptosComponent implements OnInit {
   protected err(k: string): string { return this.errores()[k] ?? ''; }
   protected siNo(b: boolean): string { return b ? 'S\u00ed' : 'No'; }
   protected textoNaturaleza(n: string): string { return this.naturalezas.find((x) => x.v === n)?.t ?? n; }
+  protected textoClase(c: string | null | undefined): string { return this.clases.find((x) => x.v === c)?.t ?? ''; }
   protected textoOrigen(o: string): string {
     return o === 'CarreraProfesional' ? 'los puntos de carrera profesional' : o === 'SalarioBase' ? 'el salario base' : 'el salario global';
   }
@@ -207,7 +212,8 @@ export class ConceptosComponent implements OnInit {
       if (!CODIGO.test(this.codigo().trim())) e['codigo'] = 'Use may\u00fasculas, d\u00edgitos y gui\u00f3n bajo (2 a 60), iniciando con letra.';
       if (!this.nombre().trim()) e['nombre'] = 'Indique el nombre.';
       if (!this.naturaleza()) e['naturaleza'] = 'Elija la naturaleza.';
-      else if (this.origen() !== 'General' && this.naturaleza() !== 'Pago') e['naturaleza'] = 'El salario y los puntos de carrera se pagan con naturaleza Pago.';
+      else if (this.naturaleza() === 'Rebajo' && !this.claseRebajo()) e['claseRebajo'] = 'Elija la clase de rebajo: pensi\u00f3n alimentaria, embargo o voluntario.';
+      if (this.naturaleza() && this.origen() !== 'General' && this.naturaleza() !== 'Pago') e['naturaleza'] = 'El salario y los puntos de carrera se pagan con naturaleza Pago.';
     }
     const version = this.armarVersion(e);
     this.errores.set(e);
@@ -223,7 +229,7 @@ export class ConceptosComponent implements OnInit {
       if (m.tipo === 'concepto') {
         await this.api.crearConcepto({
           codigo: this.codigo().trim(), nombre: this.nombre().trim(), naturaleza: this.naturaleza() as NaturalezaConcepto,
-          origen: this.origen(), ...version,
+          origen: this.origen(), ...(this.naturaleza() === 'Rebajo' ? { claseRebajo: this.claseRebajo() as ClaseRebajo } : {}), ...version,
         });
         this.exito.set('Concepto propuesto. Otra persona debe aprobar su primera versi\u00f3n.');
       } else {

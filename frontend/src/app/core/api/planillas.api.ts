@@ -64,7 +64,10 @@ export interface PropuestaVersion {
   tipoCalculo: TipoCalculo; parametroCodigo: string | null; orden: number; norma: string; vigenteDesde: string; vigenteHasta: string | null;
 }
 
-export interface PropuestaConcepto extends PropuestaVersion { codigo: string; nombre: string; naturaleza: NaturalezaConcepto; origen: OrigenConcepto }
+export type ClaseRebajo = 'PensionAlimentaria' | 'Embargo' | 'Voluntario';
+export interface PropuestaConcepto extends PropuestaVersion {
+  codigo: string; nombre: string; naturaleza: NaturalezaConcepto; origen: OrigenConcepto; claseRebajo?: ClaseRebajo | null;
+}
 
 export interface VersionConcepto extends PropuestaVersion {
   id: number; version: number; estado: EstadoPropuesta; propuestoPor: number; propuestoEn: string;
@@ -72,7 +75,7 @@ export interface VersionConcepto extends PropuestaVersion {
 }
 
 export interface Concepto {
-  id: number; codigo: string; nombre: string; naturaleza: NaturalezaConcepto; origen: OrigenConcepto; versiones: VersionConcepto[]; vigente: VersionConcepto | null;
+  id: number; codigo: string; nombre: string; naturaleza: NaturalezaConcepto; origen: OrigenConcepto; claseRebajo?: ClaseRebajo | null; versiones: VersionConcepto[]; vigente: VersionConcepto | null;
 }
 
 export interface ModuloPlanillas { activo: boolean; modulosJson: string }
@@ -114,7 +117,7 @@ export interface PersonaPlanillaDetalle {
 }
 
 export interface PorRevisar {
-  tipo: 'perfil' | 'cuenta' | 'credito' | 'componente'; id: number; personaId: number; persona: string; detalle: string; respaldo: string;
+  tipo: 'perfil' | 'cuenta' | 'credito' | 'componente' | 'rebajo' | 'lote_rebajos'; id: number; personaId: number; persona: string; detalle: string; respaldo: string;
   vigenteDesde: string; propuestoEn: string; /** Por que quien consulta no puede resolverla; null = puede. */
   impedimento: string | null; alertas: string[];
 }
@@ -167,6 +170,53 @@ export interface EscalaDetalle {
 export interface ArmadoEscala {
   fechaAplicacion: string | null; aplicaSalarioGlobal: boolean; tipoProfesional: TipoAumento | null; valorProfesional: number | null;
   tipoNoProfesional: TipoAumento | null; valorNoProfesional: number | null; resolucion: string | null; observacion: string | null;
+}
+
+export type FormaRebajo = 'MontoFijo' | 'Porcentaje' | 'ParteEmbargable';
+/** Rebaja de la persona (Inc 35). Monto, tasa (decimal, 0.05 = 5 %) y saldo viajan como texto con punto decimal. */
+export interface RebajoPersona {
+  id: number; conceptoId: number; codigoConcepto: string; clase: ClaseRebajo | null; forma: FormaRebajo; monto: string | null; tasa: string | null;
+  saldoInicial: string | null; beneficiarioNombre: string; beneficiarioIdentificacion: string; referencia: string | null; recibidoEn: string;
+  respaldo: string; vigenteDesde: string; vigenteHasta: string | null; estado: EstadoPropuesta; propuestoPor: number; propuestoEn: string;
+  motivoRechazo: string | null; loteId: number | null;
+}
+export interface PropuestaRebajo {
+  conceptoId: number; forma: FormaRebajo; monto: string | null; tasa: string | null; saldoInicial: string | null; beneficiarioNombre: string;
+  beneficiarioIdentificacion: string; referencia: string | null; recibidoEn: string; respaldo: string; vigenteDesde: string; vigenteHasta: string | null;
+}
+export interface ErrorFilaLote { fila: number; columna: string; mensaje: string }
+export interface LoteRebajos {
+  id: number; nombreArchivo: string; filasLeidas: number; filasValidas: number; filasError: number; estado: 'Cargado' | 'Aprobado' | 'Rechazado';
+  cargadoPor: number; cargadoEn: string; resueltoPor: number | null; resueltoEn: string | null; motivoRechazo: string | null; errores: ErrorFilaLote[];
+}
+
+export type EstadoCorrida = 'Pendiente' | 'EnProceso' | 'Terminada' | 'Sustituida' | 'Anulada' | 'Fallida';
+export interface Corrida {
+  id: number; periodoId: number; estado: EstadoCorrida; total: number; listas: number; versionMotor: string; solicitadaPor: number; solicitadaEn: string;
+  iniciadaEn: string | null; terminadaEn: string | null; anuladaPor: number | null; anuladaEn: string | null; intentos: number;
+  codigoError: string | null; mensajeError: string | null; proximoIntentoEn: string | null;
+}
+export interface AlertaResultado { codigo: string; mensaje: string }
+/** Todas las cifras son texto con punto decimal: el front las muestra, nunca las calcula. */
+export interface ResultadoResumen {
+  id: number; personaId: number; nombre: string; identificacion: string; bruto: string; rebajasLey: string; otrasRebajas: string; neto: string;
+  cargasPatronales: string; conError: boolean; codigoError: string | null; mensajeError: string | null; requiereRevision: boolean; alertas: AlertaResultado[];
+}
+export interface TotalesCorrida {
+  personas: number; conError: number; requierenRevision: number; bruto: string; cargasPersona: string; renta: string; rebajasLey: string;
+  otrasRebajas: string; neto: string; cargasPatronales: string;
+}
+export interface PaginaResultados { corrida: Corrida; pagina: number; tamanoPagina: number; totalFiltrado: number; totales: TotalesCorrida; resultados: ResultadoResumen[] }
+export interface LineaResultado {
+  orden: number; clase: string; origen: string; descripcion: string; base: string | null; cantidad: string | null; tasa: string | null; monto: string;
+  montoSolicitado: string | null; explicacion: string; cotiza: boolean; gravaRenta: boolean; sumaAguinaldo: boolean; sumaSalarioEscolar: boolean; diferencia: string | null;
+}
+export interface GrupoLineas { clase: string; lineas: LineaResultado[]; total: string }
+export interface DetalleResultado {
+  id: number; corridaId: number; estadoCorrida: EstadoCorrida; periodoId: number; personaId: number; nombre: string; identificacion: string; bruto: string;
+  cargasPersona: string; renta: string; otrasRebajas: string; neto: string; cargasPatronales: string; conError: boolean; codigoError: string | null;
+  mensajeError: string | null; requiereRevision: boolean; alertas: AlertaResultado[]; grupos: GrupoLineas[]; corridaAnteriorId: number | null;
+  lineasRetiradas: LineaResultado[];
 }
 
 /** Cimientos de planilla (Inc 28): normativa nacional (plataforma), configuracion, excepciones y conceptos (institucion). */
@@ -234,9 +284,12 @@ export class PlanillasApi {
   porRevisar(): Promise<PorRevisar[]> { return this.api.get('/planillas/revision'); }
   /** propuestoEn identifica la version revisada; iban solo aplica a cuentas (se copia del documento de respaldo). */
   aprobarInsumo(x: PorRevisar, iban: string | null): Promise<void> {
+    // Un lote de rebajas se resuelve completo, por su propia ruta (sin propuestoEn ni persona).
+    if (x.tipo === 'lote_rebajos') return this.aprobarLote(x.id);
     return this.api.post(`/planillas/revision/${x.tipo}/${x.id}/aprobar`, { propuestoEn: x.propuestoEn, iban });
   }
   rechazarInsumo(x: PorRevisar, motivo: string): Promise<void> {
+    if (x.tipo === 'lote_rebajos') return this.rechazarLote(x.id, motivo);
     return this.api.post(`/planillas/revision/${x.tipo}/${x.id}/rechazar`, { propuestoEn: x.propuestoEn, motivo });
   }
 
@@ -304,4 +357,30 @@ export class PlanillasApi {
   anularEscala(id: number): Promise<EscalaDetalle> { return this.api.post(`/planillas/escalas/${id}/anular`, null); }
   aprobarEscala(id: number): Promise<EscalaDetalle> { return this.stepUp.post(`/planillas/escalas/${id}/aprobar`, {}); }
   rechazarEscala(id: number, motivo: string): Promise<EscalaDetalle> { return this.stepUp.post(`/planillas/escalas/${id}/rechazar`, { motivo }); }
+
+  // Rebajas de la persona (Inc 35). Aprobar o rechazar una suelta va por la bandeja (porRevisar); un lote, por su ruta.
+  rebajos(personaId: number): Promise<RebajoPersona[]> { return this.api.get(`/planillas/personas/${personaId}/rebajos`); }
+  proponerRebajo(personaId: number, p: PropuestaRebajo): Promise<RebajoPersona> { return this.api.post(`/planillas/personas/${personaId}/rebajos`, p); }
+  /** hasta es EXCLUSIVO (primer dia sin la rebaja). */
+  cerrarRebajo(id: number, hasta: string): Promise<RebajoPersona> { return this.api.post(`/planillas/rebajos/${id}/cerrar`, { hasta }); }
+  lote(id: number): Promise<LoteRebajos> { return this.api.get(`/planillas/rebajos/lotes/${id}`); }
+  cargarLote(archivo: File): Promise<LoteRebajos> {
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    return this.api.post('/planillas/rebajos/lotes', datos);
+  }
+  aprobarLote(id: number): Promise<void> { return this.api.post(`/planillas/revision/rebajos/lotes/${id}/aprobar`, {}); }
+  rechazarLote(id: number, motivo: string): Promise<void> { return this.api.post(`/planillas/revision/rebajos/lotes/${id}/rechazar`, { motivo }); }
+  plantillaRebajos(): Promise<void> { return this.api.descargar('/planillas/rebajos/plantilla', 'plantilla-rebajos.csv'); }
+
+  // Corridas de precalculo (Inc 35). Ninguna ruta paga.
+  corridas(periodoId?: number): Promise<Corrida[]> { return this.api.get(`/planillas/corridas${periodoId ? `?periodoId=${periodoId}` : ''}`); }
+  lanzarCorrida(periodoId: number): Promise<Corrida> { return this.api.post('/planillas/corridas', { periodoId }); }
+  anularCorrida(id: number): Promise<Corrida> { return this.api.post(`/planillas/corridas/${id}/anular`, null); }
+  resultados(corridaId: number, pagina: number, alerta?: string): Promise<PaginaResultados> {
+    const q = new URLSearchParams({ pagina: String(pagina) });
+    if (alerta) q.set('alerta', alerta);
+    return this.api.get(`/planillas/corridas/${corridaId}/resultados?${q}`);
+  }
+  resultado(id: number): Promise<DetalleResultado> { return this.api.get(`/planillas/resultados/${id}`); }
 }

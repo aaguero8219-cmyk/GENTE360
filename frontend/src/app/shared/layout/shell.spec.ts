@@ -326,6 +326,13 @@ describe('ShellComponent menu de planillas', () => {
     expect(conConfigurar.enlaces).toContain('/planillas/pluses');
   });
 
+  it('precalculo_y_rebajas_aparecen_con_planilla_ver', async () => {
+    const r = await render(['planilla.ver'], ['planillas']);
+    expect(r.enlaces).toContain('/planillas/precalculo');
+    expect(r.enlaces).toContain('/planillas/rebajos/lotes');
+    expect((await render([], ['planillas'])).enlaces).not.toContain('/planillas/precalculo');
+  });
+
   it('escala_salarial_aparece_con_configurar_o_revisar_y_no_con_solo_ver', async () => {
     expect((await render(['planilla.ver'], ['planillas'])).enlaces).not.toContain('/planillas/escalas');
     expect((await render(['planilla.configurar'], ['planillas'])).enlaces).toContain('/planillas/escalas');

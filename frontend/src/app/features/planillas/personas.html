@@ -12,6 +12,7 @@
   <div class="card" style="margin-bottom:16px">
     <div class="card-h">
       <h3>{{ d.nombre }}</h3>
+      <a class="btn btn-sec" [routerLink]="['/planillas/personas', d.id, 'rebajos']"><span>Rebajas</span></a>
       <button type="button" class="btn btn-ghost" (click)="detalle.set(null)"><span>Cerrar</span></button>
     </div>
     <div class="card-pad">
