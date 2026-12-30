@@ -1,0 +1,271 @@
+# Acciones de personal de aumento por escala (Inc 38) — Diseño
+
+**Fecha:** 2026-12-30
+**Historias:** RQ 08-16 (acción de personal de aumento por escala), RQ 08-26 (aumento con traslado a salario global)
+y RQ 08-28 (aviso «acciones pendientes de enviar a firmar»).
+**Depende de:** Inc 32 (escala, en `main`), Inc 33 (insumos por persona, en `main`) e Inc 34 (estructura salarial,
+rama `feat/estructura-salarial-inc34`, aún sin mergear). Esta rama parte de la del Inc 34.
+**Afecta a:** Inc 35 (motor, de otra sesión, en diseño). Ver §9.
+
+Las restricciones generales del programa (`2026-12-27-nomina-salarial-programa-design.md` §6) y las reglas de la
+unificación (`2026-12-28-unificacion-nomina-planillas-design.md` §4) aplican completas y no se repiten aquí.
+
+## 1. Intención y el porqué
+
+Cuando el IFAM aprueba una escala salarial, cada persona debe recibir su acción de personal: el documento formal,
+firmado, que dice cuál es su salario desde esa fecha. Hoy la escala se aprueba y no pasa nada más; las acciones se
+harían a mano, una por una.
+
+Decisiones del usuario (30 de diciembre de 2026):
+
+1. **El aumento no se paga hasta que la acción de personal esté firmada y aplicada.** La escala aprobada ya no basta
+   para cambiar el salario de una persona.
+2. **El traslado a salario global sigue esta regla** (escala aprobada con la marca «aplica salario global»):
+   - El máximo de una persona en salario compuesto es el salario global de su categoría.
+   - Si su compuesto es menor que el global, recibe el aumento. Si con el aumento lo alcanza o lo pasa, el aumento se
+     topa en el global y la acción la traslada a salario global: se cierran sus pluses y su salario pasa a ser el
+     monto global.
+   - Si su compuesto ya es mayor que el global, no recibe aumento: la acción es de «actualización de información» y
+     sigue en compuesto con el mismo salario.
+
+## 2. Objetivos
+
+1. Al aprobarse una escala, generar una acción de personal por cada nombramiento vigente a la fecha de aplicación:
+   de **aumento** o de **actualización de información**.
+2. Dejar esas acciones en un estado previo, «pendiente de enviar a firmar», avisar a Talento Humano y permitir
+   enviarlas a firmar y aprobarlas **en lote**.
+3. Al aplicarse la acción firmada, registrar el **salario reconocido** de la persona. Es el único dato del que el
+   motor toma la base.
+4. En el traslado a global, al aplicarse la acción: cerrar los pluses reconocidos a la persona y cambiar su esquema
+   a Global, en la misma transacción.
+5. Mostrar en la escala el avance: cuántas acciones se generaron, cuántas faltan por enviar, firmar y aplicar, y a
+   quiénes no se les pudo generar y por qué.
+
+## 3. No-objetivos
+
+- **Retroactivo.** Si la acción se aplica después de la fecha de aplicación de la escala, la diferencia de los
+  periodos ya pagados es del Inc 37. Aquí solo quedan guardadas las dos fechas (rige y aplicación).
+- **Calcular o pagar.** Este incremento no calcula planilla. Entrega al motor una lectura (§9).
+- Acción por vencimiento de puntos de carrera (08-27) y las mejoras de pantallas de acciones (08-19 a 08-25).
+- Cambiar el módulo de carrera profesional. Con esquema Global el motor ya excluye la carrera (regla del Inc 33).
+- Permisos nuevos. MFA.
+
+## 4. Anti-objetivos
+
+- Que una persona cobre el monto de una escala sin tener su acción aplicada.
+- Que un monto salarial aparezca en el índice general de acciones, en la bitácora o en una notificación.
+- Que generar dos veces produzca dos acciones para el mismo nombramiento y la misma escala.
+- Que una falla al generar acciones revierta la aprobación de la escala.
+- Que alguien firme la acción que él mismo envió a firmar.
+
+## 5. Enfoques considerados
+
+- **A. Reusar la acción de personal existente con dos clases nuevas, y guardar los montos aparte en `planilla`
+  (elegido).** La acción vive donde ya viven todas (índice, cadena de aprobación, firma por clave o RÚBRICA, PDF de
+  resolución). Los montos quedan en una tabla de `planilla`, protegida por `planilla.ver`. Costo: la aplicación de la
+  acción debe escribir en los dos esquemas de forma atómica, y hoy ningún código comparte transacción entre
+  `Gente360DbContext` y `PlanillasDbContext` (ver §7.4).
+- **B. Una «acción de aumento» propia dentro de planillas.** Descartado: duplica cadena, firma, PDF e índice, y el
+  requerimiento las quiere en el índice de acciones de personal.
+- **C. Que la acción escriba el monto en la plaza (`MovimientoPlaza`).** Descartado: el motor calcula por
+  nombramiento y no por plaza, y la plaza la ve gente sin acceso a salarios.
+
+El cómo lo eligió quien diseña (el usuario delegó las decisiones de construcción); A es mi recomendación.
+
+## 6. Modelo de datos
+
+### 6.1. Acciones de personal (esquema `public`)
+
+- `ClaseMovimiento` suma `AumentoEscala` y `ActualizacionInformacion`. Estas dos clases **no crean nombramiento**: al
+  aplicarse escriben el salario reconocido (§6.2). Los campos de destino de la solicitud se copian del nombramiento
+  vigente; `PlazaIdDestino` es la plaza actual.
+- `EstadoSolicitudAccion` suma `PendienteEnviar`, anterior a `Solicitada`. Solo lo usan las acciones generadas.
+- `TipoAccionPersonal`: cada institución debe tener un tipo activo de cada clase nueva, con su cadena de aprobación.
+  Se configuran en la pantalla que ya existe. La migración **no** los siembra (configuración de negocio).
+- `solicitud_accion_personal` suma `escala_numero` (entero, nulo en las demás acciones) para mostrar «Escala 4» en el
+  índice sin exponer montos.
+- No se pueden crear a mano acciones de estas dos clases.
+
+### 6.2. `planilla.salario_reconocido` (nueva)
+
+Una fila por acción generada. Convención del Inc 28: `institucion_id`, RLS, política `aislamiento_institucion`, GRANT
+sin DELETE, declarada en `NoFugaTests`.
+
+| Campo | Notas |
+| --- | --- |
+| `id`, `institucion_id` | |
+| `accion_id` | la solicitud de acción de personal; única |
+| `persona_id`, `categoria_salarial_id` | la búsqueda es por persona y categoría |
+| `nombramiento_id` | solo referencia: el nombramiento vigente al generar |
+| `escala_id` | única junto con `persona_id` y `categoria_salarial_id` entre las filas no anuladas |
+| `resultado` | `Aumento`, `AumentoConTraslado`, `SinCambio`, `Congelado` |
+| `esquema_anterior`, `esquema_nuevo` | `Compuesto` o `Global` |
+| `monto_anterior`, `monto_nuevo` | `numeric(18,2)`; base si el esquema es Compuesto, monto global si es Global |
+| `compuesto_anterior`, `compuesto_proyectado`, `monto_global_categoria` | nulos si la escala no aplica salario global; explican la decisión |
+| `rige_desde` | la fecha de aplicación de la escala |
+| `aplicado_en`, `aplicado_por` | nulos hasta que la acción se aplica; **solo entonces la fila cuenta** |
+| `anulado_en` | si la acción se rechaza o cancela |
+
+Una fila aplicada no se edita ni se borra (trigger, como `valor_plus_puesto`).
+
+## 7. Reglas
+
+### 7.1. Salario reconocido a una fecha
+
+Para un nombramiento y una fecha F, el salario base es:
+
+1. `monto_nuevo` de la fila aplicada, no anulada, con mayor `rige_desde <= F` de **esa persona en la categoría del
+   nombramiento**; o
+2. si no hay ninguna, el monto de la **escala de partida**: la vigente a la fecha mayor entre el inicio de la
+   permanencia de la persona en esa categoría y la fecha de aplicación de la primera escala aprobada.
+
+La permanencia en la categoría es la cadena de nombramientos consecutivos de la persona en la misma categoría: un
+traslado, una prórroga o un cambio de jornada crean otro nombramiento pero **no** cambian el salario reconocido ni
+quitan un congelamiento. Un ingreso o un cambio de categoría (ascenso, reasignación) parten de la escala vigente a
+su inicio.
+
+Así el personal actual parte de la escala inicial, quien ingresa entra con la escala de su día sin acción de
+aumento, y nadie sube de escala sin acción aplicada.
+
+### 7.2. Qué acción le toca a cada persona
+
+Se evalúa a la fecha de aplicación A de la escala E, por cada nombramiento vigente en A (`IFuenteInsumos`).
+«Anterior» es el salario reconocido en A−1 (§7.1), no las columnas «anterior» de la línea.
+
+- **Persona en esquema Global:** monto nuevo = monto global de su categoría en E. Mayor que el anterior → `Aumento`;
+  igual → `SinCambio`.
+- **Persona en Compuesto, y E no aplica salario global o su categoría no tiene monto global:** base nueva = base de
+  su categoría en E. Mayor → `Aumento`; igual → `SinCambio`.
+- **Persona en Compuesto y E aplica salario global**, con G = monto global de su categoría en E:
+  - compuesto anterior > G → `Congelado`: conserva su base anterior y sigue en Compuesto.
+  - compuesto proyectado < G → `Aumento`, sigue en Compuesto.
+  - en otro caso → `AumentoConTraslado`: esquema Global, monto nuevo = G.
+
+**Compuesto** = base + los componentes reconocidos a la persona vigentes en A (`componente_persona`, con el
+calculador del Inc 34; los porcentuales se recalculan sobre la base que corresponda) + la carrera profesional
+vigente en A (novedades de carrera aprobadas). El **proyectado** usa la base nueva.
+
+`Aumento` y `AumentoConTraslado` generan una acción de clase `AumentoEscala`; `SinCambio` y `Congelado`, una de
+`ActualizacionInformacion`. Los montos se redondean a 2 decimales, mitad lejos de cero.
+
+### 7.3. Generación
+
+- Ocurre al aprobarse la escala, **después** del commit de la aprobación y en su propia transacción. Si falla, la
+  escala queda aprobada y la pantalla ofrece «Generar acciones» (`planilla.calcular`).
+- Es repetible: la llave (`nombramiento_id`, `escala_id`) impide duplicados; volver a generar solo agrega las que
+  faltan (por ejemplo, tras corregir un dato).
+- La escala inicial (sin escala base) no genera acciones.
+- No se genera acción, y se informa el motivo sin montos, cuando: falta el tipo de acción de esa clase, la persona
+  no tiene perfil de pago, el nombramiento no tiene plaza o categoría, la categoría no está en la escala, el esquema
+  de la persona no calza con el tipo de la categoría, o la persona tiene pendiente de aplicar la acción de una
+  escala anterior.
+- No hay proceso diario. Quien ingresa entre la aprobación y la fecha de aplicación recibe su acción al volver a
+  pulsar «Generar acciones»; el reporte de datos faltantes suma el aviso `sin_accion_de_escala` (persona vigente
+  en la fecha de aplicación sin fila para la escala vigente).
+- Una acción pendiente sigue a la persona: si mientras tanto otro movimiento le crea un nombramiento nuevo en la
+  misma categoría, la acción se aplica igual; si cambió de categoría, se anula sola al aplicarse el movimiento.
+- Cada acción nace en `PendienteEnviar`. Se envía **un solo aviso por generación** (tipo nuevo
+  `acciones_pendientes_enviar_firmar`, con la cantidad y el número de escala, sin montos) a quienes tienen
+  `planilla.calcular`, que son también quienes ven el filtro «Pendientes de enviar».
+
+### 7.4. Envío, firma y aplicación
+
+- «Enviar a firmar» acepta una o varias acciones en `PendienteEnviar` y las pasa al flujo existente del tipo (cadena
+  por clave o RÚBRICA). Quien envía queda como proponente y **no puede ser firmante** de esas acciones. Tampoco puede
+  firmar la persona a quien va dirigida. Si el proponente o esa persona están en la cadena del tipo, esa acción no
+  se envía y queda en `PendienteEnviar` con el motivo; se resuelve con otro remitente o con una delegación de
+  aprobación (Inc 21).
+- La bandeja permite aprobar varias acciones de estas clases a la vez con una sola confirmación de clave (step-up).
+  Con RÚBRICA cada acción es un documento y se firma allá.
+- Al quedar firmada, la acción se **aplica** de forma atómica en los dos esquemas. Hace falta un mecanismo nuevo
+  (una conexión compartida por los dos contextos con la institución fijada), que también funcione desde el cierre de
+  firma de RÚBRICA, donde no hay usuario. Pasos:
+  1. marca `aplicado_en` en su fila de `salario_reconocido`;
+  2. si es `AumentoConTraslado`: cierra con fecha `rige_desde` los componentes vigentes de la persona y deja un
+     perfil de pago Global desde `rige_desde`, ambos ya aprobados y con la acción como respaldo. Figura como
+     proponente quien envió a firmar y como quien resuelve el último firmante; si coinciden, o el firmante es la
+     misma persona, la acción queda `FirmadaPendienteAplicar`.
+  Si algo choca, la acción queda `FirmadaPendienteAplicar` y se reintenta con «Aplicar», como hoy.
+- Rechazar o cancelar la acción anula su fila. La persona sigue con su salario anterior y la escala muestra el caso;
+  «Generar acciones» puede crearle una nueva.
+- Bitácora después del commit, con ids y número de escala, nunca montos.
+
+## 8. API, permisos y pantallas
+
+Sin permisos nuevos.
+
+| Ruta | Permiso |
+| --- | --- |
+| `GET /planillas/escalas/{id}/acciones` — avance, lista por persona con su resultado y montos, y las no generadas con su motivo | `planilla.ver` |
+| `POST /planillas/escalas/{id}/acciones/generar` | `planilla.calcular` |
+| `POST /acciones-personal/enviar` — lote de ids en `PendienteEnviar` | `planilla.calcular` (hoy proponer una acción no exige permiso propio) |
+| `POST /acciones-personal/aprobar-lote` — solo clases nuevas, un step-up | ser aprobador del paso actual de cada una |
+| `GET /acciones-personal/{id}` — suma el bloque de salario (anterior, nuevo, esquema) | el bloque solo con `planilla.ver` o siendo aprobador de la cadena |
+
+Pantallas (Angular 22, signals):
+
+- **Detalle de la escala:** pestaña «Acciones de personal» con el avance y la lista; botón «Generar acciones».
+- **Índice de acciones:** filtro «Pendientes de enviar», selección múltiple y «Enviar a firmar»; columna «Escala».
+- **Bandeja de aprobación:** selección múltiple para las clases nuevas.
+- **Resolución en PDF:** dos plantillas nuevas (aumento y actualización de información). Llevan el salario anterior
+  y el nuevo, porque son el documento legal; se archivan como documento confidencial del expediente.
+
+## 9. Lo que cambia para el motor (Inc 35)
+
+Este incremento entrega `ISalarioReconocido.BaseAsync(institucionId, nombramientoId, fecha)` con la regla de §7.1.
+**El motor debe tomar de ahí la base de cada nombramiento, y no directamente de `IEscalaSalarial`.** El esquema
+(Compuesto o Global) lo sigue leyendo del perfil de pago, que este incremento actualiza en el traslado. La pestaña de
+estructura salarial del puesto (Inc 34) no cambia: muestra el puesto, no a la persona.
+
+Hay que comunicarlo a la sesión que diseña el Inc 35 antes de que construya.
+
+## 10. Casos que deben pasar
+
+Categoría con base 800.000 y global 1.000.000 en la escala anterior; escala nueva con 5 % y «aplica salario global»
+(base 840.000, global 1.050.000).
+
+| Persona | Antes | Resultado | Después |
+| --- | --- | --- | --- |
+| Compuesto, pluses por 100.000 | 900.000 | `Aumento` | base 840.000, sigue en Compuesto (940.000) |
+| Compuesto, pluses por 220.000 | 1.020.000 | `AumentoConTraslado` | Global 1.050.000, pluses cerrados |
+| Compuesto, pluses por 300.000 | 1.100.000 | `Congelado` | base 800.000, sigue en Compuesto |
+| Global | 1.000.000 | `Aumento` | Global 1.050.000 |
+
+Además:
+
+- Antes de aplicarse la acción, `ISalarioReconocido` devuelve el monto anterior; después, el nuevo desde `rige_desde`.
+- Generar dos veces no duplica. Una falla al generar no revierte la aprobación.
+- Quien envía a firmar no puede aprobar. Un usuario sin `planilla.ver` ve la acción en el índice sin ningún monto.
+- Aislamiento: otra institución no ve acciones ni salarios reconocidos.
+- Persona nombrada después de la fecha de aplicación: sin acción, cobra con la escala vigente a su ingreso.
+
+## 11. Decisiones mías (revisables)
+
+1. Los montos viven en `planilla`, no en la acción; el PDF sí los lleva y se archiva como confidencial.
+2. La escala inicial no genera acciones.
+3. Un aviso por generación, no uno por acción.
+4. El traslado deja el perfil Global y el cierre de pluses ya aprobados, sin segundo control: la cadena de firma de
+   la acción es ese control.
+5. Persona con la acción de una escala anterior aún sin aplicar: no se le genera la nueva hasta resolver la anterior.
+6. Compuesto igual al global cuenta como traslado, no como congelado.
+7. Este incremento se numera 38 (36 y 37 ya están asignados).
+8. El salario reconocido se busca por persona y categoría, no por nombramiento (§7.1).
+9. Enviar a firmar y recibir el aviso exigen `planilla.calcular`.
+10. Ni el remitente ni la persona destinataria firman la acción; no se salta el paso, se bloquea el envío.
+11. Sin proceso diario: «Generar acciones» es repetible y el reporte de datos faltantes avisa.
+
+## 11 bis. Preguntas abiertas para el usuario
+
+1. **De dónde sale el salario global de una categoría de salario compuesto.** Hoy una categoría es de base más
+   pluses o es global, y la escala guarda un solo monto por categoría. Propuesta: que las categorías de base más
+   pluses lleven también su monto global en la escala (cambio al Inc 32).
+2. **Qué pluses se cierran en el traslado.** Propuesta: se comparan todos, y se cierran los que su concepto no
+   permite con salario global; los marcados como compatibles siguen.
+
+## 12. Lo que queda al constructor
+
+- Cómo se identifica al proponente entre la generación y el envío.
+- La forma exacta de leer la carrera vigente desde las novedades aprobadas.
+- El orden de bloqueos al aplicar (persona → fila de salario reconocido → componentes → perfil), siguiendo
+  `ReglaSalarioGlobal.BloquearPersonaAsync`.
+- El tamaño de lote al generar y al enviar.
