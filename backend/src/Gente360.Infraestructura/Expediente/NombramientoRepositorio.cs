@@ -2,6 +2,7 @@ using System.Globalization;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
+using Gente360.Infraestructura.ManualPuestos;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -44,6 +45,15 @@ public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevis
             // Sin jornada catalogada explicita, el nombramiento toma la de su plaza.
             datos.JornadaId ??= plaza.JornadaId;
 
+            // Inc 30: con el titular ausente el alta se deriva como sustitucion (nadie la marca a mano). Bloquea la plaza.
+            switch (await ReglaSustitucion.EvaluarAsync(db, institucionId, plazaId, datos.PersonaId, datos.VigenciaDesde, datos.VigenciaHasta, datos.Condicion, ct))
+            {
+                case VeredictoSustitucion.CondicionNoInterina: return (ResultadoNombramiento.SustitutoNoInterino, null);
+                case VeredictoSustitucion.ExcedeAusencia: return (ResultadoNombramiento.SustitutoExcedeAusencia, null);
+                case VeredictoSustitucion.SustitutoSinRespaldo: return (ResultadoNombramiento.PlazaConSustituto, null);
+                case var v: datos.EsSustitucion = v == VeredictoSustitucion.Sustitucion; break;
+            }
+
             db.Nombramientos.Add(datos);
             await db.SaveChangesAsync(ct); // las restricciones de exclusion rechazan el solape (persona) y la doble ocupacion (plaza) aqui
             var hasta = datos.VigenciaHasta is { } h ? $"\"{h:yyyy-MM-dd}\"" : "null";
@@ -54,7 +64,7 @@ public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevis
                 Accion = "nombramiento_alta",
                 Entidad = "nombramiento",
                 EntidadId = datos.Id.ToString(CultureInfo.InvariantCulture),
-                ValorNuevo = $"{{\"personaId\":{datos.PersonaId},\"desde\":\"{datos.VigenciaDesde:yyyy-MM-dd}\",\"hasta\":{hasta}}}",
+                ValorNuevo = $"{{\"personaId\":{datos.PersonaId},\"desde\":\"{datos.VigenciaDesde:yyyy-MM-dd}\",\"hasta\":{hasta},\"esSustitucion\":{(datos.EsSustitucion ? "true" : "false")}}}",
                 Fecha = DateTimeOffset.UtcNow,
             });
             await db.SaveChangesAsync(ct);
@@ -63,10 +73,13 @@ public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevis
         }
         catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ExclusionViolation } pgex)
         {
-            // Desambiguar por el nombre de la restriccion: solape de la persona vs. doble ocupacion de la plaza.
-            return (pgex.ConstraintName == "ex_nombramiento_plaza_ocupacion"
-                ? ResultadoNombramiento.PlazaOcupada
-                : ResultadoNombramiento.Solapado, null);
+            // Desambiguar por el nombre de la restriccion: doble ocupacion, doble sustituto o solape de la persona.
+            return (pgex.ConstraintName switch
+            {
+                "ex_nombramiento_plaza_ocupacion" => ResultadoNombramiento.PlazaOcupada,
+                "ex_nombramiento_plaza_sustitucion" => ResultadoNombramiento.SustitutoTraslapado,
+                _ => ResultadoNombramiento.Solapado,
+            }, null);
         }
         catch (Exception ex) when (Pg(ex) is { SqlState: PostgresErrorCodes.ForeignKeyViolation })
         {

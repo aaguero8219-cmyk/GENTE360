@@ -11,7 +11,12 @@ public sealed record ClasificacionPlaza(long? ClaseDePuestoId, long? Especialida
 
 public sealed record PlazaDotacionUnidad(long? UnidadId, string Unidad, int Plazas, int Ocupadas, int Vacantes, int Congeladas, decimal MontoAutorizado, decimal MontoOcupado);
 
-public sealed record PlazaOcupante(long PersonaId, string PersonaNombre, DateOnly VigenciaDesde, DateOnly? VigenciaHasta);
+/// <summary>
+/// Ocupante de la plaza al corte: el nombramiento ordinario si existe, si no el sustituto (Inc 30). Cuando el ordinario
+/// (propietario ausente) y un sustituto coexisten, <paramref name="Sustituto"/> trae al sustituto; si no, es null.
+/// </summary>
+public sealed record PlazaOcupante(long PersonaId, string PersonaNombre, DateOnly VigenciaDesde, DateOnly? VigenciaHasta,
+    PlazaOcupante? Sustituto = null);
 
 /// <summary>Filtro de listado de plazas. Ocupacion: "ocupada" / "vacante" (null = sin filtro).</summary>
 public sealed record FiltroPlazas(string? Numero, string? Clase, long? UnidadId, EstadoPlaza? Estado, string? Ocupacion, int Pagina, int Tamano);

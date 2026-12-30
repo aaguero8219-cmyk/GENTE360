@@ -1,0 +1,75 @@
+<div class="card">
+  <div class="card-pad">
+    <div class="acc" style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+      <button type="button" class="btn btn-sec" (click)="volver.emit()"><span>&larr; Volver</span></button>
+      <h2 style="margin:0">{{ fila().puesto }}</h2>
+      @if (finalizado()) { <span class="chip" data-testid="finalizado">Finalizado</span> }
+      @else if (datos()) { <span class="chip">En edici&oacute;n</span> }
+    </div>
+
+    @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+    @if (aviso()) { <div class="nota n-in" role="status" style="margin-bottom:14px">{{ aviso() }}</div> }
+    @if (cargando()) { <div class="muted" role="status">Cargando&hellip;</div> }
+
+    @if (datos(); as d) {
+      <dl class="grid2" style="margin-bottom:16px">
+        <div><dt class="muted">Dependencia organizacional</dt><dd>{{ d.puesto.dependencia ?? '' }}</dd></div>
+        <div><dt class="muted">Unidad funcional</dt><dd>{{ d.puesto.unidad ?? '' }}</dd></div>
+        <div><dt class="muted">Estado</dt><dd>{{ estado() }}</dd></div>
+        <div><dt class="muted">Titular</dt><dd>{{ d.puesto.titular?.nombre ?? '' }}</dd></div>
+        <div>
+          <dt class="muted">Resoluci&oacute;n legal</dt>
+          <dd>
+            <div class="chips">
+              @for (p of d.puesto.pluses; track p.plusId) { <span class="chip">{{ p.codigo }} &middot; {{ p.nombre }}</span> }
+            </div>
+          </dd>
+        </div>
+      </dl>
+
+      <label class="chk" style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        <input type="checkbox" [checked]="colegio()" [disabled]="!editando()" (change)="marcarColegio($event)" />
+        <span>Colegio profesional</span>
+      </label>
+
+      @for (t of tipos; track t.tipo) {
+        <g360-tabla-requisitos [tipo]="t.tipo" [titulo]="t.titulo" [lineas]="lineas()[t.tipo]" [editable]="editando()"
+                               [grados]="gradosActivos()" [error]="errores()[t.tipo] ?? ''" (cambio)="cambioTabla(t.tipo, $event)" />
+      }
+
+      @if (desactualizado() !== null) {
+        <div class="mp-acc">
+          <button type="button" class="btn" [disabled]="cargando()" (click)="reintentar()"><span>Reintentar</span></button>
+        </div>
+      } @else if (puedeGestionar()) {
+        <div class="mp-acc">
+          @if (editando()) {
+            <button type="button" class="btn btn-sec" [disabled]="guardando()" (click)="cancelar()"><span>Cancelar</span></button>
+            <button type="button" class="btn" [disabled]="guardando()" (click)="guardar()"><span>Guardar</span></button>
+          } @else if (finalizado()) {
+            <button type="button" class="btn btn-sec" (click)="confirmando.set('reabrir')"><span>Reabrir</span></button>
+          } @else {
+            <button type="button" class="btn btn-sec" (click)="confirmando.set('finalizar')"><span>Finalizar</span></button>
+            @if (!gradosFallo()) { <button type="button" class="btn" (click)="editar()"><span>Editar</span></button> }
+          }
+        </div>
+      }
+    }
+  </div>
+</div>
+
+@if (confirmando(); as c) {
+  <div class="mp-fondo" g360ModalFoco (keydown.escape)="confirmando.set(null)">
+    <div class="mp-caja" role="dialog" aria-modal="true" aria-labelledby="pe-conf" style="max-width:480px">
+      <h3 id="pe-conf">{{ c === 'finalizar' ? 'Finalizar manual del puesto' : 'Reabrir manual del puesto' }}</h3>
+      <p>
+        @if (c === 'finalizar') { Al finalizar, el manual de este puesto dejar&aacute; de poder editarse hasta que se reabra. &iquest;Desea continuar? }
+        @else { El manual de este puesto volver&aacute; a estar en edici&oacute;n. &iquest;Desea continuar? }
+      </p>
+      <div class="mp-acc">
+        <button type="button" class="btn btn-sec" [disabled]="guardando()" (click)="confirmando.set(null)"><span>Cancelar</span></button>
+        <button type="button" class="btn" [disabled]="guardando()" (click)="confirmar()"><span>{{ c === 'finalizar' ? 'Finalizar' : 'Reabrir' }}</span></button>
+      </div>
+    </div>
+  </div>
+}

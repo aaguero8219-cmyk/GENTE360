@@ -39,6 +39,34 @@ export interface ParametrosManual { personaAprobadoraId: number | null }
 export interface GradoAlta { nombre: string; tipoCategoria: string; activo: boolean }
 export interface GradoAcademico { id: number; nombre: string; tipoCategoria: string; activo: boolean }
 
+export type EstadoPuesto = 'VacanteEnPropiedad' | 'VacanteInterina' | 'Propiedad' | 'Interino';
+export interface PersonaRef { id: number; nombre: string }
+export interface PlusRef { plusId: number; codigo: string; nombre: string }
+/** hasta = ultimo dia ausente (null = abierta). motivo/observacion llegan null sin plazas.gestionar (posibles datos de salud). */
+export interface AusenciaActiva { id: number; desde: string; hasta: string | null; motivo: string | null; observacion: string | null }
+export interface PuestoFila {
+  plazaId: number; puesto: string; dependenciaId: number | null; dependencia: string | null; unidadId: number | null; unidad: string | null;
+  estado: EstadoPuesto; congelada: boolean; titular: PersonaRef | null; condicionTitular: string | null;
+  propietarioAusente: PersonaRef | null; ausenciaActiva: AusenciaActiva | null; pluses: PlusRef[]; manualFinalizado: boolean;
+}
+export interface EstructuraClase { puestos: PuestoFila[]; plazasSinClase: number }
+export interface TitularHistorial {
+  nombramientoId: number; persona: PersonaRef; desde: string; hasta: string | null; numeroAccionPersonal: string | null;
+  sustitucion: boolean; condicion: string; solicitudId: number | null; tipoMovimiento: string | null; observacion: string | null;
+}
+export interface AusenciaAlta { desde: string; motivo: string; observacion: string | null }
+export interface PlusVigente { plusId: number; codigo: string; nombre: string; asignadoEn: string; observacion: string | null }
+export interface EventoResolucion { plusId: number; codigo: string; nombre: string; accion: string; fecha: string; usuarioId: number | null; observacion: string | null }
+export interface ResolucionesPuesto { vigentes: PlusVigente[]; historial: EventoResolucion[]; disponibles: PlusRef[] }
+export interface CambioPlus { plusId: number; observacion: string }
+export interface ResolucionesCambio { asignar: CambioPlus[]; quitar: CambioPlus[] }
+
+export type TipoRequisito = 'Academico' | 'Experiencia' | 'Capacitacion' | 'Legal' | 'Otro';
+export interface RequisitoEspecifico { id: number; tipo: TipoRequisito; gradoAcademicoId: number | null; gradoAcademico: string | null; texto: string; orden: number }
+export interface ManualEspecifico { puesto: PuestoFila; colegioProfesional: boolean; finalizado: boolean; requisitos: RequisitoEspecifico[] }
+export interface RequisitoEspecificoAlta { id?: number; tipo: TipoRequisito; gradoAcademicoId: number | null; texto: string }
+export interface ManualEspecificoAlta { colegioProfesional: boolean; requisitos: RequisitoEspecificoAlta[] }
+
 /** Manual de Puestos: descripcion por clase (RQ 08-03/08-04) y catalogo de grados. */
 @Injectable({ providedIn: 'root' })
 export class ManualPuestosApi {
@@ -75,4 +103,20 @@ export class ManualPuestosApi {
   // Parametros (RQ 08-01)
   parametros(): Promise<ParametrosManual> { return this.api.get('/manual-puestos/parametros'); }
   guardarParametros(personaAprobadoraId: number): Promise<ParametrosManual> { return this.api.put('/manual-puestos/parametros', { personaAprobadoraId }); }
+
+  // Estructura organizacional (Etapa 2): el corte es siempre hoy (se omite el parametro).
+  estructura(claseId: number): Promise<EstructuraClase> { return this.api.get(`/manual-puestos/clases/${claseId}/estructura`); }
+  titulares(plazaId: number): Promise<TitularHistorial[]> { return this.api.get(`/manual-puestos/puestos/${plazaId}/titulares`); }
+  registrarAusencia(plazaId: number, a: AusenciaAlta): Promise<AusenciaActiva> { return this.api.post(`/manual-puestos/puestos/${plazaId}/ausencias`, a); }
+  reintegrar(plazaId: number, ausenciaId: number, fecha: string): Promise<void> {
+    return this.api.post(`/manual-puestos/puestos/${plazaId}/ausencias/${ausenciaId}/reintegro`, { fecha });
+  }
+  resoluciones(plazaId: number): Promise<ResolucionesPuesto> { return this.api.get(`/manual-puestos/puestos/${plazaId}/resoluciones`); }
+  guardarResoluciones(plazaId: number, c: ResolucionesCambio): Promise<unknown> { return this.api.put(`/manual-puestos/puestos/${plazaId}/resoluciones`, c); }
+
+  // Puestos especificos (Etapa 2)
+  especifico(plazaId: number): Promise<ManualEspecifico> { return this.api.get(`/manual-puestos/puestos/${plazaId}/especifico`); }
+  guardarEspecifico(plazaId: number, a: ManualEspecificoAlta): Promise<unknown> { return this.api.put(`/manual-puestos/puestos/${plazaId}/especifico`, a); }
+  finalizarEspecifico(plazaId: number): Promise<unknown> { return this.api.post(`/manual-puestos/puestos/${plazaId}/especifico/finalizar`, {}); }
+  reabrirEspecifico(plazaId: number): Promise<unknown> { return this.api.post(`/manual-puestos/puestos/${plazaId}/especifico/reabrir`, {}); }
 }

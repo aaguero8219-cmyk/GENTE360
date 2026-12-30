@@ -114,6 +114,40 @@ public class SincronizadorReclutamientoTests(PostgresFixture pg) : IClassFixture
     }
 
     [Fact]
+    public async Task Con_ordinario_y_sustituto_envia_al_ordinario()
+    {
+        var inst = await Sembrar("sync-sus");
+        await using (var db = new DatosTenant(pg).Admin())
+        {
+            // Inc 30: propietario ausente (Ana) cubierto por un sustituto MAS RECIENTE (Carla) en la misma plaza.
+            var ocupada = db.Plazas.Single(p => p.InstitucionId == inst && p.Numero == "P-OCU");
+            var ana = db.Nombramientos.Single(n => n.InstitucionId == inst && n.PlazaId == ocupada.Id);
+            var carla = new Persona
+            {
+                InstitucionId = inst, NumeroIdentificacion = "sync-sus-3", Nombre = "Carla", PrimerApellido = "Rojas",
+                Estado = EstadoPersona.Activo, FechaIngreso = Hoy.AddYears(-1), FechaBaseAntiguedad = Hoy.AddYears(-1),
+                FechaCreacion = DateTimeOffset.UtcNow
+            };
+            db.Personas.Add(carla);
+            await db.SaveChangesAsync();
+            db.Nombramientos.Add(new Nombramiento
+            {
+                InstitucionId = inst, PersonaId = carla.Id, PlazaId = ocupada.Id, Puesto = ana.Puesto, Clase = ana.Clase, Jornada = ana.Jornada,
+                UnidadId = ana.UnidadId, Condicion = Condicion.Interino, VigenciaDesde = Hoy.AddMonths(-1), EsSustitucion = true,
+                FechaCreacion = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var (r, c) = await Ejecutar(inst, new ClienteFalso());
+
+        Assert.Null(r.Error);
+        var ocu = c.Plazas.Single(p => p.Codigo == "P-OCU");
+        Assert.Equal("Ocupada", ocu.Estado);
+        Assert.Equal("Ana Mora Solano", ocu.Ocupante);
+    }
+
+    [Fact]
     public async Task Error_de_RS_no_lanza_y_llena_Error_con_conteos_parciales()
     {
         var inst = await Sembrar("sync-err");

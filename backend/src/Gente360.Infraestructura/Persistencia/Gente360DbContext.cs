@@ -59,6 +59,9 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<RecursoCarrera> RecursosCarrera => Set<RecursoCarrera>();
     public DbSet<DescripcionPuesto> DescripcionesPuesto => Set<DescripcionPuesto>();
     public DbSet<ItemDescripcionPuesto> ItemsDescripcionPuesto => Set<ItemDescripcionPuesto>();
+    public DbSet<AusenciaTitularPlaza> AusenciasTitularPlaza => Set<AusenciaTitularPlaza>();
+    public DbSet<ManualPuestoEspecifico> ManualesPuestoEspecifico => Set<ManualPuestoEspecifico>();
+    public DbSet<RequisitoPuestoEspecifico> RequisitosPuestoEspecifico => Set<RequisitoPuestoEspecifico>();
     public DbSet<HistorialManualPuesto> HistorialesManualPuesto => Set<HistorialManualPuesto>();
     public DbSet<CambioHistorialManualPuesto> CambiosHistorialManualPuesto => Set<CambioHistorialManualPuesto>();
     public DbSet<EspecialidadPuesto> EspecialidadesPuesto => Set<EspecialidadPuesto>();
@@ -1832,6 +1835,89 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.HasIndex(x => new { x.DescripcionPuestoId, x.Tipo, x.Orden });
         });
 
+        // --- Manual de Puestos, Etapa 2 (Inc 30) ---
+        mb.Entity<AusenciaTitularPlaza>(e =>
+        {
+            e.ToTable("ausencia_titular_plaza", t =>
+            {
+                t.HasCheckConstraint("ck_ausencia_titular_plaza_rango", "hasta IS NULL OR hasta >= desde");
+                t.HasCheckConstraint("ck_ausencia_titular_plaza_motivo", "char_length(motivo) BETWEEN 1 AND 120");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PlazaId).HasColumnName("plaza_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Desde).HasColumnName("desde");
+            e.Property(x => x.Hasta).HasColumnName("hasta");
+            e.Property(x => x.Motivo).HasColumnName("motivo").HasMaxLength(120);
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(1000);
+            e.Property(x => x.RegistradaPor).HasColumnName("registrada_por");
+            e.Property(x => x.FechaRegistro).HasColumnName("fecha_registro");
+            e.Property(x => x.CerradaPor).HasColumnName("cerrada_por");
+            e.Property(x => x.FechaCierre).HasColumnName("fecha_cierre");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<Plaza>().WithMany()
+                .HasForeignKey(x => new { x.PlazaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PlazaId }).IsUnique().HasFilter("hasta IS NULL").HasDatabaseName("ux_ausencia_titular_plaza_abierta");
+            e.HasIndex(x => new { x.PlazaId, x.InstitucionId });
+            e.HasIndex(x => new { x.PersonaId, x.InstitucionId });
+        });
+
+        mb.Entity<ManualPuestoEspecifico>(e =>
+        {
+            e.ToTable("manual_puesto_especifico");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PlazaId).HasColumnName("plaza_id");
+            e.Property(x => x.ColegioProfesional).HasColumnName("colegio_profesional");
+            e.Property(x => x.Finalizado).HasColumnName("finalizado");
+            e.Property(x => x.FinalizadoPor).HasColumnName("finalizado_por");
+            e.Property(x => x.FechaFinalizado).HasColumnName("fecha_finalizado");
+            e.Property(x => x.FechaActualizacion).HasColumnName("fecha_actualizacion");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.HasOne<Plaza>().WithMany()
+                .HasForeignKey(x => new { x.PlazaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PlazaId }).IsUnique().HasDatabaseName("ux_manual_puesto_especifico_plaza");
+        });
+
+        mb.Entity<RequisitoPuestoEspecifico>(e =>
+        {
+            e.ToTable("requisito_puesto_especifico", t =>
+            {
+                t.HasCheckConstraint("ck_requisito_puesto_especifico_tipo", "tipo IN ('Academico','Experiencia','Capacitacion','Legal','Otro')");
+                t.HasCheckConstraint("ck_requisito_puesto_especifico_grado", "tipo = 'Academico' OR grado_academico_id IS NULL");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.ManualPuestoEspecificoId).HasColumnName("manual_puesto_especifico_id");
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.GradoAcademicoId).HasColumnName("grado_academico_id");
+            e.Property(x => x.Texto).HasColumnName("texto").HasMaxLength(1000);
+            e.Property(x => x.Orden).HasColumnName("orden");
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            e.HasOne<ManualPuestoEspecifico>().WithMany()
+                .HasForeignKey(x => new { x.ManualPuestoEspecificoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CatalogoGradoAcademico>().WithMany()
+                .HasForeignKey(x => new { x.GradoAcademicoId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.ManualPuestoEspecificoId, x.Tipo, x.Orden });
+        });
+
         mb.Entity<HistorialManualPuesto>(e =>
         {
             e.ToTable("historial_manual_puesto");
@@ -2291,6 +2377,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.PlazaId).HasColumnName("plaza_id");
             e.Property(x => x.VigenciaDesde).HasColumnName("vigencia_desde");
             e.Property(x => x.VigenciaHasta).HasColumnName("vigencia_hasta");
+            e.Property(x => x.EsSustitucion).HasColumnName("es_sustitucion").HasDefaultValue(false);
             e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             // FK compuestas: persona, unidad y plaza de la MISMA institucion (las FK no respetan RLS).

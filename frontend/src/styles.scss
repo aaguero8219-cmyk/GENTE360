@@ -504,3 +504,9 @@ body.r-redondo{--r-md:14px;--r-lg:22px;--r-xl:28px}
 .nav-i.pronto{opacity:.55;cursor:not-allowed}
 .nav-i.pronto:hover{background:transparent;color:var(--color-texto-suave)}
 .nav-i .tag.soon{background:var(--color-superficie-2);color:var(--color-texto-tenue);font-weight:600;font-size:9.5px;height:auto;padding:2px 7px}
+
+/* Modales simples del Manual de Puestos (estructura organizacional) */
+.mp-fondo{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:1000;padding:16px}
+.mp-caja{background:var(--color-superficie,#fff);border-radius:14px;max-width:760px;width:100%;max-height:88vh;overflow:auto;padding:22px;box-shadow:0 20px 50px rgba(15,23,42,.3)}
+.mp-caja h3{margin:0 0 10px}
+.mp-acc{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}

@@ -23,5 +23,7 @@ public class Nombramiento
     public long? PlazaId { get; set; }
     public DateOnly VigenciaDesde { get; set; }
     public DateOnly? VigenciaHasta { get; set; }
+    /// <summary>Sustituto del titular ausente: puede coexistir con el nombramiento ordinario de la misma plaza (Inc 30).</summary>
+    public bool EsSustitucion { get; set; }
     public DateTimeOffset FechaCreacion { get; set; }
 }

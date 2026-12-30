@@ -6,7 +6,11 @@ export type CondicionPlaza = 'Propiedad' | 'Interino' | 'Confianza' | 'PlazoFijo
 export type TipoMovimientoPlaza =
   'Creacion' | 'Traslado' | 'Reclasificacion' | 'CambioPresupuesto' | 'Congelamiento' | 'Reactivacion' | 'Eliminacion';
 
-export interface PlazaOcupante { personaId: number; personaNombre: string; vigenciaDesde: string; vigenciaHasta: string | null }
+export interface PlazaOcupante {
+  personaId: number; personaNombre: string; vigenciaDesde: string; vigenciaHasta: string | null;
+  /** Sustituto vigente (Manual de Puestos Etapa 2); misma forma que el ocupante. */
+  sustituto?: PlazaOcupante | null;
+}
 
 export interface PlazaFila {
   id: number; numero: string; clase: string; jornada: string; unidadId: number | null; condicion: CondicionPlaza;
