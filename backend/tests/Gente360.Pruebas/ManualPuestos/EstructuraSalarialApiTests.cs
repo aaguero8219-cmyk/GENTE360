@@ -266,7 +266,7 @@ public class EstructuraSalarialApiTests(PostgresFixture pg) : IClassFixture<Post
     {
         var m = await Preparar("esa-sinescala");
         await PlusConValor(m, "MontoOPorcentaje", 65m, "Porcentaje");
-        var c = Cliente(await UsuarioMixto(m.Inst, "u@esa-sinescala.test"), m.Inst); // escala real: siempre null
+        var c = Cliente(await UsuarioMixto(m.Inst, "u@esa-sinescala.test"), m.Inst); // escala real, sin escala aprobada: null
         var p = (await Json(await c.GetAsync(UrlClase(m)))).GetProperty("puestos")[0];
         Assert.Equal("SinEscala", Texto(p, "estadoBase"));
         Assert.Null(Texto(p, "base"));
@@ -276,6 +276,63 @@ public class EstructuraSalarialApiTests(PostgresFixture pg) : IClassFixture<Post
         Assert.Equal("SinEscala", Texto(plus, "estado"));
         Assert.Null(Texto(plus, "montoFijo"));
         Assert.Null(Texto(plus, "montoPorUnidad"));
+    }
+
+    /// <summary>
+    /// Escala real (sin reemplazar IEscalaSalarial), por los mismos pasos que EscalaPuntaAPuntaTests: crear con fecha de aplicacion
+    /// hoy, fijar el monto de la linea de la categoria, enviar y aprobar otra persona con step-up.
+    /// </summary>
+    private async Task AprobarEscalaReal(Mundo m, string codigo, object montosLinea)
+    {
+        var arma = _d.Cliente(await _d.UsuarioPlanilla(m.Inst, $"arma@{codigo}.test", "ver", "configurar"), m.Inst);
+        var revisa = _d.Cliente(await _d.UsuarioPlanilla(m.Inst, $"revisa@{codigo}.test", "ver", "revisar"), m.Inst);
+        var creada = await arma.PostAsJsonAsync("/planillas/escalas", new
+        {
+            fechaAplicacion = Hoy.ToString("yyyy-MM-dd"), aplicaSalarioGlobal = false, tipoProfesional = (string?)null, valorProfesional = (decimal?)null,
+            tipoNoProfesional = (string?)null, valorNoProfesional = (decimal?)null, resolucion = (string?)null, observacion = (string?)null,
+        });
+        Assert.True(creada.StatusCode == HttpStatusCode.Created, await creada.Content.ReadAsStringAsync());
+        var id = JsonDocument.Parse(await creada.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetInt64();
+        var detalle = JsonDocument.Parse(await arma.GetStringAsync($"/planillas/escalas/{id}")).RootElement;
+        var linea = detalle.GetProperty("lineas").EnumerateArray()
+            .Single(l => l.GetProperty("categoriaSalarialId").GetInt64() == m.Cat).GetProperty("id").GetInt64();
+        var ajuste = await arma.PutAsJsonAsync($"/planillas/escalas/{id}/lineas/{linea}", montosLinea);
+        Assert.True(ajuste.StatusCode == HttpStatusCode.OK, await ajuste.Content.ReadAsStringAsync());
+        var enviada = await arma.PostAsync($"/planillas/escalas/{id}/enviar", null);
+        Assert.True(enviada.StatusCode == HttpStatusCode.OK, await enviada.Content.ReadAsStringAsync());
+        var ok = await revisa.PostAprobarAsync($"/planillas/escalas/{id}/aprobar");
+        Assert.True(ok.StatusCode == HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task con_escala_aprobada_real_trae_base_y_calcula_el_porcentaje()
+    {
+        var m = await Preparar("esa-real");
+        await PlusConValor(m, "MontoOPorcentaje", 10m, "Porcentaje");
+        await AprobarEscalaReal(m, "esa-real", new { montoBase = 500000m });
+        var c = Cliente(await UsuarioMixto(m.Inst, "u@esa-real.test"), m.Inst); // sin reemplazar IEscalaSalarial
+
+        var p = (await Json(await c.GetAsync(UrlClase(m)))).GetProperty("puestos")[0];
+        Assert.Equal("Disponible", Texto(p, "estadoBase"));
+        Assert.Equal("Compuesto", Texto(p, "esquema"));
+        Assert.Equal("500000.00", Texto(p, "base"));
+        var plus = p.GetProperty("pluses")[0];
+        Assert.Equal("Calculado", Texto(plus, "estado"));
+        Assert.Equal("50000.00", Texto(plus, "montoFijo"));
+        Assert.Equal("550000.00", Texto(p, "totalFijo"));
+    }
+
+    [Fact]
+    public async Task con_escala_real_global_el_total_es_el_monto_global()
+    {
+        var m = await Preparar("esa-realg", tipo: TipoCategoriaSalarial.Global);
+        await AprobarEscalaReal(m, "esa-realg", new { montoBase = 300000m, montoGlobal = 900000m });
+        var c = Cliente(await UsuarioMixto(m.Inst, "u@esa-realg.test"), m.Inst); // sin reemplazar IEscalaSalarial
+
+        var p = (await Json(await c.GetAsync(UrlClase(m)))).GetProperty("puestos")[0];
+        Assert.Equal("Disponible", Texto(p, "estadoBase"));
+        Assert.Equal("Global", Texto(p, "esquema"));
+        Assert.Equal("900000.00", Texto(p, "totalFijo"));
     }
 
     [Fact]

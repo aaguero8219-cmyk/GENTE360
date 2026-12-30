@@ -387,6 +387,96 @@ public class ValoresPuestoTests(PostgresFixture pg) : IClassFixture<PostgresFixt
         Assert.Equal(2, (await Filas(m.Plaza)).Count);
     }
 
+    /// <summary>
+    /// Hallazgo F1: un «Rige desde» futuro mal digitado cerraba el valor anterior en esa fecha y no habia forma de corregirlo.
+    /// Fechas relativas a hoy (el caso de la revision: V1 desde 2027-01-01, error 2028-01-01, correcto 2027-02-01).
+    /// </summary>
+    [Fact]
+    public async Task corregir_un_rige_desde_mal_digitado()
+    {
+        var m = await Preparar("vp-corr");
+        var (p, col) = await PlusMonetario(m);
+        var inicio = Hoy.AddDays(2);
+        var errado = inicio.AddYears(1);
+        var correcto = inicio.AddMonths(1);
+        await CapturarOk(m.Cfg, m.Plaza, p.Id, inicio, V(col, "1000"));
+        await CapturarOk(m.Cfg, m.Plaza, p.Id, errado, V(col, "2000"));
+        var v1 = (await Filas(m.Plaza))[0].Id;
+        var v2 = (await Filas(m.Plaza))[1].Id;
+        Assert.Equal(errado, (await Filas(m.Plaza))[0].Hasta);
+
+        // Con V2 abierta, la fecha correcta es anterior a su inicio: 400 como siempre.
+        await Error(await Capturar(m.Cfg, m.Plaza, p.Id, correcto, V(col, "2500")), HttpStatusCode.BadRequest, "fecha_invalida");
+
+        // Se anula V2 y se captura de nuevo desde la fecha correcta: V1 se adelanta a ella.
+        Assert.Equal(HttpStatusCode.NoContent, (await Cerrar(m.Cfg, m.Plaza, p.Id, v2, errado)).StatusCode);
+        // No antes (ni en) el inicio de V1.
+        var e = await Error(await Capturar(m.Cfg, m.Plaza, p.Id, inicio, V(col, "2000")), HttpStatusCode.BadRequest, "fecha_invalida");
+        Assert.True(e.GetProperty("errores").TryGetProperty("valores[0]", out _));
+        await CapturarOk(m.Cfg, m.Plaza, p.Id, correcto, V(col, "2000"));
+
+        var filas = await Filas(m.Plaza);
+        Assert.Equal(3, filas.Count);
+        var f1 = filas.Single(f => f.Id == v1);
+        Assert.Equal(correcto, f1.Hasta);
+        Assert.Equal(m.CfgId, f1.CerradoPor);
+        Assert.Null(filas.Single(f => f.Id != v1 && f.Id != v2).Hasta);
+        Assert.Equal(1000m, (await Servicio(m.Inst, m.Plaza, p.Id, correcto.AddDays(-1)))!.MontoFijo);
+        Assert.Equal(2000m, (await Servicio(m.Inst, m.Plaza, p.Id, inicio.AddMonths(2)))!.MontoFijo);
+    }
+
+    [Fact]
+    public async Task cerrar_de_nuevo_adelanta_un_cierre_futuro()
+    {
+        var m = await Preparar("vp-adel");
+        var (p, col) = await PlusMonetario(m);
+        await CapturarOk(m.Cfg, m.Plaza, p.Id, Hoy, V(col, "1000"));
+        var valor = (await Filas(m.Plaza)).Single().Id;
+        Assert.Equal(HttpStatusCode.NoContent, (await Cerrar(m.Cfg, m.Plaza, p.Id, valor, Hoy.AddDays(30))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Cerrar(m.Cfg, m.Plaza, p.Id, valor, Hoy.AddDays(10))).StatusCode);
+        Assert.Equal(Hoy.AddDays(10), (await Filas(m.Plaza)).Single().Hasta);
+
+        // Ni posponer, ni repetir, ni antes del inicio.
+        await Error(await Cerrar(m.Cfg, m.Plaza, p.Id, valor, Hoy.AddDays(20)), HttpStatusCode.Conflict, "valor_cerrado");
+        await Error(await Cerrar(m.Cfg, m.Plaza, p.Id, valor, Hoy.AddDays(10)), HttpStatusCode.Conflict, "valor_cerrado");
+        await Error(await Cerrar(m.Cfg, m.Plaza, p.Id, valor, Hoy.AddDays(-1)), HttpStatusCode.Conflict, "valor_cerrado");
+        Assert.Equal(Hoy.AddDays(10), (await Filas(m.Plaza)).Single().Hasta);
+
+        await using var db = m.D.Admin();
+        Assert.Equal(2, await db.Bitacora.CountAsync(b => b.InstitucionId == m.Inst && b.Accion == "puesto_plus_valor_cerrado"));
+    }
+
+    [Fact]
+    public async Task cerrar_de_nuevo_no_toca_un_cierre_pasado_409()
+    {
+        var m = await Preparar("vp-pasado");
+        var (p, col) = await PlusMonetario(m);
+        // Un valor que ya rigio y termino: se siembra directo (la API no deja capturar antes de la asignacion).
+        long valor;
+        await using (var cn = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await cn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                @"INSERT INTO planilla.valor_plus_puesto (institucion_id, plus_puesto_id, columna_id, valor_numero, vigente_desde,
+                    vigente_hasta, registrado_por, registrado_en, cerrado_por, cerrado_en)
+                  SELECT pp.institucion_id, pp.id, @c, 1000, @d, @h, 1, now(), 1, now()
+                  FROM planilla.plus_puesto pp WHERE pp.plaza_id = @z AND pp.plus_id = @p AND pp.retirado_en IS NULL
+                  RETURNING id", cn);
+            cmd.Parameters.AddWithValue("c", col);
+            cmd.Parameters.AddWithValue("d", Hoy.AddDays(-60));
+            cmd.Parameters.AddWithValue("h", Hoy.AddDays(-10));
+            cmd.Parameters.AddWithValue("z", m.Plaza);
+            cmd.Parameters.AddWithValue("p", p.Id);
+            valor = (long)(await cmd.ExecuteScalarAsync())!;
+        }
+
+        await Error(await Cerrar(m.Cfg, m.Plaza, p.Id, valor, Hoy.AddDays(-20)), HttpStatusCode.Conflict, "valor_cerrado");
+        var f = (await Filas(m.Plaza)).Single();
+        Assert.Equal(Hoy.AddDays(-10), f.Hasta);
+        Assert.Equal(1L, f.CerradoPor);
+    }
+
     [Fact]
     public async Task retirar_el_plus_del_puesto_cierra_sus_valores_abiertos()
     {

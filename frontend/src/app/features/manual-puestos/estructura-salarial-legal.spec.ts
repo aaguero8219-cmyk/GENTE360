@@ -91,7 +91,7 @@ describe('EstructuraSalarialLegal', () => {
 
   it('muestra_el_texto_de_cada_estado', async () => {
     const estados: [EstadoPlusPuesto, string][] = [
-      ['Calculado', `\u20a1${NBSP}555,00`], ['SinValores', 'Sin valores'], ['SinEscala', 'Sin escala aprobada'],
+      ['Calculado', `\u20a1${NBSP}555,00`], ['SinValores', 'Sin valores'], ['SinEscala', 'Sin monto en la escala aprobada'],
       ['SegunPersona', 'Seg\u00fan la persona'], ['SegunCarrera', 'Seg\u00fan carrera profesional'],
       ['NoAplicaSalarioGlobal', 'No aplica (salario global)'], ['SoloInformativo', 'Solo informativo'],
     ];
@@ -110,7 +110,21 @@ describe('EstructuraSalarialLegal', () => {
     ]));
     await expandir(f);
     expect(el(f).textContent).toContain('Puesto sin categor\u00eda salarial');
-    expect(el(f).textContent).toContain('Sin escala aprobada');
+    expect(el(f).textContent).toContain('Sin monto en la escala aprobada');
+  });
+
+  it('esquema_global_rotula_salario_global_y_el_chip_sale_sin_monto_en_escala', async () => {
+    const f = await abrir(['manual-puestos.ver', 'planilla.ver'], clase([
+      puesto({ plazaId: 1, puesto: 'A', esquema: 'Global', base: '900000.00', totalFijo: '900000.00', pluses: [] }),
+      puesto({ plazaId: 2, puesto: 'B', estadoBase: 'SinEscala', esquema: 'Compuesto', base: null, totalFijo: null, pluses: [] }),
+    ]));
+    await expandir(f);
+    const a = el(f).querySelector('#sal-1')!.textContent!;
+    expect(a).toContain(`Salario global: \u20a1${NBSP}900${NBSP}000,00`);
+    expect(a).not.toContain('Salario base');
+    const b = el(f).querySelector('#sal-2')!.textContent!;
+    expect(b).toContain('Sin monto en la escala aprobada');
+    expect(b).toContain('Salario compuesto');
   });
 
   it('sin_veMontos_muestra_codigo_nombre_y_el_aviso', async () => {

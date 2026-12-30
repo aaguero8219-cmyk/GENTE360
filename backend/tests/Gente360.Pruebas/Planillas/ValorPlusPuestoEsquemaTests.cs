@@ -172,6 +172,64 @@ public class ValorPlusPuestoEsquemaTests(PostgresFixture pg) : IClassFixture<Pos
         Assert.Equal("23514", (await Falla(() => Actualizar("vigente_hasta = '2027-07-01'"))).SqlState);
     }
 
+    private static DateOnly HoyCR => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-6));
+    private static string F(DateOnly d) => d.ToString("yyyy-MM-dd");
+
+    private static async Task Actualizar(NpgsqlConnection cn, long id, string set)
+    {
+        await using var cmd = new NpgsqlCommand($"UPDATE planilla.valor_plus_puesto SET {set} WHERE id = @id", cn);
+        cmd.Parameters.AddWithValue("id", id);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public async Task un_cierre_futuro_se_puede_adelantar()
+    {
+        var d = new DatosTenant(pg);
+        var s = await Sembrar(d, await d.Institucion("vpp-ade"), "ade");
+        await using var cn = await ConexionApp(s.Inst);
+        var desde = HoyCR.AddDays(-30);
+        var id = await Valor(cn, s, F(desde), F(HoyCR.AddYears(1)));
+
+        // Adelantar, pero nunca dejando el rango invertido ni cambiando otra cosa.
+        Assert.Equal("23514", (await Falla(() => Actualizar(cn, id, $"vigente_hasta = '{F(desde.AddDays(-1))}', cerrado_en = now()"))).SqlState);
+        Assert.Equal("23514", (await Falla(() => Actualizar(cn, id, $"vigente_hasta = '{F(HoyCR.AddDays(10))}', valor_numero = 2"))).SqlState);
+        Assert.Equal("23514", (await Falla(() => Actualizar(cn, id, $"vigente_hasta = '{F(HoyCR.AddDays(10))}', cerrado_por = NULL"))).SqlState);
+
+        await Actualizar(cn, id, $"vigente_hasta = '{F(HoyCR.AddDays(10))}', cerrado_por = 2, cerrado_en = now()");
+        // Aun futuro: se puede adelantar otra vez, hasta anularlo (hasta = desde).
+        await Actualizar(cn, id, $"vigente_hasta = '{F(desde)}', cerrado_por = 2, cerrado_en = now()");
+        await using var lee = new NpgsqlCommand("SELECT vigente_hasta FROM planilla.valor_plus_puesto WHERE id = @id", cn);
+        lee.Parameters.AddWithValue("id", id);
+        Assert.Equal(desde, (DateOnly)(await lee.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    public async Task un_cierre_que_ya_rigio_no_se_puede_tocar()
+    {
+        var d = new DatosTenant(pg);
+        var s = await Sembrar(d, await d.Institucion("vpp-pas"), "pas");
+        await using var cn = await ConexionApp(s.Inst);
+        var desde = HoyCR.AddDays(-60);
+        var pasado = await Valor(cn, s, F(desde), F(HoyCR.AddDays(-10)));
+        Assert.Equal("23514", (await Falla(() => Actualizar(cn, pasado, $"vigente_hasta = '{F(HoyCR.AddDays(-20))}', cerrado_por = 2, cerrado_en = now()"))).SqlState);
+        // El que termina hoy ya no es futuro: tampoco.
+        var hoy = await Valor(cn, s, F(HoyCR.AddDays(-10)), F(HoyCR));
+        Assert.Equal("23514", (await Falla(() => Actualizar(cn, hoy, $"vigente_hasta = '{F(HoyCR.AddDays(-5))}', cerrado_por = 2, cerrado_en = now()"))).SqlState);
+    }
+
+    [Fact]
+    public async Task un_cierre_no_se_puede_posponer()
+    {
+        var d = new DatosTenant(pg);
+        var s = await Sembrar(d, await d.Institucion("vpp-pos"), "pos");
+        await using var cn = await ConexionApp(s.Inst);
+        var id = await Valor(cn, s, F(HoyCR.AddDays(-5)), F(HoyCR.AddDays(20)));
+        Assert.Equal("23514", (await Falla(() => Actualizar(cn, id, $"vigente_hasta = '{F(HoyCR.AddDays(40))}', cerrado_por = 2, cerrado_en = now()"))).SqlState);
+        Assert.Equal("23514", (await Falla(() => Actualizar(cn, id, "vigente_hasta = NULL, cerrado_por = NULL, cerrado_en = NULL"))).SqlState);
+        Assert.Equal("23514", (await Falla(() => Actualizar(cn, id, "cerrado_por = 2"))).SqlState);
+    }
+
     [Fact]
     public async Task rls_aisla_lectura_y_rechaza_escritura_cruzada()
     {

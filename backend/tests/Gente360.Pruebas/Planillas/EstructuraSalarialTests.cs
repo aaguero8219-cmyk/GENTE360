@@ -14,7 +14,7 @@ namespace Gente360.Pruebas.Planillas;
 
 /// <summary>
 /// Inc 34 T4: servicio de lectura IEstructuraSalarial. La base sale solo de IEscalaSalarial (doble por categoria o el registro real,
-/// que siempre devuelve null). Montaje: categoria, clase y plaza por el contexto admin; plus, columna, asignacion y valores por SQL con el rol de la app.
+/// que sin una escala aprobada devuelve null). Montaje: categoria, clase y plaza por el contexto admin; plus, columna, asignacion y valores por SQL con el rol de la app.
 /// Las asignaciones se siembran con asignado_en 30 dias atras para que existan en las fechas anteriores a hoy.
 /// </summary>
 public class EstructuraSalarialTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
