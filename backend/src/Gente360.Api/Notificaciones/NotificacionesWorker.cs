@@ -6,6 +6,7 @@ using Gente360.Infraestructura.Notificaciones;
 using Gente360.Infraestructura.Notificaciones.Canales;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Infraestructura.Planillas;
+using Gente360.Infraestructura.Planillas.Escala;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using IGeneradorNotificaciones = Gente360.Dominio.Notificaciones.IGeneradorNotificaciones;
@@ -175,6 +176,7 @@ public sealed class NotificacionesWorker(
                 await GenerarNormativaPlanillasAsync(scope, inst, ct);
                 await SincronizarNovedadesPlanillaAsync(scope, inst, ct);
                 await GenerarCortePlanillasAsync(scope, inst, ct);
+                await CopiarEscalaCatalogoAsync(scope, inst, hoy, ct);
                 await procesador.ProcesarEntregasAsync(inst, LoteEntregas, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -227,6 +229,27 @@ public sealed class NotificacionesWorker(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogError(ex, "Fallo la sincronizacion de novedades de planilla de la institucion {Inst}.", inst);
+        }
+    }
+
+    /// <summary>
+    /// Inc 32: copia al catalogo de categorias salariales los montos de la escala aprobada vigente, solo si la institucion tiene
+    /// planillas activo. Va en su propio try/catch: si falla, se registra y el pase sigue. Correrlo de nuevo no duplica bitacora.
+    /// </summary>
+    private async Task CopiarEscalaCatalogoAsync(IServiceScope scope, long inst, DateOnly hoy, CancellationToken ct)
+    {
+        try
+        {
+            var copiador = scope.ServiceProvider.GetService<CopiadorEscalaCatalogo>();
+            if (copiador is null) return;
+            var gente = scope.ServiceProvider.GetRequiredService<Gente360DbContext>();
+            var modulos = await gente.Instituciones.AsNoTracking().Where(i => i.Id == inst).Select(i => i.ModulosJson).FirstOrDefaultAsync(ct);
+            if (!ModulosInstitucion.Activo(modulos, ModulosInstitucion.Planillas)) return;
+            await copiador.CopiarVigenteAsync(inst, hoy, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Fallo la copia de la escala salarial al catalogo de la institucion {Inst}.", inst);
         }
     }
 

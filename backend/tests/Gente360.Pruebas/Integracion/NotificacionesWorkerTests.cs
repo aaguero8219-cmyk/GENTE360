@@ -77,6 +77,10 @@ public class NotificacionesWorkerTests(PostgresFixture pg) : IClassFixture<Postg
         servicios.AddSingleton<ICanalEntrega>(new CanalFalso(CanalEntrega.Push));
         servicios.AddScoped<ProcesadorEntregas>();
 
+        // Inc 32: copia de la escala aprobada al catalogo (la bitacora real necesita HTTP; aqui basta un doble).
+        servicios.AddSingleton<IBitacoraServicio, BitacoraNula>();
+        servicios.AddScoped<Gente360.Infraestructura.Planillas.Escala.CopiadorEscalaCatalogo>();
+
         servicios.AddSingleton<NotificacionesWorker>();
         return servicios.BuildServiceProvider();
     }
@@ -297,9 +301,61 @@ public class NotificacionesWorkerTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.All(entregas, e => Assert.Equal(EstadoEntrega.Enviada, e.Estado));
     }
 
+    /// <summary>Inc 32: la escala aprobada cuya fecha llego se copia al catalogo solo en instituciones con planillas activo.</summary>
+    [Fact]
+    public async Task Worker_copia_la_escala_al_llegar_la_fecha()
+    {
+        var d = new DatosTenant(pg);
+        var activa = await d.Institucion("wk-esc-on");
+        var inactiva = await d.Institucion("wk-esc-off");
+        var catActiva = await SembrarEscalaAprobada(d, activa, planillas: true);
+        var catInactiva = await SembrarEscalaAprobada(d, inactiva, planillas: false);
+
+        await using var sp = Construir();
+        await sp.GetRequiredService<NotificacionesWorker>().EjecutarDiarioAsync(Hoy, Ahora, default);
+        await sp.GetRequiredService<NotificacionesWorker>().EjecutarDiarioAsync(Hoy, Ahora, default); // idempotente
+
+        await using var db = d.Admin();
+        var a = await db.CategoriasSalariales.AsNoTracking().SingleAsync(c => c.Id == catActiva);
+        Assert.Equal(520000m, a.SalarioBase);
+        Assert.Equal("Escala 1", a.ResolucionEscala);
+        var i = await db.CategoriasSalariales.AsNoTracking().SingleAsync(c => c.Id == catInactiva);
+        Assert.Equal(400000m, i.SalarioBase);
+        Assert.Null(i.ResolucionEscala);
+    }
+
+    private async Task<long> SembrarEscalaAprobada(DatosTenant d, long inst, bool planillas)
+    {
+        var u1 = await d.Usuario(inst, $"e1{Guid.NewGuid():N}@e.test", true);
+        var u2 = await d.Usuario(inst, $"e2{Guid.NewGuid():N}@e.test", true);
+        var u3 = await d.Usuario(inst, $"e3{Guid.NewGuid():N}@e.test", true);
+        await using var cn = new Npgsql.NpgsqlConnection(pg.CadenaAdmin);
+        await cn.OpenAsync();
+        async Task<long> Esc(string sql, params (string, object)[] ps)
+        {
+            await using var cmd = new Npgsql.NpgsqlCommand(sql, cn);
+            foreach (var (n, v) in ps) cmd.Parameters.AddWithValue(n, v);
+            return Convert.ToInt64(await cmd.ExecuteScalarAsync());
+        }
+        if (planillas) await Esc("UPDATE institucion SET modulos = '[\"planillas\"]'::jsonb WHERE id = @i RETURNING id", ("i", inst));
+        var cat = await Esc("INSERT INTO categoria_salarial (institucion_id, codigo_categoria, tipo, salario_base, vigente_desde, activo, profesional) VALUES (@i, @c, 'BaseMasPluses', 400000, '2020-01-01', true, false) RETURNING id", ("i", inst), ("c", "WK" + Guid.NewGuid().ToString("N")[..8]));
+        await Esc("SET session_replication_role = replica; SELECT 1");
+        var esc = await Esc(@"INSERT INTO planilla.escala_salarial (institucion_id, numero, estado, fecha_aplicacion, aplica_salario_global, creada_por, creada_en, enviada_por, enviada_en, resuelta_por, resuelta_en)
+            VALUES (@i, 1, 'Aprobada', '2026-12-01', false, @a, now(), @b, now(), @c, now()) RETURNING id", ("i", inst), ("a", u1), ("b", u2), ("c", u3));
+        await Esc(@"INSERT INTO planilla.escala_salarial_linea (institucion_id, escala_id, categoria_salarial_id, profesional, tipo, monto_base, ajustada_a_mano)
+            VALUES (@i, @e, @c, false, 'BaseMasPluses', 520000, false) RETURNING id", ("i", inst), ("e", esc), ("c", cat));
+        return cat;
+    }
+
     // --- Dobles ---
 
     /// <summary>TimeProvider falso: fija el "ahora" (el worker nunca usa DateTime.Now).</summary>
+    private sealed class BitacoraNula : IBitacoraServicio
+    {
+        public Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior = null, CancellationToken ct = default) => Task.CompletedTask;
+        public Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior, string? valorNuevo, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
     private sealed class RelojFalso(DateTimeOffset ahora) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => ahora;

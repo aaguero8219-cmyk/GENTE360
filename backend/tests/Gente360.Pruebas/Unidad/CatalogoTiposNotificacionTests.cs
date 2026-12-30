@@ -39,9 +39,9 @@ public sealed class CatalogoTiposNotificacionTests
         Assert.Null(CatalogoTiposNotificacion.Para("desconocido"));
 
     [Fact]
-    public void Todos_cubre_los_cuarenta_y_siete_tipos_sin_duplicados_y_con_destino()
+    public void Todos_cubre_los_cuarenta_y_ocho_tipos_sin_duplicados_y_con_destino()
     {
-        Assert.Equal(47, CatalogoTiposNotificacion.Todos.Count);
+        Assert.Equal(48, CatalogoTiposNotificacion.Todos.Count);
         Assert.Equal(CatalogoTiposNotificacion.Todos.Count, CatalogoTiposNotificacion.Todos.Select(t => t.Tipo).Distinct().Count());
         Assert.All(CatalogoTiposNotificacion.Todos, t =>
         {
@@ -117,6 +117,16 @@ public sealed class CatalogoTiposNotificacionTests
         Assert.Equal(severidad, e!.Severidad);
         var destino = Assert.Single(e.Destinos);
         Assert.Equal(new ReglaDestino.RolConPermiso("planilla", "configurar"), destino);
+        Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
+    }
+
+    [Fact]
+    public void Escala_por_aprobar_va_a_quien_revisa_planilla()
+    {
+        var e = CatalogoTiposNotificacion.Para("planilla_escala_por_aprobar");
+        Assert.NotNull(e);
+        Assert.Equal(SeveridadNotificacion.Aviso, e!.Severidad);
+        Assert.Equal(new ReglaDestino.RolConPermiso("planilla", "revisar"), Assert.Single(e.Destinos));
         Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
     }
 

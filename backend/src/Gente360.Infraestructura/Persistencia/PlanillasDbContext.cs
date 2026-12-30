@@ -1,5 +1,6 @@
 using Gente360.Dominio.Planillas.Conceptos;
 using Gente360.Dominio.Planillas.Configuracion;
+using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Novedades;
 using Gente360.Dominio.Planillas.Parametros;
@@ -33,6 +34,8 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<CreditoFiscal> CreditosFiscales => Set<CreditoFiscal>();
     public DbSet<ComponentePersona> ComponentesPersona => Set<ComponentePersona>();
     public DbSet<NovedadPlanilla> Novedades => Set<NovedadPlanilla>();
+    public DbSet<EscalaSalarial> EscalasSalariales => Set<EscalaSalarial>();
+    public DbSet<EscalaSalarialLinea> LineasEscalaSalarial => Set<EscalaSalarialLinea>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -330,6 +333,63 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.HasIndex(x => new { x.InstitucionId, x.Origen, x.OrigenId, x.Version }).HasDatabaseName("ux_novedad_planilla_origen_version").IsUnique();
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.FechaRige }).HasDatabaseName("ix_novedad_planilla_persona_fecha");
             e.HasIndex(x => new { x.ConceptoId, x.InstitucionId }).HasDatabaseName("ix_novedad_planilla_concepto");
+        });
+
+        // Inc 32: escala salarial versionada. FK (a institucion, categoria, usuario y escala base), CHECK, triggers de inmutabilidad,
+        // RLS y GRANT sin DELETE van por SQL en la migracion Inc32EscalaSalarial.
+        mb.Entity<EscalaSalarial>(e =>
+        {
+            e.ToTable("escala_salarial");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.Numero).HasColumnName("numero").IsRequired();
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.FechaAplicacion).HasColumnName("fecha_aplicacion");
+            e.Property(x => x.AplicaSalarioGlobal).HasColumnName("aplica_salario_global").IsRequired();
+            e.Property(x => x.TipoAumentoProfesional).HasColumnName("tipo_aumento_profesional").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ValorAumentoProfesional).HasColumnName("valor_aumento_profesional").HasColumnType("numeric(14,2)");
+            e.Property(x => x.TipoAumentoNoProfesional).HasColumnName("tipo_aumento_no_profesional").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ValorAumentoNoProfesional).HasColumnName("valor_aumento_no_profesional").HasColumnType("numeric(14,2)");
+            e.Property(x => x.EscalaBaseId).HasColumnName("escala_base_id");
+            e.Property(x => x.Resolucion).HasColumnName("resolucion").HasMaxLength(500);
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(1000);
+            e.Property(x => x.CreadaPor).HasColumnName("creada_por").IsRequired();
+            e.Property(x => x.CreadaEn).HasColumnName("creada_en").IsRequired();
+            e.Property(x => x.EnviadaPor).HasColumnName("enviada_por");
+            e.Property(x => x.EnviadaEn).HasColumnName("enviada_en");
+            e.Property(x => x.ResueltaPor).HasColumnName("resuelta_por");
+            e.Property(x => x.ResueltaEn).HasColumnName("resuelta_en");
+            e.Property(x => x.MotivoRechazo).HasColumnName("motivo_rechazo").HasMaxLength(500);
+            e.Property(x => x.AnuladaPor).HasColumnName("anulada_por");
+            e.Property(x => x.AnuladaEn).HasColumnName("anulada_en");
+            e.HasIndex(x => new { x.InstitucionId, x.Numero }).HasDatabaseName("ux_escala_salarial_numero").IsUnique();
+            e.HasIndex(x => x.InstitucionId).HasDatabaseName("ux_escala_salarial_abierta").IsUnique()
+                .HasFilter("estado IN ('Borrador','PorAprobar')");
+            e.HasIndex(x => new { x.InstitucionId, x.FechaAplicacion }).HasDatabaseName("ux_escala_salarial_aprobada_fecha").IsUnique()
+                .HasFilter("estado = 'Aprobada'");
+        });
+
+        mb.Entity<EscalaSalarialLinea>(e =>
+        {
+            e.ToTable("escala_salarial_linea");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.EscalaId).HasColumnName("escala_id").IsRequired();
+            e.Property(x => x.CategoriaSalarialId).HasColumnName("categoria_salarial_id").IsRequired();
+            e.Property(x => x.Profesional).HasColumnName("profesional").IsRequired();
+            e.Property(x => x.Tipo).HasColumnName("tipo").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.MontoBaseAnterior).HasColumnName("monto_base_anterior").HasColumnType("numeric(14,2)");
+            e.Property(x => x.MontoGlobalAnterior).HasColumnName("monto_global_anterior").HasColumnType("numeric(14,2)");
+            e.Property(x => x.MontoBase).HasColumnName("monto_base").HasColumnType("numeric(14,2)");
+            e.Property(x => x.MontoGlobal).HasColumnName("monto_global").HasColumnType("numeric(14,2)");
+            e.Property(x => x.AjustadaAMano).HasColumnName("ajustada_a_mano").IsRequired();
+            e.Property(x => x.RetiradaEn).HasColumnName("retirada_en");
+            e.HasIndex(x => new { x.EscalaId, x.CategoriaSalarialId }).HasDatabaseName("ux_escala_salarial_linea_categoria").IsUnique();
+            e.HasIndex(x => new { x.CategoriaSalarialId, x.InstitucionId }).HasDatabaseName("ix_escala_salarial_linea_categoria");
         });
     }
 

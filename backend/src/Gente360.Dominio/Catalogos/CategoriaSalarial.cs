@@ -13,5 +13,7 @@ public class CategoriaSalarial
     public string? ResolucionEscala { get; set; }
     public DateOnly VigenteDesde { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow);
     public DateOnly? VigenteHasta { get; set; }
+    /// <summary>Categoria de personal profesional (Inc 32): la escala le aplica el reajuste de profesionales.</summary>
+    public bool Profesional { get; set; }
     public bool Activo { get; set; } = true;
 }

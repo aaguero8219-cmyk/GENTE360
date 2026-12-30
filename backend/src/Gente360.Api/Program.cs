@@ -132,10 +132,14 @@ builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorNorm
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Parametros.IParametrosLegales, Gente360.Infraestructura.Planillas.ParametrosLegales>();
 // Inc 33.2: sincronizacion de novedades de Gente 360 a planilla (a pedido y en el pase diario).
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.SincronizadorNovedadesPlanilla>();
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.ArmadorEscalaSalarial>();
 // Inc 33.2: insumos de Gente 360 por nombramiento (solo lectura) y reporte de datos faltantes (el Inc 35 lo reutiliza).
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IFuenteInsumos, Gente360.Infraestructura.Planillas.FuenteInsumosGente360>();
-// Inc 33.2 (R1): escala salarial sin aprobar (siempre null). El Inc 32 reemplaza este registro por la escala aprobada y versionada.
-builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IEscalaSalarial, Gente360.Infraestructura.Planillas.EscalaSalarialSinAprobar>();
+// Inc 32: la escala aprobada alimenta el monto vigente (IEscalaSalarial) y la guarda del catalogo (IEscalasAprobadas); sin escala aprobada devuelve null/false.
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>();
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IEscalaSalarial>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.IEscalasAprobadas>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.CopiadorEscalaCatalogo>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IReporteDatosFaltantes, Gente360.Infraestructura.Planillas.ReporteDatosFaltantes>();
 // Inc 33.2: aviso diario dos dias antes del corte de novedades si hay pendientes.
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorCortePlanillas>();

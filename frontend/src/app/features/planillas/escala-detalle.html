@@ -1,0 +1,95 @@
+<div class="ph">
+  <div>
+    <h1>Escala salarial @if (escala(); as e) { n.&ordm; {{ e.numero }} }</h1>
+    <div class="sub"><a [routerLink]="['/planillas/escalas']">&larr; Volver a las escalas</a></div>
+  </div>
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+@if (cargando()) { <div class="muted" role="status">Cargando&hellip;</div> }
+
+@if (escala(); as e) {
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad">
+      <p><span [class]="'badge ' + clase(e.estado)">{{ estado(e.estado) }}</span>
+        &middot; Fecha de aplicaci&oacute;n: {{ fecha(e.fechaAplicacion) || 'sin definir' }}
+        &middot; {{ e.aplicaSalarioGlobal ? 'Con salario global' : 'Sin salario global' }}
+        @if (e.resolucion) { &middot; Resoluci&oacute;n: {{ e.resolucion }} }</p>
+      @if (e.observacion) { <p class="muted">{{ e.observacion }}</p> }
+      @if (e.estado === 'Rechazada' && e.motivoRechazo) { <div class="nota n-er">Motivo del rechazo: {{ e.motivoRechazo }}</div> }
+      @if (propiaEnRevision()) {
+        <div class="nota n-in">Usted arm&oacute; o envi&oacute; esta escala: la debe aprobar o rechazar otra persona.</div>
+      }
+      <div class="row" style="gap:10px;margin-top:10px">
+        @if (puedeConfigurar() && e.estado === 'Borrador' && !editando()) {
+          <button type="button" class="btn btn-sec" [disabled]="ocupado()" (click)="editando.set(true)"><span>Editar datos</span></button>
+        }
+        @if (puedeConfigurar() && e.estado === 'Borrador') {
+          <button type="button" class="btn" [disabled]="ocupado()" (click)="enviar()"><span>Enviar a aprobaci&oacute;n</span></button>
+        }
+        @if (puedeAnular()) {
+          <button type="button" class="btn btn-sec" [disabled]="ocupado()" (click)="anular()"><span>Anular</span></button>
+        }
+        @if (puedeResolver()) {
+          <button type="button" class="btn" [disabled]="ocupado()" (click)="aprobar()"><span>Aprobar</span></button>
+          <button type="button" class="btn btn-sec" [disabled]="ocupado()" (click)="rechazando.set(true)"><span>Rechazar</span></button>
+        }
+      </div>
+      @if (rechazando() && puedeResolver()) {
+        <div class="campo" style="margin-top:12px">
+          <label for="es-motivo">Motivo del rechazo</label>
+          <textarea id="es-motivo" name="es-motivo" class="inp" rows="3" maxlength="1000" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"></textarea>
+          @if (errorMotivo()) { <div class="err" role="alert" style="color:var(--error);font-size:11.5px;margin-top:6px">{{ errorMotivo() }}</div> }
+          <div class="row" style="gap:10px;margin-top:8px">
+            <button type="button" class="btn" [disabled]="ocupado()" (click)="rechazar()"><span>Confirmar rechazo</span></button>
+            <button type="button" class="btn btn-sec" (click)="rechazando.set(false)"><span>Cancelar</span></button>
+          </div>
+        </div>
+      }
+    </div>
+    @if (editando()) {
+      <g360-escala-form [valor]="valorForm()" etiqueta="Guardar datos" [enviando]="ocupado()" (guardar)="guardarEncabezado($event)" (cancelar)="editando.set(false)" />
+    }
+  </div>
+
+  @for (grupo of [{ t: 'Categor\u00edas profesionales', id: 'pro', l: profesionales() }, { t: 'Categor\u00edas no profesionales', id: 'no', l: noProfesionales() }]; track grupo.id) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-pad"><div class="form-sec" style="margin-top:0">{{ grupo.t }}</div></div>
+      <table class="tbl" [attr.aria-label]="grupo.t" [id]="'tabla-' + grupo.id">
+        <thead>
+          <tr><th>Categor&iacute;a</th><th>Tipo</th><th>Base anterior</th><th>Base nueva</th><th>Global anterior</th><th>Global nuevo</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (l of grupo.l; track l.id) {
+            <tr>
+              <td>{{ l.codigo }} @if (l.ajustadaAMano) { <span class="badge b-av">ajustada</span> }</td>
+              <td>{{ l.tipo === 'Global' ? 'Global' : 'Base m\u00e1s pluses' }}</td>
+              <td>{{ colones(l.montoBaseAnterior) }}</td>
+              @if (puedeEditarLineas()) {
+                <td><input class="inp" type="text" inputmode="decimal" [id]="'ln-' + l.id + '-base'" [attr.aria-label]="'Base nueva de ' + l.codigo"
+                           [ngModel]="edicion(l).base" (ngModelChange)="escribir(l, 'base', $event)" [name]="'ln-' + l.id + '-base'"></td>
+              } @else {
+                <td>{{ colones(l.montoBase) }}</td>
+              }
+              <td>{{ colones(l.montoGlobalAnterior) }}</td>
+              @if (puedeEditarLineas() && l.tipo === 'Global') {
+                <td><input class="inp" type="text" inputmode="decimal" [id]="'ln-' + l.id + '-global'" [attr.aria-label]="'Global nuevo de ' + l.codigo"
+                           [ngModel]="edicion(l).global" (ngModelChange)="escribir(l, 'global', $event)" [name]="'ln-' + l.id + '-global'"></td>
+              } @else {
+                <td>{{ colones(l.montoGlobal) }}</td>
+              }
+              <td>
+                @if (puedeEditarLineas()) {
+                  <button type="button" class="btn btn-ghost" [id]="'ln-' + l.id + '-guardar'" [disabled]="ocupado() || !modificada(l)" (click)="guardarLinea(l)"><span>Guardar</span></button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="7" class="muted">No hay categor&iacute;as en este grupo.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}
