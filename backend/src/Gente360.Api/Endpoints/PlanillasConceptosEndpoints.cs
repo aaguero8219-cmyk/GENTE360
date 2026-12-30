@@ -34,7 +34,7 @@ public static partial class PlanillasConceptosEndpoints
         string? Codigo, string? Nombre, string? Naturaleza,
         bool? Cotiza, bool? GravaRenta, bool? SumaAguinaldo, bool? SumaSalarioEscolar, bool? PermiteSalarioGlobal,
         string? TipoCalculo, string? ParametroCodigo, int? Orden, string? Norma, DateOnly? VigenteDesde, DateOnly? VigenteHasta,
-        string? Origen = null)
+        string? Origen = null, string? ClaseRebajo = null)
     {
         public PropuestaVersion Version() => new(Cotiza, GravaRenta, SumaAguinaldo, SumaSalarioEscolar, PermiteSalarioGlobal,
             TipoCalculo, ParametroCodigo, Orden, Norma, VigenteDesde, VigenteHasta);
@@ -46,7 +46,7 @@ public static partial class PlanillasConceptosEndpoints
         string Estado, long PropuestoPor, DateTimeOffset PropuestoEn, long? ResueltoPor, DateTimeOffset? ResueltoEn);
 
     /// <summary>Concepto con TODAS sus versiones y la que rige en la fecha consultada (null si ninguna aprobada la cubre).</summary>
-    public sealed record ConceptoDto(long Id, string Codigo, string Nombre, string Naturaleza, string Origen,
+    public sealed record ConceptoDto(long Id, string Codigo, string Nombre, string Naturaleza, string Origen, string? ClaseRebajo,
         IReadOnlyList<VersionDto> Versiones, VersionDto? Vigente);
 
     private const string EntidadConcepto = "concepto";
@@ -127,6 +127,19 @@ public static partial class PlanillasConceptosEndpoints
         if (origen != OrigenConcepto.General && naturaleza != NaturalezaConcepto.Pago && !errores.ContainsKey("naturaleza"))
             errores["origen"] = ["Un concepto de carrera profesional o de salario debe ser de naturaleza Pago."];
 
+        // La clase solo existe en los rebajos (la BD lo exige con ck_concepto_clase_rebajo): obligatoria en ellos, prohibida en el resto.
+        Gente360.Dominio.Planillas.Conceptos.ClaseRebajo? clase = null;
+        if (naturaleza == NaturalezaConcepto.Rebajo && !errores.ContainsKey("naturaleza"))
+        {
+            if (cuerpo.ClaseRebajo is null)
+                return Results.BadRequest(new { codigo = "clase_rebajo_requerida", mensaje = "Un rebajo debe indicar su clase: PensionAlimentaria, Embargo o Voluntario." });
+            if (!Enum.GetNames<Gente360.Dominio.Planillas.Conceptos.ClaseRebajo>().Contains(cuerpo.ClaseRebajo, StringComparer.Ordinal))
+                errores["claseRebajo"] = ["La clase debe ser PensionAlimentaria, Embargo o Voluntario."];
+            else clase = Enum.Parse<Gente360.Dominio.Planillas.Conceptos.ClaseRebajo>(cuerpo.ClaseRebajo);
+        }
+        else if (cuerpo.ClaseRebajo is not null && !errores.ContainsKey("naturaleza"))
+            errores["claseRebajo"] = ["La clase solo aplica a los conceptos de naturaleza Rebajo."];
+
         var v = await ValidarVersionAsync(cuerpo.Version(), inst, db, errores, ct);
         if (v is null || errores.Count > 0) return Results.ValidationProblem(errores);
 
@@ -143,7 +156,7 @@ public static partial class PlanillasConceptosEndpoints
         v.PropuestoEn = ahora;
         var c = new Concepto
         {
-            InstitucionId = inst, Codigo = codigo, Nombre = nombre, Naturaleza = naturaleza, Origen = origen, CreadoPor = actor, CreadoEn = ahora,
+            InstitucionId = inst, Codigo = codigo, Nombre = nombre, Naturaleza = naturaleza, Origen = origen, ClaseRebajo = clase, CreadoPor = actor, CreadoEn = ahora,
             Versiones = [v],
         };
         db.Conceptos.Add(c);
@@ -394,7 +407,7 @@ public static partial class PlanillasConceptosEndpoints
     {
         var versiones = c.Versiones.OrderBy(x => x.Version).ToList();
         var vigente = ConceptoVersion.VigenteEn(versiones, fecha);
-        return new ConceptoDto(c.Id, c.Codigo, c.Nombre, c.Naturaleza.ToString(), c.Origen.ToString(), versiones.Select(Mapear).ToList(),
+        return new ConceptoDto(c.Id, c.Codigo, c.Nombre, c.Naturaleza.ToString(), c.Origen.ToString(), c.ClaseRebajo?.ToString(), versiones.Select(Mapear).ToList(),
             vigente is null ? null : Mapear(vigente));
     }
 

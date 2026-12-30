@@ -194,5 +194,45 @@
     "vigenteDesde": "2027-01-01",
     "vigenteHasta": "2028-01-01",
     "norma": "Decreto 45994-MTSS, 9.491 x 30. NO APROBAR sin confirmacion escrita del MTSS"
+  },
+  {
+    "codigo": "PENSION_TOPE",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.50"
+    },
+    "vigenteDesde": "2027-01-01",
+    "vigenteHasta": "2028-01-01",
+    "norma": "Tope de la pension alimentaria sobre el neto legal. Confirmar con asesoria legal antes de aprobar"
+  },
+  {
+    "codigo": "EMBARGO_FRACCION_1",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.125"
+    },
+    "vigenteDesde": "2027-01-01",
+    "vigenteHasta": "2028-01-01",
+    "norma": "Fraccion embargable del tramo hasta el multiplo del minimo inembargable. Confirmar con asesoria legal antes de aprobar"
+  },
+  {
+    "codigo": "EMBARGO_FRACCION_2",
+    "tipo": "Tasa",
+    "valor": {
+      "tasa": "0.25"
+    },
+    "vigenteDesde": "2027-01-01",
+    "vigenteHasta": "2028-01-01",
+    "norma": "Fraccion embargable del excedente sobre el multiplo del minimo inembargable. Confirmar con asesoria legal antes de aprobar"
+  },
+  {
+    "codigo": "EMBARGO_MULTIPLO",
+    "tipo": "Monto",
+    "valor": {
+      "monto": "3.00"
+    },
+    "vigenteDesde": "2027-01-01",
+    "vigenteHasta": "2028-01-01",
+    "norma": "Multiplo del minimo inembargable que separa los dos tramos del embargo. Confirmar con asesoria legal antes de aprobar"
   }
 ]

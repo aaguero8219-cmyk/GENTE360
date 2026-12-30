@@ -29,6 +29,7 @@ public class PlusConceptoTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
             ["permiteSalarioGlobal"] = false, ["tipoCalculo"] = "CantidadPorValor", ["orden"] = 20, ["norma"] = "Norma de prueba", ["vigenteDesde"] = desde,
         };
         if (origen is not null) c["origen"] = origen;
+        if (naturaleza == "Rebajo") c["claseRebajo"] = "Voluntario";
         return c;
     }
 

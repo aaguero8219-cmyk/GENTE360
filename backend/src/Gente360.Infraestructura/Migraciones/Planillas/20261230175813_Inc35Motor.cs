@@ -336,7 +336,18 @@ ALTER TABLE planilla.rebajo_persona
     OR (forma = 'ParteEmbargable' AND monto IS NULL AND tasa IS NULL AND saldo_inicial > 0), false)),
   ADD CONSTRAINT ck_rebajo_persona_saldo CHECK (saldo_inicial IS NULL OR saldo_inicial > 0),
   ADD CONSTRAINT ck_rebajo_persona_beneficiario CHECK (btrim(beneficiario_nombre) <> '' AND btrim(beneficiario_identificacion) <> '');
-CREATE TRIGGER tr_rebajo_persona_aprobado BEFORE UPDATE ON planilla.rebajo_persona FOR EACH ROW EXECUTE FUNCTION planilla.proteger_aprobado();
+-- Aprobado inmutable salvo cerrar su vigencia. proteger_aprobado() no sirve aqui: compara toda la fila y la columna generada
+-- concepto_es_rebajo aun no esta calculada en NEW durante un BEFORE UPDATE (cerrar una rebaja aprobada siempre fallaria).
+CREATE FUNCTION planilla.proteger_aprobado_rebajo() RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF OLD.estado <> 'Aprobado' THEN RETURN NEW; END IF;
+    IF OLD.vigente_hasta IS NULL AND NEW.vigente_hasta IS NOT NULL
+       AND (to_jsonb(NEW) - '{vigente_hasta,concepto_es_rebajo}'::text[]) = (to_jsonb(OLD) - '{vigente_hasta,concepto_es_rebajo}'::text[]) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'registro aprobado: solo se puede cerrar su vigencia' USING ERRCODE = 'check_violation';
+END $fn$;
+CREATE TRIGGER tr_rebajo_persona_aprobado BEFORE UPDATE ON planilla.rebajo_persona FOR EACH ROW EXECUTE FUNCTION planilla.proteger_aprobado_rebajo();
 CREATE TRIGGER tr_rebajo_persona_rechazado BEFORE UPDATE ON planilla.rebajo_persona FOR EACH ROW EXECUTE FUNCTION planilla.proteger_parametro_rechazado();
 CREATE TRIGGER tr_rebajo_persona_propio BEFORE INSERT OR UPDATE ON planilla.rebajo_persona FOR EACH ROW EXECUTE FUNCTION planilla.impedir_resolver_propio();");
 
@@ -378,6 +389,7 @@ ALTER TABLE planilla.resultado_alerta
             // Primero los hijos (las llaves foraneas se crearon por SQL).
             foreach (var tabla in new[] { "resultado_alerta", "resultado_linea", "resultado_persona", "corrida", "rebajo_persona", "lote_rebajos_error", "lote_rebajos" })
                 migrationBuilder.DropTable(name: tabla, schema: "planilla");
+            migrationBuilder.Sql("DROP FUNCTION IF EXISTS planilla.proteger_aprobado_rebajo();");
 
             migrationBuilder.Sql(@"
 ALTER TABLE planilla.concepto DROP CONSTRAINT uq_concepto_es_rebajo;
