@@ -165,7 +165,7 @@ vigente en A (novedades de carrera aprobadas). El **proyectado** usa la base nue
 
 - Ocurre al aprobarse la escala, **después** del commit de la aprobación y en su propia transacción. Si falla, la
   escala queda aprobada y la pantalla ofrece «Generar acciones» (`planilla.calcular`).
-- Es repetible: la llave (`nombramiento_id`, `escala_id`) impide duplicados; volver a generar solo agrega las que
+- Es repetible: la llave (`escala_id`, `persona_id`, `categoria_salarial_id`) impide duplicados; volver a generar solo agrega las que
   faltan (por ejemplo, tras corregir un dato).
 - La escala inicial (sin escala base) no genera acciones.
 - No se genera acción, y se informa el motivo sin montos, cuando: falta el tipo de acción de esa clase, la persona
