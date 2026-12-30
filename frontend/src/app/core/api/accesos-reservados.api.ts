@@ -11,6 +11,11 @@ export interface AccesoPorConfirmar {
   claveTemporal?: boolean; esCustodio?: boolean;
 }
 
+/** Vinculo usuario-persona que una persona custodia confirma para que la persona vea su propia planilla. */
+export interface VinculoPorConfirmar {
+  usuarioId: number; nombre: string; correo: string; personaId: number; persona: string; claveTemporal: boolean;
+}
+
 export type EstadoAccesoReservado = 'Confirmado' | 'Suspendido';
 
 export interface AccesoRegistrado {
@@ -31,6 +36,13 @@ export class AccesosReservadosApi {
   /** Confirmar exige declarar que se verifico con la persona y reautenticacion (step-up "acceso_reservado"). */
   async confirmar(recurso: string, usuarioId: number, accion: string): Promise<void> {
     await this.stepUp.post(`/accesos-reservados/${recurso}/confirmar`, { usuarioId, accion, verificado: true });
+  }
+
+  vinculos(recurso: string): Promise<VinculoPorConfirmar[]> { return this.api.get(`/accesos-reservados/${recurso}/vinculos`); }
+
+  /** Confirmar el vinculo exige declarar la verificacion con la persona y reautenticacion (step-up "vinculo_persona"). */
+  async confirmarVinculo(recurso: string, usuarioId: number): Promise<void> {
+    await this.stepUp.post(`/accesos-reservados/${recurso}/vinculos/${usuarioId}/confirmar`, { verificado: true });
   }
 
   async revocar(recurso: string, usuarioId: number, accion: string | null, motivo: string): Promise<void> {

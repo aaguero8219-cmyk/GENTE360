@@ -13,6 +13,8 @@ public static class AccesosReservadosEndpoints
 {
     /// <param name="Verificado">La persona custodia declara que verifico con la persona usuaria que ella misma cambio su clave e ingreso.</param>
     public sealed record ConfirmarAcceso(long UsuarioId, string Accion, bool Verificado = false);
+    /// <param name="Verificado">La persona custodia declara que verifico con la persona que la cuenta le pertenece.</param>
+    public sealed record ConfirmarVinculo(bool Verificado = false);
     public sealed record RevocarAcceso(long UsuarioId, string? Accion, string? Motivo);
     public sealed record ListaAccesos(IReadOnlyList<AccesoPorConfirmar> Pendientes, IReadOnlyList<AccesoRegistrado> Registrados);
 
@@ -53,6 +55,38 @@ public static class AccesosReservadosEndpoints
                 ResultadoConfirmacion.DestinoEsCustodio => Results.Conflict(new { error =
                     "La persona es custodia de este recurso: quien custodia no puede recibir ese acceso." }),
                 ResultadoConfirmacion.EsPropio => Results.Json(new { error = "Nadie confirma su propio acceso." }, statusCode: StatusCodes.Status403Forbidden),
+                _ => Results.StatusCode(StatusCodes.Status403Forbidden),
+            };
+        });
+
+        // Vinculo usuario-persona (Inc 33.2, R11): solo existe para planilla; Mi planilla (/planillas/mi-planilla) exige que este confirmado.
+        g.MapGet("/vinculos", async (string recurso, HttpContext http, IContextoInstitucion ctx, ICustodiaAccesos custodia, CancellationToken ct) =>
+        {
+            if (recurso != RecursosReservados.Planilla) return Results.NotFound();
+            if (await CustodioApto(http, ctx, custodia, recurso, ct) is not { } c) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Results.Ok(await custodia.VinculosPorConfirmarAsync(c.Inst, ct));
+        });
+
+        g.MapPost("/vinculos/{usuarioId:long}/confirmar", async (string recurso, long usuarioId, ConfirmarVinculo cuerpo, HttpContext http,
+            IContextoInstitucion ctx, ICustodiaAccesos custodia, IVerificadorStepUp stepUp, CancellationToken ct) =>
+        {
+            if (recurso != RecursosReservados.Planilla) return Results.NotFound();
+            if (await CustodioApto(http, ctx, custodia, recurso, ct) is not { } c) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (usuarioId == c.Actor.Id)
+                return Results.Json(new { error = "Nadie confirma su propio v\u00ednculo." }, statusCode: StatusCodes.Status403Forbidden);
+            if (!cuerpo.Verificado)
+                return Results.BadRequest(new { error =
+                    "Debe declarar que verific\u00f3 con la persona que la cuenta le pertenece." });
+
+            if (await stepUp.VerificarAsync(http, c.Actor, c.Inst, "vinculo_persona", usuarioId, ct) is { } fallo) return fallo;
+
+            return await custodia.ConfirmarVinculoAsync(c.Inst, c.Actor.Id, usuarioId, cuerpo.Verificado, ct) switch
+            {
+                ResultadoConfirmacion.Confirmado => Results.NoContent(),
+                ResultadoConfirmacion.UsuarioInactivo => Results.NotFound(),
+                ResultadoConfirmacion.ClaveTemporal => Results.Conflict(new { error =
+                    "La persona a\u00fan usa una clave temporal: debe cambiarla antes de confirmar el v\u00ednculo." }),
+                ResultadoConfirmacion.EsPropio => Results.Json(new { error = "Nadie confirma su propio v\u00ednculo." }, statusCode: StatusCodes.Status403Forbidden),
                 _ => Results.StatusCode(StatusCodes.Status403Forbidden),
             };
         });

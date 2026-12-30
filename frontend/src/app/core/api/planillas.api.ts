@@ -114,10 +114,29 @@ export interface PersonaPlanillaDetalle {
 }
 
 export interface PorRevisar {
-  tipo: 'perfil' | 'cuenta' | 'credito'; id: number; personaId: number; persona: string; detalle: string; respaldo: string;
+  tipo: 'perfil' | 'cuenta' | 'credito' | 'componente'; id: number; personaId: number; persona: string; detalle: string; respaldo: string;
   vigenteDesde: string; propuestoEn: string; /** Por que quien consulta no puede resolverla; null = puede. */
   impedimento: string | null; alertas: string[];
 }
+
+/** Plus reconocido a una persona (Inc 33.2). Cantidad y monto viajan como texto con punto decimal. */
+export interface ComponentePlus {
+  id: number; plusId: number; codigoPlus: string; tipoPlus: string; cantidad: string; monto: string | null; respaldo: string;
+  vigenteDesde: string; vigenteHasta: string | null; estado: EstadoPropuesta; propuestoPor: number; propuestoEn: string; motivoRechazo: string | null;
+}
+export interface PropuestaComponente { plusId: number; cantidad: string; monto: string | null; respaldo: string; vigenteDesde: string }
+
+export type EstadoNovedad = 'Recibida' | 'Sustituida' | 'Error' | 'Propuesta' | 'Aprobada' | 'Rechazada' | 'Anulada';
+export interface Novedad {
+  id: number; personaId: number; persona: string; origen: string; origenId: string; version: number; tipo: string; fechaRige: string;
+  detalle: unknown; conceptoId: number | null; monto: string | null; cantidad: string | null; estado: EstadoNovedad; mensaje: string | null;
+  registradoPor: number | null;
+}
+export interface FiltroNovedades { desde?: string; hasta?: string; estado?: string }
+export interface RegistroNovedad { personaId: number; conceptoId: number; fechaRige: string; monto?: string; cantidad?: string; motivo: string }
+export interface ResultadoSincronizacion { nuevas: number; versionadas: number; sinCambio: number; conError: number }
+export type SeveridadDato = 'Bloquea' | 'Alerta';
+export interface DatoFaltante { codigo: string; severidad: SeveridadDato; personaId: number | null; persona: string | null; mensaje: string; referencia: string | null }
 
 export interface DependienteCredito { identificacion: string; nombre: string; tipo: TipoCredito }
 export interface MiPlanilla {
@@ -195,6 +214,30 @@ export class PlanillasApi {
   rechazarInsumo(x: PorRevisar, motivo: string): Promise<void> {
     return this.api.post(`/planillas/revision/${x.tipo}/${x.id}/rechazar`, { propuestoEn: x.propuestoEn, motivo });
   }
+
+  // Pluses reconocidos a la persona. Aprobar y rechazar van por la bandeja (porRevisar).
+  componentes(personaId: number): Promise<ComponentePlus[]> { return this.api.get(`/planillas/personas/${personaId}/componentes`); }
+  proponerComponente(personaId: number, p: PropuestaComponente): Promise<ComponentePlus> {
+    return this.api.post(`/planillas/personas/${personaId}/componentes`, p);
+  }
+  /** hasta es EXCLUSIVO (primer dia sin el plus). */
+  cerrarComponente(id: number, hasta: string): Promise<ComponentePlus> { return this.api.post(`/planillas/componentes/${id}/cerrar`, { hasta }); }
+
+  // Novedades y datos faltantes.
+  novedades(f: FiltroNovedades = {}): Promise<Novedad[]> {
+    const q = new URLSearchParams();
+    if (f.desde) q.set('desde', f.desde);
+    if (f.hasta) q.set('hasta', f.hasta);
+    if (f.estado) q.set('estado', f.estado);
+    const t = q.toString();
+    return this.api.get(`/planillas/novedades${t ? '?' + t : ''}`);
+  }
+  registrarNovedad(r: RegistroNovedad): Promise<Novedad> { return this.api.post('/planillas/novedades', r); }
+  sincronizarNovedades(): Promise<ResultadoSincronizacion> { return this.api.post('/planillas/novedades/sincronizar', null); }
+  anularNovedad(id: number): Promise<Novedad> { return this.api.post(`/planillas/novedades/${id}/anular`, null); }
+  aprobarNovedad(id: number): Promise<Novedad> { return this.api.post(`/planillas/novedades/${id}/aprobar`, null); }
+  rechazarNovedad(id: number): Promise<Novedad> { return this.api.post(`/planillas/novedades/${id}/rechazar`, null); }
+  datosFaltantes(): Promise<DatoFaltante[]> { return this.api.get('/planillas/datos-faltantes'); }
 
   // Autoservicio: solo datos de quien consulta. La cuenta exige confirmar la clave.
   miPlanilla(): Promise<MiPlanilla> { return this.api.get('/planillas/mi-planilla'); }

@@ -8,7 +8,9 @@
 @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
 @if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
 
-@if (datos(); as d) {
+@if (sinConfirmar()) {
+  <div class="nota n-in" role="status">Su usuario a&uacute;n no est&aacute; confirmado para planilla; consulte a Recursos Humanos.</div>
+} @else if (datos(); as d) {
   <div class="card" style="margin-bottom:16px">
     <div class="card-h"><h3>Cuenta de pago</h3></div>
     <div class="card-pad">

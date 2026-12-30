@@ -9,6 +9,7 @@ using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Infraestructura.Seguridad;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using static Gente360.Api.Endpoints.PlanillasInsumosComun;
 
 namespace Gente360.Api.Endpoints;
@@ -55,6 +56,7 @@ public static class PlanillasPersonasEndpoints
         Resolucion<PerfilPago>(revisar, "perfil", "perfil_pago");
         Resolucion<CuentaPago>(revisar, "cuenta", "cuenta_pago");
         Resolucion<CreditoFiscal>(revisar, "credito", "credito_fiscal");
+        Resolucion<ComponentePersona>(revisar, "componente", "componente_persona");
     }
 
     // ---------------------------------------------------------------- consulta
@@ -171,6 +173,10 @@ public static class PlanillasPersonasEndpoints
         var perfiles = await Pendientes(db.PerfilesPago);
         var cuentas = await Pendientes(db.CuentasPago);
         var creditos = await Pendientes(db.CreditosFiscales);
+        var componentes = await Pendientes(db.ComponentesPersona);
+        var plusIds = componentes.Select(x => x.PlusId).Distinct().ToList();
+        var codigosPlus = plusIds.Count == 0 ? new Dictionary<long, string>() : await db.Pluses.AsNoTracking().Where(p => p.InstitucionId == inst && plusIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Codigo, ct);
 
         // Dependientes declarados tambien por otra persona (propuestos o vigentes).
         var identificaciones = creditos.Select(x => x.DependienteIdentificacion).Distinct().ToList();
@@ -190,7 +196,7 @@ public static class PlanillasPersonasEndpoints
                     repetidas.Add(c.Id);
         }
 
-        var todos = new IEnumerable<InsumoPropuesto>[] { perfiles, cuentas, creditos, otros }.SelectMany(x => x).Select(x => x.PersonaId).Distinct().ToList();
+        var todos = new IEnumerable<InsumoPropuesto>[] { perfiles, cuentas, creditos, otros, componentes }.SelectMany(x => x).Select(x => x.PersonaId).Distinct().ToList();
         var nombres = (await general.Personas.AsNoTracking().Where(p => p.InstitucionId == inst && todos.Contains(p.Id)).ToListAsync(ct))
             .ToDictionary(p => p.Id, NombreCompleto);
         var dependientes = await DependientesAsync(general, inst, creditos.Select(x => x.PersonaId).Distinct().ToList(), ct);
@@ -214,7 +220,9 @@ public static class PlanillasPersonasEndpoints
                 return Fila("credito", x, $"{(x.Tipo == TipoCreditoFiscal.Hijo ? "Hijo o hija" : "C\u00f3nyuge")}: {dto.Dependiente ?? "sin registro en el expediente"}",
                     dto.Dependiente is null ? "La persona ya no tiene registrado a este dependiente." : null,
                     duplicado is null ? null : $"Tambi\u00e9n lo declar\u00f3 {nombres.GetValueOrDefault(duplicado.PersonaId, "otra persona")}.");
-            }));
+            }))
+            .Concat(componentes.Select(x => Fila("componente", x,
+                $"Plus {codigosPlus.GetValueOrDefault(x.PlusId, "")}: {Cifras(x.Cantidad)}" + (x.Monto is { } monto ? $", monto {Cifras(monto)}" : ""))));
         return Results.Ok(filas.OrderBy(x => x.PropuestoEn).ToList());
     }
 
@@ -263,8 +271,10 @@ public static class PlanillasPersonasEndpoints
             if (fila is null) return Results.NotFound();
             x = fila;
             if (x.Estado != EstadoPropuesta.Propuesto) return Results.Conflict(new { mensaje = "La solicitud ya fue resuelta." });
-            if (x.PropuestoPor == actor.Id || x.PersonaId == actor.PersonaId)
-                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: "Debe resolverla otra persona: usted la propuso o es sobre sus propios datos.");
+            if (x.PropuestoPor == actor.Id)
+                return Prohibido("misma_persona", "Debe resolverla otra persona: usted la propuso.");
+            if (x.PersonaId == actor.PersonaId)
+                return Prohibido("datos_propios", "Debe resolverla otra persona: es sobre sus propios datos.");
             if (x is CreditoFiscal && ImpedimentoCredito(x, actor.Id, responsable) is { } impedimento)
                 return responsable is null ? Results.Conflict(new { mensaje = impedimento })
                     : Results.Problem(statusCode: StatusCodes.Status403Forbidden, detail: impedimento);
@@ -280,9 +290,31 @@ public static class PlanillasPersonasEndpoints
                     if (Iban.Normalizar(iban) != registrada)
                         return Error("iban", "La cuenta no coincide con la que registr\u00f3 la persona. Comp\u00e1rela con el documento de respaldo.");
                 }
-                if (x is not CreditoFiscal)
+                if (x is ComponentePersona componente)
                 {
-                    // Esquema y cuenta: la nueva sustituye a la vigente. La cuenta rige desde que se aprueba.
+                    // Regla del salario global en los dos ordenes; el bloqueo por persona evita que un perfil Global se apruebe a la vez.
+                    await ReglaSalarioGlobal.BloquearPersonaAsync(db, inst, x.PersonaId, ct);
+                    var plus = await db.Pluses.AsNoTracking().FirstOrDefaultAsync(p => p.Id == componente.PlusId && p.InstitucionId == inst, ct);
+                    // El plus pudo quedar inactivo o sin concepto despues de proponerlo.
+                    if (plus is not { Activo: true, ConceptoId: { } conceptoId }) return PlanillasComponentesEndpoints.PlusSinConcepto();
+                    if (await ReglaSalarioGlobal.ChocaConGlobalAsync(db, inst, x.PersonaId, conceptoId, x.VigenteDesde, x.VigenteHasta, ct))
+                        return PlanillasComponentesEndpoints.ExcluidoGlobal();
+                }
+                if (x is PerfilPago { Esquema: EsquemaSalarial.Global })
+                {
+                    await ReglaSalarioGlobal.BloquearPersonaAsync(db, inst, x.PersonaId, ct);
+                    if (await ReglaSalarioGlobal.HayComponentesExcluidosAsync(db, inst, x.PersonaId, x.VigenteDesde, ct))
+                        return Results.Conflict(new
+                        {
+                            codigo = "componentes_excluidos",
+                            mensaje = "La persona tiene pluses vigentes que el salario global no admite; ci\u00e9rrelos antes de aprobar este esquema.",
+                        });
+                }
+                // Solo el esquema y la cuenta son uno a la vez: la nueva sustituye a la vigente. Los creditos y los pluses
+                // reconocidos conviven; aprobar uno nunca cierra otro.
+                if (x is PerfilPago or CuentaPago)
+                {
+                    // La cuenta rige desde que se aprueba.
                     var abierta = await db.Set<T>().Where(o => o.InstitucionId == inst && o.PersonaId == x.PersonaId && o.Estado == EstadoPropuesta.Aprobado
                         && o.VigenteHasta == null).FirstOrDefaultAsync(ct);
                     if (x is CuentaPago)
@@ -310,12 +342,34 @@ public static class PlanillasPersonasEndpoints
         }
         catch (DbUpdateException ex) when (EsConflicto(ex))
         {
+            // Dos componentes aprobados del mismo plus no se traslapan (EXCLUDE ex_componente_persona_sin_solape).
+            if (typeof(T) == typeof(ComponentePersona) && ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation })
+                return Results.Conflict(new
+                {
+                    codigo = "componente_traslapado",
+                    mensaje = "La persona ya tiene este plus aprobado en una vigencia que se traslapa; ci\u00e9rrelo antes de aprobar este. No se cambi\u00f3 nada.",
+                });
             return Results.Conflict(new { mensaje = "La vigencia se traslapa con otro registro aprobado de la persona; no se cambi\u00f3 nada." });
         }
 
-        await RegistrarAsync(bitacora, $"planilla_{tipo}_{(aprobar ? "aprobada" : "rechazada")}", x, ct);
+        await RegistrarAsync(bitacora, AccionResolucion(tipo, aprobar), x, ct);
         return Results.NoContent();
     }
+
+    // Literales completos (no interpolados): GeneradorEventos dispara avisos por el nombre exacto de la accion y
+    // GeneradorVocabularioTests comprueba que cada accion del mapa se emita como literal en el backend.
+    private static string AccionResolucion(string tipo, bool aprobar) => (tipo, aprobar) switch
+    {
+        ("perfil", true) => "planilla_perfil_aprobada",
+        ("perfil", false) => "planilla_perfil_rechazada",
+        ("cuenta", true) => "planilla_cuenta_aprobada",
+        ("cuenta", false) => "planilla_cuenta_rechazada",
+        ("credito", true) => "planilla_credito_aprobada",
+        ("credito", false) => "planilla_credito_rechazada",
+        ("componente", true) => "planilla_componente_aprobada",
+        ("componente", false) => "planilla_componente_rechazada",
+        _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo, "Tipo de insumo sin accion de bitacora."),
+    };
 
     private static string NombreCompleto(Persona p) => string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }.Where(x => !string.IsNullOrWhiteSpace(x)));
 }

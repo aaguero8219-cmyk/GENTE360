@@ -57,6 +57,87 @@
         </form>
       }
 
+      <div class="form-sec">Pluses reconocidos</div>
+      @if (errorComponentes()) { <div class="nota n-er" role="alert" style="margin-bottom:10px">{{ errorComponentes() }}</div> }
+      <table class="tbl" style="margin-bottom:14px">
+        <thead><tr><th scope="col">Plus</th><th scope="col">Cantidad</th><th scope="col">Monto</th><th scope="col">Rige</th><th scope="col">Estado</th><th scope="col"><span class="muted">Acciones</span></th></tr></thead>
+        <tbody>
+          @for (c of componentes(); track c.id) {
+            <tr>
+              <td class="mono">{{ c.codigoPlus }}</td>
+              <td>{{ c.cantidad }}</td>
+              <td>{{ monto(c) }}</td>
+              <td>desde {{ fecha(c.vigenteDesde) }}{{ c.vigenteHasta ? ' hasta antes del ' + fecha(c.vigenteHasta) : '' }}</td>
+              <td><span [class]="'badge ' + clase(c.estado)">{{ estado(c.estado) }}</span>@if (c.motivoRechazo) { <div class="muted" style="font-size:12px">{{ c.motivoRechazo }}</div> }</td>
+              <td>
+                @if (puedeProponer() && c.estado === 'Aprobado' && !c.vigenteHasta) {
+                  <button type="button" class="btn btn-ghost" [attr.aria-label]="'Cerrar plus ' + c.codigoPlus" (click)="abrirCierre(c)"><span>Cerrar</span></button>
+                }
+              </td>
+            </tr>
+            @if (cierreId() === c.id) {
+              <tr>
+                <td colspan="6">
+                  <form class="row" style="gap:10px;align-items:end" (submit)="$event.preventDefault(); cerrarPlus(c)" novalidate>
+                    <div class="campo" style="margin:0">
+                      <label for="co-hasta">Primer d&iacute;a sin el plus</label>
+                      <input id="co-hasta" name="co-hasta" class="inp" type="date" [attr.aria-describedby]="errorCierre() ? 'co-hasta-ayuda co-hasta-err' : 'co-hasta-ayuda'" [attr.aria-invalid]="errorCierre() ? true : null" [ngModel]="cierreHasta()" (ngModelChange)="cierreHasta.set($event)">
+                      <div id="co-hasta-ayuda" class="hint">Debe ser posterior al inicio de la vigencia.</div>
+                      @if (errorCierre()) { <div id="co-hasta-err" class="err" role="alert">{{ errorCierre() }}</div> }
+                    </div>
+                    <button type="submit" class="btn" [disabled]="enviando()"><span>Confirmar cierre</span></button>
+                    <button type="button" class="btn btn-sec" (click)="cierreId.set(null)"><span>Cancelar</span></button>
+                  </form>
+                </td>
+              </tr>
+            }
+          } @empty { <tr><td colspan="6" class="muted">Sin pluses reconocidos.</td></tr> }
+        </tbody>
+      </table>
+      @if (puedeProponer() && !formPlus()) {
+        <button type="button" class="btn btn-sec" (click)="abrirFormPlus()"><span>Proponer plus</span></button>
+      }
+      @if (formPlus()) {
+        <form (submit)="$event.preventDefault(); proponerPlus()" novalidate>
+          <div class="fila f3">
+            <div class="campo">
+              <label for="co-plus">Plus</label>
+              <select id="co-plus" name="co-plus" class="inp" [attr.aria-invalid]="err('plus') ? true : null" [attr.aria-describedby]="err('plus') ? 'co-plus-err' : null" [ngModel]="coPlus()" (ngModelChange)="coPlus.set($event)">
+                <option value="">Seleccione&hellip;</option>
+                @for (p of pluses(); track p.id) { <option [value]="p.id">{{ p.codigo }} &mdash; {{ p.descripcion }}</option> }
+              </select>
+              @if (err('plus')) { <div id="co-plus-err" class="err">{{ err('plus') }}</div> }
+            </div>
+            <div class="campo">
+              <label for="co-cantidad">Cantidad</label>
+              <input id="co-cantidad" name="co-cantidad" class="inp" type="text" inputmode="decimal" autocomplete="off" [attr.aria-invalid]="err('cantidad') ? true : null" [attr.aria-describedby]="err('cantidad') ? 'co-cantidad-err' : null" [ngModel]="coCantidad()" (ngModelChange)="coCantidad.set($event)">
+              @if (err('cantidad')) { <div id="co-cantidad-err" class="err">{{ err('cantidad') }}</div> }
+            </div>
+            <div class="campo">
+              <label for="co-monto">Monto en colones (opcional)</label>
+              <input id="co-monto" name="co-monto" class="inp" type="text" inputmode="decimal" autocomplete="off" [attr.aria-describedby]="err('monto') ? 'co-monto-ayuda co-monto-err' : 'co-monto-ayuda'" [attr.aria-invalid]="err('monto') ? true : null" [ngModel]="coMonto()" (ngModelChange)="coMonto.set($event)">
+              <div id="co-monto-ayuda" class="hint">D&eacute;jelo vac&iacute;o si lo calcula la estructura salarial.</div>
+              @if (err('monto')) { <div id="co-monto-err" class="err">{{ err('monto') }}</div> }
+            </div>
+            <div class="campo">
+              <label for="co-desde">Rige desde</label>
+              <input id="co-desde" name="co-desde" class="inp" type="date" [attr.aria-invalid]="err('desde') ? true : null" [attr.aria-describedby]="err('desde') ? 'co-desde-err' : null" [ngModel]="coDesde()" (ngModelChange)="coDesde.set($event)">
+              @if (err('desde')) { <div id="co-desde-err" class="err">{{ err('desde') }}</div> }
+            </div>
+            <div class="campo">
+              <label for="co-respaldo">Documento de respaldo</label>
+              <input id="co-respaldo" name="co-respaldo" class="inp" type="text" maxlength="500" [attr.aria-invalid]="err('respaldo') ? true : null" [attr.aria-describedby]="err('respaldo') ? 'co-respaldo-err' : null" [ngModel]="coRespaldo()" (ngModelChange)="coRespaldo.set($event)">
+              @if (err('respaldo')) { <div id="co-respaldo-err" class="err">{{ err('respaldo') }}</div> }
+            </div>
+          </div>
+          @if (errorPlus()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorPlus() }}</div> }
+          <div class="row" style="gap:10px">
+            <button type="submit" class="btn" [disabled]="enviando()"><span>Guardar plus</span></button>
+            <button type="button" class="btn btn-sec" (click)="formPlus.set(false)"><span>Cancelar</span></button>
+          </div>
+        </form>
+      }
+
       <div class="form-sec">Cuenta de pago</div>
       @for (x of d.cuentas; track x.id) {
         <div style="margin-bottom:6px">Terminada en <b class="mono">{{ x.ultimos4 }}</b> <span [class]="'badge ' + clase(x.estado)">{{ x.vigenteHasta ? 'Sustituida' : estado(x.estado) }}</span></div>

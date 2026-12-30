@@ -41,5 +41,14 @@ public static class PlanillasEndpoints
         // Inc 33: calendario, personas de planilla (esquema salarial) y revision de insumos.
         g.MapPlanillasPeriodos();
         g.MapPlanillasPersonas();
+
+        // Inc 33.2: pluses reconocidos a la persona (aprobar y rechazar van por la misma bandeja de revision).
+        g.MapPlanillasComponentes();
+
+        // Inc 33.2: novedades de Gente 360 (nombramientos, ceses, carrera) y novedades manuales con doble aprobacion.
+        g.MapPlanillasNovedades();
+
+        // Inc 33.2: reporte de datos faltantes antes del calculo (solo informa; el Inc 35 lo reutiliza).
+        g.MapPlanillasDatosFaltantes();
     }
 }

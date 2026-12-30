@@ -1,0 +1,40 @@
+<div class="ph">
+  <div>
+    <h1>Datos faltantes</h1>
+    <div class="sub">Lo que hay que completar o revisar antes de calcular la planilla</div>
+  </div>
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+
+@if (cargando()) {
+  <div class="muted" role="status">Cargando&hellip;</div>
+} @else if (items().length === 0 && !error()) {
+  <div class="nota n-ok" role="status">No hay datos faltantes: la informaci&oacute;n est&aacute; completa.</div>
+} @else {
+  @for (g of grupos(); track g.titulo) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-h"><h3>{{ g.titulo }} ({{ g.lista.length }})</h3></div>
+      <table class="tbl">
+        <thead>
+          <tr><th scope="col">Severidad</th><th scope="col">Persona</th><th scope="col">Dato</th></tr>
+        </thead>
+        <tbody>
+          @for (d of g.lista; track $index) {
+            <tr>
+              <td><span [class]="'badge ' + g.clase">{{ g.texto }}</span></td>
+              <td>
+                @if (d.personaId !== null) {
+                  <a routerLink="/planillas/personas" [queryParams]="{ persona: d.personaId }">{{ d.persona || 'Ver persona' }}</a>
+                } @else {
+                  <span class="muted">Instituci&oacute;n</span>
+                }
+              </td>
+              <td>{{ d.mensaje }}<div class="muted mono" style="font-size:11.5px">{{ d.codigo }}</div></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}

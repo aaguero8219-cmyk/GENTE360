@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Parametros;
+using Gente360.Dominio.Planillas.Pluses;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
@@ -42,6 +43,18 @@ public static class PlanillasInsumosComun
             && CreditoFiscal.NormalizarIdentificacion(d.NumeroIdentificacion) == x.DependienteIdentificacion)?.Nombre,
         x.Respaldo, x.VigenteDesde, x.VigenteHasta, x.Estado.ToString(), x.PropuestoEn, x.MotivoRechazo);
 
+    /// <param name="Cantidad">Texto con punto decimal y dos decimales.</param>
+    /// <param name="Monto">Texto con punto decimal; null = lo calcula la estructura salarial.</param>
+    public sealed record ComponenteDto(long Id, long PlusId, string CodigoPlus, string TipoPlus, string Cantidad, string? Monto, string Respaldo,
+        DateOnly VigenteDesde, DateOnly? VigenteHasta, string Estado, long PropuestoPor, DateTimeOffset PropuestoEn, string? MotivoRechazo);
+
+    public static ComponenteDto Mapear(ComponentePersona x, PlusSalarial plus) => new(x.Id, x.PlusId, plus.Codigo, plus.Tipo.ToString(),
+        Cifras(x.Cantidad), x.Monto is { } m ? Cifras(m) : null, x.Respaldo, x.VigenteDesde, x.VigenteHasta, x.Estado.ToString(), x.PropuestoPor,
+        x.PropuestoEn, x.MotivoRechazo);
+
+    /// <summary>Cantidad o monto como texto con punto decimal y dos decimales.</summary>
+    public static string Cifras(decimal v) => v.ToString("0.00", CultureInfo.InvariantCulture);
+
     /// <summary>Dependientes ACTIVOS de estas personas.</summary>
     public static Task<List<DependienteFamiliar>> DependientesAsync(Gente360DbContext general, long inst, IReadOnlyCollection<long> personas, CancellationToken ct) =>
         general.DependientesFamiliares.AsNoTracking()
@@ -77,6 +90,9 @@ public static class PlanillasInsumosComun
     public static IResult Error(string campo, string mensaje) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [campo] = [mensaje] });
 
-    public static bool Rige(InsumoPropuesto x, DateOnly fecha) =>
-        x.Estado == EstadoPropuesta.Aprobado && x.VigenteDesde <= fecha && (x.VigenteHasta is null || fecha < x.VigenteHasta);
+    /// <summary>403 con el mismo cuerpo en insumos, componentes y novedades: { codigo, mensaje }.</summary>
+    public static IResult Prohibido(string codigo, string mensaje) =>
+        Results.Json(new { codigo, mensaje }, statusCode: StatusCodes.Status403Forbidden);
+
+    public static bool Rige(InsumoPropuesto x, DateOnly fecha) => x.RigeEn(fecha);
 }

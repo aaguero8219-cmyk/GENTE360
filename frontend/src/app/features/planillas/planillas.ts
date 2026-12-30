@@ -37,6 +37,8 @@ export class PlanillasComponent implements OnInit {
   private readonly todas: Opcion[] = [
     { ruta: '/planillas/personas', titulo: 'Personas', texto: 'Esquema salarial, cuenta y cr\u00e9ditos de cada persona.', permiso: 'planilla.ver' },
     { ruta: '/planillas/revision', titulo: 'Por revisar', texto: 'Solicitudes que otra persona propuso.', permiso: 'planilla.revisar' },
+    { ruta: '/planillas/novedades', titulo: 'Novedades', texto: 'Las que llegan de Gente 360 y las registradas a mano.', permiso: 'planilla.ver' },
+    { ruta: '/planillas/datos-faltantes', titulo: 'Datos faltantes', texto: 'Lo que hay que completar antes de calcular.', permiso: 'planilla.ver' },
     { ruta: '/planillas/periodos', titulo: 'Calendario de pagos', texto: 'Periodos, cortes de novedades y fechas de pago.', permiso: 'planilla.ver' },
     { ruta: '/planillas/configuracion', titulo: 'Configuraci\u00f3n', texto: 'Tipo de instituci\u00f3n, aguinaldo, frecuencia y pendientes.', permiso: 'planilla.configurar' },
     { ruta: '/planillas/parametros', titulo: 'Par\u00e1metros', texto: 'Excepciones de la instituci\u00f3n a los valores nacionales.', permiso: 'planilla.ver' },

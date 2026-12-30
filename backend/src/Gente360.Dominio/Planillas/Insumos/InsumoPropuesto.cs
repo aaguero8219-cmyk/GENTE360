@@ -23,6 +23,23 @@ public abstract class InsumoPropuesto
     public long? ResueltoPor { get; set; }
     public DateTimeOffset? ResueltoEn { get; set; }
     public string? MotivoRechazo { get; set; }
+
+    /// <summary>Aprobado y con la fecha dentro de [VigenteDesde, VigenteHasta).</summary>
+    public bool RigeEn(DateOnly fecha) =>
+        Estado == EstadoPropuesta.Aprobado && VigenteDesde <= fecha && (VigenteHasta is null || fecha < VigenteHasta);
+}
+
+/// <summary>
+/// Plus del catalogo reconocido a la persona (tabla planilla.componente_persona): la unica via para pagar un plus. Varios pluses
+/// distintos rigen a la vez; dos reconocimientos aprobados del MISMO plus no se traslapan y aprobar uno no cierra ningun otro.
+/// </summary>
+public class ComponentePersona : InsumoPropuesto
+{
+    public long PlusId { get; set; }
+    /// <summary>Anios, unidades u otra medida segun el tipo del plus (dos decimales).</summary>
+    public decimal Cantidad { get; set; }
+    /// <summary>Monto fijo reconocido; null = lo calcula la estructura salarial (Inc 34).</summary>
+    public decimal? Monto { get; set; }
 }
 
 public enum EsquemaSalarial

@@ -85,6 +85,8 @@ export class ShellComponent {
       { t: 'Planillas', i: 'rep', ruta: '/planillas', permiso: 'planilla.ver' },
       { t: 'Personas de planilla', i: 'exp', ruta: '/planillas/personas', permiso: 'planilla.ver' },
       { t: 'Por revisar', i: 'rep', ruta: '/planillas/revision', permiso: 'planilla.revisar' },
+      { t: 'Novedades de planilla', i: 'rep', ruta: '/planillas/novedades', permiso: 'planilla.ver' },
+      { t: 'Datos faltantes', i: 'rep', ruta: '/planillas/datos-faltantes', permiso: 'planilla.ver' },
       { t: 'Calendario de pagos', i: 'vac', ruta: '/planillas/periodos', permiso: 'planilla.ver' },
       { t: 'Configuraci\u00f3n de planilla', i: 'param', ruta: '/planillas/configuracion', permiso: 'planilla.configurar' },
       { t: 'Par\u00e1metros de planilla', i: 'param', ruta: '/planillas/parametros', permiso: 'planilla.ver' },
