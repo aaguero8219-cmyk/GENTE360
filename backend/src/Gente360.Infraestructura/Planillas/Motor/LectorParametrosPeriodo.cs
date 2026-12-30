@@ -21,10 +21,17 @@ public sealed class LectorParametrosPeriodo(IParametrosLegales parametros)
     {
         var fecha = periodo.Desde;
         var sinValidar = new HashSet<string>(StringComparer.Ordinal);
+        var cambian = new HashSet<string>(StringComparer.Ordinal);
 
         async Task<ValorParametro?> Leer(string codigo, TipoParametro tipo)
         {
             var p = await parametros.VigenteParaAsync(inst, codigo, fecha, ct);
+            // Otra version aprobada (o el fin de la vigente) dentro del periodo: el motor lee la del inicio y avisa.
+            if (periodo.Hasta > fecha)
+            {
+                var fin = await parametros.VigenteParaAsync(inst, codigo, periodo.Hasta, ct);
+                if (fin?.Parametro.Id != p?.Parametro.Id || fin?.Origen != p?.Origen) cambian.Add(codigo);
+            }
             if (p is null || p.Parametro.Tipo != tipo) return null;
             if (p.RequiereRevision) sinValidar.Add(codigo);
             return p.Parametro.Valor;
@@ -44,6 +51,6 @@ public sealed class LectorParametrosPeriodo(IParametrosLegales parametros)
             if ((await Leer(c, TipoParametro.Tasa))?.Tasa is { } t) limites[c] = t;
         if ((await Leer(AplicadorRebajos.EmbargoMultiplo, TipoParametro.Monto))?.Monto is { } m) limites[AplicadorRebajos.EmbargoMultiplo] = m;
 
-        return new ParametrosPeriodo(tasas, renta, hijo, conyuge, minimo, limites.Count == 0 ? null : limites, sinValidar);
+        return new ParametrosPeriodo(tasas, renta, hijo, conyuge, minimo, limites.Count == 0 ? null : limites, sinValidar, cambian);
     }
 }

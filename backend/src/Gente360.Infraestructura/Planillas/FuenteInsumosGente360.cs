@@ -11,10 +11,18 @@ namespace Gente360.Infraestructura.Planillas;
 /// </summary>
 public sealed class FuenteInsumosGente360(Gente360DbContext db) : IFuenteInsumos
 {
-    public async Task<IReadOnlyList<NombramientoInsumo>> NombramientosVigentesAsync(long inst, DateOnly fecha, CancellationToken ct)
+    public Task<IReadOnlyList<NombramientoInsumo>> NombramientosVigentesAsync(long inst, DateOnly fecha, CancellationToken ct) =>
+        Cargar(inst, fecha, fecha, ct);
+
+    public Task<IReadOnlyList<NombramientoInsumo>> NombramientosEnRangoAsync(long inst, DateOnly desde, DateOnly hasta, CancellationToken ct) =>
+        Cargar(inst, desde, hasta, ct);
+
+    /// <summary>Nombramientos que tocan [desde, hasta]: VigenciaDesde &lt;= hasta y (sin fin o VigenciaHasta &gt; desde). Con desde = hasta es "vigente a la fecha".</summary>
+    private async Task<IReadOnlyList<NombramientoInsumo>> Cargar(long inst, DateOnly desde, DateOnly hasta, CancellationToken ct)
     {
+        var fecha = hasta;
         var filas = await db.Nombramientos.AsNoTracking()
-            .Where(n => n.InstitucionId == inst && n.VigenciaDesde <= fecha && (n.VigenciaHasta == null || n.VigenciaHasta > fecha))
+            .Where(n => n.InstitucionId == inst && n.VigenciaDesde <= hasta && (n.VigenciaHasta == null || n.VigenciaHasta > desde))
             .Join(db.Personas.AsNoTracking().Where(p => p.InstitucionId == inst), n => n.PersonaId, p => p.Id,
                 (n, p) => new { n, p.Nombre, p.PrimerApellido, p.SegundoApellido, p.NumeroIdentificacion })
             .ToListAsync(ct);

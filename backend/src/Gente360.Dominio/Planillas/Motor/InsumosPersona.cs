@@ -33,4 +33,5 @@ public sealed record InsumosPersona(
     decimal BaseRentaQuincenaAnterior = 0,
     decimal RentaRetenidaMes = 0,
     bool QuincenaAnteriorSinCalcular = false,
-    string? ErrorInsumos = null);
+    string? ErrorInsumos = null,
+    bool QuincenaAnteriorConError = false);

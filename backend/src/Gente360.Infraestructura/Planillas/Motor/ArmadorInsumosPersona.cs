@@ -28,7 +28,6 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
 {
     public const string CodigoConceptoBase = "SALARIO_BASE";
     public const string CodigoMinimoInembargable = "MINIMO_INEMBARGABLE";
-    private const int PasoMuestreoDias = 3;
     private static readonly TimeSpan OffsetCR = TimeSpan.FromHours(-6);
 
     private sealed record CompSeg(ComponentePersona C, DateOnly D, DateOnly H, long? PlazaId);
@@ -40,14 +39,8 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
         var d0 = periodo.Desde;
         var h0 = periodo.Hasta;
 
-        // ---- 1) Gente 360: nombramientos que rigen en algun dia del periodo (muestreo + bordes; un nombramiento es una fila).
-        var noms = new Dictionary<long, NombramientoInsumo>();
-        for (var f = d0; ; f = f.AddDays(PasoMuestreoDias))
-        {
-            var dia = f > h0 ? h0 : f;
-            foreach (var n in await fuente.NombramientosVigentesAsync(inst, dia, ct)) noms.TryAdd(n.NombramientoId, n);
-            if (dia == h0) break;
-        }
+        // ---- 1) Gente 360: nombramientos que tocan algun dia del periodo (consulta por rango, sin muestreo; un nombramiento es una fila).
+        var noms = (await fuente.NombramientosEnRangoAsync(inst, d0, h0, ct)).ToDictionary(n => n.NombramientoId);
         if (noms.Count == 0) return [];
         var personas = noms.Values.Select(n => n.PersonaId).Distinct().OrderBy(x => x).ToList();
 
@@ -213,7 +206,7 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
         Dictionary<long, (decimal Base, decimal Renta)>? previa = null;
         var corridaPrevia = false;
         HashSet<long> conErrorPrevio = [];
-        var segunda = periodo.Frecuencia == FrecuenciaPago.Quincenal && periodo.Desde.Day > 15;
+        var segunda = periodo.Frecuencia == FrecuenciaPago.Quincenal && PeriodoCalculo.De(periodo).NumeroEnMes == 2;
         if (segunda)
         {
             previa = [];
@@ -304,9 +297,7 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
                     else
                     {
                         estado = hallado.Resultado.Estado;
-                        monto = estado is EstadoPlusPuesto.Calculado or EstadoPlusPuesto.SegunPersona
-                            ? Math.Round((hallado.Resultado.MontoFijo ?? 0m) + (hallado.Resultado.MontoPorUnidad ?? 0m) * s.C.Cantidad, 2, MidpointRounding.AwayFromZero)
-                            : null;
+                        monto = CalculadorPlusPuesto.MontoPara(hallado.Resultado, s.C.Cantidad);
                     }
                 }
                 comps.Add(new ComponenteTramo(s.C.Id, s.D, s.H, monto, estado, concepto));
@@ -322,10 +313,16 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
                     var d = s.D > r.Rige ? s.D : r.Rige;
                     var h = s.H < rh ? s.H : rh;
                     if (d > h) continue;
-                    var concepto = PagoDeOrigen(OrigenConcepto.CarreraProfesional, null, d);
+                    var vigentesCarrera = conceptos.Values
+                        .Where(c => c.Naturaleza == NaturalezaConcepto.Pago && c.Origen == OrigenConcepto.CarreraProfesional)
+                        .Select(c => PagoDe(c.Id, d)).Where(x => x != null).ToList();
+                    if (vigentesCarrera.Count > 1) { Fallar("concepto_carrera_ambiguo"); continue; }
+                    var concepto = vigentesCarrera.FirstOrDefault();
                     if (concepto is null) { Fallar("sin_concepto_carrera"); continue; }
-                    var vp = valoresPunto.LastOrDefault(v => v.VigenteDesde <= d && (v.VigenteHasta == null || v.VigenteHasta >= d))?.Monto ?? r.ValorPuntoSnapshot;
-                    carrera.Add(new CarreraTramo(d, h, r.Puntos, vp, concepto));
+                    // Sin valor del punto vigente en el tramo no se inventa uno (ni el del dia del reconocimiento): error.
+                    var vp = valoresPunto.LastOrDefault(v => v.VigenteDesde <= d && (v.VigenteHasta == null || v.VigenteHasta >= d))?.Monto;
+                    if (vp is null) { Fallar("sin_valor_punto_carrera"); continue; }
+                    carrera.Add(new CarreraTramo(d, h, r.Puntos, vp.Value, concepto));
                 }
             }
 
@@ -353,10 +350,11 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
             var conyuges = creditos.Where(c => c.PersonaId == personaId && c.Tipo == TipoCreditoFiscal.Conyuge).Select(c => c.DependienteIdentificacion).Distinct().Count();
             var (baseAnt, retenido) = previa is not null && previa.TryGetValue(personaId, out var p) ? p : (0m, 0m);
             // Sin corrida terminada de la primera quincena (o sin resultado valido de la persona), el motor calcula la segunda como si fuera igual.
-            var sinCalcular = segunda && (!corridaPrevia || conErrorPrevio.Contains(personaId));
+            var sinCalcular = segunda && !corridaPrevia;
+            var conError = segunda && corridaPrevia && conErrorPrevio.Contains(personaId);
 
             salida.Add((personaId, new InsumosPersona(personaId, tramos, perfil?.Esquema, baseConcepto, comps, carrera, pagos, hijos, conyuges,
-                cuentas.Contains(personaId), rebs, baseAnt, retenido, sinCalcular, error)));
+                cuentas.Contains(personaId), rebs, baseAnt, retenido, sinCalcular, error, conError)));
         }
         return salida;
     }

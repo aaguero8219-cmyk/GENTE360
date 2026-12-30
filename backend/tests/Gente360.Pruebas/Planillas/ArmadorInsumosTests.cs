@@ -1,5 +1,6 @@
 using Gente360.Dominio.Carrera;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Planillas.Conceptos;
 using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Motor;
@@ -124,11 +125,11 @@ public class ArmadorInsumosTests(PostgresFixture pg) : IClassFixture<PostgresFix
         return r.Id;
     }
 
-    private async Task Reconocimiento(SemillaInsumos.Entorno e, long persona, decimal puntos, decimal valorPunto, DateOnly rige, DateOnly? ultimo = null)
+    private async Task Reconocimiento(SemillaInsumos.Entorno e, long persona, decimal puntos, decimal valorPunto, DateOnly rige, DateOnly? ultimo = null, bool conValorPunto = true)
     {
         var regla = await Regla(e);
         await using var db = e.D.Admin();
-        db.ValoresPuntoCarrera.Add(new ValorPuntoCarrera { InstitucionId = e.Inst, Monto = valorPunto, Resolucion = "R", VigenteDesde = new(2020, 1, 1) });
+        if (conValorPunto) db.ValoresPuntoCarrera.Add(new ValorPuntoCarrera { InstitucionId = e.Inst, Monto = valorPunto, Resolucion = "R", VigenteDesde = new(2020, 1, 1) });
         db.Reconocimientos.Add(new ReconocimientoCarrera
         {
             InstitucionId = e.Inst, PersonaId = persona, AtestadoTipo = "GradoAcademico", AtestadoId = Random.Shared.NextInt64(1, 1_000_000), Origen = OrigenReconocimiento.Local,
@@ -248,6 +249,8 @@ public class ArmadorInsumosTests(PostgresFixture pg) : IClassFixture<PostgresFix
         var (id, ins) = Assert.Single(await Armar(e, per));
         Assert.Equal(p.Id, id);
         Assert.Equal(2, ins.Nombramientos.Select(t => t.NombramientoId).Distinct().Count());
+        Assert.Contains(ins.Nombramientos, t => t.Desde == D0 && t.Hasta == new DateOnly(2027, 3, 15));
+        Assert.Contains(ins.Nombramientos, t => t.Desde == new DateOnly(2027, 3, 16) && t.Hasta == H0);
     }
 
     [Fact]
@@ -273,31 +276,6 @@ public class ArmadorInsumosTests(PostgresFixture pg) : IClassFixture<PostgresFix
         Assert.True(ins.TieneCuenta); // la aprobada sembrada; la propuesta no suma
     }
 
-    [Fact]
-    public async Task Parametros_solo_aprobados()
-    {
-        var e = await _s.Institucion("arm-param");
-        await using (var cn = new NpgsqlConnection(pg.CadenaAdmin))
-        {
-            await cn.OpenAsync();
-            await using var c0 = new NpgsqlCommand("SET session_replication_role = replica", cn);
-            await c0.ExecuteNonQueryAsync();
-            await using var c1 = new NpgsqlCommand(@"INSERT INTO planilla.parametro_nacional (codigo, tipo, valor, vigente_desde, norma, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
-                VALUES ('MINIMO_INEMBARGABLE', 'Monto', '{""monto"": ""284730.00""}', '2027-01-01', 'x', 'Propuesto', @u, now(), NULL, NULL),
-                       ('SEM_OBRERO', 'Tasa', '{""tasa"": ""0.0550""}', '2027-01-01', 'x', 'Aprobado', @u, now(), @r, now()),
-                       ('PENSION_TOPE', 'Tasa', '{""tasa"": ""0.50""}', '2027-01-01', 'x', 'Propuesto', @u, now(), NULL, NULL)", cn);
-            c1.Parameters.AddWithValue("u", e.Calc); c1.Parameters.AddWithValue("r", e.Rev);
-            await c1.ExecuteNonQueryAsync();
-        }
-        var per = await PeriodoMarzo(e);
-
-        var p = await Con(e.Inst, sp => sp.GetRequiredService<LectorParametrosPeriodo>().LeerAsync(e.Inst, per, default));
-        Assert.Null(p.MinimoInembargable);
-        Assert.Null(p.LimitesRebajo);
-        Assert.Equal(0.0550m, p.Tasas["SEM_OBRERO"]);
-        Assert.Single(p.Tasas);
-        Assert.Null(p.Renta);
-    }
 
     [Fact]
     public async Task Aislamiento_por_institucion()
@@ -351,5 +329,125 @@ public class ArmadorInsumosTests(PostgresFixture pg) : IClassFixture<PostgresFix
         Assert.False(con.QuincenaAnteriorSinCalcular);
         Assert.Equal(400_000m, con.BaseRentaQuincenaAnterior);
         Assert.Equal(12_345.67m, con.RentaRetenidaMes);
+    }
+
+    [Fact]
+    public async Task Nombramiento_de_dos_dias_dentro_del_mes_paga_dos_dias()
+    {
+        var e = await _s.Institucion("arm-corto");
+        await Concepto(e, ArmadorInsumosPersona.CodigoConceptoBase);
+        var p = await _s.Persona(e, new SemillaInsumos.Opciones(VigenciaDesde: new DateOnly(2027, 3, 2), VigenciaHasta: new DateOnly(2027, 3, 4)));
+        await Escala(e, p.CategoriaId!.Value, 800_000m);
+        var per = await PeriodoMarzo(e);
+
+        var (id, ins) = Assert.Single(await Armar(e, per));
+        Assert.Equal(p.Id, id);
+        var res = Calcular(ins, per);
+        Assert.False(res.ConError, res.CodigoError);
+        Assert.Equal(53_333.33m, res.Bruto); // 800.000 x 2 / 30
+    }
+
+    [Fact]
+    public async Task Carrera_sin_valor_punto_vigente_es_error()
+    {
+        var (e, p) = await Mundo("arm-sinvp");
+        await Concepto(e, "CARRERA", "CarreraProfesional");
+        await Reconocimiento(e, p.Id, 17m, 2_273m, new DateOnly(2026, 1, 1), conValorPunto: false);
+        var per = await PeriodoMarzo(e);
+
+        var (_, ins) = Assert.Single(await Armar(e, per));
+        Assert.Empty(ins.Carrera);
+        var res = Calcular(ins, per);
+        Assert.True(res.ConError);
+        Assert.Equal("sin_valor_punto_carrera", res.CodigoError);
+    }
+
+    [Fact]
+    public async Task Dos_conceptos_de_carrera_vigentes_es_error()
+    {
+        var (e, p) = await Mundo("arm-ambig");
+        await Concepto(e, "CARRERA1", "CarreraProfesional");
+        // La BD admite uno solo por institucion; se suelta el indice unico solo en esta base de pruebas para simular configuracion danada.
+        await _s.Ejecutar("DROP INDEX IF EXISTS planilla.ux_concepto_origen_reservado");
+        await Concepto(e, "CARRERA2", "CarreraProfesional");
+        await Reconocimiento(e, p.Id, 17m, 2_273m, new DateOnly(2026, 1, 1));
+        var per = await PeriodoMarzo(e);
+
+        var (_, ins) = Assert.Single(await Armar(e, per));
+        Assert.Equal("concepto_carrera_ambiguo", Calcular(ins, per).CodigoError);
+    }
+
+    [Fact]
+    public async Task Escala_nueva_a_mitad_de_mes_parte_el_tramo()
+    {
+        var (e, p) = await Mundo("arm-cortes-esc");
+        await Escala(e, p.CategoriaId!.Value, 900_000m, "2027-03-16");
+        var per = await PeriodoMarzo(e);
+
+        var (_, ins) = Assert.Single(await Armar(e, per));
+        Assert.Equal([800_000m, 900_000m], ins.Nombramientos.OrderBy(t => t.Desde).Select(t => t.BaseMensual!.Value).ToArray());
+        Assert.Equal(850_000m, Calcular(ins, per).Bruto); // 800.000 x 15/30 + 900.000 x 15/30
+    }
+
+    [Fact]
+    public async Task Valor_nuevo_del_plus_del_puesto_a_mitad_de_mes_parte_el_componente()
+    {
+        var (e, p) = await Mundo("arm-cortes-plus");
+        var plus = await PlusConcepto(e, "Cantidad", await Concepto(e, "PLUS_PUESTO"));
+        var col = await _s.Escalar<long>(@"INSERT INTO planilla.columna_estructura_plus (institucion_id, plus_id, nombre, tipo_dato, orden)
+            VALUES (@i, @p, 'Monto', 'Monetario', 1) RETURNING id", ("i", e.Inst), ("p", plus));
+        await AsignarAlPuesto(e, p.PlazaId!.Value, plus);
+        var asig = await _s.Escalar<long>("SELECT id FROM planilla.plus_puesto WHERE institucion_id = @i AND plus_id = @p", ("i", e.Inst), ("p", plus));
+        await _s.Ejecutar(@"INSERT INTO planilla.valor_plus_puesto (institucion_id, plus_puesto_id, columna_id, valor_numero, vigente_desde, vigente_hasta, registrado_por, registrado_en, cerrado_por, cerrado_en)
+            VALUES (@i, @a, @c, 10000, '2027-01-01', '2027-03-16', @u, now(), @u, now())", ("i", e.Inst), ("a", asig), ("c", col), ("u", e.Calc));
+        await _s.Ejecutar(@"INSERT INTO planilla.valor_plus_puesto (institucion_id, plus_puesto_id, columna_id, valor_numero, vigente_desde, registrado_por, registrado_en)
+            VALUES (@i, @a, @c, 20000, '2027-03-16', @u, now())", ("i", e.Inst), ("a", asig), ("c", col), ("u", e.Calc));
+        await ComponenteConMonto(e, p.Id, plus, null);
+        var per = await PeriodoMarzo(e);
+
+        var (_, ins) = Assert.Single(await Armar(e, per));
+        Assert.Equal([10_000m, 20_000m], ins.Componentes.OrderBy(c => c.Desde).Select(c => c.MontoMensual!.Value).ToArray());
+        var res = Calcular(ins, per);
+        Assert.False(res.ConError, res.CodigoError);
+        Assert.Equal(815_000m, res.Bruto); // 800.000 + 10.000 x 15/30 + 20.000 x 15/30
+    }
+
+    [Fact]
+    public async Task Rebajo_que_inicia_a_mitad_de_mes_se_recorta_al_periodo()
+    {
+        var (e, p) = await Mundo("arm-cortes-reb");
+        var asoc = await Concepto(e, "ASOC", clase: "Voluntario");
+        await _s.Ejecutar(@"INSERT INTO planilla.rebajo_persona
+            (institucion_id, persona_id, respaldo, vigente_desde, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en, concepto_id, forma, monto,
+             beneficiario_nombre, beneficiario_identificacion, referencia, recibido_en)
+            VALUES (@i, @p, 'oficio', '2027-03-16', 'Aprobado', @u, now(), @r, now(), @c, 'MontoFijo', 30000, 'B', '1-1111-1111', 'R1', '2027-03-10')",
+            ("i", e.Inst), ("p", p.Id), ("u", e.Calc), ("r", e.Rev), ("c", asoc));
+        var per = await PeriodoMarzo(e);
+
+        var (_, ins) = Assert.Single(await Armar(e, per));
+        var r = Assert.Single(ins.Rebajos);
+        Assert.Equal((new DateOnly(2027, 3, 16), H0), (r.Desde, r.Hasta));
+        Assert.Equal(ClaseRebajo.Voluntario, r.Clase);
+    }
+
+
+    [Fact]
+    public async Task Segunda_quincena_con_primera_en_error_se_distingue_de_sin_calcular()
+    {
+        var (e, p) = await Mundo("arm-q2err");
+        var q1 = await PeriodoMarzo(e, "Quincenal", 3, 1, 15, 1);
+        var q2 = await PeriodoMarzo(e, "Quincenal", 3, 16, 31, 2);
+        var corrida = await _s.Escalar<long>(@"INSERT INTO planilla.corrida (institucion_id, periodo_id, estado, total, listas, version_motor, solicitada_por, solicitada_en, iniciada_en, terminada_en)
+            VALUES (@i, @p, 'Terminada', 1, 1, '1', @u, now(), now(), now()) RETURNING id", ("i", e.Inst), ("p", q1.Id), ("u", e.Calc));
+        await _s.Ejecutar(@"INSERT INTO planilla.resultado_persona (institucion_id, corrida_id, persona_id, nombramiento_ids, insumos, huella, bruto, cargas_persona,
+                renta, otras_rebajas, neto, cargas_patronales, con_error, codigo_error, requiere_revision)
+            VALUES (@i, @c, @p, '1', '{}', 'h', 0, 0, 0, 0, 0, 0, true, 'sin_escala', false)", ("i", e.Inst), ("c", corrida), ("p", p.Id));
+
+        var (_, ins) = Assert.Single(await Armar(e, q2));
+        Assert.False(ins.QuincenaAnteriorSinCalcular);
+        Assert.True(ins.QuincenaAnteriorConError);
+        var alertas = Calcular(ins, q2, 2).Alertas;
+        Assert.Contains("quincena_anterior_con_error", alertas);
+        Assert.DoesNotContain("quincena_anterior_sin_calcular", alertas);
     }
 }

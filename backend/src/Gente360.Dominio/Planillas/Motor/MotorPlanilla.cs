@@ -99,6 +99,9 @@ public static class MotorPlanilla
     private static readonly string[] CodigosPatrono =
         ["SEM_PATRONO", "IVM_PATRONO", "BP_PATRONO", "ASIGNACIONES_FAMILIARES", "IMAS", "INA", "BP_PATRONO_LPT", "FCL", "OPC", "INS_LPT"];
 
+    private static readonly string[] RebajosUsados =
+        ["MINIMO_INEMBARGABLE", AplicadorRebajos.PensionTope, AplicadorRebajos.EmbargoFraccion1, AplicadorRebajos.EmbargoFraccion2, AplicadorRebajos.EmbargoMultiplo];
+
     private static ResultadoCalculo CargasYRenta(InsumosPersona i, ParametrosPeriodo p, PeriodoCalculo periodo, List<LineaResultado> lineas)
     {
         if (periodo.Frecuencia is not (FrecuenciaPago.Mensual or FrecuenciaPago.Quincenal)
@@ -133,7 +136,8 @@ public static class MotorPlanilla
 
         var creditos = (p.CreditoHijo ?? 0m) * i.CreditosHijo + (p.CreditoConyuge ?? 0m) * i.CreditosConyuge;
         decimal renta; string expl; var exceso = false;
-        var segundaSinPrimera = periodo.Frecuencia == FrecuenciaPago.Quincenal && periodo.NumeroEnMes == 2 && i.QuincenaAnteriorSinCalcular;
+        var segundaSinPrimera = periodo.Frecuencia == FrecuenciaPago.Quincenal && periodo.NumeroEnMes == 2
+            && (i.QuincenaAnteriorSinCalcular || i.QuincenaAnteriorConError);
         if (periodo.Frecuencia == FrecuenciaPago.Quincenal && (periodo.NumeroEnMes == 1 || segundaSinPrimera))
         {
             var mensual = ImpuestoMensual(p.Renta!, baseRenta * 2m, creditos);
@@ -161,7 +165,9 @@ public static class MotorPlanilla
         if (i.CreditosConyuge > 0) usados.Add("RENTA_CREDITO_CONYUGE");
         if (usados.Any(p.SinValidar.Contains)) alertas.Add("parametro_sin_validar");
         if (exceso) alertas.Add("renta_retenida_en_exceso");
-        if (segundaSinPrimera) alertas.Add("quincena_anterior_sin_calcular");
+        if (segundaSinPrimera) alertas.Add(i.QuincenaAnteriorConError && !i.QuincenaAnteriorSinCalcular ? "quincena_anterior_con_error" : "quincena_anterior_sin_calcular");
+        var cambian = p.CambianEnPeriodo is { Count: > 0 } cp && usados.Concat(i.Rebajos.Count > 0 ? RebajosUsados : []).Any(cp.Contains);
+        if (cambian) alertas.Add("parametro_cambia_en_periodo");
 
         var netoLegal = bruto - cargas - renta;
         var reb = AplicadorRebajos.Aplicar(i.Rebajos, netoLegal, p, periodo);
@@ -175,7 +181,7 @@ public static class MotorPlanilla
 
         var neto = netoLegal - reb.Total;
         if (neto < 0m) return Error("neto_negativo");
-        return new ResultadoCalculo(false, null, lineas, alertas, bruto, cargas, renta, reb.Total, neto, patronales, exceso || reb.PensionParcial);
+        return new ResultadoCalculo(false, null, lineas, alertas, bruto, cargas, renta, reb.Total, neto, patronales, exceso || reb.PensionParcial || cambian);
     }
 
     private static decimal ImpuestoMensual(IReadOnlyList<TramoRenta> tramos, decimal baseMensual, decimal creditos)
