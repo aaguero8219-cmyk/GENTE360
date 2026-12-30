@@ -53,5 +53,8 @@ public static class PlanillasEndpoints
 
         // Inc 33.2: reporte de datos faltantes antes del calculo (solo informa; el Inc 35 lo reutiliza).
         g.MapPlanillasDatosFaltantes();
+
+        // Inc 34: valores de los pluses asignados a un puesto (captura y cierre con planilla.configurar).
+        g.MapPlanillasValoresPuesto();
     }
 }

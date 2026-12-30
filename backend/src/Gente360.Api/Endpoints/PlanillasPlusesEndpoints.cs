@@ -43,7 +43,7 @@ public static partial class PlanillasPlusesEndpoints
     /// <summary>El codigo no se edita: cualquier <c>codigo</c> del cuerpo se ignora. <c>Activo</c> ausente conserva el valor actual.</summary>
     public sealed record EdicionPlus(string? Descripcion, string? Tipo, bool? Activo);
 
-    public sealed record ColumnaEntrada(string? Nombre, string? TipoDato);
+    public sealed record ColumnaEntrada(long? Id, string? Nombre, string? TipoDato);
 
     /// <summary>Conjunto completo de columnas de la tabla de estructura. Ausente o nulo es 400; solo una lista vacia deja el plus sin columnas; maximo 50.</summary>
     public sealed record EstructuraEntrada(IReadOnlyList<ColumnaEntrada>? Columnas);
@@ -208,14 +208,15 @@ public static partial class PlanillasPlusesEndpoints
     }
 
     /// <summary>
-    /// Tabla de estructura (RQ 08-18): reemplaza el conjunto completo de columnas. El orden lo asigna el servidor por posicion.
-    /// La validacion acumula todos los pendientes en un solo 400. Las columnas anteriores quedan retiradas (no se borran) y las nuevas
-    /// se agregan en UNA transaccion, con el retiro escrito antes del alta para no chocar con el indice unico de las vigentes.
+    /// Tabla de estructura (RQ 08-18): el cuerpo es el conjunto completo de columnas y se aplica como diff por id: con id se conserva la
+    /// columna (cambian nombre y orden; el tipo de dato es inmutable), sin id se crea y las vigentes ausentes quedan retiradas. El orden lo asigna el servidor por posicion.
+    /// La validacion acumula todos los pendientes en un solo 400. Los retiros (no se borra nada) y las altas van en UNA transaccion,
+    /// en un orden de escritura que no choca con el indice unico parcial de las vigentes.
     /// </summary>
     private static async Task<IResult> GuardarEstructuraAsync(long id, EstructuraEntrada? cuerpo, IContextoInstitucion ctx,
         PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia, CancellationToken ct)
     {
-        if (usuario.UsuarioId is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
         if (!await db.Pluses.AsNoTracking().AnyAsync(x => x.Id == id && x.InstitucionId == inst, ct))
             return Results.NotFound();
@@ -231,9 +232,12 @@ public static partial class PlanillasPlusesEndpoints
                 ["columnas"] = [$"La estructura admite como m\u00e1ximo {MaxColumnas} columnas."],
             });
         var errores = new Dictionary<string, string[]>();
-        var nuevas = new List<ColumnaEstructuraPlus>(entrada.Count);
+        var pedidas = new List<(long? Id, string Nombre, TipoDatoColumna Tipo, int Orden)>(entrada.Count);
+        var idsVistos = new HashSet<long>();
         for (var i = 0; i < entrada.Count; i++)
         {
+            if (entrada[i]?.Id is { } idColumna && !idsVistos.Add(idColumna))
+                errores[$"columnas[{i}].id"] = [$"Columna {i + 1}: la columna est\u00e1 repetida en la lista."];
             var nombre = entrada[i]?.Nombre?.Trim() ?? "";
             if (nombre.Length == 0)
                 errores[$"columnas[{i}].nombre"] = [$"Columna {i + 1}: el nombre es obligatorio."];
@@ -249,11 +253,12 @@ public static partial class PlanillasPlusesEndpoints
                     [$"Columna {i + 1}: el tipo de dato es obligatorio y debe ser Numerico, Monetario, Texto, MontoOPorcentaje o CantidadDeMontoOPorcentaje."];
 
             if (tipoDato is { } t)
-                nuevas.Add(new ColumnaEstructuraPlus { InstitucionId = inst, PlusId = id, Nombre = nombre, TipoDato = t, Orden = i });
+                pedidas.Add((entrada[i]!.Id, nombre, t, i));
         }
         if (errores.Count > 0) return Results.ValidationProblem(errores);
 
         string codigo;
+        int creadas, retiradas;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             // Bloqueo de la fila del plus: los guardados simultaneos se serializan y gana el ultimo, sin 500.
@@ -263,17 +268,47 @@ public static partial class PlanillasPlusesEndpoints
             if (p is null) return Results.NotFound();
             codigo = p.Codigo;
 
-            // Se retiran DESPUES del bloqueo y antes del alta, para no chocar con el indice unico de las vigentes (institucion, plus, orden).
+            var vigentes = await db.ColumnasEstructuraPlus.AsNoTracking()
+                .Where(c => c.PlusId == id && c.InstitucionId == inst && c.RetiradaEn == null).ToListAsync(ct);
+            var porId = vigentes.ToDictionary(c => c.Id);
+            foreach (var pedida in pedidas.Where(x => x.Id is not null))
+            {
+                if (!porId.TryGetValue(pedida.Id!.Value, out var actual))
+                    return Results.BadRequest(new { codigo = "columna_no_vigente", mensaje = "Una de las columnas ya no forma parte de la estructura vigente de este plus. Recargue la estructura e intente de nuevo." });
+                if (actual.TipoDato != pedida.Tipo)
+                    return Results.BadRequest(new { codigo = "tipo_dato_inmutable", mensaje = "El tipo de dato de una columna guardada no se puede cambiar. Quite la columna y agregue otra." });
+            }
+
+            // Orden de escritura: (1) retirar las ausentes; (2) correr el orden de las conservadas para liberar los ordenes finales
+            // (el indice unico es parcial sobre las vigentes y orden >= 0); (3) fijar nombre y orden final; (4) insertar las nuevas.
             var ahora = reloj.GetUtcNow();
-            await db.ColumnasEstructuraPlus.Where(c => c.PlusId == id && c.InstitucionId == inst && c.RetiradaEn == null)
+            var conservadas = pedidas.Where(x => x.Id is not null).Select(x => x.Id!.Value).ToList();
+            var idsRetiradas = vigentes.Where(c => !conservadas.Contains(c.Id)).Select(c => c.Id).ToArray();
+            retiradas = idsRetiradas.Length;
+            // Inc 34: los valores abiertos de las columnas que se retiran se cierran en esta transaccion (bloqueo por id despues del
+            // del plus); quien guarda es quien los cierra.
+            await PlanillasValoresPuestoEndpoints.CerrarAbiertosAsync(db, inst, null, idsRetiradas, actor, ahora, dia.HoyCR(), ct);
+            await db.ColumnasEstructuraPlus
+                .Where(c => c.PlusId == id && c.InstitucionId == inst && c.RetiradaEn == null && !conservadas.Contains(c.Id))
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.RetiradaEn, (DateTimeOffset?)ahora), ct);
+            await db.ColumnasEstructuraPlus
+                .Where(c => c.PlusId == id && c.InstitucionId == inst && c.RetiradaEn == null)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.Orden, c => c.Orden + 1000), ct);
+            foreach (var (columnaId, nombre, _, orden) in pedidas.Where(x => x.Id is not null))
+            {
+                await db.ColumnasEstructuraPlus.Where(x => x.Id == columnaId && x.InstitucionId == inst && x.PlusId == id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(x => x.Nombre, nombre).SetProperty(x => x.Orden, orden), ct);
+            }
+            var nuevas = pedidas.Where(x => x.Id is null)
+                .Select(x => new ColumnaEstructuraPlus { InstitucionId = inst, PlusId = id, Nombre = x.Nombre, TipoDato = x.Tipo, Orden = x.Orden }).ToList();
+            creadas = nuevas.Count;
             db.ColumnasEstructuraPlus.AddRange(nuevas);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
 
         await bitacora.Registrar("plus_estructura_actualizada", EntidadPlus, Id(id),
-            JsonSerializer.Serialize(new { codigo, columnas = nuevas.Count }), ct);
+            JsonSerializer.Serialize(new { codigo, columnas = pedidas.Count, creadas, retiradas }), ct);
 
         var actualizado = await db.Pluses.AsNoTracking()
             .Where(x => x.Id == id && x.InstitucionId == inst)

@@ -90,7 +90,7 @@ export interface Plus {
 }
 export interface AltaPlus { codigo: string; descripcion: string; tipo: TipoPlus }
 export interface EdicionPlus { descripcion: string; tipo: TipoPlus; activo: boolean }
-export interface ColumnaEstructura { nombre: string; tipoDato: TipoDatoColumna }
+export interface ColumnaEstructura { id?: number; nombre: string; tipoDato: TipoDatoColumna }
 
 /** Inc 33: calendario, esquema salarial, cuenta de pago y creditos fiscales. Las fechas viajan como YYYY-MM-DD. */
 export interface PeriodoPago {
@@ -144,6 +144,7 @@ export interface MiPlanilla {
   creditos: CreditoFiscal[]; dependientes: DependienteCredito[];
 }
 
+export interface ValorPuestoEntrada { columnaId: number; modo?: 'Monto' | 'Porcentaje'; numero?: string; texto?: string }
 /** Escala salarial (Inc 32). Los montos viajan como numero (colones con 2 decimales). */
 export type TipoAumento = 'Monto' | 'Porcentaje';
 export type EstadoEscala = 'Borrador' | 'PorAprobar' | 'Aprobada' | 'Rechazada' | 'Anulada';
@@ -283,6 +284,14 @@ export class PlanillasApi {
     return this.api.put(`/planillas/pluses/${id}/estructura`, { columnas });
   }
 
+  // Valores de un plus en un puesto (Inc 34).
+  guardarValoresPuesto(plazaId: number, plusId: number, c: { vigenteDesde: string; valores: ValorPuestoEntrada[] }): Promise<void> {
+    return this.api.put(`/planillas/puestos/${plazaId}/pluses/${plusId}/valores`, c);
+  }
+  /** hasta es EXCLUSIVO (primer dia sin el valor); igual al inicio = anular. Cuerpo { hasta }. */
+  cerrarValorPuesto(plazaId: number, plusId: number, valorId: number, hasta: string): Promise<void> {
+    return this.api.post(`/planillas/puestos/${plazaId}/pluses/${plusId}/valores/${valorId}/cerrar`, { hasta });
+  }
   // Escala salarial (Inc 32). Aprobar y rechazar exigen confirmar la clave (step-up).
   escalas(): Promise<EscalaResumen[]> { return this.api.get('/planillas/escalas'); }
   escala(id: number): Promise<EscalaDetalle> { return this.api.get(`/planillas/escalas/${id}`); }

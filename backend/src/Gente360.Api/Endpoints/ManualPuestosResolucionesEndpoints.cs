@@ -17,7 +17,8 @@ namespace Gente360.Api.Endpoints;
 /// manual-puestos.gestionar (no pasan por el módulo ni por los permisos reservados de /planillas). Solo se expone la
 /// identificación del plus (id, código, nombre): nunca montos ni la estructura de columnas. El guardado va en UNA
 /// transacción sobre un solo contexto, con la fila de la plaza bloqueada; el índice único parcial es la última guarda.
-/// La bitácora se escribe después del commit y lleva solo ids.
+/// La bitácora se escribe después del commit y lleva solo ids. Al quitar un plus se cierran, en la misma transacción, sus valores
+/// abiertos del Inc 34 (sin bitácora propia).
 /// </summary>
 public static class ManualPuestosResolucionesEndpoints
 {
@@ -74,7 +75,7 @@ public static class ManualPuestosResolucionesEndpoints
     }
 
     private static async Task<IResult> GuardarAsync(long plazaId, ResolucionesCambios? cuerpo, ContextoInstitucionPeticion ctx,
-        PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
+        PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia, CancellationToken ct)
     {
         if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -126,6 +127,10 @@ public static class ManualPuestosResolucionesEndpoints
                 fila.ObservacionRetiro = q.Observacion!.Trim();
                 retirados.Add(plusId);
             }
+            // Inc 34: los valores abiertos de las asignaciones que se quitan se cierran con ellas (bloqueo por id despues del de la
+            // plaza); quien retira es quien los cierra. Reasignar crea otra fila de plus_puesto, que no hereda valores.
+            var quitadas = retirados.Select(p => vigentes[p].Id).ToArray();
+            await PlanillasValoresPuestoEndpoints.CerrarAbiertosAsync(db, inst, quitadas, null, actor, ahora, dia.HoyCR(), ct);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }

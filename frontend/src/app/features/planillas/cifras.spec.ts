@@ -53,4 +53,12 @@ describe('Cifras de planilla (texto exacto, sin aritmetica de punto flotante)', 
     const e403sin = new HttpErrorResponse({ status: 403 });
     expect(mensajePlanillas(e403sin, 'aprobar')).toContain('aprobar');
   });
+
+  it('en_un_400_usa_el_mensaje_del_servidor', () => {
+    const e400 = new HttpErrorResponse({ status: 400, error: { codigo: 'tipo_dato_inmutable', mensaje: 'El tipo de dato no se puede cambiar.' } });
+    expect(mensajePlanillas(e400, 'x')).toBe('El tipo de dato no se puede cambiar.');
+    // Sin mensaje (validacion del framework): sigue el texto del API que ya leia mensajeAccion.
+    const e400sin = new HttpErrorResponse({ status: 400, error: { errors: { campo: ['Dato requerido.'] } } });
+    expect(mensajePlanillas(e400sin, 'x')).toBe('Dato requerido.');
+  });
 });

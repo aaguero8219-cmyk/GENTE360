@@ -125,7 +125,40 @@ describe('Pluses salariales', () => {
     const req = http.expectOne(`${url}/1/estructura`);
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual({
-      columnas: [{ nombre: 'Monto por a\u00f1o', tipoDato: 'Monetario' }, { nombre: 'Tope', tipoDato: 'MontoOPorcentaje' }],
+      columnas: [{ id: 5, nombre: 'Monto por a\u00f1o', tipoDato: 'Monetario' }, { nombre: 'Tope', tipoDato: 'MontoOPorcentaje' }],
+    });
+    req.flush({ ...antiguedad, columnas: [] });
+    await esperar(f);
+    http.expectOne(url).flush([antiguedad]);
+    await esperar(f);
+  });
+
+  it('una_columna_guardada_no_deja_cambiar_el_tipo_de_dato', async () => {
+    const f = await abrir([antiguedad]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Estructura');
+    await esperar(f);
+    expect((el.querySelector('#es-tipo-0') as HTMLSelectElement).disabled).toBe(true);
+    pulsar(el, 'Agregar columna');
+    await esperar(f);
+    expect((el.querySelector('#es-tipo-1') as HTMLSelectElement).disabled).toBe(false);
+  });
+
+  it('mover_una_columna_conserva_su_id', async () => {
+    const f = await abrir([antiguedad]);
+    const el = f.nativeElement as HTMLElement;
+    pulsar(el, 'Estructura');
+    await esperar(f);
+    pulsar(el, 'Agregar columna');
+    await esperar(f);
+    llenar(el, 'es-nombre-1', 'Tope');
+    llenar(el, 'es-tipo-1', 'MontoOPorcentaje');
+    (el.querySelector('[aria-label="Bajar columna 1"]') as HTMLButtonElement).click();
+    await esperar(f);
+    pulsar(el, 'Guardar estructura');
+    const req = http.expectOne(`${url}/1/estructura`);
+    expect(req.request.body).toEqual({
+      columnas: [{ nombre: 'Tope', tipoDato: 'MontoOPorcentaje' }, { id: 5, nombre: 'Monto por a\u00f1o', tipoDato: 'Monetario' }],
     });
     req.flush({ ...antiguedad, columnas: [] });
     await esperar(f);

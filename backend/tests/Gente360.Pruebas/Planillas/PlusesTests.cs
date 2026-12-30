@@ -428,6 +428,126 @@ public class PlusesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     [Fact]
     public Task Estructura_guardados_simultaneos_sobre_plus_vacio_no_fallan() => GuardadosSimultaneos("plus-est-conc-vac", false);
 
+    // ---------------------------------------------------------------- Estructura con diff por id (Inc 34, tarea 1)
+
+    private async Task<(long Vigentes, long Retiradas)> ContarColumnas(long inst, long plusId)
+    {
+        await using var cn = await ConexionApp(inst);
+        await using var cmd = new NpgsqlCommand("SELECT count(*) FILTER (WHERE retirada_en IS NULL), count(*) FILTER (WHERE retirada_en IS NOT NULL) FROM planilla.columna_estructura_plus WHERE plus_id = @p", cn);
+        cmd.Parameters.AddWithValue("p", plusId);
+        await using var rd = await cmd.ExecuteReaderAsync();
+        await rd.ReadAsync();
+        return (rd.GetInt64(0), rd.GetInt64(1));
+    }
+
+    private static async Task<PlusDto> GuardarEstructura(HttpClient c, long plusId, params object[] columnas)
+    {
+        var r = await c.PutAsJsonAsync(Url(plusId), new { columnas });
+        Assert.True(r.StatusCode == HttpStatusCode.OK, $"{(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}");
+        return (await r.Content.ReadFromJsonAsync<PlusDto>())!;
+    }
+
+    [Fact]
+    public async Task Estructura_con_id_conserva_la_columna_y_actualiza_nombre_y_orden()
+    {
+        var (_, inst, cfg, _) = await Escenario("plus-est-id");
+        var p = await Crear(cfg, Codigo("ID"));
+        var inicial = await GuardarEstructura(cfg, p.Id, new { nombre = "A", tipoDato = "Numerico" }, new { nombre = "B", tipoDato = "Texto" });
+        var a = inicial.Columnas.Single(c => c.Nombre == "A");
+        var b = inicial.Columnas.Single(c => c.Nombre == "B");
+
+        var r = await GuardarEstructura(cfg, p.Id,
+            new { id = b.Id, nombre = "B2", tipoDato = "Texto" }, new { id = a.Id, nombre = "A", tipoDato = "Numerico" });
+        var cols = r.Columnas.OrderBy(c => c.Orden).ToList();
+        Assert.Equal(new[] { b.Id, a.Id }, cols.Select(c => c.Id));
+        Assert.Equal(new[] { "B2", "A" }, cols.Select(c => c.Nombre));
+        Assert.Equal(new[] { 0, 1 }, cols.Select(c => c.Orden));
+        Assert.Equal((2L, 0L), await ContarColumnas(inst, p.Id));
+    }
+
+    [Fact]
+    public async Task Estructura_mezcla_conservar_crear_y_retirar()
+    {
+        var (_, inst, cfg, _) = await Escenario("plus-est-mez");
+        var p = await Crear(cfg, Codigo("MZ"));
+        var inicial = await GuardarEstructura(cfg, p.Id, new { nombre = "A", tipoDato = "Numerico" },
+            new { nombre = "B", tipoDato = "Texto" }, new { nombre = "C", tipoDato = "Monetario" });
+        var c = inicial.Columnas.Single(x => x.Nombre == "C");
+
+        var r = await GuardarEstructura(cfg, p.Id,
+            new { id = c.Id, nombre = "C", tipoDato = "Monetario" }, new { nombre = "D", tipoDato = "Monetario" });
+        var cols = r.Columnas.OrderBy(x => x.Orden).ToList();
+        Assert.Equal(2, cols.Count);
+        Assert.Equal(c.Id, cols[0].Id);
+        Assert.Equal("D", cols[1].Nombre);
+        Assert.DoesNotContain(cols, x => inicial.Columnas.Where(o => o.Nombre != "C").Select(o => o.Id).Contains(x.Id));
+        Assert.Equal((2L, 2L), await ContarColumnas(inst, p.Id));
+    }
+
+    [Fact]
+    public async Task Estructura_intercambia_el_orden_de_dos_columnas()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-int");
+        var p = await Crear(cfg, Codigo("IN"));
+        var inicial = await GuardarEstructura(cfg, p.Id, new { nombre = "A", tipoDato = "Numerico" }, new { nombre = "B", tipoDato = "Numerico" });
+        var a = inicial.Columnas.Single(x => x.Nombre == "A");
+        var b = inicial.Columnas.Single(x => x.Nombre == "B");
+
+        await GuardarEstructura(cfg, p.Id, new { id = b.Id, nombre = "B", tipoDato = "Numerico" }, new { id = a.Id, nombre = "A", tipoDato = "Numerico" });
+        var vuelta = await GuardarEstructura(cfg, p.Id, new { id = a.Id, nombre = "A", tipoDato = "Numerico" }, new { id = b.Id, nombre = "B", tipoDato = "Numerico" });
+        Assert.Equal(new[] { a.Id, b.Id }, vuelta.Columnas.OrderBy(x => x.Orden).Select(x => x.Id));
+    }
+
+    [Fact]
+    public async Task Estructura_cambiar_el_tipo_de_dato_con_id_da_400()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-tipo");
+        var p = await Crear(cfg, Codigo("TD"));
+        var a = (await GuardarEstructura(cfg, p.Id, new { nombre = "A", tipoDato = "Numerico" })).Columnas.Single();
+
+        var r = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { id = a.Id, nombre = "A", tipoDato = "Texto" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Contains("\"tipo_dato_inmutable\"", await Cuerpo(r));
+        var leido = (await cfg.GetFromJsonAsync<PlusDto>($"/planillas/pluses/{p.Id}"))!;
+        var c = Assert.Single(leido.Columnas);
+        Assert.Equal((a.Id, "Numerico"), (c.Id, c.TipoDato));
+    }
+
+    [Fact]
+    public async Task Estructura_con_id_ajeno_o_retirado_da_400()
+    {
+        var (_, inst, cfg, _) = await Escenario("plus-est-ajeno");
+        var p = await Crear(cfg, Codigo("AJ"));
+        var otro = await Crear(cfg, Codigo("AK"));
+        var propia = (await GuardarEstructura(cfg, p.Id, new { nombre = "A", tipoDato = "Numerico" })).Columnas.Single();
+        var deOtro = (await GuardarEstructura(cfg, otro.Id, new { nombre = "X", tipoDato = "Numerico" })).Columnas.Single();
+
+        var r1 = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { id = deOtro.Id, nombre = "X", tipoDato = "Numerico" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, r1.StatusCode);
+        Assert.Contains("\"columna_no_vigente\"", await Cuerpo(r1));
+
+        // La columna propia se retira (estructura vacia) y su id ya no es vigente.
+        await GuardarEstructura(cfg, p.Id);
+        var r2 = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[] { new { id = propia.Id, nombre = "A", tipoDato = "Numerico" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, r2.StatusCode);
+        Assert.Contains("\"columna_no_vigente\"", await Cuerpo(r2));
+        Assert.Equal((0L, 1L), await ContarColumnas(inst, p.Id));
+        Assert.Equal((1L, 0L), await ContarColumnas(inst, otro.Id));
+    }
+
+    [Fact]
+    public async Task Estructura_con_id_repetido_da_400()
+    {
+        var (_, _, cfg, _) = await Escenario("plus-est-rep-id");
+        var p = await Crear(cfg, Codigo("RI"));
+        var a = (await GuardarEstructura(cfg, p.Id, new { nombre = "A", tipoDato = "Numerico" })).Columnas.Single();
+
+        var r = await cfg.PutAsJsonAsync(Url(p.Id), new { columnas = new[]
+            { new { id = a.Id, nombre = "A", tipoDato = "Numerico" }, new { id = a.Id, nombre = "A2", tipoDato = "Numerico" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Contains("columnas[1].id", await Cuerpo(r));
+    }
+
     // ---------------------------------------------------------------- Fix wave (revision final)
 
     private async Task<long> InsertarColumna(long inst, long plusId, string nombre = "Col")

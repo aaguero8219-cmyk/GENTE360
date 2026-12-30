@@ -74,9 +74,14 @@ export function esPropia(propuestoPor: number, sub: string | undefined): boolean
 /**
  * Mensaje de error de las pantallas de planilla. Los endpoints de planilla responden {codigo, mensaje} (o {mensaje}) en
  * 403/409/422, y algunos 403 heredados un ProblemDetails con detail: se muestra el texto del servidor; sin texto, el
- * mensaje generico de la app.
+ * mensaje generico de la app. En un 400 solo se toma `mensaje` (p. ej. columna_no_vigente, tipo_dato_inmutable); un 400 sin
+ * el (validacion del framework) sigue con el mensaje generico.
  */
 export function mensajePlanillas(e: unknown, accion: string): string {
+  if (e instanceof HttpErrorResponse && e.status === 400 && e.error && typeof e.error === 'object') {
+    const m = (e.error as { mensaje?: unknown }).mensaje;
+    if (typeof m === 'string' && m) return m;
+  }
   if (e instanceof HttpErrorResponse && [403, 409, 422].includes(e.status)) {
     const c = (e.error && typeof e.error === 'object' ? e.error : {}) as Record<string, unknown>;
     for (const k of ['mensaje', 'error', 'motivo', 'detail']) {
