@@ -168,4 +168,25 @@ describe('Precalculo de planilla', () => {
       espia.mockRestore();
     }
   });
+
+  it('la_lista_de_corridas_de_un_periodo_anterior_se_descarta', async () => {
+    TestBed.inject(SesionStore).entrar(jwt({ sub: '7', institucion_id: '1', role: 'th', permisos: ['planilla.ver'] }));
+    const f = TestBed.createComponent(PrecalculoComponent);
+    await f.whenStable();
+    http.expectOne(`${base}/periodos`).flush([{ ...periodo, id: 3, numero: 11 }, periodo]);
+    await esperar(f);
+    await esperar(f);
+    const vieja = http.expectOne(`${base}/corridas?periodoId=3`);
+    llenar(f.nativeElement as HTMLElement, 'pc-periodo', '4');
+    const nueva = corrida({ id: 20, periodoId: 4 });
+    http.expectOne(`${base}/corridas?periodoId=4`).flush([nueva]);
+    await esperar(f);
+    http.expectOne(`${base}/corridas/20/resultados?pagina=1`).flush(pagina(nueva, [fila(2)]));
+    await esperar(f);
+    vieja.flush([corrida({ id: 19, periodoId: 3 })]);
+    await esperar(f);
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Persona 2');
+    expect(botones(el).some((b) => b.getAttribute('aria-label') === 'Ver resultados de la corrida 19')).toBe(false);
+  });
 });

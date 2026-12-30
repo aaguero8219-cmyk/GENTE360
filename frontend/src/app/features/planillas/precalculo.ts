@@ -29,6 +29,8 @@ export class PrecalculoComponent implements OnInit {
   /** Identifica la ultima consulta de resultados: las respuestas de una seleccion anterior se descartan. */
   private consulta = 0;
   private fallos = 0;
+  /** Identifica la ultima consulta de corridas (cambia con el periodo). */
+  private consultaCorridas = 0;
 
   protected readonly periodos = signal<PeriodoPago[]>([]);
   protected readonly periodoId = signal('');
@@ -69,6 +71,7 @@ export class PrecalculoComponent implements OnInit {
     try {
       const todos = await this.api.periodos();
       this.periodos.set(todos);
+      this.cargando.set(false);
       const pedida = Number(this.ruta.snapshot.queryParamMap.get('corrida')) || null;
       const abiertos = todos.filter((p) => p.estado === 'Abierto');
       const inicial = abiertos[0] ?? todos[todos.length - 1];
@@ -94,16 +97,22 @@ export class PrecalculoComponent implements OnInit {
   protected async cambiarPeriodo(v: string): Promise<void> {
     this.periodoId.set(v);
     this.datos.set(null);
+    this.corridas.set([]);
     this.corridaId.set(null);
+    this.fallos = 0;
+    this.error.set('');
+    this.consulta++;
     await this.cargarCorridas(null);
   }
 
   private async cargarCorridas(preferida: number | null): Promise<void> {
     this.detener();
     const id = Number(this.periodoId());
-    if (!id) return;
+    if (!id || this.destruido) return;
+    const mia = ++this.consultaCorridas;
     try {
       const lista = await this.api.corridas(id);
+      if (this.destruido || mia !== this.consultaCorridas) return;
       this.corridas.set(lista);
       this.cargando.set(false);
       const vigente = lista.find((x) => x.id === preferida) ?? lista.find((x) => x.estado !== 'Anulada' && x.estado !== 'Sustituida') ?? lista[0] ?? null;
@@ -112,6 +121,7 @@ export class PrecalculoComponent implements OnInit {
       this.alerta.set('');
       await this.cargarResultados();
     } catch (e) {
+      if (this.destruido || mia !== this.consultaCorridas) return;
       this.error.set(mensajePlanillas(e, 'ver las corridas'));
     }
   }
