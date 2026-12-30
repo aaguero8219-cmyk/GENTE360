@@ -207,12 +207,20 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                 columns: new[] { "periodo_id", "institucion_id" });
 
             migrationBuilder.CreateIndex(
-                name: "ux_corrida_viva_periodo",
+                name: "ux_corrida_en_curso_periodo",
                 schema: "planilla",
                 table: "corrida",
                 columns: new[] { "institucion_id", "periodo_id" },
                 unique: true,
-                filter: "estado IN ('Pendiente','EnProceso','Terminada')");
+                filter: "estado IN ('Pendiente','EnProceso')");
+
+            migrationBuilder.CreateIndex(
+                name: "ux_corrida_terminada_periodo",
+                schema: "planilla",
+                table: "corrida",
+                columns: new[] { "institucion_id", "periodo_id" },
+                unique: true,
+                filter: "estado = 'Terminada'");
 
             migrationBuilder.CreateIndex(
                 name: "ux_lote_rebajos_huella",

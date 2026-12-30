@@ -178,15 +178,29 @@ public class MotorEsquemaTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
             ("i", inst), ("p", periodo), ("e", estado), ("u", u)))!;
 
     [Fact]
-    public async Task Una_corrida_viva_por_periodo()
+    public async Task Una_corrida_en_curso_por_periodo()
+    {
+        var m = await Armar();
+        var per = await Periodo(m.Inst, 2300 + Random.Shared.Next(1, 600));
+        await Corrida(m.Inst, per, m.U1, "EnProceso");
+        var ex = await Falla(@"INSERT INTO planilla.corrida (institucion_id, periodo_id, estado, total, listas, version_motor, solicitada_por, solicitada_en)
+            VALUES (@i, @p, 'Pendiente', 0, 0, 'v1', @u, now())", ("i", m.Inst), ("p", per), ("u", m.U1));
+        Assert.Equal("23505", ex.SqlState);
+        Assert.Contains("ux_corrida_en_curso_periodo", ex.ConstraintName);
+    }
+
+    [Fact]
+    public async Task Una_corrida_terminada_por_periodo_y_el_recalculo_convive_con_ella()
     {
         var m = await Armar();
         var per = await Periodo(m.Inst, 2300 + Random.Shared.Next(1, 600));
         await Corrida(m.Inst, per, m.U1, "Terminada");
+        // Recalculo: la nueva en curso convive con la terminada hasta que termina (Task 7).
+        await Corrida(m.Inst, per, m.U1, "Pendiente");
         var ex = await Falla(@"INSERT INTO planilla.corrida (institucion_id, periodo_id, estado, total, listas, version_motor, solicitada_por, solicitada_en)
-            VALUES (@i, @p, 'Pendiente', 0, 0, 'v1', @u, now())", ("i", m.Inst), ("p", per), ("u", m.U1));
+            VALUES (@i, @p, 'Terminada', 0, 0, 'v1', @u, now())", ("i", m.Inst), ("p", per), ("u", m.U1));
         Assert.Equal("23505", ex.SqlState);
-        Assert.Contains("ux_corrida_viva_periodo", ex.ConstraintName);
+        Assert.Contains("ux_corrida_terminada_periodo", ex.ConstraintName);
     }
 
     [Fact]

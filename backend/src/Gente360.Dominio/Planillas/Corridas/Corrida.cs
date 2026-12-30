@@ -1,6 +1,9 @@
 namespace Gente360.Dominio.Planillas.Corridas;
 
-/// <summary>Corrida de calculo de un periodo (tabla planilla.corrida). Una sola viva (Pendiente, EnProceso o Terminada) por periodo.</summary>
+/// <summary>
+/// Corrida de calculo de un periodo (tabla planilla.corrida). Por periodo: una sola en curso (Pendiente o EnProceso) y una sola Terminada;
+/// un recalculo convive con la terminada y, al terminar, la deja Sustituida en la misma transaccion.
+/// </summary>
 public class Corrida
 {
     public long Id { get; set; }

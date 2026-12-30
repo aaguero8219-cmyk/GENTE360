@@ -330,10 +330,13 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
 
                     b.HasAlternateKey("Id", "InstitucionId");
 
-                    b.HasIndex("InstitucionId", "PeriodoId")
+                    b.HasIndex(new[] { "InstitucionId", "PeriodoId" }, "ux_corrida_en_curso_periodo")
                         .IsUnique()
-                        .HasDatabaseName("ux_corrida_viva_periodo")
-                        .HasFilter("estado IN ('Pendiente','EnProceso','Terminada')");
+                        .HasFilter("estado IN ('Pendiente','EnProceso')");
+
+                    b.HasIndex(new[] { "InstitucionId", "PeriodoId" }, "ux_corrida_terminada_periodo")
+                        .IsUnique()
+                        .HasFilter("estado = 'Terminada'");
 
                     b.HasIndex("PeriodoId", "InstitucionId")
                         .HasDatabaseName("ix_corrida_periodo");
