@@ -15,7 +15,7 @@ public class MotorBrutoTests
     private static readonly ConceptoPago NoGlobal = new(5, "NG", "NoGlobal", true, true, true, true, false, 5);
     private static DateOnly D(string s) => DateOnly.Parse(s);
     private static readonly PeriodoCalculo Mes = new(D("2027-01-01"), D("2027-01-31"), FrecuenciaPago.Mensual, 1);
-    private static readonly ParametrosPeriodo P = new(new Dictionary<string, decimal>(), null, null, null, null, null, new HashSet<string>());
+    private static readonly ParametrosPeriodo P = ParametrosReferencia.Crear();
 
     private static TramoNombramiento T(string d = "2027-01-01", string h = "2027-01-31", decimal? j = 1m, decimal? b = 1_500_000m,
         EsquemaSalarial? e = EsquemaSalarial.Compuesto, long id = 1) => new(id, D(d), D(h), j, b, e);
@@ -95,7 +95,7 @@ public class MotorBrutoTests
     {
         var r = MotorPlanilla.Calcular(i, P, Mes);
         Assert.True(r.ConError);
-        Assert.Empty(r.Lineas);
+        Assert.Empty(r.Lineas.Where(l => l.Clase == ClaseLinea.Pago));
         return r.CodigoError;
     }
 
@@ -104,7 +104,7 @@ public class MotorBrutoTests
     {
         var r = MotorPlanilla.Calcular(I([T()], [C(null, EstadoPlusPuesto.SoloInformativo)]), P, Mes);
         Assert.False(r.ConError);
-        Assert.Single(r.Lineas);
+        Assert.Single(r.Lineas, l => l.Clase == ClaseLinea.Pago);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public class MotorBrutoTests
     {
         var r = MotorPlanilla.Calcular(I([T("2027-01-31", "2027-01-31")]), P, Mes);
         Assert.False(r.ConError);
-        Assert.Empty(r.Lineas);
+        Assert.Empty(r.Lineas.Where(l => l.Clase == ClaseLinea.Pago));
         Assert.Equal(0m, r.Bruto);
     }
 }

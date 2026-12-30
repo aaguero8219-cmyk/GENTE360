@@ -1,3 +1,4 @@
+using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Pluses;
 
@@ -88,8 +89,86 @@ public static class MotorPlanilla
                 m.Concepto.Cotiza, m.Concepto.GravaRenta, m.Concepto.SumaAguinaldo, m.Concepto.SumaSalarioEscolar));
         }
 
+        return CargasYRenta(i, p, periodo, lineas);
+    }
+
+    private static readonly string[] CodigosPersona = ["SEM_OBRERO", "IVM_OBRERO", "BP_OBRERO"];
+    private static readonly string[] CodigosPatrono =
+        ["SEM_PATRONO", "IVM_PATRONO", "BP_PATRONO", "ASIGNACIONES_FAMILIARES", "IMAS", "INA", "BP_PATRONO_LPT", "FCL", "OPC", "INS_LPT"];
+
+    private static ResultadoCalculo CargasYRenta(InsumosPersona i, ParametrosPeriodo p, PeriodoCalculo periodo, List<LineaResultado> lineas)
+    {
+        if (periodo.Frecuencia is not (FrecuenciaPago.Mensual or FrecuenciaPago.Quincenal)
+            || (periodo.Frecuencia == FrecuenciaPago.Quincenal && periodo.NumeroEnMes is not (1 or 2)))
+            return Error("frecuencia_no_soportada");
+        if (CodigosPersona.Concat(CodigosPatrono).Any(c => !p.Tasas.ContainsKey(c)) || p.Renta is null || p.Renta.Count == 0)
+            return Error("parametro_no_aprobado");
+        if ((i.CreditosHijo > 0 && p.CreditoHijo is null) || (i.CreditosConyuge > 0 && p.CreditoConyuge is null))
+            return Error("parametro_no_aprobado");
+
         var bruto = lineas.Sum(l => l.Monto);
-        return new ResultadoCalculo(false, null, lineas, [], bruto, 0m, 0m, 0m, bruto, 0m, false);
+        var baseCargas = lineas.Where(l => l.Cotiza).Sum(l => l.Monto);
+        var baseRenta = lineas.Where(l => l.GravaRenta).Sum(l => l.Monto);
+
+        decimal cargas = 0m, patronales = 0m;
+        foreach (var c in CodigosPersona)
+        {
+            var tasa = p.Tasas[c];
+            var m = Redondear(baseCargas * tasa);
+            cargas += m;
+            lineas.Add(new LineaResultado(ClaseLinea.CargaPersona, c, c, baseCargas, null, tasa, m, null,
+                $"{c}: {baseCargas:0.00} x {tasa:0.0000}", false, false, false, false));
+        }
+        foreach (var c in CodigosPatrono)
+        {
+            var tasa = p.Tasas[c];
+            var m = Redondear(baseCargas * tasa);
+            patronales += m;
+            lineas.Add(new LineaResultado(ClaseLinea.CargaPatronal, c, c, baseCargas, null, tasa, m, null,
+                $"{c}: {baseCargas:0.00} x {tasa:0.0000}", false, false, false, false));
+        }
+
+        var creditos = (p.CreditoHijo ?? 0m) * i.CreditosHijo + (p.CreditoConyuge ?? 0m) * i.CreditosConyuge;
+        decimal renta; string expl;
+        if (periodo.Frecuencia == FrecuenciaPago.Quincenal && periodo.NumeroEnMes == 1)
+        {
+            var mensual = ImpuestoMensual(p.Renta!, baseRenta * 2m, creditos);
+            renta = Redondear(mensual / 2m);
+            expl = $"Renta proyectada al mes: base de la quincena {baseRenta:0.00} x 2, se retiene la mitad";
+        }
+        else if (periodo.Frecuencia == FrecuenciaPago.Quincenal)
+        {
+            var baseMes = i.BaseRentaQuincenaAnterior + baseRenta;
+            renta = Math.Max(0m, Redondear(ImpuestoMensual(p.Renta!, baseMes, creditos)) - i.RentaRetenidaMes);
+            expl = $"Renta sobre la base real del mes {baseMes:0.00}, menos lo retenido en la quincena anterior";
+        }
+        else
+        {
+            renta = Redondear(ImpuestoMensual(p.Renta!, baseRenta, creditos));
+            expl = $"Renta del mes sobre base {baseRenta:0.00}";
+        }
+        lineas.Add(new LineaResultado(ClaseLinea.Renta, "Renta", "Impuesto sobre la renta", baseRenta, null, null, renta, null, expl, false, false, false, false));
+
+        var alertas = new List<string>();
+        var usados = CodigosPersona.Concat(CodigosPatrono).Append("RENTA_TRAMOS").ToList();
+        if (i.CreditosHijo > 0) usados.Add("RENTA_CREDITO_HIJO");
+        if (i.CreditosConyuge > 0) usados.Add("RENTA_CREDITO_CONYUGE");
+        if (usados.Any(p.SinValidar.Contains)) alertas.Add("parametro_sin_validar");
+
+        var neto = bruto - cargas - renta;
+        return new ResultadoCalculo(false, null, lineas, alertas, bruto, cargas, renta, 0m, neto, patronales, false);
+    }
+
+    private static decimal ImpuestoMensual(IReadOnlyList<TramoRenta> tramos, decimal baseMensual, decimal creditos)
+    {
+        var imp = 0m;
+        foreach (var t in tramos)
+        {
+            var tope = t.Hasta ?? decimal.MaxValue;
+            var porcion = Math.Min(baseMensual, tope) - t.Desde;
+            if (porcion > 0) imp += porcion * t.Tasa;
+        }
+        return Math.Max(0m, Redondear(imp) - creditos);
     }
 
     private sealed record Seg(string Clave, string Origen, ConceptoPago Concepto, decimal Mensual, decimal Jornada, DateOnly D, DateOnly H, string Desc);
