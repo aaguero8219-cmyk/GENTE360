@@ -143,6 +143,8 @@ builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.ILineasEscala>(sp =
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.CopiadorEscalaCatalogo>();
 // Inc 38: salario base reconocido de un nombramiento a una fecha (regla 7.1); el motor (Inc 35) toma la base de aqui.
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.ISalarioReconocido, Gente360.Infraestructura.Planillas.Escala.SalarioReconocidoLector>();
+// Inc 38: generador de las acciones de personal de una escala aprobada (una transaccion por accion, repetible).
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.AumentoEscala.IGeneradorAccionesEscala, Gente360.Infraestructura.Planillas.AumentoEscala.GeneradorAccionesEscala>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IReporteDatosFaltantes, Gente360.Infraestructura.Planillas.ReporteDatosFaltantes>();
 // Inc 34: estructura salarial legal del puesto (lectura; costura para el Inc 35).
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Pluses.IEstructuraSalarial, Gente360.Infraestructura.Planillas.EstructuraSalarial>();

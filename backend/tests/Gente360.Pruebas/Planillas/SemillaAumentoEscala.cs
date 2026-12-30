@@ -277,6 +277,66 @@ public sealed class SemillaAumentoEscala(PostgresFixture pg) : IAsyncDisposable
         App<object?>(m.Inst, "UPDATE planilla.salario_reconocido SET anulado_en = now() WHERE id = @id", ("id", filaId));
 
     /// <summary>
+    /// Escala adicional (T6) por la secuencia legal: creada por <c>EscalaCreadaPor</c>, enviada por <c>Calc</c> y, si
+    /// <paramref name="aprobar"/>, resuelta por <c>Rev</c>. Linea = (categoria, base anterior, global anterior, base, global).
+    /// </summary>
+    public Task<long> EscalaNueva(Mundo m, int numero, DateOnly fecha, bool aplicaGlobal, long? baseId, bool aprobar,
+        params (long Cat, decimal? BaseAnt, decimal? GlobalAnt, decimal? Base, decimal? Global)[] lineas) =>
+        Escala(m.Inst, numero, fecha, aplicaGlobal, baseId, m.EscalaCreadaPor, m.Calc, m.Rev, aprobar, lineas);
+
+    /// <summary>
+    /// Plus porcentual en la plaza (T6): plus con una columna MontoOPorcentaje asignado a la plaza con valor
+    /// <paramref name="porcentaje"/> % desde <see cref="A1"/>, y reconocido a la persona sin monto fijo (cantidad 1, aprobado desde A1).
+    /// Devuelve el id del plus.
+    /// </summary>
+    public async Task<long> PlusPorcentualEnPlaza(Mundo m, long personaId, long plazaId, decimal porcentaje)
+    {
+        var (plus, _) = await Insumos.Plus(m.Entorno, conVersion: true, permiteGlobal: true);
+        var columna = await Insumos.Escalar<long>(@"INSERT INTO planilla.columna_estructura_plus (institucion_id, plus_id, nombre, tipo_dato, orden)
+                VALUES (@i, @p, 'Porcentaje', 'MontoOPorcentaje', 1) RETURNING id", ("i", m.Inst), ("p", plus));
+        var asignacion = await Insumos.Escalar<long>(@"INSERT INTO planilla.plus_puesto (institucion_id, plaza_id, plus_id, asignado_en, observacion_asignacion)
+                VALUES (@i, @z, @p, now() - interval '30 days', 'Resolucion') RETURNING id", ("i", m.Inst), ("z", plazaId), ("p", plus));
+        await Insumos.Ejecutar(@"INSERT INTO planilla.valor_plus_puesto (institucion_id, plus_puesto_id, columna_id, modo, valor_numero, vigente_desde,
+                registrado_por, registrado_en)
+            VALUES (@i, @a, @c, 'Porcentaje', @n, @d, @u, now())", ("i", m.Inst), ("a", asignacion), ("c", columna), ("n", porcentaje), ("d", A1),
+            ("u", m.Calc));
+        await Insumos.Ejecutar(@"INSERT INTO planilla.componente_persona (institucion_id, persona_id, plus_id, cantidad, monto, respaldo,
+                vigente_desde, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+            VALUES (@i, @p, @pl, 1, NULL, 'Acuerdo', @d, 'Aprobado', @u, now(), @r, now())",
+            ("i", m.Inst), ("p", personaId), ("pl", plus), ("d", A1), ("u", m.Calc), ("r", m.Rev));
+        return plus;
+    }
+
+    /// <summary>Valor del punto de carrera profesional de la institucion, vigente desde 2000 (T6).</summary>
+    public async Task ValorPunto(Mundo m, decimal monto)
+    {
+        await using var db = m.D.Admin();
+        db.ValoresPuntoCarrera.Add(new Gente360.Dominio.Carrera.ValorPuntoCarrera
+        {
+            InstitucionId = m.Inst, Monto = monto, Resolucion = "R", VigenteDesde = new DateOnly(2000, 1, 1),
+        });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Novedad de carrera recibida en planilla (T6) con el detalle que arma <c>SincronizadorNovedadesPlanilla</c>:
+    /// <c>tipo</c> (Alta/Baja/Cambio), <c>puntos</c> y <c>proporcion</c> como texto, <c>fechaEfectiva</c> y <c>reconocimientoId</c>.
+    /// </summary>
+    public Task<long> Carrera(Mundo m, long personaId, DateOnly rige, string tipo, decimal puntos, decimal proporcion, long? reconocimientoId)
+    {
+        var detalle = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            tipo, puntos = puntos.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture),
+            proporcion = proporcion.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture), fechaEfectiva = rige, reconocimientoId,
+        });
+        var tipoPlanilla = tipo switch { "Alta" => "CarreraAlta", "Baja" => "CarreraBaja", _ => "CarreraCambio" };
+        return Insumos.Escalar<long>(@"INSERT INTO planilla.novedad_planilla (institucion_id, persona_id, origen, origen_id, version, huella, tipo, fecha_rige,
+                detalle, estado, registrado_en)
+            VALUES (@i, @p, 'Carrera', @o, 1, repeat('b', 64), @t, @r, @d::jsonb, 'Recibida', now()) RETURNING id",
+            ("i", m.Inst), ("p", personaId), ("o", "KC" + Interlocked.Increment(ref _n)), ("t", tipoPlanilla), ("r", rige), ("d", detalle));
+    }
+
+    /// <summary>
     /// Resuelve <typeparamref name="TServ"/> de un alcance de la API con la institucion fijada por
     /// <see cref="ContextoInstitucionPeticion.Establecer"/> (sin HttpContext), como el callback o un worker.
     /// Usa la fabrica dada o una <see cref="FabricaApi"/> propia (perezosa, se libera con la semilla).
