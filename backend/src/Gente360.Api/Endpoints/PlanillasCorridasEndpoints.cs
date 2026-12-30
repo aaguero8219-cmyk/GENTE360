@@ -27,7 +27,8 @@ public static class PlanillasCorridasEndpoints
     public sealed record SolicitudCorrida(long? PeriodoId);
 
     public sealed record CorridaDto(long Id, long PeriodoId, string Estado, int Total, int Listas, string VersionMotor, long SolicitadaPor,
-        DateTimeOffset SolicitadaEn, DateTimeOffset? IniciadaEn, DateTimeOffset? TerminadaEn, long? AnuladaPor, DateTimeOffset? AnuladaEn);
+        DateTimeOffset SolicitadaEn, DateTimeOffset? IniciadaEn, DateTimeOffset? TerminadaEn, long? AnuladaPor, DateTimeOffset? AnuladaEn,
+        int Intentos, string? CodigoError, string? MensajeError, DateTimeOffset? ProximoIntentoEn);
 
     public sealed record AlertaDto(string Codigo, string Mensaje);
 
@@ -94,7 +95,19 @@ public static class PlanillasCorridasEndpoints
     };
 
     private static CorridaDto Mapear(Corrida c) => new(c.Id, c.PeriodoId, c.Estado.ToString(), c.Total, c.Listas, c.VersionMotor, c.SolicitadaPor,
-        c.SolicitadaEn, c.IniciadaEn, c.TerminadaEn, c.AnuladaPor, c.AnuladaEn);
+        c.SolicitadaEn, c.IniciadaEn, c.TerminadaEn, c.AnuladaPor, c.AnuladaEn, c.Intentos, c.CodigoError, MensajeErrorCorrida(c.CodigoError),
+        c.ProximoIntentoEn);
+
+    /// <summary>Falla de la corrida (no de una persona): texto fijo, sin montos.</summary>
+    public static string? MensajeErrorCorrida(string? codigo) => codigo switch
+    {
+        null => null,
+        "fallo_parametros" => "No se pudieron leer los par\u00e1metros legales del periodo.",
+        "fallo_armado" => "No se pudieron leer los datos de las personas del periodo.",
+        "fallo_guardado" => "No se pudieron guardar los resultados.",
+        "fallo_cierre" => "No se pudo cerrar la corrida.",
+        _ => "La corrida no se pudo procesar.",
+    };
 
     private static Task Registrar(IBitacoraServicio bitacora, string accion, Corrida c, CancellationToken ct) =>
         bitacora.Registrar(accion, ProcesadorCorrida.EntidadCorrida, c.Id.ToString(CultureInfo.InvariantCulture),
@@ -222,7 +235,8 @@ public static class PlanillasCorridasEndpoints
 
     /// <summary>
     /// Detalle de una persona: lineas agrupadas por clase, alertas y, por linea, la diferencia contra la corrida Sustituida mas reciente del
-    /// periodo (anterior a esta), emparejando por (clase, origen) en orden de aparicion. Sin corrida anterior, la diferencia es null.
+    /// periodo (anterior a esta), emparejando por concepto (clase, origen, descripcion) y luego por (clase, origen) en orden. Sin corrida
+    /// anterior, la diferencia es null.
     /// </summary>
     private static async Task<IResult> DetalleAsync(long id, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
         IBitacoraServicio bitacora, CancellationToken ct)
@@ -248,8 +262,24 @@ public static class PlanillasCorridasEndpoints
                 : [];
         }
 
-        // Emparejamiento por (clase, origen): la k-esima linea de esta corrida con la k-esima de la anterior.
-        var pendientes = previas?.GroupBy(l => (l.Clase, l.Origen)).ToDictionary(g => g.Key, g => new Queue<ResultadoLinea>(g)) ?? [];
+        // Emparejamiento: primero por (clase, origen, descripcion), que identifica el concepto (la descripcion de un pago o rebaja es el
+        // nombre de su concepto); lo que sobre, por (clase, origen) en orden de aparicion.
+        var restantes = previas?.ToList() ?? [];
+        var pareja = new Dictionary<ResultadoLinea, ResultadoLinea>();
+        foreach (var l in lineas)
+        {
+            var p = restantes.FirstOrDefault(x => x.Clase == l.Clase && x.Origen == l.Origen && x.Descripcion == l.Descripcion);
+            if (p is null) continue;
+            pareja[l] = p;
+            restantes.Remove(p);
+        }
+        foreach (var l in lineas.Where(l => !pareja.ContainsKey(l)))
+        {
+            var p = restantes.FirstOrDefault(x => x.Clase == l.Clase && x.Origen == l.Origen);
+            if (p is null) continue;
+            pareja[l] = p;
+            restantes.Remove(p);
+        }
         LineaDto A(ResultadoLinea l, string? diferencia) => new(l.Orden, l.Clase.ToString(), l.Origen, l.Descripcion, Cifra(l.Base),
             l.Cantidad is { } c ? CifraLibre(c) : null, l.Tasa is { } t ? CifraLibre(t) : null, Cifra(l.Monto), Cifra(l.MontoSolicitado), l.Explicacion,
             l.Cotiza, l.GravaRenta, l.SumaAguinaldo, l.SumaSalarioEscolar, diferencia);
@@ -259,12 +289,12 @@ public static class PlanillasCorridasEndpoints
             string? dif = null;
             if (previas is not null)
             {
-                var antes = pendientes.TryGetValue((l.Clase, l.Origen), out var cola) && cola.Count > 0 ? cola.Dequeue().Monto : 0m;
+                var antes = pareja.TryGetValue(l, out var p) ? p.Monto : 0m;
                 dif = Cifra(l.Monto - antes);
             }
             dtos.Add((l.Clase, A(l, dif)));
         }
-        var retiradas = pendientes.Values.SelectMany(q => q).OrderBy(l => l.Orden).Select(l => A(l, Cifra(-l.Monto))).ToList();
+        var retiradas = restantes.OrderBy(l => l.Orden).Select(l => A(l, Cifra(-l.Monto))).ToList();
 
         var grupos = OrdenClases.Select(k => (k, dtos.Where(d => d.Clase == k).Select(d => d.Dto).ToList()))
             .Where(g => g.Item2.Count > 0)

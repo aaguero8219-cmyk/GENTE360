@@ -38,7 +38,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     iniciada_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     terminada_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     anulada_por = table.Column<long>(type: "bigint", nullable: true),
-                    anulada_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                    anulada_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    intentos = table.Column<int>(type: "integer", nullable: false),
+                    proximo_intento_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    codigo_error = table.Column<string>(type: "character varying(60)", maxLength: 60, nullable: true)
                 },
                 constraints: table =>
                 {
@@ -361,13 +364,15 @@ CREATE TRIGGER tr_rebajo_persona_propio BEFORE INSERT OR UPDATE ON planilla.reba
 
             // Corridas y resultados: llaves compuestas hacia el padre (las FK no respetan RLS) y estados cerrados.
             migrationBuilder.Sql(@"
+ALTER TABLE planilla.corrida ALTER COLUMN intentos SET DEFAULT 0;
 ALTER TABLE planilla.corrida
   ADD CONSTRAINT fk_corrida_institucion FOREIGN KEY (institucion_id) REFERENCES public.institucion (id),
   ADD CONSTRAINT fk_corrida_periodo FOREIGN KEY (periodo_id, institucion_id) REFERENCES planilla.periodo_pago (id, institucion_id),
   ADD CONSTRAINT fk_corrida_solicitada_por FOREIGN KEY (solicitada_por) REFERENCES public.usuario (id),
   ADD CONSTRAINT fk_corrida_anulada_por FOREIGN KEY (anulada_por) REFERENCES public.usuario (id),
-  ADD CONSTRAINT ck_corrida_estado CHECK (estado IN ('Pendiente', 'EnProceso', 'Terminada', 'Anulada', 'Sustituida')),
-  ADD CONSTRAINT ck_corrida_avance CHECK (total >= 0 AND listas >= 0 AND listas <= total),
+  ADD CONSTRAINT ck_corrida_estado CHECK (estado IN ('Pendiente', 'EnProceso', 'Terminada', 'Anulada', 'Sustituida', 'Fallida')),
+  ADD CONSTRAINT ck_corrida_avance CHECK (total >= 0 AND listas >= 0 AND listas <= total AND intentos >= 0),
+  ADD CONSTRAINT ck_corrida_fallida_codigo CHECK (estado <> 'Fallida' OR codigo_error IS NOT NULL),
   ADD CONSTRAINT ck_corrida_anulada_quien CHECK (estado <> 'Anulada' OR (anulada_por IS NOT NULL AND anulada_en IS NOT NULL));
 ALTER TABLE planilla.resultado_persona
   ADD CONSTRAINT fk_resultado_persona_institucion FOREIGN KEY (institucion_id) REFERENCES public.institucion (id),

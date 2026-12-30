@@ -282,6 +282,11 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("bigint")
                         .HasColumnName("anulada_por");
 
+                    b.Property<string>("CodigoError")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("codigo_error");
+
                     b.Property<string>("Estado")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -296,6 +301,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
 
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer")
+                        .HasColumnName("intentos");
+
                     b.Property<int>("Listas")
                         .HasColumnType("integer")
                         .HasColumnName("listas");
@@ -303,6 +312,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     b.Property<long>("PeriodoId")
                         .HasColumnType("bigint")
                         .HasColumnName("periodo_id");
+
+                    b.Property<DateTimeOffset?>("ProximoIntentoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proximo_intento_en");
 
                     b.Property<DateTimeOffset>("SolicitadaEn")
                         .HasColumnType("timestamp with time zone")

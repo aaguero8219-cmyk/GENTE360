@@ -204,6 +204,23 @@ public class MotorEsquemaTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
     }
 
     [Fact]
+    public async Task Corrida_fallida_exige_codigo_y_no_bloquea_otra()
+    {
+        var m = await Armar();
+        var per = await Periodo(m.Inst, 2300 + Random.Shared.Next(1, 600));
+        var ex = await Falla(@"INSERT INTO planilla.corrida (institucion_id, periodo_id, estado, total, listas, version_motor, solicitada_por, solicitada_en)
+            VALUES (@i, @p, 'Fallida', 0, 0, 'v1', @u, now())", ("i", m.Inst), ("p", per), ("u", m.U1));
+        Assert.Equal("23514", ex.SqlState);
+        Assert.Contains("ck_corrida_fallida_codigo", ex.ConstraintName);
+        await Admin(@"INSERT INTO planilla.corrida (institucion_id, periodo_id, estado, total, listas, version_motor, solicitada_por, solicitada_en, intentos, codigo_error)
+            VALUES (@i, @p, 'Fallida', 0, 0, 'v1', @u, now(), 3, 'fallo_armado') RETURNING id", ("i", m.Inst), ("p", per), ("u", m.U1));
+        await Corrida(m.Inst, per, m.U1, "Pendiente");
+        var neg = await Falla(@"UPDATE planilla.corrida SET intentos = -1 WHERE institucion_id = @i AND periodo_id = @p AND estado = 'Pendiente'",
+            ("i", m.Inst), ("p", per));
+        Assert.Equal("23514", neg.SqlState);
+    }
+
+    [Fact]
     public async Task Corrida_anulada_o_sustituida_no_bloquea_otra()
     {
         var m = await Armar();

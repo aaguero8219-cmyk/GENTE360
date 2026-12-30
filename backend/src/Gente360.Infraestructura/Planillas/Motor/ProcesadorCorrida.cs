@@ -28,8 +28,17 @@ namespace Gente360.Infraestructura.Planillas.Motor;
 /// asi dos procesaran la misma corrida EnProceso, el indice unico (corrida, persona) rechaza el duplicado (se toma como ya guardada) y el
 /// paso a Terminada es condicional (solo desde EnProceso): a lo sumo se repite trabajo, nunca un resultado.
 /// </remarks>
-public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimeProvider reloj, ILogger<ProcesadorCorrida> log)
+public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimeProvider reloj, ILogger<ProcesadorCorrida> log,
+    OpcionesReintentoCorrida? reintento = null)
 {
+    private readonly OpcionesReintentoCorrida _reintento = reintento ?? new OpcionesReintentoCorrida();
+
+    /// <summary>Falla de una fase de la corrida (fuera del calculo por persona); el codigo no lleva montos.</summary>
+    private sealed class FallaCorrida(string codigo, Exception interna) : Exception(codigo, interna)
+    {
+        public string Codigo { get; } = codigo;
+    }
+
     public const string CodigoErrorInterno = "error_interno";
     public const string EntidadCorrida = "corrida_planilla";
 
@@ -81,8 +90,11 @@ public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimePr
         using (var scope = CrearScope(inst))
         {
             var db = scope.ServiceProvider.GetRequiredService<PlanillasDbContext>();
+            var ahora = reloj.GetUtcNow();
+            // Una corrida que fallo espera su turno de reintento (10 s, 60 s, 300 s...).
             candidatas = await db.Corridas.AsNoTracking()
-                .Where(c => c.InstitucionId == inst && (c.Estado == EstadoCorrida.Pendiente || c.Estado == EstadoCorrida.EnProceso))
+                .Where(c => c.InstitucionId == inst && (c.Estado == EstadoCorrida.Pendiente || c.Estado == EstadoCorrida.EnProceso)
+                    && (c.ProximoIntentoEn == null || c.ProximoIntentoEn <= ahora))
                 .OrderBy(c => c.Id).Select(c => c.Id).ToListAsync(ct);
         }
 
@@ -97,8 +109,13 @@ public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimePr
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // La corrida queda EnProceso: la siguiente pasada la reanuda desde donde quedo.
+                // Se cuenta la falla: espera creciente y, al llegar al maximo de intentos, Fallida (libera el periodo).
                 log.LogError(ex, "Fallo el procesamiento de la corrida {Corrida} de la institucion {Inst}.", id, inst);
+                try { await RegistrarFallaAsync(inst, id, (ex as FallaCorrida)?.Codigo ?? "fallo_reclamo", ct); }
+                catch (Exception ex2) when (ex2 is not OperationCanceledException)
+                {
+                    log.LogError(ex2, "No se pudo registrar la falla de la corrida {Corrida} de la institucion {Inst}.", id, inst);
+                }
             }
         }
         return false;
@@ -131,7 +148,49 @@ public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimePr
         return true;
     }
 
+    /// <summary>
+    /// Suma un intento fallido. Antes del maximo, la corrida sigue EnProceso y no se reintenta hasta que pase la espera del intento; al
+    /// llegar al maximo queda Fallida (terminal, fuera del indice de corridas en curso: el periodo admite una nueva) con su codigo y
+    /// bitacora <c>corrida_fallida</c> (sin montos).
+    /// </summary>
+    private async Task RegistrarFallaAsync(long inst, long id, string codigo, CancellationToken ct)
+    {
+        using var scope = CrearScope(inst);
+        var db = scope.ServiceProvider.GetRequiredService<PlanillasDbContext>();
+        var c = await db.Corridas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.InstitucionId == inst, ct);
+        if (c is null || c.Estado is not (EstadoCorrida.Pendiente or EstadoCorrida.EnProceso)) return;
+        var intentos = c.Intentos + 1;
+        var ahora = reloj.GetUtcNow();
+        var fallida = intentos >= Math.Max(1, _reintento.MaxIntentos);
+        var esperas = _reintento.Esperas;
+        var espera = esperas.Count == 0 ? TimeSpan.Zero : esperas[Math.Min(intentos - 1, esperas.Count - 1)];
+        DateTimeOffset? proximo = fallida ? null : ahora + espera;
+        DateTimeOffset? fin = fallida ? ahora : null;
+        var estado = fallida ? EstadoCorrida.Fallida : c.Estado;
+        // Condicional sobre el intento leido: si otro trabajador ya conto esta falla, no se cuenta dos veces.
+        var n = await db.Corridas.Where(x => x.Id == id && x.InstitucionId == inst && x.Intentos == c.Intentos
+                && (x.Estado == EstadoCorrida.Pendiente || x.Estado == EstadoCorrida.EnProceso))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Intentos, intentos)
+                .SetProperty(x => x.CodigoError, codigo)
+                .SetProperty(x => x.ProximoIntentoEn, proximo)
+                .SetProperty(x => x.Estado, estado)
+                .SetProperty(x => x.TerminadaEn, x => fin ?? x.TerminadaEn), ct);
+        if (n == 0 || !fallida) return;
+        var bitacora = scope.ServiceProvider.GetService<IBitacoraServicio>();
+        if (bitacora is not null)
+            await bitacora.Registrar("corrida_fallida", EntidadCorrida, id.ToString(CultureInfo.InvariantCulture),
+                JsonSerializer.Serialize(new { corridaId = id, periodoId = c.PeriodoId, codigo, intentos }), ct);
+    }
+
     private async Task ProcesarAsync(long inst, long id, CancellationToken ct)
+    {
+        var fase = "fallo_parametros";
+        try { await ProcesarFasesAsync(inst, id, f => fase = f, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException and not FallaCorrida) { throw new FallaCorrida(fase, ex); }
+    }
+
+    private async Task ProcesarFasesAsync(long inst, long id, Action<string> fase, CancellationToken ct)
     {
         using var scope = CrearScope(inst);
         var sp = scope.ServiceProvider;
@@ -140,10 +199,12 @@ public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimePr
         var corrida = await db.Corridas.AsNoTracking().FirstAsync(c => c.Id == id && c.InstitucionId == inst, ct);
         var periodo = await db.Periodos.AsNoTracking().FirstAsync(p => p.Id == corrida.PeriodoId && p.InstitucionId == inst, ct);
         var parametros = await sp.GetRequiredService<LectorParametrosPeriodo>().LeerAsync(inst, periodo, ct);
+        fase("fallo_armado");
         var insumos = await sp.GetRequiredService<ArmadorInsumosPersona>().ArmarAsync(inst, periodo, ct);
         var calculo = PeriodoCalculo.De(periodo);
 
         // Reanudacion: las personas ya guardadas en esta corrida no se recalculan.
+        fase("fallo_guardado");
         var hechas = (await db.ResultadosPersona.AsNoTracking().Where(r => r.InstitucionId == inst && r.CorridaId == id)
             .Select(r => r.PersonaId).ToListAsync(ct)).ToHashSet();
         var total = hechas.Union(insumos.Select(x => x.PersonaId)).Count();
@@ -159,6 +220,7 @@ public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimePr
 
         // Cierre: la Terminada anterior del periodo pasa a Sustituida y esta a Terminada, en la misma transaccion (en ese orden: el
         // indice unico de terminadas se revisa por sentencia).
+        fase("fallo_cierre");
         int conError;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
@@ -182,10 +244,18 @@ public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimePr
             await tx.CommitAsync(ct);
         }
 
-        var bitacora = sp.GetService<IBitacoraServicio>();
-        if (bitacora is not null)
-            await bitacora.Registrar("corrida_terminada", EntidadCorrida, id.ToString(CultureInfo.InvariantCulture),
-                JsonSerializer.Serialize(new { corridaId = id, periodoId = corrida.PeriodoId, personas = total, conError }), ct);
+        // La corrida ya termino: una falla de la bitacora no la reabre ni cuenta como falla de la corrida.
+        try
+        {
+            var bitacora = sp.GetService<IBitacoraServicio>();
+            if (bitacora is not null)
+                await bitacora.Registrar("corrida_terminada", EntidadCorrida, id.ToString(CultureInfo.InvariantCulture),
+                    JsonSerializer.Serialize(new { corridaId = id, periodoId = corrida.PeriodoId, personas = total, conError }), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "No se pudo registrar en bitacora el fin de la corrida {Corrida}.", id);
+        }
     }
 
     private async Task GuardarPersonaAsync(PlanillasDbContext db, long inst, long corridaId, long personaId, InsumosPersona ins,
@@ -250,4 +320,14 @@ public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimePr
     }
 
     private static string Cortar(string s, int max) => s.Length <= max ? s : s[..max];
+}
+
+/// <summary>Reintentos de una corrida que falla fuera del calculo por persona (inyectable para pruebas).</summary>
+public sealed class OpcionesReintentoCorrida
+{
+    /// <summary>Al llegar a este numero de fallas la corrida queda Fallida.</summary>
+    public int MaxIntentos { get; init; } = 3;
+
+    /// <summary>Espera antes del reintento tras la falla 1, 2, 3...; la ultima se repite.</summary>
+    public IReadOnlyList<TimeSpan> Esperas { get; init; } = [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(300)];
 }

@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Motor;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Infraestructura.Planillas.Motor;
 using Gente360.Pruebas.Integracion;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -319,5 +322,137 @@ public class CorridasTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
                 Assert.DoesNotContain("86640", v);
             }
         });
+    }
+
+    // ---------------------------------------------------------------- fix round 1
+
+    /// <summary>Fuente de insumos que siempre falla: armado determinista roto.</summary>
+    private sealed class FuenteQueFalla : IFuenteInsumos
+    {
+        public Task<IReadOnlyList<NombramientoInsumo>> NombramientosVigentesAsync(long inst, DateOnly fecha, CancellationToken ct) =>
+            throw new InvalidOperationException("fuente rota");
+        public Task<IReadOnlyList<NombramientoInsumo>> NombramientosEnRangoAsync(long inst, DateOnly desde, DateOnly hasta, CancellationToken ct) =>
+            throw new InvalidOperationException("fuente rota");
+    }
+
+    private async Task<bool> ProcesarRoto(long inst, TimeSpan espera)
+    {
+        await using var fabrica = new FabricaApi(pg.CadenaApp);
+        await using var rota = fabrica.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        {
+            s.AddScoped<IFuenteInsumos, FuenteQueFalla>();
+            s.AddSingleton(new OpcionesReintentoCorrida { Esperas = [espera] });
+        }));
+        return await rota.Services.GetRequiredService<ProcesadorCorrida>().ProcesarSiguienteAsync(inst, default);
+    }
+
+    [Fact]
+    public async Task Corrida_envenenada_queda_fallida_y_libera_el_periodo()
+    {
+        var (e, _, periodo) = await _c.Mundo("cor-veneno", 1);
+        var calc = Calcula(e);
+        var id = await Lanzar(calc, periodo);
+
+        // Primera falla: sigue EnProceso, cuenta el intento y espera antes de reintentar (no se reintenta dentro de la espera).
+        Assert.False(await ProcesarRoto(e.Inst, TimeSpan.FromHours(1)));
+        var c = await Corrida(e.CVer, periodo, id);
+        Assert.Equal("EnProceso", c.GetProperty("estado").GetString());
+        Assert.Equal(1, c.GetProperty("intentos").GetInt32());
+        Assert.Equal("fallo_armado", c.GetProperty("codigoError").GetString());
+        Assert.False(await ProcesarRoto(e.Inst, TimeSpan.FromHours(1)));
+        Assert.Equal(1, (await Corrida(e.CVer, periodo, id)).GetProperty("intentos").GetInt32());
+        // Mientras siga en curso, el periodo no admite otra.
+        Assert.Equal(HttpStatusCode.Conflict, (await calc.PostAsJsonAsync("/planillas/corridas", new { periodoId = periodo })).StatusCode);
+
+        // Vencida la espera (aqui, sin espera): la tercera falla la deja Fallida.
+        await _c.S.Ejecutar("UPDATE planilla.corrida SET proximo_intento_en = now() - interval '1 second' WHERE id = @id", ("id", id));
+        Assert.False(await ProcesarRoto(e.Inst, TimeSpan.Zero));
+        Assert.Equal(2, (await Corrida(e.CVer, periodo, id)).GetProperty("intentos").GetInt32());
+        Assert.False(await ProcesarRoto(e.Inst, TimeSpan.Zero));
+        c = await Corrida(e.CVer, periodo, id);
+        Assert.Equal("Fallida", c.GetProperty("estado").GetString());
+        Assert.Equal(3, c.GetProperty("intentos").GetInt32());
+        Assert.Equal("fallo_armado", c.GetProperty("codigoError").GetString());
+        Assert.False(string.IsNullOrEmpty(c.GetProperty("mensajeError").GetString()));
+        Assert.False(await ProcesarRoto(e.Inst, TimeSpan.Zero)); // terminal: ya no se toma
+
+        await using (var db = e.D.Admin())
+        {
+            var b = Assert.Single(await db.Bitacora.AsNoTracking().Where(x => x.InstitucionId == e.Inst && x.Accion == "corrida_fallida").ToListAsync());
+            Assert.Equal(id.ToString(), b.EntidadId);
+            Assert.Contains("fallo_armado", b.ValorAnterior);
+            Assert.DoesNotContain("800000", b.ValorAnterior);
+        }
+
+        // La Fallida libera el periodo: una nueva se acepta y termina.
+        var nueva = await Lanzar(calc, periodo);
+        Assert.Equal(1, await Procesar(e.Inst));
+        Assert.Equal("Terminada", (await Corrida(e.CVer, periodo, nueva)).GetProperty("estado").GetString());
+        Assert.Equal("Fallida", (await Corrida(e.CVer, periodo, id)).GetProperty("estado").GetString());
+    }
+
+    private async Task<long> Plus(SemillaInsumos.Entorno e, long persona, string nombreConcepto, decimal monto, string estado = "Aprobado")
+    {
+        var concepto = await _c.Concepto(e, nombreConcepto);
+        var plus = await _c.S.Escalar<long>(
+            @"INSERT INTO planilla.plus_salarial (institucion_id, codigo, descripcion, tipo, activo, concepto_id, creado_por, creado_en)
+              VALUES (@i, @c, 'Plus', 'Anios', true, @k, @u, now()) RETURNING id",
+            ("i", e.Inst), ("c", nombreConcepto), ("k", concepto), ("u", e.Calc));
+        return await _c.S.Escalar<long>(@"INSERT INTO planilla.componente_persona (institucion_id, persona_id, plus_id, cantidad, monto, respaldo, vigente_desde,
+                estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+              VALUES (@i, @p, @pl, 1, @m, 'Acuerdo', DATE '2027-01-01', @e, @u, now(), @r, CASE WHEN @e = 'Aprobado' THEN now() END) RETURNING id",
+            ("i", e.Inst), ("p", persona), ("pl", plus), ("m", monto), ("e", estado), ("u", e.Calc), ("r", estado == "Aprobado" ? e.Rev : DBNull.Value));
+    }
+
+    [Fact]
+    public async Task Diferencia_empareja_por_concepto()
+    {
+        var (e, ps, periodo) = await _c.Mundo("cor-difcon", 1);
+        // El plus nuevo (B) se registra primero (id menor, sale antes en el orden) pero se aprueba despues de la primera corrida.
+        var nuevo = await Plus(e, ps[0].Id, "PLUS_B_" + e.Inst, 20_000m, "Propuesto");
+        await Plus(e, ps[0].Id, "PLUS_A_" + e.Inst, 50_000m);
+        var calc = Calcula(e);
+        var primera = await Lanzar(calc, periodo);
+        await Procesar(e.Inst);
+
+        await _c.S.Ejecutar("UPDATE planilla.componente_persona SET estado = 'Aprobado', resuelto_por = @r, resuelto_en = now() WHERE id = @id",
+            ("r", e.Rev), ("id", nuevo));
+        var segunda = await Lanzar(calc, periodo);
+        await Procesar(e.Inst);
+
+        var rid = (await Resultados(e.CVer, segunda)).GetProperty("resultados")[0].GetProperty("id").GetInt64();
+        var d = await Json(await e.CVer.GetAsync($"/planillas/resultados/{rid}"));
+        Assert.Equal(primera, d.GetProperty("corridaAnteriorId").GetInt64());
+        var pagos = d.GetProperty("grupos").EnumerateArray().Single(g => g.GetProperty("clase").GetString() == "Pago").GetProperty("lineas")
+            .EnumerateArray().Where(l => l.GetProperty("origen").GetString() == "Componente")
+            .ToDictionary(l => l.GetProperty("descripcion").GetString()!, l => (Monto: l.GetProperty("monto").GetString(), Dif: l.GetProperty("diferencia").GetString()));
+        Assert.Equal(("50000.00", "0.00"), pagos["PLUS_A_" + e.Inst]);
+        Assert.Equal(("20000.00", "20000.00"), pagos["PLUS_B_" + e.Inst]);
+        Assert.Empty(d.GetProperty("lineasRetiradas").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Persona_con_excepcion_queda_error_interno_y_la_corrida_termina()
+    {
+        var (e, ps, periodo) = await _c.Mundo("cor-excep", 3);
+        // Un plus enorme: el bruto no cabe en numeric(18,2) y el guardado de esa persona lanza una excepcion.
+        await Plus(e, ps[1].Id, "PLUS_X_" + e.Inst, 9_999_999_999_999_999.00m);
+        var id = await Lanzar(Calcula(e), periodo);
+        Assert.Equal(1, await Procesar(e.Inst));
+
+        var c = await Corrida(e.CVer, periodo, id);
+        Assert.Equal("Terminada", c.GetProperty("estado").GetString());
+        Assert.Equal(3, c.GetProperty("listas").GetInt32());
+        Assert.Equal(0, c.GetProperty("intentos").GetInt32());
+        var filas = (await Resultados(e.CVer, id)).GetProperty("resultados").EnumerateArray().ToList();
+        var mal = Assert.Single(filas, f => f.GetProperty("conError").GetBoolean());
+        Assert.Equal(ps[1].Id, mal.GetProperty("personaId").GetInt64());
+        Assert.Equal("error_interno", mal.GetProperty("codigoError").GetString());
+        Assert.Equal("0.00", mal.GetProperty("bruto").GetString());
+        Assert.DoesNotMatch("[0-9]", mal.GetProperty("mensajeError").GetString()!);
+        Assert.Equal(2, filas.Count(f => !f.GetProperty("conError").GetBoolean() && f.GetProperty("neto").GetString() == Neto));
+        // Se guardaron los insumos leidos de la persona con error (con su huella) y ninguna linea.
+        Assert.Equal(0L, await _c.S.Escalar<long>("SELECT count(*) FROM planilla.resultado_linea WHERE resultado_id = @r", ("r", mal.GetProperty("id").GetInt64())));
+        Assert.Matches("^[0-9a-f]{64}$", await _c.S.Escalar<string>("SELECT huella FROM planilla.resultado_persona WHERE id = @r", ("r", mal.GetProperty("id").GetInt64())));
     }
 }

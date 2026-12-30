@@ -509,6 +509,9 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.TerminadaEn).HasColumnName("terminada_en");
             e.Property(x => x.AnuladaPor).HasColumnName("anulada_por");
             e.Property(x => x.AnuladaEn).HasColumnName("anulada_en");
+            e.Property(x => x.Intentos).HasColumnName("intentos").IsRequired();
+            e.Property(x => x.ProximoIntentoEn).HasColumnName("proximo_intento_en");
+            e.Property(x => x.CodigoError).HasColumnName("codigo_error").HasMaxLength(60);
             // Una sola corrida en curso por periodo y una sola terminada: el recalculo convive con la terminada hasta que termina, y en
             // esa misma transaccion la anterior pasa a Sustituida (Task 7).
             e.HasIndex(x => new { x.InstitucionId, x.PeriodoId }, "ux_corrida_en_curso_periodo").IsUnique()

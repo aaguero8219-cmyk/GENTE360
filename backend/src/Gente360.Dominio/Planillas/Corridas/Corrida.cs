@@ -19,4 +19,10 @@ public class Corrida
     public DateTimeOffset? TerminadaEn { get; set; }
     public long? AnuladaPor { get; set; }
     public DateTimeOffset? AnuladaEn { get; set; }
+    /// <summary>Fallas de la corrida fuera del calculo por persona (parametros, armado, cierre). Al llegar al maximo queda Fallida.</summary>
+    public int Intentos { get; set; }
+    /// <summary>No se reintenta antes de esta hora (espera creciente entre fallas).</summary>
+    public DateTimeOffset? ProximoIntentoEn { get; set; }
+    /// <summary>Codigo de la ultima falla (sin montos); obligatorio en Fallida.</summary>
+    public string? CodigoError { get; set; }
 }

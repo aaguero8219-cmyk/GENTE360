@@ -147,6 +147,7 @@ builder.Services.AddScoped<Gente360.Dominio.Planillas.Pluses.IEstructuraSalarial
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Motor.ArmadorInsumosPersona>();
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Motor.LectorParametrosPeriodo>();
 // Inc 35: corridas de precalculo en segundo plano (procesador singleton que abre un scope con el tenant por corrida).
+builder.Services.AddSingleton(new Gente360.Infraestructura.Planillas.Motor.OpcionesReintentoCorrida());
 builder.Services.AddSingleton<Gente360.Infraestructura.Planillas.Motor.ProcesadorCorrida>();
 builder.Services.AddHostedService<Gente360.Api.Planillas.CorridasWorker>();
 // Inc 33.2: aviso diario dos dias antes del corte de novedades si hay pendientes.
