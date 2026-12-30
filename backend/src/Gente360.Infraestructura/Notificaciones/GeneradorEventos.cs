@@ -84,6 +84,8 @@ public sealed class GeneradorEventos(
         ["planilla_credito_rechazada"] = ["planilla_insumo_resuelto"],
         // Inc 32: escala salarial (entidad escala_salarial; ValorAnterior = JSON { escalaId, numero }).
         ["escala_salarial_enviada"] = ["planilla_escala_por_aprobar"],
+        // Inc 38: acciones de aumento por escala generadas (ValorAnterior = JSON { escalaId, numero, cantidad }).
+        ["escala_acciones_generadas"] = ["acciones_pendientes_enviar_firmar"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -243,6 +245,17 @@ public sealed class GeneradorEventos(
         catch (System.Text.Json.JsonException) { return ""; }
     }
 
+    /// <summary>Cantidad de acciones del JSON de la bitacora ({ escalaId, numero, cantidad }); vacio si no se puede leer.</summary>
+    private static string CantidadAcciones(string? json)
+    {
+        try
+        {
+            using var d = System.Text.Json.JsonDocument.Parse(json ?? "{}");
+            return d.RootElement.TryGetProperty("cantidad", out var n) ? n.ToString() : "";
+        }
+        catch (System.Text.Json.JsonException) { return ""; }
+    }
+
     /// <summary>Hora de Costa Rica (UTC-6, sin horario de verano).</summary>
     private static string FechaHoraCr(DateTimeOffset f) => f.ToOffset(TimeSpan.FromHours(-6)).ToString("dd/MM/yyyy 'a las' HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -294,6 +307,10 @@ public sealed class GeneradorEventos(
             "Escala lista para aprobaci\u00f3n",
             $"La escala n\u00famero {NumeroEscala(valorAnterior)} est\u00e1 lista para aprobar.",
             "/planillas/escalas"),
+        "acciones_pendientes_enviar_firmar" => (
+            "Acciones de personal pendientes de enviar a firmar",
+            $"Se generaron {CantidadAcciones(valorAnterior)} acciones de personal de la escala n\u00famero {NumeroEscala(valorAnterior)}; est\u00e1n pendientes de enviar a firmar.",
+            "/acciones-personal/seguimiento"),
         "planilla_insumo_resuelto" => (
             (accion.Contains("cuenta", StringComparison.Ordinal) ? "Cuenta de pago " : "Cr\u00e9dito fiscal ") + (rechazada ? "no aprobado" : "aprobado"),
             rechazada ? "Tu solicitud no fue aprobada. Consulta el motivo en Mi planilla." : "Tu solicitud fue aprobada. Consulta el detalle en Mi planilla.",

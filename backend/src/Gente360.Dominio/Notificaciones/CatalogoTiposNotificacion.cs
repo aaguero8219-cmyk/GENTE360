@@ -89,6 +89,9 @@ public static class CatalogoTiposNotificacion
         new("planilla_insumo_por_revisar", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "revisar")], Ninguno),
         // Inc 32: escala salarial enviada a aprobacion; avisa a quien revisa planilla (menos a quien la envio). Numero de escala, nunca montos.
         new("planilla_escala_por_aprobar", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "revisar")], SoloCorreo),
+        // Inc 38: acciones de personal de aumento por escala generadas y pendientes de enviar a firmar; a quien calcula planilla.
+        // Numero de escala y cantidad, nunca montos.
+        new("acciones_pendientes_enviar_firmar", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "calcular")], SoloCorreo),
         // Inc 33.2: dos dias antes del corte de novedades de un periodo abierto con pendientes (novedades propuestas o con error,
         // esquemas, pluses, cuentas o creditos por revisar). A quien calcula y a quien revisa planilla; periodo, fechas y conteos, nunca montos.
         new("planilla_corte_proximo", SeveridadNotificacion.Aviso,

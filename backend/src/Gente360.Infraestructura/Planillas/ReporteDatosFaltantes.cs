@@ -1,10 +1,12 @@
 using System.Globalization;
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Planillas.Conceptos;
+using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Novedades;
 using Gente360.Dominio.Planillas.Parametros;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Planillas.AumentoEscala;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Infraestructura.Planillas;
@@ -18,7 +20,8 @@ namespace Gente360.Infraestructura.Planillas;
 /// Los mensajes nunca llevan montos ni datos del dependiente (T7): la referencia de un credito es su id.
 /// Orden de lectura: Gente 360 primero (insumos y dependientes), planilla despues; una consulta por tabla, sin transacciones.
 /// </summary>
-public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial escala, Gente360DbContext gente, PlanillasDbContext db)
+public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial escala, Gente360DbContext gente, PlanillasDbContext db,
+    IGeneradorAccionesEscala? aumentos = null)
     : IReporteDatosFaltantes
 {
     public async Task<IReadOnlyList<DatoFaltante>> GenerarAsync(long inst, DateOnly fecha, CancellationToken ct)
@@ -162,7 +165,31 @@ public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial
             foreach (var x in propias.Where(x => x.Estado == EstadoNovedad.Error).OrderBy(x => x.Id))
                 Dato("novedad_con_error", SeveridadDato.Bloquea, "Hay una novedad sincronizada con error; corrija el origen y vuelva a sincronizar.", Texto(x.Id));
         }
+
+        if (aumentos is not null) await SinAccionDeEscalaAsync(inst, fecha, insumos, salida, ct);
         return salida;
+    }
+
+    /// <summary>
+    /// Inc 38 (§7.3): con la escala aprobada vigente a la fecha que no sea la inicial, cada nombramiento vigente (a la fecha y en la
+    /// fecha de aplicación) sin acción de personal de esa escala es una Alerta: se calcula con el salario reconocido anterior.
+    /// </summary>
+    private async Task SinAccionDeEscalaAsync(long inst, DateOnly fecha, IReadOnlyList<NombramientoInsumo> insumos, List<DatoFaltante> salida,
+        CancellationToken ct)
+    {
+        var vigente = await db.EscalasSalariales.AsNoTracking()
+            .Where(e => e.InstitucionId == inst && e.Estado == EstadoEscala.Aprobada && e.FechaAplicacion != null && e.FechaAplicacion <= fecha)
+            .OrderByDescending(e => e.FechaAplicacion)
+            .Select(e => new { e.Id, e.Numero, e.EscalaBaseId })
+            .FirstOrDefaultAsync(ct);
+        if (vigente is not { EscalaBaseId: not null }) return;
+        var porNombramiento = insumos.ToDictionary(n => n.NombramientoId);
+        foreach (var (personaId, nombramientoId) in await aumentos!.SinAccionAsync(inst, vigente.Id, ct))
+        {
+            if (!porNombramiento.TryGetValue(nombramientoId, out var n)) continue;
+            salida.Add(new DatoFaltante("sin_accion_de_escala", SeveridadDato.Alerta, personaId, n.Nombre,
+                $"La persona no tiene acci\u00f3n de personal de la escala n\u00famero {vigente.Numero}.", Texto(nombramientoId)));
+        }
     }
 
     /// <summary>Esquema que sugiere la categoria de la plaza (mismo criterio que EsquemaSugerido del detalle de la persona).</summary>

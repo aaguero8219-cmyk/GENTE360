@@ -1,0 +1,232 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Gente360.Dominio.Planillas.Escala;
+using Gente360.Infraestructura.Notificaciones;
+using Gente360.Infraestructura.Planillas.AumentoEscala;
+using Gente360.Pruebas.Integracion;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using static Gente360.Pruebas.Planillas.SemillaAumentoEscala;
+
+namespace Gente360.Pruebas.Planillas;
+
+/// <summary>
+/// Inc 38 (§7.3, §8): pestaña de acciones de la escala (avance, montos, no generadas), generación automática tras aprobar por
+/// HTTP con step-up, «Generar acciones» con planilla.calcular, bitácora y aviso sin montos, aislamiento entre instituciones.
+/// </summary>
+public class AccionesEscalaApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
+{
+    /// <summary>Generador que siempre falla (simula un error después de la aprobación).</summary>
+    private sealed class GeneradorQueFalla : IGeneradorAccionesEscala
+    {
+        public Task<IReadOnlyList<EvaluacionNombramiento>> EvaluarAsync(long inst, long escalaId, CancellationToken ct) =>
+            throw new InvalidOperationException("falla simulada");
+        public Task<ResultadoGeneracion> GenerarAsync(long inst, long escalaId, long actorUsuarioId, CancellationToken ct) =>
+            throw new InvalidOperationException("falla simulada");
+        public Task<IReadOnlyList<(long PersonaId, long NombramientoId)>> SinAccionAsync(long inst, long escalaId, CancellationToken ct) =>
+            throw new InvalidOperationException("falla simulada");
+    }
+
+    private static HttpClient Con(FabricaApi f, long usuario, long inst)
+    {
+        var c = f.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", usuario.ToString());
+        c.DefaultRequestHeaders.Add("X-Institucion", inst.ToString());
+        return c;
+    }
+
+    private static async Task<JsonElement> Json(HttpResponseMessage r, HttpStatusCode esperado)
+    {
+        var texto = await r.Content.ReadAsStringAsync();
+        Assert.True(r.StatusCode == esperado, $"{(int)r.StatusCode}: {texto}");
+        return JsonDocument.Parse(texto).RootElement.Clone();
+    }
+
+    private static Task<HttpResponseMessage> Aprobar(HttpClient c, long escala) => c.PostAprobarAsync($"/planillas/escalas/{escala}/aprobar");
+
+    private static Task<HttpResponseMessage> GenerarHttp(HttpClient c, long escala) => c.PostAsync($"/planillas/escalas/{escala}/acciones/generar", null);
+
+    private async Task<long> Contar(string sql, long inst)
+    {
+        await using var cn = new NpgsqlConnection(pg.CadenaAdmin);
+        await cn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(sql, cn);
+        cmd.Parameters.AddWithValue("i", inst);
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync());
+    }
+
+    private Task<long> FilasVivas(long inst) =>
+        Contar("SELECT count(*) FROM planilla.salario_reconocido WHERE institucion_id = @i AND anulado_en IS NULL", inst);
+
+    [Fact]
+    public async Task aprobar_genera_y_la_pestana_muestra_avance_y_montos()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear(escala2Aprobada: false);
+
+        await Json(await Aprobar(m.D.Cliente(m.Rev, m.Inst), m.Escala2), HttpStatusCode.OK);
+
+        var r = await Json(await m.Entorno.CVer.GetAsync($"/planillas/escalas/{m.Escala2}/acciones"), HttpStatusCode.OK);
+        Assert.Equal(m.Escala2, r.GetProperty("escalaId").GetInt64());
+        Assert.Equal(2, r.GetProperty("numero").GetInt32());
+        Assert.True(r.GetProperty("generable").GetBoolean());
+        var avance = r.GetProperty("avance");
+        Assert.Equal(4, avance.GetProperty("generadas").GetInt32());
+        Assert.Equal(4, avance.GetProperty("pendientesEnviar").GetInt32());
+        Assert.Equal(0, avance.GetProperty("enFirma").GetInt32());
+        Assert.Equal(0, avance.GetProperty("aplicadas").GetInt32());
+        Assert.Equal(4, r.GetProperty("acciones").GetArrayLength());
+        Assert.Equal(0, r.GetProperty("noGeneradas").GetArrayLength());
+
+        var p2 = r.GetProperty("acciones").EnumerateArray().Single(a => a.GetProperty("personaId").GetInt64() == m.P2.Id);
+        Assert.Equal("AumentoConTraslado", p2.GetProperty("resultado").GetString());
+        Assert.Equal("1050000.00", p2.GetProperty("montoNuevo").GetString());
+        Assert.Equal("1020000.00", p2.GetProperty("compuestoAnterior").GetString());
+        Assert.Equal("800000.00", p2.GetProperty("montoAnterior").GetString());
+        Assert.Equal("PendienteEnviar", p2.GetProperty("estadoAccion").GetString());
+        Assert.Equal("AumentoEscala", p2.GetProperty("clase").GetString());
+        Assert.Equal(m.P2.NombramientoId, p2.GetProperty("nombramientoId").GetInt64());
+        Assert.Equal(A2.ToString("yyyy-MM-dd"), p2.GetProperty("rigeDesde").GetString());
+    }
+
+    [Fact]
+    public async Task falla_al_generar_no_revierte_la_aprobacion()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear(escala2Aprobada: false);
+
+        await using (var fallida = new FabricaApi(pg.CadenaApp))
+        {
+            await using var conFalla = fallida.WithWebHostBuilder(b =>
+                b.ConfigureTestServices(sv => sv.AddScoped<IGeneradorAccionesEscala, GeneradorQueFalla>()));
+            var rev = conFalla.CreateClient();
+            rev.DefaultRequestHeaders.Add("X-Usuario", m.Rev.ToString());
+            rev.DefaultRequestHeaders.Add("X-Institucion", m.Inst.ToString());
+            var d = await Json(await Aprobar(rev, m.Escala2), HttpStatusCode.OK);
+            Assert.Equal("Aprobada", d.GetProperty("estado").GetString());
+        }
+
+        Assert.Equal(0, await FilasVivas(m.Inst));
+        var pestana = await Json(await m.Entorno.CVer.GetAsync($"/planillas/escalas/{m.Escala2}/acciones"), HttpStatusCode.OK);
+        Assert.Equal(0, pestana.GetProperty("avance").GetProperty("generadas").GetInt32());
+
+        var g = await Json(await GenerarHttp(m.D.Cliente(m.Calc, m.Inst), m.Escala2), HttpStatusCode.OK);
+        Assert.Equal(4, g.GetProperty("generadas").GetInt32());
+        Assert.Equal(0, g.GetProperty("yaExistian").GetInt32());
+        Assert.Equal(0, g.GetProperty("noGeneradas").GetInt32());
+        Assert.Equal(4, await FilasVivas(m.Inst));
+    }
+
+    [Fact]
+    public async Task generar_en_paralelo_no_duplica()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+
+        // Pool amplio: con el del fixture (MaxPoolSize=1) las peticiones se serializarian y nunca competirian.
+        var cadena = new NpgsqlConnectionStringBuilder(pg.CadenaApp) { MaxPoolSize = 30 }.ConnectionString;
+        await using var f = new FabricaApi(cadena);
+        var calc = Con(f, m.Calc, m.Inst);
+        var respuestas = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => GenerarHttp(calc, m.Escala2)));
+
+        var generadas = 0;
+        foreach (var r in respuestas)
+            generadas += (await Json(r, HttpStatusCode.OK)).GetProperty("generadas").GetInt32();
+        Assert.Equal(4, generadas);
+        Assert.Equal(4, await FilasVivas(m.Inst));
+        Assert.Equal(4, await Contar("SELECT count(*) FROM public.solicitud_accion_personal WHERE institucion_id = @i AND escala_numero = 2", m.Inst));
+    }
+
+    [Fact]
+    public async Task generar_exige_planilla_calcular()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await GenerarHttp(m.Entorno.CVer, m.Escala2)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GenerarHttp(m.D.Cliente(m.Admin, m.Inst), m.Escala2)).StatusCode);
+        Assert.Equal(0, await FilasVivas(m.Inst));
+
+        var inicial = await Json(await GenerarHttp(m.D.Cliente(m.Calc, m.Inst), m.Escala1), HttpStatusCode.Conflict);
+        Assert.Equal("escala_inicial", inicial.GetProperty("codigo").GetString());
+    }
+
+    [Fact]
+    public async Task no_generadas_con_motivo()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var sinPerfil = await s.Persona(m, Ingreso, await s.Plaza(m, m.CategoriaC), esquema: null);
+
+        var r = await Json(await m.Entorno.CVer.GetAsync($"/planillas/escalas/{m.Escala2}/acciones"), HttpStatusCode.OK);
+        var ng = Assert.Single(r.GetProperty("noGeneradas").EnumerateArray());
+        Assert.Equal("sin_perfil_pago", ng.GetProperty("motivo").GetString());
+        Assert.Equal(sinPerfil.Id, ng.GetProperty("personaId").GetInt64());
+        Assert.Equal(sinPerfil.NombramientoId, ng.GetProperty("nombramientoId").GetInt64());
+        Assert.Equal(MotivosNoGenerada.Mensaje(MotivoNoGenerada.SinPerfilPago), ng.GetProperty("mensaje").GetString());
+
+        var g = await Json(await GenerarHttp(m.D.Cliente(m.Calc, m.Inst), m.Escala2), HttpStatusCode.OK);
+        Assert.Equal(4, g.GetProperty("generadas").GetInt32());
+        Assert.Equal(1, g.GetProperty("noGeneradas").GetInt32());
+    }
+
+    [Fact]
+    public async Task bitacora_y_aviso_sin_montos()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear(escala2Aprobada: false);
+
+        await Json(await Aprobar(m.D.Cliente(m.Rev, m.Inst), m.Escala2), HttpStatusCode.OK);
+
+        await using (var db = m.D.Admin())
+        {
+            var bitacora = await db.Bitacora.AsNoTracking().Where(b => b.InstitucionId == m.Inst).ToListAsync();
+            var fila = Assert.Single(bitacora, b => b.Accion == "escala_acciones_generadas");
+            Assert.Equal("escala_salarial", fila.Entidad);
+            Assert.Equal(m.Escala2.ToString(), fila.EntidadId);
+            var json = JsonDocument.Parse(fila.ValorAnterior!).RootElement;
+            Assert.Equal(4, json.GetProperty("cantidad").GetInt32());
+            Assert.Equal(2, json.GetProperty("numero").GetInt32());
+            Assert.Equal(m.Escala2, json.GetProperty("escalaId").GetInt64());
+            foreach (var b in bitacora)
+                foreach (var monto in new[] { "840000", "1050000", "800000" })
+                {
+                    Assert.DoesNotContain(monto, b.ValorAnterior ?? "");
+                    Assert.DoesNotContain(monto, b.ValorNuevo ?? "");
+                }
+        }
+
+        await using (var app = pg.CrearContextoApp(new ContextoPrueba { InstitucionId = m.Inst }))
+        {
+            var generador = new GeneradorEventos(app, new NotificacionRepositorio(app), new EntregaRepositorio(app),
+                new CursorNotificacionRepositorio(app), new ResolutorDestinatarios(app));
+            await generador.GenerarEventosAsync(m.Inst, DateTimeOffset.UtcNow);
+        }
+
+        await using (var db = m.D.Admin())
+        {
+            var avisos = await db.Notificaciones.AsNoTracking()
+                .Where(n => n.InstitucionId == m.Inst && n.Tipo == "acciones_pendientes_enviar_firmar").ToListAsync();
+            var n = Assert.Single(avisos, x => x.UsuarioId == m.Calc);
+            Assert.Equal("Se generaron 4 acciones de personal de la escala n\u00famero 2; est\u00e1n pendientes de enviar a firmar.", n.Cuerpo);
+            Assert.DoesNotContain(avisos, x => x.UsuarioId == m.Ver);
+        }
+    }
+
+    [Fact]
+    public async Task otra_institucion_404()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var a = await s.Crear();
+        var b = await s.Crear();
+
+        var calcB = b.D.Cliente(b.Calc, b.Inst);
+        Assert.Equal(HttpStatusCode.NotFound, (await calcB.GetAsync($"/planillas/escalas/{a.Escala2}/acciones")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await GenerarHttp(calcB, a.Escala2)).StatusCode);
+        Assert.Equal(0, await FilasVivas(a.Inst));
+        Assert.Equal(0, await FilasVivas(b.Inst));
+    }
+}
