@@ -3,8 +3,15 @@ namespace Gente360.Dominio.Expediente.AccionesPersonal;
 /// <summary>Validacion pura de una accion de personal contra el nombramiento vigente (sin I/O).</summary>
 public static class ReglasMovimiento
 {
+    public const string ErrorClaseSalarial =
+        "Las acciones de aumento por escala y de actualizaci\u00f3n de informaci\u00f3n se generan desde la escala salarial; no se crean a mano.";
+
     public static (bool Ok, string? Error) Validar(ClaseMovimiento clase, SolicitudAccionPersonal destino, Nombramiento? vigente)
     {
+        // Inc 38: la clase se evalua ANTES que el vigente; las salariales solo las genera la escala.
+        if (clase.EsSalarial())
+            return (false, ErrorClaseSalarial);
+
         if (vigente is null)
             return (false, "La persona no tiene un nombramiento vigente sobre el cual aplicar la acci\u00f3n; sin nombramiento vigente.");
 

@@ -54,6 +54,7 @@ public static class AccionesPersonalEndpoints
 
         g.MapGet("/tipos-accion", async (ContextoInstitucionPeticion ctx, ITipoAccionPersonalRepositorio repo, CancellationToken ct) =>
             Results.Ok((await repo.ListarAsync(ctx.InstitucionId!.Value, true, ct))
+                .Where(t => !t.Clase.EsSalarial()) // Inc 38: las salariales las genera la escala, no se proponen a mano
                 .Select(t => new TipoAccionLista(t.Id, t.Nombre, t.Codigo, t.Clase.ToString())).ToList()));
 
         g.MapPost("/", async (AccionAlta a, HttpContext http, ContextoInstitucionPeticion ctx, IPersonaRepositorio personas,
@@ -76,6 +77,8 @@ public static class AccionesPersonalEndpoints
 
             var tipo = await tipos.ObtenerAsync(inst, destino.TipoAccionPersonalId, ct);
             if (tipo is null || !tipo.Activo) return Invalido("tipoAccionPersonalId", "El tipo de acci\u00f3n no existe o est\u00e1 inactivo.");
+            // Inc 38: aumento por escala y actualizacion de informacion no se crean a mano (se responde antes de leer el vigente).
+            if (tipo.Clase.EsSalarial()) return Results.Conflict(new { error = ReglasMovimiento.ErrorClaseSalarial });
             var cadena = await aprobaciones.ObtenerAsync(inst, tipo.TipoAprobacionId, ct);
             if (cadena is null || cadena.Value.Pasos.Count == 0)
                 return Results.Conflict(new { error = "El tipo de aprobaci\u00f3n del tipo de acci\u00f3n no tiene pasos." });

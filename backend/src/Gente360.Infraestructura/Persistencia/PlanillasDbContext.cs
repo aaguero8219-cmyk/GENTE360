@@ -37,6 +37,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<NovedadPlanilla> Novedades => Set<NovedadPlanilla>();
     public DbSet<EscalaSalarial> EscalasSalariales => Set<EscalaSalarial>();
     public DbSet<EscalaSalarialLinea> LineasEscalaSalarial => Set<EscalaSalarialLinea>();
+    public DbSet<SalarioReconocido> SalariosReconocidos => Set<SalarioReconocido>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -425,6 +426,47 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.RetiradaEn).HasColumnName("retirada_en");
             e.HasIndex(x => new { x.EscalaId, x.CategoriaSalarialId }).HasDatabaseName("ux_escala_salarial_linea_categoria").IsUnique();
             e.HasIndex(x => new { x.CategoriaSalarialId, x.InstitucionId }).HasDatabaseName("ix_escala_salarial_linea_categoria");
+        });
+
+        // Salario reconocido (Inc 38): FK compuestas a public (institucion, accion, persona, categoria) y a la escala, CHECK de
+        // coherencia, trigger proteger_salario_reconocido, RLS y GRANT (sin DELETE) van por SQL en Inc38SalarioReconocido.
+        // nombramiento_id es solo referencia (sin FK).
+        mb.Entity<SalarioReconocido>(e =>
+        {
+            e.ToTable("salario_reconocido");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.AccionId).HasColumnName("accion_id").IsRequired();
+            e.Property(x => x.PersonaId).HasColumnName("persona_id").IsRequired();
+            e.Property(x => x.CategoriaSalarialId).HasColumnName("categoria_salarial_id").IsRequired();
+            e.Property(x => x.NombramientoId).HasColumnName("nombramiento_id").IsRequired();
+            e.Property(x => x.EscalaId).HasColumnName("escala_id").IsRequired();
+            e.Property(x => x.Resultado).HasColumnName("resultado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.EsquemaAnterior).HasColumnName("esquema_anterior").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.EsquemaNuevo).HasColumnName("esquema_nuevo").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.MontoAnterior).HasColumnName("monto_anterior").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.MontoNuevo).HasColumnName("monto_nuevo").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.CompuestoAnterior).HasColumnName("compuesto_anterior").HasColumnType("numeric(18,2)");
+            e.Property(x => x.CompuestoProyectado).HasColumnName("compuesto_proyectado").HasColumnType("numeric(18,2)");
+            e.Property(x => x.MontoGlobalCategoria).HasColumnName("monto_global_categoria").HasColumnType("numeric(18,2)");
+            e.Property(x => x.RigeDesde).HasColumnName("rige_desde").IsRequired();
+            e.Property(x => x.GeneradoPor).HasColumnName("generado_por").IsRequired();
+            e.Property(x => x.GeneradoEn).HasColumnName("generado_en").IsRequired();
+            e.Property(x => x.AplicadoEn).HasColumnName("aplicado_en");
+            e.Property(x => x.AplicadoPor).HasColumnName("aplicado_por");
+            e.Property(x => x.AnuladoEn).HasColumnName("anulado_en");
+            e.HasIndex(x => x.AccionId).HasDatabaseName("ux_salario_reconocido_accion").IsUnique();
+            e.HasIndex(x => new { x.InstitucionId, x.EscalaId, x.PersonaId, x.CategoriaSalarialId })
+                .HasDatabaseName("ux_salario_reconocido_escala_persona").IsUnique().HasFilter("anulado_en IS NULL");
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.CategoriaSalarialId, x.RigeDesde })
+                .HasDatabaseName("ix_salario_reconocido_persona");
+            e.HasOne<EscalaSalarial>().WithMany()
+                .HasForeignKey(x => new { x.EscalaId, x.InstitucionId })
+                .HasPrincipalKey(p => new { p.Id, p.InstitucionId })
+                .HasConstraintName("fk_salario_reconocido_escala")
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 

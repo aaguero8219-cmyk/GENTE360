@@ -2,8 +2,10 @@ import { Injectable, inject } from '@angular/core';
 import { ApiService } from './api';
 import { StepUpService } from '@shared/step-up/step-up.service';
 
-export type ClaseMovimiento = 'Traslado' | 'Ascenso' | 'Reasignacion' | 'CambioJornada' | 'CambioCondicion' | 'Prorroga';
-export type EstadoSolicitudAccion = 'Solicitada' | 'EnAprobacion' | 'Aprobada' | 'Rechazada' | 'Cancelada' | 'EnFirma' | 'FirmadaPendienteAplicar';
+export type ClaseMovimiento = 'Traslado' | 'Ascenso' | 'Reasignacion' | 'CambioJornada' | 'CambioCondicion' | 'Prorroga'
+  | 'AumentoEscala' | 'ActualizacionInformacion';
+export type EstadoSolicitudAccion = 'Solicitada' | 'EnAprobacion' | 'Aprobada' | 'Rechazada' | 'Cancelada' | 'EnFirma' | 'FirmadaPendienteAplicar'
+  | 'PendienteEnviar';
 export type EstadoPasoAprobacion = 'Pendiente' | 'Aprobado' | 'Rechazado' | 'Omitido';
 
 export const CLASES_MOVIMIENTO: { valor: ClaseMovimiento; texto: string }[] = [
@@ -13,6 +15,9 @@ export const CLASES_MOVIMIENTO: { valor: ClaseMovimiento; texto: string }[] = [
   { valor: 'CambioJornada', texto: 'Cambio de jornada' },
   { valor: 'CambioCondicion', texto: 'Cambio de condici\u00f3n' },
   { valor: 'Prorroga', texto: 'Pr\u00f3rroga' },
+  // Inc 38: se configuran aqui, pero las acciones de estas clases las genera la escala salarial (no se proponen a mano).
+  { valor: 'AumentoEscala', texto: 'Aumento por escala' },
+  { valor: 'ActualizacionInformacion', texto: 'Actualizaci\u00f3n de informaci\u00f3n' },
 ];
 
 // ---- Configuracion ----

@@ -34,4 +34,6 @@ public class SolicitudAccionPersonal
     /// <summary>Documento de la resoluci\u00f3n firmada en R\u00daBRICA, archivada en el expediente (Inc 14, 7.2). La liga el cierre
     /// del callback al completarse la firma; se conserva aunque el nombramiento quede pendiente de aplicar.</summary>
     public long? ResolucionDocumentoId { get; set; }
+    /// <summary>Número de la escala salarial que generó la acción (Inc 38); nulo en las acciones creadas a mano.</summary>
+    public int? EscalaNumero { get; set; }
 }

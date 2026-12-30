@@ -2329,6 +2329,10 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(20)")
                         .HasColumnName("condicion");
 
+                    b.Property<int?>("EscalaNumero")
+                        .HasColumnType("integer")
+                        .HasColumnName("escala_numero");
+
                     b.Property<string>("Especialidad")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
