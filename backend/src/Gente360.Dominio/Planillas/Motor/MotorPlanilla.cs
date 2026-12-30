@@ -10,6 +10,9 @@ public static class MotorPlanilla
 
     public static ResultadoCalculo Calcular(InsumosPersona i, ParametrosPeriodo p, PeriodoCalculo periodo)
     {
+        // Error de armado de insumos (sin concepto base, etc.): la persona queda con error, nunca se omite.
+        if (i.ErrorInsumos is not null) return Error(i.ErrorInsumos);
+
         // Tramos de nombramiento recortados al periodo.
         var tramos = new List<(TramoNombramiento T, DateOnly D, DateOnly H)>();
         foreach (var t in i.Nombramientos)
@@ -130,7 +133,8 @@ public static class MotorPlanilla
 
         var creditos = (p.CreditoHijo ?? 0m) * i.CreditosHijo + (p.CreditoConyuge ?? 0m) * i.CreditosConyuge;
         decimal renta; string expl; var exceso = false;
-        if (periodo.Frecuencia == FrecuenciaPago.Quincenal && periodo.NumeroEnMes == 1)
+        var segundaSinPrimera = periodo.Frecuencia == FrecuenciaPago.Quincenal && periodo.NumeroEnMes == 2 && i.QuincenaAnteriorSinCalcular;
+        if (periodo.Frecuencia == FrecuenciaPago.Quincenal && (periodo.NumeroEnMes == 1 || segundaSinPrimera))
         {
             var mensual = ImpuestoMensual(p.Renta!, baseRenta * 2m, creditos);
             renta = Redondear(mensual / 2m);
@@ -157,6 +161,7 @@ public static class MotorPlanilla
         if (i.CreditosConyuge > 0) usados.Add("RENTA_CREDITO_CONYUGE");
         if (usados.Any(p.SinValidar.Contains)) alertas.Add("parametro_sin_validar");
         if (exceso) alertas.Add("renta_retenida_en_exceso");
+        if (segundaSinPrimera) alertas.Add("quincena_anterior_sin_calcular");
 
         var netoLegal = bruto - cargas - renta;
         var reb = AplicadorRebajos.Aplicar(i.Rebajos, netoLegal, p, periodo);

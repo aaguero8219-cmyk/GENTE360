@@ -31,4 +31,6 @@ public sealed record InsumosPersona(
     bool TieneCuenta,
     IReadOnlyList<RebajoInsumo> Rebajos,
     decimal BaseRentaQuincenaAnterior = 0,
-    decimal RentaRetenidaMes = 0);
+    decimal RentaRetenidaMes = 0,
+    bool QuincenaAnteriorSinCalcular = false,
+    string? ErrorInsumos = null);
