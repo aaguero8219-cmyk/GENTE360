@@ -99,11 +99,22 @@ ALTER TABLE planilla.valor_plus_puesto
     institucion_id WITH =, plus_puesto_id WITH =, columna_id WITH =, daterange(vigente_desde, vigente_hasta, '[)') WITH &&);");
 
             // Una fila solo admite cerrarse: vigente_hasta, cerrado_por y cerrado_en pasan de nulo a valor y nada mas cambia.
+            // Excepcion: un cierre cuya fecha aun no llega (vigente_hasta posterior a hoy en Costa Rica) puede ADELANTARSE
+            // (nunca posponerse ni dejar el rango invertido); lo que ya rigio no se reescribe.
             migrationBuilder.Sql(@"
 CREATE FUNCTION planilla.proteger_valor_plus_puesto() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF OLD.vigente_hasta IS NOT NULL OR OLD.cerrado_por IS NOT NULL OR OLD.cerrado_en IS NOT NULL
-     OR NEW.id IS DISTINCT FROM OLD.id
+  IF (OLD.vigente_hasta IS NOT NULL OR OLD.cerrado_por IS NOT NULL OR OLD.cerrado_en IS NOT NULL)
+     AND NOT (OLD.vigente_hasta IS NOT NULL
+              AND OLD.vigente_hasta > (now() AT TIME ZONE 'America/Costa_Rica')::date
+              AND NEW.vigente_hasta IS NOT NULL
+              AND NEW.vigente_hasta < OLD.vigente_hasta
+              AND NEW.vigente_hasta >= NEW.vigente_desde
+              AND NEW.cerrado_por IS NOT NULL
+              AND NEW.cerrado_en IS NOT NULL) THEN
+    RAISE EXCEPTION 'valor_plus_puesto: una fila solo admite cerrarse' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
      OR NEW.institucion_id IS DISTINCT FROM OLD.institucion_id
      OR NEW.plus_puesto_id IS DISTINCT FROM OLD.plus_puesto_id
      OR NEW.columna_id IS DISTINCT FROM OLD.columna_id

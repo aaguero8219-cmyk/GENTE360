@@ -16,7 +16,8 @@ namespace Gente360.Api.Endpoints;
 /// (autenticacion -> modulo activo -> planilla.ver) y exigen ademas planilla.configurar, sin bypass de administracion. Cada valor
 /// rige en [vigente_desde, vigente_hasta) (hasta EXCLUSIVO; hasta = desde = anulado). Una captura reemplaza el valor abierto de
 /// cada columna enviada cerrandolo en el inicio del nuevo; lo omitido se conserva y lo identico no escribe nada.
-/// Bloqueos (en este orden, sin reintento ante 40P01): plus FOR SHARE, plaza FOR UPDATE, filas abiertas afectadas por id FOR UPDATE.
+/// Bloqueos (en este orden, sin reintento ante 40P01): plus FOR SHARE, plaza FOR UPDATE, filas abiertas afectadas (y los
+/// cierres futuros que se adelantan) por id FOR UPDATE.
 /// La plaza se lee por SQL en la MISMA conexion de PlanillasDbContext (una conexion a la vez). La bitacora va despues del commit
 /// y lleva solo ids, nunca los valores.
 /// </summary>
@@ -121,17 +122,36 @@ public static class PlanillasValoresPuestoEndpoints
             if (desde < FechaCR(asignacion.AsignadoEn))
                 errores.Agregar(FechaInvalida, "vigenteDesde", "Los valores no pueden regir antes de la asignaci\u00f3n del plus al puesto.");
 
+            // Se bloquean, en la misma sentencia y por id, las filas abiertas y, de cada columna SIN fila abierta, la cerrada de
+            // mayor fin si ese fin aun no llega (posterior a hoy) y choca con el nuevo inicio: un cierre futuro mal digitado se
+            // adelanta al nuevo inicio en lugar de bloquear la captura. Lo que ya rigio no se toca.
+            var ahora = reloj.GetUtcNow();
+            var hoy = FechaCR(ahora);
             var idsColumnas = leidos.Select(x => x.ColumnaId).ToArray();
-            var idsAbiertas = await db.Database
-                .SqlQuery<long>($"SELECT id AS \"Value\" FROM planilla.valor_plus_puesto WHERE institucion_id = {inst} AND plus_puesto_id = {asignacion.Id} AND columna_id = ANY({idsColumnas}) AND vigente_hasta IS NULL ORDER BY id FOR UPDATE")
+            var idsBloqueadas = await db.Database
+                .SqlQuery<long>($@"SELECT id AS ""Value"" FROM planilla.valor_plus_puesto
+WHERE institucion_id = {inst} AND plus_puesto_id = {asignacion.Id} AND columna_id = ANY({idsColumnas})
+  AND (vigente_hasta IS NULL OR id = ANY(ARRAY(
+    SELECT DISTINCT ON (c.columna_id) c.id FROM planilla.valor_plus_puesto c
+    WHERE c.institucion_id = {inst} AND c.plus_puesto_id = {asignacion.Id} AND c.columna_id = ANY({idsColumnas})
+      AND c.vigente_hasta IS NOT NULL AND c.vigente_hasta > c.vigente_desde AND c.vigente_hasta > {hoy} AND c.vigente_hasta > {desde}
+      AND NOT EXISTS (SELECT 1 FROM planilla.valor_plus_puesto a WHERE a.institucion_id = c.institucion_id
+        AND a.plus_puesto_id = c.plus_puesto_id AND a.columna_id = c.columna_id AND a.vigente_hasta IS NULL)
+    ORDER BY c.columna_id, c.vigente_hasta DESC, c.id DESC)))
+ORDER BY id FOR UPDATE")
                 .ToListAsync(ct);
-            var abiertas = await db.ValoresPlusPuesto.AsNoTracking()
-                .Where(v => v.InstitucionId == inst && idsAbiertas.Contains(v.Id))
-                .ToDictionaryAsync(v => v.ColumnaId, ct);
+            var bloqueadas = await db.ValoresPlusPuesto.AsNoTracking()
+                .Where(v => v.InstitucionId == inst && idsBloqueadas.Contains(v.Id))
+                .ToListAsync(ct);
+            var abiertas = bloqueadas.Where(v => v.VigenteHasta == null).ToDictionary(v => v.ColumnaId);
+            var cierresFuturos = bloqueadas
+                .Where(v => v.VigenteHasta is { } h && h > hoy && h > desde && !abiertas.ContainsKey(v.ColumnaId))
+                .GroupBy(v => v.ColumnaId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.VigenteHasta).ThenByDescending(v => v.Id).First());
 
             var cerrar = new List<long>();
+            var adelantar = new List<(long Id, DateOnly HastaActual)>();
             var nuevos = new List<ValorPlusPuesto>();
-            var ahora = reloj.GetUtcNow();
             foreach (var (indice, columnaId, modo, numero, texto) in leidos)
             {
                 if (abiertas.TryGetValue(columnaId, out var abierta))
@@ -145,6 +165,16 @@ public static class PlanillasValoresPuestoEndpoints
                     }
                     cerrar.Add(abierta.Id);
                 }
+                else if (cierresFuturos.TryGetValue(columnaId, out var cerrada))
+                {
+                    if (desde <= cerrada.VigenteDesde)
+                    {
+                        errores.Agregar(FechaInvalida, $"valores[{indice}]",
+                            $"El valor anterior de esta columna rige desde {cerrada.VigenteDesde:yyyy-MM-dd}; el nuevo debe empezar despu\u00e9s.");
+                        continue;
+                    }
+                    adelantar.Add((cerrada.Id, cerrada.VigenteHasta!.Value));
+                }
                 nuevos.Add(new ValorPlusPuesto
                 {
                     InstitucionId = inst, PlusPuestoId = asignacion.Id, ColumnaId = columnaId, Modo = modo, ValorNumero = numero,
@@ -157,6 +187,14 @@ public static class PlanillasValoresPuestoEndpoints
             if (cerrar.Count > 0)
                 await db.ValoresPlusPuesto
                     .Where(v => v.InstitucionId == inst && cerrar.Contains(v.Id) && v.VigenteHasta == null)
+                    .ExecuteUpdateAsync(u => u
+                        .SetProperty(v => v.VigenteHasta, (DateOnly?)desde)
+                        .SetProperty(v => v.CerradoPor, (long?)actor)
+                        .SetProperty(v => v.CerradoEn, (DateTimeOffset?)ahora), ct);
+            // Cierres futuros que se adelantan al nuevo inicio (filas ya bloqueadas; condicionado al fin leido).
+            foreach (var (idCerrada, hastaActual) in adelantar)
+                await db.ValoresPlusPuesto
+                    .Where(v => v.InstitucionId == inst && v.Id == idCerrada && v.VigenteHasta == hastaActual)
                     .ExecuteUpdateAsync(u => u
                         .SetProperty(v => v.VigenteHasta, (DateOnly?)desde)
                         .SetProperty(v => v.CerradoPor, (long?)actor)
@@ -179,7 +217,11 @@ public static class PlanillasValoresPuestoEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>Cierra un valor: <c>hasta</c> EXCLUSIVO, obligatorio y no anterior al inicio; igual al inicio lo anula. Puede ser futura.</summary>
+    /// <summary>
+    /// Cierra un valor: <c>hasta</c> EXCLUSIVO, obligatorio y no anterior al inicio; igual al inicio lo anula. Puede ser futura.
+    /// Sobre un valor ya cerrado cuyo fin aun no llega, un <c>hasta</c> anterior a ese fin (y no anterior al inicio) lo corrige
+    /// adelantandolo; cualquier otro caso sobre un valor cerrado es 409 valor_cerrado.
+    /// </summary>
     private static async Task<IResult> CerrarAsync(long plazaId, long plusId, long valorId, CierreEntrada? cuerpo, IContextoInstitucion ctx,
         PlanillasDbContext db, IContextoUsuario usuario, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
     {
@@ -191,20 +233,38 @@ public static class PlanillasValoresPuestoEndpoints
                            where v.Id == valorId && v.InstitucionId == inst && pp.PlazaId == plazaId && pp.PlusId == plusId
                            select v).FirstOrDefaultAsync(ct);
         if (valor is null) return Results.NotFound();
-        if (valor.VigenteHasta is not null) return Cerrado();
-        if (cuerpo?.Hasta is not { } hasta)
-            return new Errores().Agregar(FechaInvalida, "hasta", "Indique el primer d\u00eda en que el valor ya no rige.").Resultado();
-        if (hasta < valor.VigenteDesde)
-            return new Errores().Agregar(FechaInvalida, "hasta", "El cierre no puede ser anterior al inicio de la vigencia.").Resultado();
+        var ahora = reloj.GetUtcNow();
+        if (valor.VigenteHasta is { } hastaActual)
+        {
+            // Ya cerrado: solo se admite ADELANTAR un cierre cuya fecha aun no llega; lo que ya rigio no se reescribe.
+            if (hastaActual <= FechaCR(ahora) || cuerpo?.Hasta is not { } nuevoHasta
+                || nuevoHasta >= hastaActual || nuevoHasta < valor.VigenteDesde)
+                return Cerrado();
+            // Condicionado al fin leido: si otro lo cambio entre la lectura y aqui, no se toca.
+            var corregidas = await db.ValoresPlusPuesto
+                .Where(v => v.Id == valorId && v.InstitucionId == inst && v.VigenteHasta == hastaActual)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(v => v.VigenteHasta, (DateOnly?)nuevoHasta)
+                    .SetProperty(v => v.CerradoPor, (long?)actor)
+                    .SetProperty(v => v.CerradoEn, (DateTimeOffset?)ahora), ct);
+            if (corregidas == 0) return Cerrado();
+        }
+        else
+        {
+            if (cuerpo?.Hasta is not { } hasta)
+                return new Errores().Agregar(FechaInvalida, "hasta", "Indique el primer d\u00eda en que el valor ya no rige.").Resultado();
+            if (hasta < valor.VigenteDesde)
+                return new Errores().Agregar(FechaInvalida, "hasta", "El cierre no puede ser anterior al inicio de la vigencia.").Resultado();
 
-        // Condicionado a que siga abierta: si otro la cerro entre la lectura y aqui, no se toca (y el trigger no salta).
-        var cambiadas = await db.ValoresPlusPuesto
-            .Where(v => v.Id == valorId && v.InstitucionId == inst && v.VigenteHasta == null)
-            .ExecuteUpdateAsync(u => u
-                .SetProperty(v => v.VigenteHasta, (DateOnly?)hasta)
-                .SetProperty(v => v.CerradoPor, (long?)actor)
-                .SetProperty(v => v.CerradoEn, (DateTimeOffset?)reloj.GetUtcNow()), ct);
-        if (cambiadas == 0) return Cerrado();
+            // Condicionado a que siga abierta: si otro la cerro entre la lectura y aqui, no se toca (y el trigger no salta).
+            var cambiadas = await db.ValoresPlusPuesto
+                .Where(v => v.Id == valorId && v.InstitucionId == inst && v.VigenteHasta == null)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(v => v.VigenteHasta, (DateOnly?)hasta)
+                    .SetProperty(v => v.CerradoPor, (long?)actor)
+                    .SetProperty(v => v.CerradoEn, (DateTimeOffset?)ahora), ct);
+            if (cambiadas == 0) return Cerrado();
+        }
 
         await bitacora.Registrar("puesto_plus_valor_cerrado", "plaza", Id(plazaId),
             JsonSerializer.Serialize(new { plazaId, plusId, valorId }), ct);

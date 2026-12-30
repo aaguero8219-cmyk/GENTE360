@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { PlanillasApi, ValorPuestoEntrada } from '@core/api/planillas.api';
 import { ColumnaValor, ManualPuestosApi, PlusDetalle, ValorPuesto } from './manual-puestos.service';
-import { diaAnteriorIso, diaSiguienteIso, hoyIso, mensajeEstructura, numeroCanonico } from './mensaje-estructura';
+import { diaAnteriorIso, diaSiguienteIso, formatoColones, hoyIso, mensajeEstructura, numeroCanonico } from './mensaje-estructura';
 import { ModalFocoDirective } from './modal-foco.directive';
 
 interface Campo { modo: 'Monto' | 'Porcentaje'; numero: string; texto: string }
@@ -18,7 +19,7 @@ const CON_MODO = ['MontoOPorcentaje', 'CantidadDeMontoOPorcentaje'];
     <div class="mp-fondo" g360ModalFoco (keydown.escape)="cerrar.emit()">
       <div class="mp-caja" role="dialog" aria-modal="true" aria-labelledby="vp-titulo">
         <h3 id="vp-titulo">Valores de {{ plus()?.nombre ?? 'plus' }} &middot; {{ puesto() }}</h3>
-        @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:12px">{{ error() }}</div> }
+        @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:12px;white-space:pre-line">{{ error() }}</div> }
         @if (cargando()) { <div class="muted" role="status">Cargando&hellip;</div> }
         @else if (plus(); as p) {
           @if (columnas().length === 0) {
@@ -32,7 +33,7 @@ const CON_MODO = ['MontoOPorcentaje', 'CantidadDeMontoOPorcentaje'];
               <div class="campo">
                 @if (c.tipoDato === 'Texto') {
                   <label [for]="'vp-txt-' + c.columnaId">{{ c.nombre }}</label>
-                  <input class="inp" [id]="'vp-txt-' + c.columnaId" maxlength="500" [ngModel]="campo(c).texto" (ngModelChange)="poner(c, 'texto', $event)" [name]="'txt' + c.columnaId">
+                  <input class="inp" [id]="'vp-txt-' + c.columnaId" maxlength="200" [ngModel]="campo(c).texto" (ngModelChange)="poner(c, 'texto', $event)" [name]="'txt' + c.columnaId">
                 } @else {
                   <label [for]="'vp-num-' + c.columnaId">{{ c.nombre }}</label>
                   <div class="acc">
@@ -42,11 +43,13 @@ const CON_MODO = ['MontoOPorcentaje', 'CantidadDeMontoOPorcentaje'];
                         <option value="Porcentaje">Porcentaje</option>
                       </select>
                     }
-                    <input class="inp" [id]="'vp-num-' + c.columnaId" inputmode="decimal" [ngModel]="campo(c).numero" (ngModelChange)="poner(c, 'numero', $event)" [name]="'num' + c.columnaId">
+                    <input class="inp" [id]="'vp-num-' + c.columnaId" inputmode="decimal" [attr.aria-describedby]="'vp-ayuda-' + c.columnaId" [ngModel]="campo(c).numero" (ngModelChange)="poner(c, 'numero', $event)" [name]="'num' + c.columnaId">
                   </div>
+                  <div class="muted" [id]="'vp-ayuda-' + c.columnaId">Use punto decimal, sin separador de miles.</div>
                 }
               </div>
             }
+            <div class="muted" style="margin-bottom:12px">Un campo que deje en blanco no se cambia.</div>
           }
 
           <h4>Historial</h4>
@@ -66,19 +69,21 @@ const CON_MODO = ['MontoOPorcentaje', 'CantidadDeMontoOPorcentaje'];
                       @else { {{ ultimoDia(v) }} }
                     </td>
                     <td>
-                      @if (v.vigenteHasta === null) {
-                        @if (cerrando() === v.id) {
-                          <div class="acc">
-                            <label [for]="'vp-hasta-' + v.id">&Uacute;ltimo d&iacute;a que rige</label>
-                            <input class="inp" type="date" [id]="'vp-hasta-' + v.id" [ngModel]="hasta()" (ngModelChange)="hasta.set($event)" [name]="'hasta' + v.id">
-                            <button type="button" class="btn" [disabled]="enviando()" (click)="confirmarCierre(v)"><span>Confirmar</span></button>
-                            <button type="button" class="btn btn-sec" (click)="cerrando.set(null)"><span>Cancelar</span></button>
-                          </div>
-                        } @else if (v.vigenteDesde > hoy) {
+                      @if (cerrando() === v.id) {
+                        <div class="acc">
+                          <label [for]="'vp-hasta-' + v.id">&Uacute;ltimo d&iacute;a que rige</label>
+                          <input class="inp" type="date" [id]="'vp-hasta-' + v.id" [ngModel]="hasta()" (ngModelChange)="hasta.set($event)" [name]="'hasta' + v.id">
+                          <button type="button" class="btn" [disabled]="enviando()" (click)="confirmarCierre(v)"><span>Confirmar</span></button>
+                          <button type="button" class="btn btn-sec" (click)="cerrando.set(null)"><span>Cancelar</span></button>
+                        </div>
+                      } @else if (v.vigenteHasta === null) {
+                        @if (v.vigenteDesde > hoy) {
                           <button type="button" class="btn btn-sec" [disabled]="enviando()" [attr.aria-label]="'Anular ' + v.columna" (click)="anular(v)"><span>Anular</span></button>
                         } @else {
                           <button type="button" class="btn btn-sec" [attr.aria-label]="'Cerrar ' + v.columna" (click)="abrirCierre(v)"><span>Cerrar</span></button>
                         }
+                      } @else if (cierreFuturo(v)) {
+                        <button type="button" class="btn btn-sec" [attr.aria-label]="'Corregir cierre de ' + v.columna" (click)="abrirCierre(v)"><span>Corregir cierre</span></button>
                       }
                     </td>
                   </tr>
@@ -142,12 +147,20 @@ export class ValoresPlusModalComponent implements OnInit {
     this.campos.update((m) => ({ ...m, [c.columnaId]: { ...this.campo(c), [k]: v } }));
   }
 
+  /** Como la pestana: porcentaje con su signo, montos en colones y numeros sin ceros sobrantes. */
   protected textoValor(v: ValorPuesto): string {
     if (v.texto) return v.texto;
     if (v.numero === null) return '';
-    return v.modo === 'Porcentaje' ? `${v.numero} %` : v.numero;
+    if (v.modo === 'Porcentaje') return `${numeroCanonico(v.numero)} %`;
+    if (v.modo === 'Monto') return formatoColones(v.numero);
+    const tipo = this.columnas().find((c) => c.columnaId === v.columnaId)?.tipoDato;
+    return tipo === 'Monetario' ? formatoColones(v.numero) : numeroCanonico(v.numero);
   }
   protected ultimoDia(v: ValorPuesto): string { return diaAnteriorIso(v.vigenteHasta!); }
+  /** Cerrado (no anulado) con un fin que aun no llega: ese cierre se puede adelantar. */
+  protected cierreFuturo(v: ValorPuesto): boolean {
+    return v.vigenteHasta !== null && v.vigenteHasta !== v.vigenteDesde && v.vigenteHasta > this.hoy;
+  }
 
   /** Entrada a enviar para una columna, o null si no cambio respecto del vigente. */
   private entrada(c: ColumnaValor): ValorPuestoEntrada | null {
@@ -178,10 +191,28 @@ export class ValoresPlusModalComponent implements OnInit {
       await this.planillas.guardarValoresPuesto(this.plazaId(), this.plusId(), { vigenteDesde: this.desde(), valores });
       this.guardado.emit();
     } catch (e) {
-      this.error.set(mensajeEstructura(e, 'guardar los valores del plus'));
+      this.error.set(this.mensajeCaptura(e, valores));
     } finally {
       this.enviando.set(false);
     }
+  }
+
+  /**
+   * El 400 de la captura trae `errores` por clave (vigenteDesde, valores, valores[i]): se muestran debajo del mensaje general,
+   * y los de valores[i] con el nombre de la columna enviada en esa posicion.
+   */
+  private mensajeCaptura(e: unknown, enviados: ValorPuestoEntrada[]): string {
+    const general = mensajeEstructura(e, 'guardar los valores del plus');
+    const cuerpo = e instanceof HttpErrorResponse && e.error && typeof e.error === 'object' ? (e.error as { errores?: unknown }) : null;
+    const errores = cuerpo?.errores;
+    if (!errores || typeof errores !== 'object') return general;
+    const lineas = Object.entries(errores as Record<string, unknown>).flatMap(([clave, v]) => {
+      const textos = (Array.isArray(v) ? v : [v]).filter((m): m is string => typeof m === 'string' && m !== '');
+      const i = /^valores\[(\d+)\]$/.exec(clave);
+      const columna = i ? this.columnas().find((c) => c.columnaId === enviados[Number(i[1])]?.columnaId)?.nombre : undefined;
+      return textos.map((m) => (columna ? `${columna}: ${m}` : m));
+    });
+    return lineas.length ? [general, ...lineas].join('\n') : general;
   }
 
   protected abrirCierre(v: ValorPuesto): void { this.error.set(''); this.hasta.set(''); this.cerrando.set(v.id); }
@@ -189,7 +220,13 @@ export class ValoresPlusModalComponent implements OnInit {
   protected async confirmarCierre(v: ValorPuesto): Promise<void> {
     if (!this.hasta()) { this.error.set('Indique el \u00faltimo d\u00eda que rige.'); return; }
     if (this.hasta() < v.vigenteDesde) { this.error.set('El \u00faltimo d\u00eda no puede ser anterior al inicio del valor.'); return; }
-    await this.cerrarValor(v, diaSiguienteIso(this.hasta()));
+    const hasta = diaSiguienteIso(this.hasta());
+    // Corregir un cierre futuro: solo se puede adelantar.
+    if (v.vigenteHasta !== null && hasta >= v.vigenteHasta) {
+      this.error.set(`El nuevo \u00faltimo d\u00eda debe ser anterior a ${this.ultimoDia(v)}.`);
+      return;
+    }
+    await this.cerrarValor(v, hasta);
   }
 
   /** Un valor que aun no rige se anula: hasta igual a su propio inicio (rango vacio). */

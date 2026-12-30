@@ -20,9 +20,9 @@
                 @if (d.veMontos) {
                   <div style="margin-bottom:8px">
                     @if (f.estadoBase === 'Disponible') {
-                      <div>Salario base: <strong>{{ fmt(f.base) }}</strong> <span class="chip">{{ f.esquema === 'Global' ? 'Salario global' : 'Salario compuesto' }}</span></div>
+                      <div>{{ f.esquema === 'Global' ? 'Salario global' : 'Salario base' }}: <strong>{{ fmt(f.base) }}</strong> <span class="chip">{{ textoEsquema(f) }}</span></div>
                     } @else {
-                      <div class="muted">{{ textoBase(f) }}</div>
+                      <div><span class="muted">{{ textoBase(f) }}</span> @if (f.esquema) { <span class="chip">{{ textoEsquema(f) }}</span> }</div>
                     }
                   </div>
                 }

@@ -167,6 +167,10 @@ Resoluciones del coordinador (29-dic-2026, tras el plan de implementación):
 - **Costura:** `IEstructuraSalarial` lleva además `PuestosAsync`, que resuelve varias plazas en bloque.
 - **Tipo de dato en pantalla:** el selector queda deshabilitado en las columnas ya guardadas; el servidor igual valida
   `tipo_dato_inmutable`.
+- **Corregir un cierre (30-dic-2026, revisión final):** un cierre cuya fecha aún no llega puede adelantarse; lo que ya
+  rigió no se reescribe. Así se corrige un «Rige desde» futuro mal digitado: se anula el valor nuevo y se captura de
+  nuevo con la fecha correcta (el cierre futuro del anterior se adelanta a ella), o se vuelve a cerrar con una fecha
+  anterior. Posponer un cierre, o tocar uno cuya fecha ya llegó, sigue siendo 409 `valor_cerrado`.
 
 ## 6. Enfoques considerados
 

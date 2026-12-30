@@ -5,11 +5,11 @@ import { formatoColones, mensajeEstructura, numeroCanonico } from './mensaje-est
 import { ValoresPlusModalComponent } from './valores-plus-modal';
 
 export const TEXTO_ESTADO_PLUS: Record<EstadoPlusPuesto, string> = {
-  Calculado: 'Calculado', SinValores: 'Sin valores', SinEscala: 'Sin escala aprobada', SegunPersona: 'Seg\u00fan la persona',
+  Calculado: 'Calculado', SinValores: 'Sin valores', SinEscala: 'Sin monto en la escala aprobada', SegunPersona: 'Seg\u00fan la persona',
   SegunCarrera: 'Seg\u00fan carrera profesional', NoAplicaSalarioGlobal: 'No aplica (salario global)', SoloInformativo: 'Solo informativo',
 };
 
-const TEXTO_BASE: Record<string, string> = { SinCategoria: 'Puesto sin categor\u00eda salarial', SinEscala: 'Sin escala aprobada' };
+const TEXTO_BASE: Record<string, string> = { SinCategoria: 'Puesto sin categor\u00eda salarial', SinEscala: 'Sin monto en la escala aprobada' };
 
 function textoColumna(c: ColumnaValor): string {
   const v = c.vigente!;
@@ -90,6 +90,7 @@ export class EstructuraSalarialLegalComponent {
     }
   }
   protected textoBase(p: PuestoSalarial): string { return TEXTO_BASE[p.estadoBase ?? ''] ?? ''; }
+  protected textoEsquema(p: PuestoSalarial): string { return p.esquema === 'Global' ? 'Salario global' : 'Salario compuesto'; }
   protected estado(p: PlusMonto): string { return p.estado ? TEXTO_ESTADO_PLUS[p.estado] : ''; }
   protected puedeValores(p: PlusMonto): boolean { return !!this.datos()?.veMontos && this.puedeConfigurar() && p.estado !== 'SegunCarrera'; }
   protected abrir(f: PuestoSalarial, p: PlusMonto): void { this.dialogo.set({ plazaId: f.plazaId, plusId: p.plusId, puesto: f.puesto }); }
