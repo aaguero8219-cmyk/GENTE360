@@ -83,15 +83,15 @@ describe('EstructuraSalarialLegal', () => {
     await expandir(f);
     expect(el(f).querySelector('button[aria-expanded]')!.getAttribute('aria-expanded')).toBe('true');
     const t = el(f).textContent!;
-    expect(t).toContain(`₡${NBSP}1${NBSP}250${NBSP}000,00`);
-    expect(t).toContain(`₡${NBSP}812${NBSP}500,00`);
-    expect(t).toContain(`₡${NBSP}2${NBSP}062${NBSP}500,00`);
+    expect(t).toContain(`\u20a1${NBSP}1${NBSP}250${NBSP}000,00`);
+    expect(t).toContain(`\u20a1${NBSP}812${NBSP}500,00`);
+    expect(t).toContain(`\u20a1${NBSP}2${NBSP}062${NBSP}500,00`);
     expect(t).not.toContain('1250000.00');
   });
 
   it('muestra_el_texto_de_cada_estado', async () => {
     const estados: [EstadoPlusPuesto, string][] = [
-      ['Calculado', `₡${NBSP}555,00`], ['SinValores', 'Sin valores'], ['SinEscala', 'Sin escala aprobada'],
+      ['Calculado', `\u20a1${NBSP}555,00`], ['SinValores', 'Sin valores'], ['SinEscala', 'Sin escala aprobada'],
       ['SegunPersona', 'Seg\u00fan la persona'], ['SegunCarrera', 'Seg\u00fan carrera profesional'],
       ['NoAplicaSalarioGlobal', 'No aplica (salario global)'], ['SoloInformativo', 'Solo informativo'],
     ];
@@ -100,7 +100,7 @@ describe('EstructuraSalarialLegal', () => {
     await expandir(f);
     const t = el(f).textContent!;
     for (const [, texto] of estados) expect(t).toContain(texto);
-    expect(t).toContain(`₡${NBSP}1${NBSP}200,00 por unidad`);
+    expect(t).toContain(`\u20a1${NBSP}1${NBSP}200,00 por unidad`);
   });
 
   it('muestra_el_texto_de_la_base_sin_categoria_y_sin_escala', async () => {
@@ -156,9 +156,9 @@ describe('EstructuraSalarialLegal', () => {
     const filas = [...el(f).querySelectorAll('tbody tr')].map((r) => r.textContent!);
     expect(el(f).textContent).toContain('Valor en este puesto');
     expect(filas[0]).toContain('65 % del salario base');
-    expect(filas[1]).toContain(`₡${NBSP}18${NBSP}000,00 por unidad`);
-    expect(filas[2]).toContain(`Tope: ₡${NBSP}500,00; Nota: abc`);
-    expect(filas[3]).toContain('—');
+    expect(filas[1]).toContain(`\u20a1${NBSP}18${NBSP}000,00 por unidad`);
+    expect(filas[2]).toContain(`Tope: \u20a1${NBSP}500,00; Nota: abc`);
+    expect(filas[3]).toContain('\u2014');
   });
 
   it('sin_veMontos_no_pide_el_detalle_ni_muestra_la_columna', async () => {
@@ -176,10 +176,10 @@ describe('EstructuraSalarialLegal', () => {
     http.expectOne(`${base}/puestos/1/estructura-salarial`).flush({ codigo: 'x', mensaje: 'boom' }, { status: 500, statusText: 'Error' });
     await esperar(f);
     const t = el(f).textContent!;
-    expect(t).toContain(`₡${NBSP}812${NBSP}500,00`);
+    expect(t).toContain(`\u20a1${NBSP}812${NBSP}500,00`);
     expect(t).toContain('Calculado');
     expect(t).toContain('P-1 Profesional');
-    expect(t).toContain('—');
+    expect(t).toContain('\u2014');
   });
 
   it('clase_sin_plazas_muestra_estado_vacio', async () => {
