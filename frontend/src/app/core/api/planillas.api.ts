@@ -145,6 +145,29 @@ export interface MiPlanilla {
 }
 
 export interface ValorPuestoEntrada { columnaId: number; modo?: 'Monto' | 'Porcentaje'; numero?: string; texto?: string }
+/** Escala salarial (Inc 32). Los montos viajan como numero (colones con 2 decimales). */
+export type TipoAumento = 'Monto' | 'Porcentaje';
+export type EstadoEscala = 'Borrador' | 'PorAprobar' | 'Aprobada' | 'Rechazada' | 'Anulada';
+export interface EscalaResumen {
+  id: number; numero: number; estado: EstadoEscala; fechaAplicacion: string | null; aplicaSalarioGlobal: boolean; lineas: number;
+  creadaPor: number; enviadaPor: number | null;
+}
+export interface LineaEscala {
+  id: number; categoriaSalarialId: number; codigo: string; profesional: boolean; tipo: 'BaseMasPluses' | 'Global';
+  montoBaseAnterior: number | null; montoGlobalAnterior: number | null; montoBase: number | null; montoGlobal: number | null; ajustadaAMano: boolean;
+}
+export interface EscalaDetalle {
+  id: number; numero: number; estado: EstadoEscala; fechaAplicacion: string | null; aplicaSalarioGlobal: boolean;
+  tipoAumentoProfesional: TipoAumento | null; valorAumentoProfesional: number | null;
+  tipoAumentoNoProfesional: TipoAumento | null; valorAumentoNoProfesional: number | null;
+  escalaBaseId: number | null; resolucion: string | null; observacion: string | null; motivoRechazo: string | null;
+  creadaPor: number; creadaEn: string; enviadaPor: number | null; enviadaEn: string | null;
+  resueltaPor: number | null; resueltaEn: string | null; anuladaPor: number | null; anuladaEn: string | null; lineas: LineaEscala[];
+}
+export interface ArmadoEscala {
+  fechaAplicacion: string | null; aplicaSalarioGlobal: boolean; tipoProfesional: TipoAumento | null; valorProfesional: number | null;
+  tipoNoProfesional: TipoAumento | null; valorNoProfesional: number | null; resolucion: string | null; observacion: string | null;
+}
 
 /** Cimientos de planilla (Inc 28): normativa nacional (plataforma), configuracion, excepciones y conceptos (institucion). */
 @Injectable({ providedIn: 'root' })
@@ -269,4 +292,16 @@ export class PlanillasApi {
   cerrarValorPuesto(plazaId: number, plusId: number, valorId: number, hasta: string): Promise<void> {
     return this.api.post(`/planillas/puestos/${plazaId}/pluses/${plusId}/valores/${valorId}/cerrar`, { hasta });
   }
+  // Escala salarial (Inc 32). Aprobar y rechazar exigen confirmar la clave (step-up).
+  escalas(): Promise<EscalaResumen[]> { return this.api.get('/planillas/escalas'); }
+  escala(id: number): Promise<EscalaDetalle> { return this.api.get(`/planillas/escalas/${id}`); }
+  armarEscala(d: ArmadoEscala): Promise<EscalaDetalle> { return this.api.post('/planillas/escalas', d); }
+  editarEscala(id: number, d: ArmadoEscala): Promise<EscalaDetalle> { return this.api.put(`/planillas/escalas/${id}`, d); }
+  ajustarLinea(id: number, lineaId: number, d: { montoBase: number | null; montoGlobal: number | null }): Promise<EscalaDetalle> {
+    return this.api.put(`/planillas/escalas/${id}/lineas/${lineaId}`, d);
+  }
+  enviarEscala(id: number): Promise<EscalaDetalle> { return this.api.post(`/planillas/escalas/${id}/enviar`, null); }
+  anularEscala(id: number): Promise<EscalaDetalle> { return this.api.post(`/planillas/escalas/${id}/anular`, null); }
+  aprobarEscala(id: number): Promise<EscalaDetalle> { return this.stepUp.post(`/planillas/escalas/${id}/aprobar`, {}); }
+  rechazarEscala(id: number, motivo: string): Promise<EscalaDetalle> { return this.stepUp.post(`/planillas/escalas/${id}/rechazar`, { motivo }); }
 }

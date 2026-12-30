@@ -164,6 +164,8 @@ export const rutas: Routes = [
       { path: 'planillas/parametros', loadComponent: () => import('@features/planillas/parametros').then((m) => m.ParametrosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/conceptos', loadComponent: () => import('@features/planillas/conceptos').then((m) => m.ConceptosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/pluses', loadComponent: () => import('@features/planillas/pluses').then((m) => m.PlusesComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/escalas', loadComponent: () => import('@features/planillas/escalas').then((m) => m.EscalasComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.configurar', 'planilla.revisar')] },
+      { path: 'planillas/escalas/:id', loadComponent: () => import('@features/planillas/escala-detalle').then((m) => m.EscalaDetalleComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.configurar', 'planilla.revisar')] },
       { path: 'planillas/periodos', loadComponent: () => import('@features/planillas/periodos').then((m) => m.PeriodosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/personas', loadComponent: () => import('@features/planillas/personas').then((m) => m.PersonasPlanillaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/novedades', loadComponent: () => import('@features/planillas/novedades').then((m) => m.NovedadesComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },

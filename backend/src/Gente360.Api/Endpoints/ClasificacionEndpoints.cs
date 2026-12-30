@@ -22,9 +22,9 @@ public static class ClasificacionEndpoints
         bool ColegioProfesionalRequerido, DateOnly VigenteDesde, DateOnly? VigenteHasta, bool Activo);
 
     public sealed record CategoriaAlta(string? CodigoCategoria, string? NivelSalarial, string? Tipo, decimal? SalarioBase,
-        decimal? MontoGlobal, string? ResolucionEscala, DateOnly? VigenteDesde, DateOnly? VigenteHasta, bool? Activo);
+        decimal? MontoGlobal, string? ResolucionEscala, DateOnly? VigenteDesde, DateOnly? VigenteHasta, bool? Activo, bool? Profesional = null);
     public sealed record CategoriaDto(long Id, string CodigoCategoria, string? NivelSalarial, string Tipo, decimal? SalarioBase,
-        decimal? MontoGlobal, string? ResolucionEscala, DateOnly VigenteDesde, DateOnly? VigenteHasta, bool Activo);
+        decimal? MontoGlobal, string? ResolucionEscala, DateOnly VigenteDesde, DateOnly? VigenteHasta, bool Activo, bool Profesional);
 
     public static void MapClasificacion(RouteGroupBuilder g)
     {
@@ -274,7 +274,7 @@ public static class ClasificacionEndpoints
             return res;
         });
 
-        g.MapPut("/{id:long}", async (long id, CategoriaAlta a, Gente360DbContext db,
+        g.MapPut("/{id:long}", async (long id, CategoriaAlta a, Gente360DbContext db, ContextoInstitucionPeticion ctx, Gente360.Dominio.Planillas.Escala.IEscalasAprobadas escalas,
             IBitacoraServicio bitacora, CancellationToken ct) =>
         {
             if (ValidarCategoria(a) is { } err) return err;
@@ -283,6 +283,9 @@ public static class ClasificacionEndpoints
             var tipo = x.Tipo;
             if (a.Tipo is not null && !TryEnum(a.Tipo, out tipo))
                 return CatalogosEndpoints.Invalido("tipo", "El tipo no es v\u00e1lido (BaseMasPluses o Global).");
+            if (await escalas.HayAlgunaAsync(ctx.InstitucionId!.Value, ct)
+                && (a.SalarioBase != x.SalarioBase || a.MontoGlobal != x.MontoGlobal))
+                return Results.Conflict(new { codigo = "monto_por_escala", mensaje = "Los montos de la categor\u00eda los fija la escala salarial aprobada." });
             var anterior = $"{x.CodigoCategoria}|{x.Tipo}|{x.Activo}";
             x.CodigoCategoria = a.CodigoCategoria!.Trim(); x.Tipo = tipo;
             x.Activo = a.Activo ?? x.Activo; x.VigenteDesde = a.VigenteDesde ?? x.VigenteDesde;
@@ -311,8 +314,9 @@ public static class ClasificacionEndpoints
         x.MontoGlobal = a.MontoGlobal;
         x.ResolucionEscala = a.ResolucionEscala?.Trim();
         x.VigenteHasta = a.VigenteHasta;
+        if (a.Profesional is { } prof) x.Profesional = prof;
     }
 
     private static CategoriaDto Dto(CategoriaSalarial x) => new(x.Id, x.CodigoCategoria, x.NivelSalarial, x.Tipo.ToString(),
-        x.SalarioBase, x.MontoGlobal, x.ResolucionEscala, x.VigenteDesde, x.VigenteHasta, x.Activo);
+        x.SalarioBase, x.MontoGlobal, x.ResolucionEscala, x.VigenteDesde, x.VigenteHasta, x.Activo, x.Profesional);
 }

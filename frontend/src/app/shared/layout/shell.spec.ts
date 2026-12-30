@@ -326,6 +326,12 @@ describe('ShellComponent menu de planillas', () => {
     expect(conConfigurar.enlaces).toContain('/planillas/pluses');
   });
 
+  it('escala_salarial_aparece_con_configurar_o_revisar_y_no_con_solo_ver', async () => {
+    expect((await render(['planilla.ver'], ['planillas'])).enlaces).not.toContain('/planillas/escalas');
+    expect((await render(['planilla.configurar'], ['planillas'])).enlaces).toContain('/planillas/escalas');
+    expect((await render(['planilla.revisar'], ['planillas'])).enlaces).toContain('/planillas/escalas');
+  });
+
   it('accesos_de_planilla_solo_aparece_con_el_modulo_activo', async () => {
     expect((await render([], ['planillas'])).enlaces).toContain('/planillas/accesos');
     expect((await render([], ['expediente'])).enlaces).not.toContain('/planillas/accesos');

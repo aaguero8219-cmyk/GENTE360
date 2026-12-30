@@ -2228,6 +2228,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             e.Property(x => x.ResolucionEscala).HasColumnName("resolucion_escala").HasMaxLength(500);
             e.Property(x => x.VigenteDesde).HasColumnName("vigente_desde");
             e.Property(x => x.VigenteHasta).HasColumnName("vigente_hasta");
+            e.Property(x => x.Profesional).HasColumnName("profesional").HasDefaultValue(false);
             e.Property(x => x.Activo).HasColumnName("activo");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });

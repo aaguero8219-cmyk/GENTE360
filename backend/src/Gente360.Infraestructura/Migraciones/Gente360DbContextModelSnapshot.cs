@@ -1536,6 +1536,12 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasColumnType("character varying(50)")
                         .HasColumnName("nivel_salarial");
 
+                    b.Property<bool>("Profesional")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("profesional");
+
                     b.Property<string>("ResolucionEscala")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")

@@ -82,6 +82,8 @@ public sealed class GeneradorEventos(
         ["planilla_cuenta_rechazada"] = ["planilla_insumo_resuelto"],
         ["planilla_credito_aprobada"] = ["planilla_insumo_resuelto"],
         ["planilla_credito_rechazada"] = ["planilla_insumo_resuelto"],
+        // Inc 32: escala salarial (entidad escala_salarial; ValorAnterior = JSON { escalaId, numero }).
+        ["escala_salarial_enviada"] = ["planilla_escala_por_aprobar"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -129,6 +131,10 @@ public sealed class GeneradorEventos(
                 // El catalogo fija Info para los *_resuelta; un desenlace desfavorable eleva la severidad a Aviso.
                 var severidad = desfavorable ? SeveridadNotificacion.Aviso : espec.Severidad;
                 var (titulo, cuerpo, ruta) = Plantilla(tipo, rechazada, fila.Accion, fila.Entidad, fila.EntidadId, detalle, fila.ValorAnterior);
+
+                // Inc 32: quien envio la escala no recibe el aviso de aprobarla (separacion de funciones).
+                if (tipo == "planilla_escala_por_aprobar" && fila.UsuarioId is long envio) destinatarios.Remove(envio);
+                if (destinatarios.Count == 0) continue;
 
                 foreach (var uid in destinatarios)
                 {
@@ -226,6 +232,17 @@ public sealed class GeneradorEventos(
             "/mi-expediente");
     }
 
+    /// <summary>Numero de escala del JSON de la bitacora ({ escalaId, numero }); vacio si no se puede leer.</summary>
+    private static string NumeroEscala(string? json)
+    {
+        try
+        {
+            using var d = System.Text.Json.JsonDocument.Parse(json ?? "{}");
+            return d.RootElement.TryGetProperty("numero", out var n) ? n.ToString() : "";
+        }
+        catch (System.Text.Json.JsonException) { return ""; }
+    }
+
     /// <summary>Hora de Costa Rica (UTC-6, sin horario de verano).</summary>
     private static string FechaHoraCr(DateTimeOffset f) => f.ToOffset(TimeSpan.FromHours(-6)).ToString("dd/MM/yyyy 'a las' HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -273,6 +290,10 @@ public sealed class GeneradorEventos(
             "Datos de planilla por revisar",
             "Hay una solicitud de esquema salarial, plus reconocido, cuenta o cr\u00e9dito fiscal pendiente de revisi\u00f3n.",
             "/planillas/revision"),
+        "planilla_escala_por_aprobar" => (
+            "Escala lista para aprobaci\u00f3n",
+            $"La escala n\u00famero {NumeroEscala(valorAnterior)} est\u00e1 lista para aprobar.",
+            "/planillas/escalas"),
         "planilla_insumo_resuelto" => (
             (accion.Contains("cuenta", StringComparison.Ordinal) ? "Cuenta de pago " : "Cr\u00e9dito fiscal ") + (rechazada ? "no aprobado" : "aprobado"),
             rechazada ? "Tu solicitud no fue aprobada. Consulta el motivo en Mi planilla." : "Tu solicitud fue aprobada. Consulta el detalle en Mi planilla.",

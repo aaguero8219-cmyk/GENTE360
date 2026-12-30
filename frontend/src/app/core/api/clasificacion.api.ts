@@ -19,7 +19,7 @@ export type EspecialidadAlta = Omit<Especialidad, 'id'>;
 
 export interface CategoriaSalarial {
   id: number; codigoCategoria: string; nivelSalarial: string | null; tipo: TipoCategoria; salarioBase: number | null;
-  montoGlobal: number | null; resolucionEscala: string | null; vigenteDesde: string; vigenteHasta: string | null; activo: boolean;
+  montoGlobal: number | null; resolucionEscala: string | null; vigenteDesde: string; vigenteHasta: string | null; activo: boolean; profesional: boolean;
 }
 export type CategoriaAlta = Omit<CategoriaSalarial, 'id'>;
 

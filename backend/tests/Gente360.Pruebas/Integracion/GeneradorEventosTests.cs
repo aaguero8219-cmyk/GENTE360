@@ -166,6 +166,34 @@ public class GeneradorEventosTests(PostgresFixture pg) : IClassFixture<PostgresF
     }
 
     [Fact]
+    public async Task Escala_enviada_avisa_a_quien_revisa_y_no_a_quien_la_envio()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-esc");
+        var envia = await d.UsuarioPlanilla(inst, "envia@ge-esc.test", "ver", "configurar", "revisar");
+        var revisa = await d.UsuarioPlanilla(inst, "revisa@ge-esc.test", "ver", "revisar");
+        var soloVer = await d.UsuarioPlanilla(inst, "ver@ge-esc.test", "ver");
+        await using (var db = d.Admin())
+        {
+            db.Bitacora.Add(new Bitacora
+            {
+                InstitucionId = inst, UsuarioId = envia, Accion = "escala_salarial_enviada", Entidad = "escala_salarial",
+                EntidadId = "7", ValorAnterior = "{\"escalaId\":7,\"numero\":3}", Fecha = Ahora,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(1, await Generar(inst));
+        var n = Assert.Single(await Notificaciones(d, inst));
+        Assert.Equal(revisa, n.UsuarioId);
+        Assert.NotEqual(soloVer, n.UsuarioId);
+        Assert.Equal("planilla_escala_por_aprobar", n.Tipo);
+        Assert.Equal("Escala lista para aprobaci\u00f3n", n.Titulo);
+        Assert.Equal("La escala n\u00famero 3 est\u00e1 lista para aprobar.", n.Cuerpo);
+        Assert.Equal("/planillas/escalas", n.Ruta);
+    }
+
+    [Fact]
     public async Task Segunda_corrida_no_duplica_nada()
     {
         var d = new DatosTenant(pg);
