@@ -257,6 +257,192 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     b.ToTable("configuracion_planilla", "planilla");
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Escala.EscalaSalarial", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("AnuladaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("anulada_en");
+
+                    b.Property<long?>("AnuladaPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("anulada_por");
+
+                    b.Property<bool>("AplicaSalarioGlobal")
+                        .HasColumnType("boolean")
+                        .HasColumnName("aplica_salario_global");
+
+                    b.Property<DateTimeOffset>("CreadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creada_en");
+
+                    b.Property<long>("CreadaPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creada_por");
+
+                    b.Property<DateTimeOffset?>("EnviadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enviada_en");
+
+                    b.Property<long?>("EnviadaPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("enviada_por");
+
+                    b.Property<long?>("EscalaBaseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("escala_base_id");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateOnly?>("FechaAplicacion")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_aplicacion");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo_rechazo");
+
+                    b.Property<int>("Numero")
+                        .HasColumnType("integer")
+                        .HasColumnName("numero");
+
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion");
+
+                    b.Property<string>("Resolucion")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resolucion");
+
+                    b.Property<DateTimeOffset?>("ResueltaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resuelta_en");
+
+                    b.Property<long?>("ResueltaPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelta_por");
+
+                    b.Property<string>("TipoAumentoNoProfesional")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo_aumento_no_profesional");
+
+                    b.Property<string>("TipoAumentoProfesional")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo_aumento_profesional");
+
+                    b.Property<decimal?>("ValorAumentoNoProfesional")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("valor_aumento_no_profesional");
+
+                    b.Property<decimal?>("ValorAumentoProfesional")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("valor_aumento_profesional");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("InstitucionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_escala_salarial_abierta")
+                        .HasFilter("estado IN ('Borrador','PorAprobar')");
+
+                    b.HasIndex("InstitucionId", "FechaAplicacion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_escala_salarial_aprobada_fecha")
+                        .HasFilter("estado = 'Aprobada'");
+
+                    b.HasIndex("InstitucionId", "Numero")
+                        .IsUnique()
+                        .HasDatabaseName("ux_escala_salarial_numero");
+
+                    b.ToTable("escala_salarial", "planilla");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Escala.EscalaSalarialLinea", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("AjustadaAMano")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ajustada_a_mano");
+
+                    b.Property<long>("CategoriaSalarialId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("categoria_salarial_id");
+
+                    b.Property<long>("EscalaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("escala_id");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<decimal?>("MontoBase")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("monto_base");
+
+                    b.Property<decimal?>("MontoBaseAnterior")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("monto_base_anterior");
+
+                    b.Property<decimal?>("MontoGlobal")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("monto_global");
+
+                    b.Property<decimal?>("MontoGlobalAnterior")
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("monto_global_anterior");
+
+                    b.Property<bool>("Profesional")
+                        .HasColumnType("boolean")
+                        .HasColumnName("profesional");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tipo");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("CategoriaSalarialId", "InstitucionId")
+                        .HasDatabaseName("ix_escala_salarial_linea_categoria");
+
+                    b.HasIndex("EscalaId", "CategoriaSalarialId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_escala_salarial_linea_categoria");
+
+                    b.ToTable("escala_salarial_linea", "planilla");
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Planillas.Insumos.ComponentePersona", b =>
                 {
                     b.Property<long>("Id")
