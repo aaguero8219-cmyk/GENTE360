@@ -12,12 +12,12 @@ public class ImportadorRelacionPuestosTests(PostgresFixture pg) : IClassFixture<
 {
     private const string Cab = "codigo_clase,nombre_clase,estrato,regimen,codigo_especialidad,nombre_especialidad,codigo_categoria,nivel_salarial,salario_base,numero_plaza,jornada,condicion,programa,subpartida";
 
-    private async Task<(DatosTenant D, long Inst, HttpClient C)> Armar(string tag)
+    private async Task<(DatosTenant D, long Inst, HttpClient C)> Armar(string tag, bool? escala = null)
     {
         var d = new DatosTenant(pg);
         var inst = await d.Institucion("imp-" + tag);
         var u = await d.Usuario(inst, $"ed@imp-{tag}.test", permisos: ("catalogos", "editar"));
-        return (d, inst, d.Cliente(u, inst));
+        return (d, inst, escala is { } e ? EscalasAprobadasFalsas.Cliente(pg, u, inst, e) : d.Cliente(u, inst));
     }
 
     private static async Task<JsonElement> Importar(HttpClient c, string csv)
@@ -137,5 +137,20 @@ public class ImportadorRelacionPuestosTests(PostgresFixture pg) : IClassFixture<
         var clases = await db.ClasesPuesto.AsNoTracking().Where(x => x.InstitucionId == inst).ToListAsync();
         Assert.Single(clases);
         Assert.Equal("PRO2", clases[0].Codigo);
+    }
+
+    [Theory]
+    [InlineData(true, 500000)]
+    [InlineData(false, 600000)]
+    public async Task El_importador_respeta_la_escala_aprobada_al_escribir_salario_base(bool hayEscala, int esperado)
+    {
+        var (d, inst, c) = await Armar("esc" + hayEscala, hayEscala);
+        var fila = "PRO1,Profesional 1,Profesional,ServicioCivil,,,CAT1,N1,{0},,,,,";
+        await Importar(c, Csv(string.Format(fila, 500000)));   // crea la categoria: el monto se escribe siempre
+        await Importar(c, Csv(string.Format(fila, 600000)));   // la categoria ya existe
+
+        await using var db = d.Admin();
+        var cat = await db.CategoriasSalariales.AsNoTracking().SingleAsync(x => x.InstitucionId == inst && x.CodigoCategoria == "CAT1");
+        Assert.Equal(esperado, cat.SalarioBase);
     }
 }

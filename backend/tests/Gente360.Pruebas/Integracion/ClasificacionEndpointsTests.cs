@@ -222,4 +222,57 @@ public class ClasificacionEndpointsTests(PostgresFixture pg) : IClassFixture<Pos
 
         Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
     }
+
+    private async Task<(HttpClient c, long inst)> EditorConEscala(string codigo, bool hay)
+    {
+        var datos = new DatosTenant(pg);
+        var inst = await datos.Institucion(codigo);
+        var u = await datos.Usuario(inst, $"ed@{codigo}.test", permisos: ("catalogos", "editar"));
+        return (EscalasAprobadasFalsas.Cliente(pg, u, inst, hay), inst);
+    }
+
+    [Fact]
+    public async Task Categoria_guarda_y_devuelve_profesional()
+    {
+        var (c, _) = await Editor("clas-prof");
+        var r = await c.PostAsJsonAsync("/catalogos/categorias-salariales",
+            new { codigoCategoria = "P1", nivelSalarial = "N1", tipo = "BaseMasPluses", salarioBase = 500000m, profesional = true });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var id = (await Leer(r)).GetProperty("id").GetInt64();
+        Assert.True((await Leer(await c.GetAsync($"/catalogos/categorias-salariales/{id}"))).GetProperty("profesional").GetBoolean());
+
+        var put = await c.PutAsJsonAsync($"/catalogos/categorias-salariales/{id}",
+            new { codigoCategoria = "P1", nivelSalarial = "N1", tipo = "BaseMasPluses", salarioBase = 500000m, profesional = false });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.False((await Leer(await c.GetAsync($"/catalogos/categorias-salariales/{id}"))).GetProperty("profesional").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Sin_escala_aprobada_los_montos_se_editan_como_hoy()
+    {
+        var (c, _) = await EditorConEscala("clas-sinesc", false);
+        var id = (await Leer(await c.PostAsJsonAsync("/catalogos/categorias-salariales", Categoria("S1")))).GetProperty("id").GetInt64();
+        var put = await c.PutAsJsonAsync($"/catalogos/categorias-salariales/{id}",
+            new { codigoCategoria = "S1", nivelSalarial = "N1", tipo = "BaseMasPluses", salarioBase = 600000m });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal(600000m, (await Leer(put)).GetProperty("salarioBase").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Con_escala_aprobada_editar_montos_responde_monto_por_escala()
+    {
+        var (c, _) = await EditorConEscala("clas-conesc", true);
+        var alta = await c.PostAsJsonAsync("/catalogos/categorias-salariales", Categoria("E1"));
+        Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
+        var id = (await Leer(alta)).GetProperty("id").GetInt64();
+
+        var cambia = await c.PutAsJsonAsync($"/catalogos/categorias-salariales/{id}",
+            new { codigoCategoria = "E1", nivelSalarial = "N1", tipo = "BaseMasPluses", salarioBase = 600000m });
+        Assert.Equal(HttpStatusCode.Conflict, cambia.StatusCode);
+        Assert.Equal("monto_por_escala", (await Leer(cambia)).GetProperty("codigo").GetString());
+
+        var igual = await c.PutAsJsonAsync($"/catalogos/categorias-salariales/{id}",
+            new { codigoCategoria = "E1", nivelSalarial = "N2", tipo = "BaseMasPluses", salarioBase = 500000m });
+        Assert.Equal(HttpStatusCode.OK, igual.StatusCode);
+    }
 }

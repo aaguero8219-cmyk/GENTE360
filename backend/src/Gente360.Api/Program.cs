@@ -136,6 +136,7 @@ builder.Services.AddScoped<Gente360.Infraestructura.Planillas.SincronizadorNoved
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IFuenteInsumos, Gente360.Infraestructura.Planillas.FuenteInsumosGente360>();
 // Inc 33.2 (R1): escala salarial sin aprobar (siempre null). El Inc 32 reemplaza este registro por la escala aprobada y versionada.
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IEscalaSalarial, Gente360.Infraestructura.Planillas.EscalaSalarialSinAprobar>();
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.IEscalasAprobadas, Gente360.Infraestructura.Planillas.Escala.SinEscalasAprobadas>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IReporteDatosFaltantes, Gente360.Infraestructura.Planillas.ReporteDatosFaltantes>();
 // Inc 33.2: aviso diario dos dias antes del corte de novedades si hay pendientes.
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorCortePlanillas>();

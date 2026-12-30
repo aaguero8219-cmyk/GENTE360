@@ -29,7 +29,7 @@ public sealed record ResultadoImportacion(int Creados, int Actualizados, int Omi
 /// Guarda anti-inyeccion: toda celda que empiece por = + - @ (tras recortar), tab o CR se RECHAZA: la fila es un
 /// error y no se almacena nada de ella. La validacion es por fila; una fila mala no aborta el lote.
 /// </summary>
-public sealed class ImportadorRelacionPuestos(Gente360DbContext db, IPlazaRepositorio plazas)
+public sealed class ImportadorRelacionPuestos(Gente360DbContext db, IPlazaRepositorio plazas, Gente360.Dominio.Planillas.Escala.IEscalasAprobadas escalas)
 {
     private sealed class Fila(Dictionary<string, string> v)
     {
@@ -87,13 +87,15 @@ public sealed class ImportadorRelacionPuestos(Gente360DbContext db, IPlazaReposi
         if (codCat is not null)
         {
             cat = await db.CategoriasSalariales.FirstOrDefaultAsync(x => x.InstitucionId == inst && x.CodigoCategoria == codCat, ct);
+            var creoCategoria = cat is null;
             if (cat is null) { cat = new CategoriaSalarial { InstitucionId = inst, CodigoCategoria = codCat, VigenteDesde = hoy }; db.CategoriasSalariales.Add(cat); creo = true; }
             if (f.Get("nivel_salarial") is { } nivel) { Largo(nivel, 50, "nivel_salarial"); cat.NivelSalarial = nivel; }
             if (f.Get("salario_base") is { } sb)
             {
                 if (!decimal.TryParse(sb, NumberStyles.Number, CultureInfo.InvariantCulture, out var monto) || monto < 0 || monto > 999999999999.99m)
                     throw new ErrorFila("El salario base no es un monto v\u00e1lido (use punto decimal, sin separador de miles).");
-                cat.SalarioBase = monto;
+                // Con escala aprobada el monto de una categoria existente lo fija la escala; una nueva si lo recibe.
+                if (creoCategoria || !await escalas.HayAlgunaAsync(inst, ct)) cat.SalarioBase = monto;
             }
         }
 
