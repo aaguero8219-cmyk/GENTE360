@@ -63,7 +63,8 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     monto_global_anterior = table.Column<decimal>(type: "numeric(14,2)", nullable: true),
                     monto_base = table.Column<decimal>(type: "numeric(14,2)", nullable: true),
                     monto_global = table.Column<decimal>(type: "numeric(14,2)", nullable: true),
-                    ajustada_a_mano = table.Column<bool>(type: "boolean", nullable: false)
+                    ajustada_a_mano = table.Column<bool>(type: "boolean", nullable: false),
+                    retirada_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {

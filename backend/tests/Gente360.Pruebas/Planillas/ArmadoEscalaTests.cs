@@ -183,4 +183,31 @@ public class ArmadoEscalaTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
         Assert.Equal(240000m, ls.Single(l => l.CategoriaSalarialId == b).MontoBase);
         Assert.Equal(e1, e.EscalaBaseId);
     }
+
+    [Fact]
+    public async Task Categoria_que_deja_de_entrar_se_retira_y_al_volver_se_reactiva_la_misma_fila()
+    {
+        var m = await Mundo();
+        var a = await Cat(m.Inst, "BaseMasPluses", false, 1m);
+        var b = await Cat(m.Inst, "BaseMasPluses", false, 1m, hasta: "2027-02-15");
+        await AprobadaConLineas(m.Inst, m.U, "2026-01-01", (a, false, 100000m), (b, false, 200000m));
+        var e = await Armador(m.Inst, (s, _) => s.ArmarAsync(m.Inst, Datos("2027-02-01", tn: TipoAumento.Porcentaje, vn: 10m), m.U, default));
+        var idB = (await Lineas(m.Inst, e.Id)).Single(l => l.CategoriaSalarialId == b).Id;
+
+        // Con la fecha despues del vencimiento, b se retira (la fila queda) y no cuenta como linea activa.
+        await Armador(m.Inst, (s, _) => s.ActualizarEncabezadoAsync(e, Datos("2027-03-01", tn: TipoAumento.Porcentaje, vn: 10m), default).ContinueWith(_ => 0));
+        var ls = await Lineas(m.Inst, e.Id);
+        Assert.Equal(2, ls.Count);
+        Assert.NotNull(ls.Single(l => l.CategoriaSalarialId == b).RetiradaEn);
+        Assert.Equal(a, Assert.Single(ls, l => l.RetiradaEn is null).CategoriaSalarialId);
+
+        // Al volver la fecha, se reactiva la misma fila con el monto recalculado (nuevo porcentaje).
+        await Armador(m.Inst, (s, _) => s.ActualizarEncabezadoAsync(e, Datos("2027-02-01", tn: TipoAumento.Porcentaje, vn: 20m), default).ContinueWith(_ => 0));
+        ls = await Lineas(m.Inst, e.Id);
+        Assert.Equal(2, ls.Count);
+        var lb = ls.Single(l => l.CategoriaSalarialId == b);
+        Assert.Equal(idB, lb.Id);
+        Assert.Null(lb.RetiradaEn);
+        Assert.Equal(240000m, lb.MontoBase);
+    }
 }

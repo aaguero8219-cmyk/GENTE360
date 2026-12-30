@@ -426,6 +426,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("boolean")
                         .HasColumnName("profesional");
 
+                    b.Property<DateTimeOffset?>("RetiradaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retirada_en");
+
                     b.Property<string>("Tipo")
                         .IsRequired()
                         .HasMaxLength(20)

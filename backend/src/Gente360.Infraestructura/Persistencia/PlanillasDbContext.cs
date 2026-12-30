@@ -387,6 +387,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.MontoBase).HasColumnName("monto_base").HasColumnType("numeric(14,2)");
             e.Property(x => x.MontoGlobal).HasColumnName("monto_global").HasColumnType("numeric(14,2)");
             e.Property(x => x.AjustadaAMano).HasColumnName("ajustada_a_mano").IsRequired();
+            e.Property(x => x.RetiradaEn).HasColumnName("retirada_en");
             e.HasIndex(x => new { x.EscalaId, x.CategoriaSalarialId }).HasDatabaseName("ux_escala_salarial_linea_categoria").IsUnique();
             e.HasIndex(x => new { x.CategoriaSalarialId, x.InstitucionId }).HasDatabaseName("ix_escala_salarial_linea_categoria");
         });

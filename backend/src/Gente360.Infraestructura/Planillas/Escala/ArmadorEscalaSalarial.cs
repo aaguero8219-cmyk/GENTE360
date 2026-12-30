@@ -96,12 +96,26 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
 
             var lineas = await planillas.LineasEscalaSalarial.AsTracking().Where(x => x.EscalaId == e.Id).ToListAsync(ct);
             var entran = categorias.ToDictionary(c => c.Id);
-            foreach (var l in lineas.Where(l => !entran.ContainsKey(l.CategoriaSalarialId)).ToList())
+            // Sin DELETE para la app: la categoria que deja de entrar se retira (se conserva la fila) y, si vuelve a entrar,
+            // se reactiva la MISMA fila (se descarta su ajuste a mano y se recalcula).
+            var ahora = DateTimeOffset.UtcNow;
+            foreach (var l in lineas)
             {
-                planillas.LineasEscalaSalarial.Remove(l);
-                lineas.Remove(l);
+                if (!entran.TryGetValue(l.CategoriaSalarialId, out var cat))
+                {
+                    l.RetiradaEn ??= ahora;
+                    continue;
+                }
+                if (l.RetiradaEn is not null)
+                {
+                    l.RetiradaEn = null;
+                    l.AjustadaAMano = false;
+                    l.Profesional = cat.Profesional;
+                    l.Tipo = cat.Tipo;
+                    if (cat.Tipo != TipoCategoriaSalarial.Global) l.MontoGlobalAnterior = null;
+                }
+                if (!l.AjustadaAMano) Recalcular(l, e);
             }
-            foreach (var l in lineas.Where(l => !l.AjustadaAMano)) Recalcular(l, e);
 
             var existentes = lineas.Select(l => l.CategoriaSalarialId).ToHashSet();
             var nuevas = entran.Values.Where(c => !existentes.Contains(c.Id)).ToList();

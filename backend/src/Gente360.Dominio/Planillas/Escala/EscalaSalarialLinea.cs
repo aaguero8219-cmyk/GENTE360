@@ -16,4 +16,6 @@ public class EscalaSalarialLinea
     public decimal? MontoBase { get; set; }
     public decimal? MontoGlobal { get; set; }
     public bool AjustadaAMano { get; set; }
+    /// <summary>Marca de baja en borrador: la categoria dejo de entrar (la fila se conserva; no hay DELETE).</summary>
+    public DateTimeOffset? RetiradaEn { get; set; }
 }
