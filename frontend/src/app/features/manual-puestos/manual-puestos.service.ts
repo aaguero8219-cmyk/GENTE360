@@ -57,6 +57,15 @@ export interface TitularHistorial {
 export interface AusenciaAlta { desde: string; motivo: string; observacion: string | null }
 export interface PlusVigente { plusId: number; codigo: string; nombre: string; asignadoEn: string; observacion: string | null }
 export interface EventoResolucion { plusId: number; codigo: string; nombre: string; accion: string; fecha: string; usuarioId: number | null; observacion: string | null }
+// Estructura salarial legal (Inc 34): montos como texto con punto decimal; con veMontos=false solo vienen codigo y nombre.
+export type EstadoPlusPuesto = 'Calculado' | 'SinValores' | 'SinEscala' | 'SegunPersona' | 'SegunCarrera' | 'NoAplicaSalarioGlobal' | 'SoloInformativo';
+export interface PlusMonto { plusId: number; codigo: string; nombre: string; tipo: string | null; estado: EstadoPlusPuesto | null; montoFijo: string | null; montoPorUnidad: string | null }
+export interface PuestoSalarial { plazaId: number; puesto: string; estadoBase: 'Disponible' | 'SinCategoria' | 'SinEscala' | null; esquema: 'Compuesto' | 'Global' | null; base: string | null; totalFijo: string | null; pluses: PlusMonto[] }
+export interface EstructuraSalarialClase { veMontos: boolean; puestos: PuestoSalarial[] }
+export interface ValorPuesto { id: number; columnaId: number; columna: string; columnaRetirada: boolean; modo: 'Monto' | 'Porcentaje' | null; numero: string | null; texto: string | null; vigenteDesde: string; vigenteHasta: string | null; registradoPor: number; registradoEn: string; cerradoPor: number | null; cerradoEn: string | null }
+export interface ColumnaValor { columnaId: number; nombre: string; tipoDato: string; orden: number; vigente: ValorPuesto | null }
+export interface PlusDetalle extends PlusMonto { asignadoDesde: string | null; columnas: ColumnaValor[] | null; historial: ValorPuesto[] | null }
+export interface EstructuraSalarialPuesto { veMontos: boolean; puesto: PuestoSalarial; pluses: PlusDetalle[] }
 export interface ResolucionesPuesto { vigentes: PlusVigente[]; historial: EventoResolucion[]; disponibles: PlusRef[] }
 export interface CambioPlus { plusId: number; observacion: string }
 export interface ResolucionesCambio { asignar: CambioPlus[]; quitar: CambioPlus[] }
@@ -113,6 +122,10 @@ export class ManualPuestosApi {
   }
   resoluciones(plazaId: number): Promise<ResolucionesPuesto> { return this.api.get(`/manual-puestos/puestos/${plazaId}/resoluciones`); }
   guardarResoluciones(plazaId: number, c: ResolucionesCambio): Promise<unknown> { return this.api.put(`/manual-puestos/puestos/${plazaId}/resoluciones`, c); }
+
+  // Estructura salarial legal (Inc 34)
+  estructuraSalarial(claseId: number): Promise<EstructuraSalarialClase> { return this.api.get(`/manual-puestos/clases/${claseId}/estructura-salarial`); }
+  estructuraSalarialPuesto(plazaId: number): Promise<EstructuraSalarialPuesto> { return this.api.get(`/manual-puestos/puestos/${plazaId}/estructura-salarial`); }
 
   // Puestos especificos (Etapa 2)
   especifico(plazaId: number): Promise<ManualEspecifico> { return this.api.get(`/manual-puestos/puestos/${plazaId}/especifico`); }

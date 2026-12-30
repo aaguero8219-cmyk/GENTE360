@@ -151,11 +151,12 @@
           </div>
           <div class="campo">
             <label [for]="'es-tipo-' + $index">Tipo de dato</label>
-            <select [id]="'es-tipo-' + $index" class="inp" [disabled]="!puedeConfigurar()"
+            <select [id]="'es-tipo-' + $index" class="inp" [disabled]="!puedeConfigurar() || c.id !== undefined"
                     [ngModel]="c.tipoDato" (ngModelChange)="cambiarColumna($index, 'tipoDato', $event)" [ngModelOptions]="{standalone: true}">
               <option value="">Seleccione&hellip;</option>
               @for (t of tiposDato; track t.v) { <option [value]="t.v">{{ t.t }}</option> }
             </select>
+            @if (c.id !== undefined) { <small class="muted">Para cambiar el tipo, quite la columna y agregue otra.</small> }
           </div>
           @if (puedeConfigurar()) {
             <div class="row" style="gap:6px">

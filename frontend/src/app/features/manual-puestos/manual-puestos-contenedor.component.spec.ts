@@ -19,7 +19,7 @@ describe('ManualPuestosContenedor', () => {
   });
   afterEach(() => { localStorage.clear(); });
 
-  it('Dibuja_5_pestanas_con_1_deshabilitada_y_pide_elegir_clase', async () => {
+  it('Dibuja_5_pestanas_activas_y_pide_elegir_clase', async () => {
     TestBed.inject(SesionStore).entrar(jwt({ sub: 'u1', institucion_id: 'i1', role: ['rrhh'], permisos: [] }));
     const f = TestBed.createComponent(ManualPuestosContenedorComponent);
     await f.whenStable();
@@ -31,7 +31,7 @@ describe('ManualPuestosContenedor', () => {
     const e = f.nativeElement as HTMLElement;
     const tabs = [...e.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     expect(tabs.length).toBe(5);
-    expect(tabs.filter((t) => t.disabled).length).toBe(1);
+    expect(tabs.filter((t) => t.disabled).length).toBe(0);
     expect(tabs[0].textContent).toContain('Estructura de la clase');
     expect(e.textContent).toContain('PROF2');
   });

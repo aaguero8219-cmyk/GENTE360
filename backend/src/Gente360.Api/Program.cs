@@ -141,6 +141,8 @@ builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IEscalaSalarial>(s
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.IEscalasAprobadas>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.CopiadorEscalaCatalogo>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IReporteDatosFaltantes, Gente360.Infraestructura.Planillas.ReporteDatosFaltantes>();
+// Inc 34: estructura salarial legal del puesto (lectura; costura para el Inc 35).
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Pluses.IEstructuraSalarial, Gente360.Infraestructura.Planillas.EstructuraSalarial>();
 // Inc 33.2: aviso diario dos dias antes del corte de novedades si hay pendientes.
 builder.Services.AddScoped<Gente360.Infraestructura.Notificaciones.GeneradorCortePlanillas>();
 // Canales de entrega (correo/push) y procesador de la cola. Los canales se inyectan como IEnumerable<ICanalEntrega>:
@@ -414,6 +416,7 @@ app.MapManualPuestos();
 app.MapManualPuestosAprobacion();
 app.MapManualPuestosHistorial();
 app.MapManualPuestosEstructura();
+app.MapManualPuestosEstructuraSalarial();
 app.MapManualPuestosResoluciones();
 app.MapManualPuestosEspecifico();
 app.MapOrganigrama();

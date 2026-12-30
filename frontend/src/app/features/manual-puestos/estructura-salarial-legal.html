@@ -1,0 +1,75 @@
+<div class="card">
+  <div class="card-pad">
+    @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+    @if (cargando()) { <div class="muted" role="status">Cargando&hellip;</div> }
+
+    @if (datos(); as d) {
+      @if (!d.veMontos) {
+        <div class="nota n-in" style="margin-bottom:14px" data-testid="sin-montos">Los montos requieren acceso a planillas</div>
+      }
+      @if (d.puestos.length === 0) {
+        <div class="muted">Esta clase no tiene plazas asignadas.</div>
+      } @else {
+        @for (f of d.puestos; track f.plazaId) {
+          <div style="margin-bottom:12px">
+            <button type="button" class="btn btn-sec" [attr.aria-expanded]="abierto(f)" [attr.aria-controls]="'sal-' + f.plazaId" (click)="alternar(f)">
+              <span>@if (abierto(f)) { &#9662; } @else { &#9656; } {{ f.puesto }}</span>
+            </button>
+            @if (abierto(f)) {
+              <div [id]="'sal-' + f.plazaId" style="margin-top:8px">
+                @if (d.veMontos) {
+                  <div style="margin-bottom:8px">
+                    @if (f.estadoBase === 'Disponible') {
+                      <div>{{ f.esquema === 'Global' ? 'Salario global' : 'Salario base' }}: <strong>{{ fmt(f.base) }}</strong> <span class="chip">{{ textoEsquema(f) }}</span></div>
+                    } @else {
+                      <div><span class="muted">{{ textoBase(f) }}</span> @if (f.esquema) { <span class="chip">{{ textoEsquema(f) }}</span> }</div>
+                    }
+                  </div>
+                }
+                @if (f.pluses.length === 0) {
+                  <div class="muted">Este puesto no tiene pluses asignados.</div>
+                } @else {
+                  <table class="tbl">
+                    <thead>
+                      <tr>
+                        <th>Plus</th>
+                        @if (d.veMontos) { <th>Valor en este puesto</th><th>Monto</th><th>Estado</th><th>Acciones</th> }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (p of f.pluses; track p.plusId) {
+                        <tr>
+                          <td>{{ p.codigo }} &middot; {{ p.nombre }}</td>
+                          @if (d.veMontos) {
+                            <td>{{ valorEnPuesto(f, p) }}</td>
+                            <td>
+                              @if (p.montoFijo !== null) { {{ fmt(p.montoFijo) }} }
+                              @if (p.montoPorUnidad !== null) { {{ fmt(p.montoPorUnidad) }} por unidad }
+                            </td>
+                            <td><span class="chip">{{ estado(p) }}</span></td>
+                            <td>
+                              @if (puedeValores(p)) {
+                                <button type="button" class="btn btn-sec" [attr.aria-label]="'Valores de ' + p.nombre" (click)="abrir(f, p)"><span>Valores</span></button>
+                              }
+                            </td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                }
+                @if (d.veMontos && f.totalFijo !== null) {
+                  <div style="margin-top:8px">Total fijo: <strong>{{ fmt(f.totalFijo) }}</strong></div>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
+    }
+  </div>
+</div>
+
+@if (dialogo(); as dl) {
+  <g360-valores-plus-modal [plazaId]="dl.plazaId" [plusId]="dl.plusId" [puesto]="dl.puesto" (cerrar)="cerrar()" (guardado)="guardado()" />
+}

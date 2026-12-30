@@ -8,7 +8,7 @@ import { mensajePlanillas } from './cifras';
 const CODIGO = /^[A-Z][A-Z0-9_]{1,59}$/;
 
 /** Columna en edicion: el tipo de dato vacio significa "sin elegir". */
-interface ColumnaEdit { nombre: string; tipoDato: string }
+interface ColumnaEdit { id?: number; nombre: string; tipoDato: string }
 
 /**
  * Pluses salariales (RQ 08-17 / 08-18): alta y edicion con el Tipo junto a la Descripcion, y editor en memoria de la
@@ -193,7 +193,7 @@ export class PlusesComponent implements OnInit {
 
   protected abrirEstructura(p: Plus): void {
     this.estructuraId.set(p.id);
-    this.columnas.set(p.columnas.map((c) => ({ nombre: c.nombre, tipoDato: c.tipoDato })));
+    this.columnas.set(p.columnas.map((c) => ({ id: c.id, nombre: c.nombre, tipoDato: c.tipoDato })));
     this.pendientes.set([]);
     this.errorEstructura.set('');
     this.exito.set('');
@@ -249,7 +249,9 @@ export class PlusesComponent implements OnInit {
     if (faltan.length > 0) return;
     this.guardando.set(true);
     try {
-      const cuerpo: ColumnaEstructura[] = this.columnas().map((c) => ({ nombre: c.nombre.trim(), tipoDato: c.tipoDato as TipoDatoColumna }));
+      const cuerpo: ColumnaEstructura[] = this.columnas().map((c) => ({
+        ...(c.id !== undefined ? { id: c.id } : {}), nombre: c.nombre.trim(), tipoDato: c.tipoDato as TipoDatoColumna,
+      }));
       await this.api.guardarEstructura(id, cuerpo);
       this.exito.set('Estructura del plus guardada.');
       this.estructuraId.set(null);
