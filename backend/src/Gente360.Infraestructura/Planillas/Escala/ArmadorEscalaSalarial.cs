@@ -67,7 +67,7 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
                 {
                     InstitucionId = inst, EscalaId = escala.Id, CategoriaSalarialId = c.Id, Profesional = c.Profesional, Tipo = c.Tipo,
                     MontoBaseAnterior = lb is not null ? lb.MontoBase : c.SalarioBase,
-                    MontoGlobalAnterior = lb is not null ? lb.MontoGlobal : c.MontoGlobal,
+                    MontoGlobalAnterior = lb?.MontoGlobal ?? c.MontoGlobal,
                 };
                 Recalcular(linea, escala);
                 planillas.LineasEscalaSalarial.Add(linea);
@@ -130,7 +130,7 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
                     {
                         InstitucionId = e.InstitucionId, EscalaId = e.Id, CategoriaSalarialId = c.Id, Profesional = c.Profesional, Tipo = c.Tipo,
                         MontoBaseAnterior = lb is not null ? lb.MontoBase : c.SalarioBase,
-                        MontoGlobalAnterior = lb is not null ? lb.MontoGlobal : c.MontoGlobal,
+                        MontoGlobalAnterior = lb?.MontoGlobal ?? c.MontoGlobal,
                     };
                     Recalcular(linea, e);
                     planillas.LineasEscalaSalarial.Add(linea);

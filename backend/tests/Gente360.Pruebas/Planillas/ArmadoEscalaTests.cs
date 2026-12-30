@@ -244,6 +244,19 @@ public class ArmadoEscalaTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
     }
 
     [Fact]
+    public async Task Global_anterior_cae_al_catalogo_si_la_escala_base_no_lo_trae()
+    {
+        var m = await Mundo();
+        var c = await Cat(m.Inst, "BaseMasPluses", false, 800000m);
+        await AprobadaConLineas(m.Inst, m.U, "2026-01-01", (c, false, 800000m));
+        await Admin("UPDATE categoria_salarial SET monto_global = 1000000 WHERE id = @c", ("c", c));
+        var e = await Armador(m.Inst, (s, _) => s.ArmarAsync(m.Inst, Datos(tp: TipoAumento.Porcentaje, vp: 5m, tn: TipoAumento.Porcentaje, vn: 5m), m.U, default));
+        var l = Assert.Single(await Lineas(m.Inst, e.Id));
+        Assert.Equal(1000000m, l.MontoGlobalAnterior);
+        Assert.Equal(1050000m, l.MontoGlobal);
+    }
+
+    [Fact]
     public async Task Reactivar_una_linea_compuesta_conserva_su_global_anterior()
     {
         var m = await Mundo();

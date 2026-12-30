@@ -232,7 +232,6 @@ public class EscalasApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         Assert.Contains("escala_salarial_linea_ajustada", await Acciones(m.Inst, id));
     }
 
-
     private static JsonElement Linea(JsonElement detalle, long cat) =>
         detalle.GetProperty("lineas").EnumerateArray().Single(l => l.GetProperty("categoriaSalarialId").GetInt64() == cat);
 
@@ -269,7 +268,7 @@ public class EscalasApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
     {
         var m = await Armar("esc-gexig");
         var (conPersona, codigo) = await CompuestaConPersona(m, "esc-gexig");
-        var (sinPersona, codSin) = await Cat(m.Inst, "BaseMasPluses", 100m);
+        var (_, codSin) = await Cat(m.Inst, "BaseMasPluses", 100m);
 
         var id = await Crear(m.Arma, "2027-03-01", Cuerpo("2027-03-01", global: true));
         var r = await Json(await Enviar(m.Arma, id), HttpStatusCode.Conflict);
@@ -283,7 +282,6 @@ public class EscalasApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         await Json(await m.Arma.PutAsJsonAsync($"/planillas/escalas/{id}/lineas/{linea.GetProperty("id").GetInt64()}",
             new { montoBase = linea.GetProperty("montoBase").GetDecimal(), montoGlobal = 900000m }), HttpStatusCode.OK);
         await Json(await Enviar(m.Arma, id), HttpStatusCode.OK);
-        Assert.NotEqual(0, sinPersona);
     }
 
     [Fact]
