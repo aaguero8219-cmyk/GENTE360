@@ -95,7 +95,7 @@ public class MotorBrutoTests
     {
         var r = MotorPlanilla.Calcular(i, P, Mes);
         Assert.True(r.ConError);
-        Assert.Empty(r.Lineas.Where(l => l.Clase == ClaseLinea.Pago));
+        Assert.Empty(r.Lineas);
         return r.CodigoError;
     }
 

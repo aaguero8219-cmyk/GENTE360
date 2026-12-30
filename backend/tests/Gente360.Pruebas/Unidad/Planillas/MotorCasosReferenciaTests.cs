@@ -103,4 +103,24 @@ public class MotorCasosReferenciaTests
         var r = MotorPlanilla.Calcular(I("2027-01-01", 1_500_000m), P with { SinValidar = new HashSet<string> { "IMAS" } }, Mes);
         Assert.Contains("parametro_sin_validar", r.Alertas);
     }
+
+    [Fact]
+    public void Q2_con_retencion_en_exceso_deja_renta_cero_y_alerta()
+    {
+        var q2 = new PeriodoCalculo(D("2027-01-16"), D("2027-01-31"), FrecuenciaPago.Quincenal, 2);
+        var r = MotorPlanilla.Calcular(I("2027-01-16", 400_000m, baseAnt: 750_000m, retenida: 32_500m), P, q2);
+        Assert.Equal(200_000.00m, r.Lineas.Where(l => l.Clase == ClaseLinea.Pago).Sum(l => l.Monto));
+        Assert.Equal(0.00m, r.Renta);
+        Assert.Contains("renta_retenida_en_exceso", r.Alertas);
+        Assert.True(r.RequiereRevision);
+    }
+
+    [Fact]
+    public void Linea_que_grava_renta_sin_cotizar_entra_solo_a_la_base_de_renta()
+    {
+        var pm = new[] { new PagoManual(9, D("2027-01-20"), 200_000m, Manual) };
+        var r = MotorPlanilla.Calcular(I("2027-01-01", 1_500_000m, pm: pm), P, Mes);
+        Assert.Equal(1_500_000m, r.Lineas.First(l => l.Clase == ClaseLinea.CargaPersona).Base);
+        Assert.Equal(1_700_000m, r.Lineas.Single(l => l.Clase == ClaseLinea.Renta).Base);
+    }
 }

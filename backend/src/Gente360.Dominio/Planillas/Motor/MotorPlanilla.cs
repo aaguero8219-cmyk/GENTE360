@@ -129,7 +129,7 @@ public static class MotorPlanilla
         }
 
         var creditos = (p.CreditoHijo ?? 0m) * i.CreditosHijo + (p.CreditoConyuge ?? 0m) * i.CreditosConyuge;
-        decimal renta; string expl;
+        decimal renta; string expl; var exceso = false;
         if (periodo.Frecuencia == FrecuenciaPago.Quincenal && periodo.NumeroEnMes == 1)
         {
             var mensual = ImpuestoMensual(p.Renta!, baseRenta * 2m, creditos);
@@ -139,7 +139,9 @@ public static class MotorPlanilla
         else if (periodo.Frecuencia == FrecuenciaPago.Quincenal)
         {
             var baseMes = i.BaseRentaQuincenaAnterior + baseRenta;
-            renta = Math.Max(0m, Redondear(ImpuestoMensual(p.Renta!, baseMes, creditos)) - i.RentaRetenidaMes);
+            var enExceso = i.RentaRetenidaMes - ImpuestoMensual(p.Renta!, baseMes, creditos);
+            exceso = enExceso > 0m;
+            renta = Math.Max(0m, ImpuestoMensual(p.Renta!, baseMes, creditos) - i.RentaRetenidaMes);
             expl = $"Renta sobre la base real del mes {baseMes:0.00}, menos lo retenido en la quincena anterior";
         }
         else
@@ -154,9 +156,10 @@ public static class MotorPlanilla
         if (i.CreditosHijo > 0) usados.Add("RENTA_CREDITO_HIJO");
         if (i.CreditosConyuge > 0) usados.Add("RENTA_CREDITO_CONYUGE");
         if (usados.Any(p.SinValidar.Contains)) alertas.Add("parametro_sin_validar");
+        if (exceso) alertas.Add("renta_retenida_en_exceso");
 
         var neto = bruto - cargas - renta;
-        return new ResultadoCalculo(false, null, lineas, alertas, bruto, cargas, renta, 0m, neto, patronales, false);
+        return new ResultadoCalculo(false, null, lineas, alertas, bruto, cargas, renta, 0m, neto, patronales, exceso);
     }
 
     private static decimal ImpuestoMensual(IReadOnlyList<TramoRenta> tramos, decimal baseMensual, decimal creditos)
