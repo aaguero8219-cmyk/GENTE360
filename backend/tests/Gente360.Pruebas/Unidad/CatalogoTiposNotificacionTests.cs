@@ -127,7 +127,7 @@ public sealed class CatalogoTiposNotificacionTests
         Assert.NotNull(e);
         Assert.Equal(SeveridadNotificacion.Aviso, e!.Severidad);
         Assert.Equal(new ReglaDestino.RolConPermiso("planilla", "revisar"), Assert.Single(e.Destinos));
-        Assert.Equal(CatalogoTiposNotificacion.Para("planilla_insumo_por_revisar")!.Canales, e.Canales);
+        Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
     }
 
     [Fact]

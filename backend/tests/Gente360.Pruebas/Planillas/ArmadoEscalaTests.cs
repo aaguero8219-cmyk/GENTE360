@@ -210,4 +210,29 @@ public class ArmadoEscalaTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
         Assert.Null(lb.RetiradaEn);
         Assert.Equal(240000m, lb.MontoBase);
     }
+
+    [Fact]
+    public async Task Linea_retirada_de_la_escala_base_no_aporta_monto_anterior()
+    {
+        var m = await Mundo();
+        var a = await Cat(m.Inst, "BaseMasPluses", false, 1m);
+        var c = await Cat(m.Inst, "BaseMasPluses", false, 300000m);
+        var e1 = await AprobadaConLineas(m.Inst, m.U, "2026-01-01", (a, false, 100000m), (c, false, 999m));
+        // La linea de C se retiro cuando la escala base era borrador: nunca se aprobo (triggers apagados solo en esta sesion).
+        await using (var cn = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await cn.OpenAsync();
+            await using (var c0 = new NpgsqlCommand("SET session_replication_role = replica", cn)) await c0.ExecuteNonQueryAsync();
+            await using var c1 = new NpgsqlCommand("UPDATE planilla.escala_salarial_linea SET retirada_en = now() WHERE escala_id = @e AND categoria_salarial_id = @c", cn);
+            c1.Parameters.AddWithValue("e", e1); c1.Parameters.AddWithValue("c", c);
+            Assert.Equal(1, await c1.ExecuteNonQueryAsync());
+        }
+
+        var e = await Armador(m.Inst, (s, _) => s.ArmarAsync(m.Inst, Datos(tn: TipoAumento.Porcentaje, vn: 10m), m.U, default));
+        var ls = await Lineas(m.Inst, e.Id);
+        var lc = ls.Single(l => l.CategoriaSalarialId == c);
+        Assert.Equal(300000m, lc.MontoBaseAnterior);
+        Assert.Equal(330000m, lc.MontoBase);
+        Assert.Equal(100000m, ls.Single(l => l.CategoriaSalarialId == a).MontoBaseAnterior);
+    }
 }

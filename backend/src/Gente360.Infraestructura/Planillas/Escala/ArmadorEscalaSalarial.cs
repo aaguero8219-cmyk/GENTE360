@@ -59,7 +59,7 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
 
             var lineasBase = baseEscala is null
                 ? new Dictionary<long, EscalaSalarialLinea>()
-                : await planillas.LineasEscalaSalarial.AsNoTracking().Where(x => x.EscalaId == baseEscala.Id).ToDictionaryAsync(x => x.CategoriaSalarialId, ct);
+                : await planillas.LineasEscalaSalarial.AsNoTracking().Where(x => x.EscalaId == baseEscala.Id && x.RetiradaEn == null).ToDictionaryAsync(x => x.CategoriaSalarialId, ct);
             foreach (var c in categorias)
             {
                 lineasBase.TryGetValue(c.Id, out var lb);
@@ -123,7 +123,7 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
             {
                 var lineasBase = e.EscalaBaseId is null
                     ? new Dictionary<long, EscalaSalarialLinea>()
-                    : await planillas.LineasEscalaSalarial.AsNoTracking().Where(x => x.EscalaId == e.EscalaBaseId).ToDictionaryAsync(x => x.CategoriaSalarialId, ct);
+                    : await planillas.LineasEscalaSalarial.AsNoTracking().Where(x => x.EscalaId == e.EscalaBaseId && x.RetiradaEn == null).ToDictionaryAsync(x => x.CategoriaSalarialId, ct);
                 foreach (var c in nuevas)
                 {
                     lineasBase.TryGetValue(c.Id, out var lb);

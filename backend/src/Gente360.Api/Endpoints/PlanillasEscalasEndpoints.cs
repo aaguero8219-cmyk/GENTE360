@@ -225,7 +225,7 @@ public static class PlanillasEscalasEndpoints
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg) { return PorPostgres(pg); }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg) { return PorPostgres(pg, ex); }
 
         await bitacora.Registrar("escala_salarial_enviada", Entidad, Id(id), Json(escala), ct);
         return Results.Ok(await DetalleAsync(id, inst, db, general, ct));
@@ -283,7 +283,7 @@ public static class PlanillasEscalasEndpoints
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg) { return PorPostgres(pg); }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg) { return PorPostgres(pg, ex); }
 
         await bitacora.Registrar(aprobar ? "escala_salarial_aprobada" : "escala_salarial_rechazada", Entidad, Id(id), Json(escala), ct);
         if (aprobar)
@@ -320,7 +320,7 @@ public static class PlanillasEscalasEndpoints
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg) { return PorPostgres(pg); }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg) { return PorPostgres(pg, ex); }
 
         await bitacora.Registrar("escala_salarial_anulada", Entidad, Id(id), Json(escala), ct);
         return Results.Ok(await DetalleAsync(id, inst, db, general, ct));
@@ -373,7 +373,7 @@ public static class PlanillasEscalasEndpoints
             : Conflicto(ex.Codigo, ex.Message);
 
     /// <summary>Respuesta para un error de la BD al guardar: la segunda barrera de las reglas de fecha, apertura y separacion de funciones.</summary>
-    private static IResult PorPostgres(PostgresException pg) => (pg.SqlState, pg.ConstraintName) switch
+    private static IResult PorPostgres(PostgresException pg, DbUpdateException original) => (pg.SqlState, pg.ConstraintName) switch
     {
         (PostgresErrorCodes.UniqueViolation, "ux_escala_salarial_aprobada_fecha") =>
             Conflicto("fecha_no_posterior", "Ya existe una escala aprobada para esa fecha de aplicaci\u00f3n; no se cambi\u00f3 nada."),
@@ -382,7 +382,9 @@ public static class PlanillasEscalasEndpoints
         (PostgresErrorCodes.CheckViolation, "ck_escala_salarial_dos_personas") =>
             Results.Json(new { codigo = "misma_persona", mensaje = "Quien arm\u00f3 o envi\u00f3 la escala no puede aprobarla ni rechazarla." },
                 statusCode: StatusCodes.Status403Forbidden),
-        _ => Inmutable(),
+        (PostgresErrorCodes.CheckViolation, _) => Inmutable(),
+        // Cualquier otro error de la BD (permiso 42501, FK 23503, trigger inesperado) no es "escala inmutable": se relanza (500; el middleware lo registra con su traza).
+        _ => throw original,
     };
 
     private static IResult Inmutable() =>
