@@ -282,6 +282,9 @@ public static class PlanillasPersonasEndpoints
                 .AsTracking().ToListAsync(ct)).SingleOrDefault();
             if (fila is null) return Results.NotFound();
             x = fila;
+            // Las filas de un lote se resuelven solo con el lote.
+            if (x is RebajoPersona { LoteId: not null })
+                return Results.Conflict(new { codigo = "rebajo_de_lote", mensaje = "La rebaja pertenece a un lote: se aprueba o rechaza con todo el lote." });
             if (x.Estado != EstadoPropuesta.Propuesto) return Results.Conflict(new { mensaje = "La solicitud ya fue resuelta." });
             if (x.PropuestoPor == actor.Id)
                 return Prohibido("misma_persona", "Debe resolverla otra persona: usted la propuso.");

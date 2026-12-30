@@ -50,7 +50,12 @@ public static class LectorLoteRebajos
     {
         string texto;
         try { texto = new UTF8Encoding(false, true).GetString(contenido).TrimStart('\uFEFF'); }
-        catch (ArgumentException) { return Resultado.Error(Falla.ArchivoIlegible); }
+        catch (ArgumentException)
+        {
+            // Excel en Windows guarda el CSV en Windows-1252.
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            texto = Encoding.GetEncoding(1252).GetString(contenido);
+        }
 
         var registros = DividirCsv(texto);
         if (registros.Count == 0) return Resultado.Error(Falla.EncabezadosInvalidos);
@@ -93,8 +98,9 @@ public static class LectorLoteRebajos
             }
             return new Resultado(Falla.Ninguna, filas);
         }
-        catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException or NotSupportedException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // ClosedXML lanza tipos muy variados con archivos que no son Office (FileFormatException, NullReference, ...).
             return Resultado.Error(Falla.ArchivoIlegible);
         }
     }
@@ -105,10 +111,14 @@ public static class LectorLoteRebajos
         return c.DataType switch
         {
             XLDataType.DateTime => c.GetDateTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            XLDataType.Number => ((decimal)c.GetDouble()).ToString(CultureInfo.InvariantCulture),
+            XLDataType.Number => Numero(c.GetDouble()),
             _ => c.GetString().Trim(),
         };
     }
+
+    /// <summary>Numero de Excel como texto con punto; fuera del rango de decimal queda un texto que la validacion rechaza (monto_invalido).</summary>
+    private static string Numero(double d) =>
+        Math.Abs(d) < 7.9e27 && !double.IsNaN(d) ? ((decimal)d).ToString(CultureInfo.InvariantCulture) : "fuera_de_rango";
 
     /// <summary>Posicion (base 0) de cada columna de la plantilla; null si falta alguna.</summary>
     private static Dictionary<string, int>? IndiceEncabezados(IReadOnlyList<string> fila)

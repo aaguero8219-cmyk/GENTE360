@@ -71,11 +71,14 @@ public class RebajosApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
     };
 
     /// <summary>Concepto creado por la API; devuelve (id, codigo).</summary>
-    internal static async Task<(long Id, string Codigo)> ConceptoDe(Mundo m, string naturaleza, string? clase)
+    internal static async Task<(long Id, string Codigo)> ConceptoDe(Mundo m, string naturaleza, string? clase, bool aprobar = true)
     {
         var cod = Codigo("CO");
         var r = await m.Configura.PostAsJsonAsync("/planillas/conceptos", AltaConcepto(cod, naturaleza, clase));
         var j = await Json(r, HttpStatusCode.Created);
+        // La rebaja exige una version aprobada del concepto: otra persona la aprueba.
+        if (aprobar)
+            await Json(await m.Revisa.PostAsync($"/planillas/conceptos/versiones/{j.GetProperty("versiones")[0].GetProperty("id").GetInt64()}/aprobar", null));
         return (j.GetProperty("id").GetInt64(), cod);
     }
 
@@ -154,9 +157,9 @@ public class RebajosApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         Assert.Contains("forma_invalida", await r.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.Created, (await Proponer(m.Calcula, m.Persona, embargo, "ParteEmbargable", null, null, "500000.00")).StatusCode);
         Assert.Contains("monto_invalido", await (await Proponer(m.Calcula, m.Persona, embargo, "ParteEmbargable", null, null, null)).Content.ReadAsStringAsync());
-        // Saldo inicial no se admite con monto fijo ni con porcentaje.
-        Assert.Contains("monto_invalido", await (await Proponer(m.Calcula, m.Persona, voluntario, "MontoFijo", "1000.00", null, "5000.00")).Content.ReadAsStringAsync());
-        Assert.Contains("monto_invalido", await (await Proponer(m.Calcula, m.Persona, voluntario, "Porcentaje", null, "0.10", "5000.00")).Content.ReadAsStringAsync());
+        // El saldo inicial es opcional con monto fijo y con porcentaje.
+        Assert.Equal(HttpStatusCode.Created, (await Proponer(m.Calcula, m.Persona, voluntario, "MontoFijo", "1000.00", null, "5000.00")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Proponer(m.Calcula, m.Persona, voluntario, "Porcentaje", null, "0.10", "5000.00")).StatusCode);
         // Tasa fuera de rango, monto con la forma equivocada.
         Assert.Equal(HttpStatusCode.BadRequest, (await Proponer(m.Calcula, m.Persona, voluntario, "Porcentaje", null, "1.5")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Proponer(m.Calcula, m.Persona, voluntario, "Porcentaje", "100.00", "0.10")).StatusCode);
@@ -196,6 +199,39 @@ public class RebajosApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         Assert.Equal(HttpStatusCode.NotFound, (await otro.Ver.GetAsync($"/planillas/personas/{m.Persona}/rebajos")).StatusCode);
         // Un concepto de otra institucion no sirve.
         Assert.Equal(HttpStatusCode.BadRequest, (await Proponer(otro.Calcula, otro.Persona, concepto)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Concepto_sin_version_aprobada_no_sirve()
+    {
+        var m = await Armar(pg, "rb-ver");
+        var (sinAprobar, _) = await ConceptoDe(m, "Rebajo", "Voluntario", aprobar: false);
+        var r = await Proponer(m.Calcula, m.Persona, sinAprobar);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
+        Assert.Contains("concepto_sin_version_aprobada", await r.Content.ReadAsStringAsync());
+        // Aprobado, pero con la rebaja iniciando antes de que rija la version (vigente desde 2020).
+        var (ok, _) = await ConceptoDe(m, "Rebajo", "Voluntario");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Proponer(m.Calcula, m.Persona, ok, desde: "2019-01-01")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Proponer(m.Calcula, m.Persona, ok)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rebajo_de_lote_no_se_resuelve_suelto()
+    {
+        var m = await Armar(pg, "rb-lote");
+        var (_, cod) = await ConceptoDe(m, "Rebajo", "Voluntario");
+        var csv = System.Text.Encoding.UTF8.GetBytes("identificacion;concepto;forma;monto;tasa;saldo_inicial;beneficiario_nombre;beneficiario_identificacion;referencia;recibido_en;vigente_desde;vigente_hasta\r\n"
+            + $"{m.Cod}-1;{cod};MontoFijo;1000.00;;;Ben;1-1;;2027-01-01;2027-01-01;\r\n");
+        var form = new MultipartFormDataContent { { new ByteArrayContent(csv), "archivo", "l.csv" } };
+        await Json(await m.Calcula.PostAsync("/planillas/rebajos/lotes", form), HttpStatusCode.Created);
+        var x = (await Listar(m.Ver, m.Persona)).Single();
+        Assert.NotNull(x.LoteId);
+        foreach (var accion in new[] { "aprobar", "rechazar" })
+        {
+            var r = await m.Revisa.PostAsJsonAsync($"/planillas/revision/rebajo/{x.Id}/{accion}", new { propuestoEn = x.PropuestoEn, motivo = "no" });
+            Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+            Assert.Contains("rebajo_de_lote", await r.Content.ReadAsStringAsync());
+        }
     }
 
     [Fact]

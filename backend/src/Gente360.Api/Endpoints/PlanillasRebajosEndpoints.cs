@@ -111,11 +111,11 @@ public static class PlanillasRebajosEndpoints
             if (!PlanillasComponentesEndpoints.TryDecimal2(saldo, MontoMax, out var s) || s <= 0) return ("monto_invalido", "saldo_inicial");
             x.SaldoInicial = s;
         }
-        // Cada forma lleva exactamente su dato: monto fijo = monto; porcentaje = tasa; parte embargable = saldo inicial (y nada mas).
+        // Cada forma lleva su dato: monto fijo = monto; porcentaje = tasa; parte embargable = saldo inicial (obligatorio solo aqui; opcional en las otras).
         switch (f)
         {
-            case FormaRebajo.MontoFijo when !hayMonto || hayTasa || haySaldo: return ("monto_invalido", hayMonto ? (hayTasa ? "tasa" : "saldo_inicial") : "monto");
-            case FormaRebajo.Porcentaje when !hayTasa || hayMonto || haySaldo: return ("monto_invalido", hayTasa ? (hayMonto ? "monto" : "saldo_inicial") : "tasa");
+            case FormaRebajo.MontoFijo when !hayMonto || hayTasa: return ("monto_invalido", hayMonto ? "tasa" : "monto");
+            case FormaRebajo.Porcentaje when !hayTasa || hayMonto: return ("monto_invalido", hayTasa ? "monto" : "tasa");
             case FormaRebajo.ParteEmbargable when !haySaldo || hayMonto || hayTasa: return ("monto_invalido", haySaldo ? (hayMonto ? "monto" : "tasa") : "saldo_inicial");
         }
 
@@ -205,6 +205,10 @@ public static class PlanillasRebajosEndpoints
         };
         if (Validar(x, clase, cuerpo.Forma, cuerpo.Monto, cuerpo.Tasa, cuerpo.SaldoInicial, cuerpo.BeneficiarioNombre, cuerpo.BeneficiarioIdentificacion,
             cuerpo.Referencia, cuerpo.RecibidoEn, cuerpo.VigenteDesde, cuerpo.VigenteHasta) is { } e) return Rechazo(e);
+        // El concepto debe tener una version aprobada que rija al inicio de la rebaja (spec 6.2).
+        var versiones = await db.ConceptoVersiones.AsNoTracking().Where(v => v.InstitucionId == inst && v.ConceptoId == concepto.Id && v.Estado == EstadoPropuesta.Aprobado).ToListAsync(ct);
+        if (ConceptoVersion.VigenteEn(versiones, x.VigenteDesde) is null)
+            return Results.UnprocessableEntity(new { codigo = "concepto_sin_version_aprobada", mensaje = "El concepto no tiene una versi\u00f3n aprobada vigente en esa fecha." });
 
         db.RebajosPersona.Add(x);
         try { await db.SaveChangesAsync(ct); }
@@ -299,6 +303,9 @@ public static class PlanillasRebajosEndpoints
         var conceptos = await db.Conceptos.AsNoTracking().Where(c => c.InstitucionId == inst && codigos.Contains(c.Codigo))
             .Select(c => new { c.Id, c.Codigo, c.Naturaleza, c.ClaseRebajo }).ToListAsync(ct);
         var conceptoPorCodigo = conceptos.ToDictionary(c => c.Codigo);
+        var idsConcepto = conceptos.Select(c => c.Id).ToList();
+        var aprobadas = (await db.ConceptoVersiones.AsNoTracking().Where(v => v.InstitucionId == inst && idsConcepto.Contains(v.ConceptoId) && v.Estado == EstadoPropuesta.Aprobado)
+            .ToListAsync(ct)).ToLookup(v => v.ConceptoId);
 
         var ahora = AMicrosegundos(reloj.GetUtcNow());
         var respaldo = ("Lote de rebajas " + nombreArchivo);
@@ -324,6 +331,7 @@ public static class PlanillasRebajosEndpoints
                 errores.Add((f.Numero, e.Columna, e.Codigo));
                 continue;
             }
+            if (ConceptoVersion.VigenteEn(aprobadas[c.Id], x.VigenteDesde) is null) { errores.Add((f.Numero, "concepto", "concepto_sin_version_aprobada")); continue; }
             // Dos filas identicas son una repeticion; la misma persona y concepto con otros datos son rebajas distintas.
             var llave = string.Join('|', personaId, c.Id, x.Forma, x.Monto, x.Tasa, x.SaldoInicial, x.BeneficiarioIdentificacion, x.Referencia, x.RecibidoEn, x.VigenteDesde, x.VigenteHasta);
             if (!vistas.Add(llave)) { errores.Add((f.Numero, "fila", "fila_duplicada")); continue; }

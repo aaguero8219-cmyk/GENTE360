@@ -89,6 +89,68 @@ public class LoteRebajosTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
     }
 
     [Fact]
+    public async Task Lote_con_concepto_sin_version_aprobada_da_error_de_fila()
+    {
+        var m = await Armar(pg, "lt-ver");
+        var (_, sin) = await ConceptoDe(m, "Rebajo", "Voluntario", aprobar: false);
+        var lote = await Json(await Subir(m.Calcula, Csv(Fila(m.Cod + "-1", sin, "MontoFijo", "1000.00"))), HttpStatusCode.Created);
+        Assert.Equal(0, lote.GetProperty("filasValidas").GetInt32());
+        var e = (await Lote(m.Ver, lote.GetProperty("id").GetInt64())).GetProperty("errores").EnumerateArray().Single();
+        Assert.Equal("concepto_sin_version_aprobada", e.GetProperty("mensaje").GetString());
+    }
+
+    [Fact]
+    public async Task Saldo_con_monto_fijo_se_acepta_y_csv_windows_1252()
+    {
+        var m = await Armar(pg, "lt-1252");
+        var (_, cod) = await ConceptoDe(m, "Rebajo", "Voluntario");
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        var fila = $"{m.Cod}-1;{cod};MontoFijo;1000.00;;5000.00;Pensi\u00f3n Se\u00f1ora;1-1;;2027-01-01;2027-01-01;";
+        var bytes = System.Text.Encoding.GetEncoding(1252).GetBytes(Encabezado + "\r\n" + fila + "\r\n");
+        var lote = await Json(await Subir(m.Calcula, bytes), HttpStatusCode.Created);
+        Assert.Equal(1, lote.GetProperty("filasValidas").GetInt32());
+        var x = (await RebajosDe(m.Ver, m.Persona)).EnumerateArray().Single();
+        Assert.Equal("Pensi\u00f3n Se\u00f1ora", x.GetProperty("beneficiarioNombre").GetString());
+        Assert.Equal("5000.00", x.GetProperty("saldoInicial").GetString());
+    }
+
+    [Fact]
+    public async Task Xlsx_danado_o_fuera_de_rango_nunca_da_500()
+    {
+        var m = await Armar(pg, "lt-xbad");
+        var (_, cod) = await ConceptoDe(m, "Rebajo", "Voluntario");
+        var azar = new byte[2000];
+        new Random(7).NextBytes(azar);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Subir(m.Calcula, azar, "a.xlsx")).StatusCode);
+        byte[] zip;
+        using (var ms = new MemoryStream())
+        {
+            using (var z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+                using (var w = new StreamWriter(z.CreateEntry("hola.txt").Open())) w.Write("no soy office");
+            zip = ms.ToArray();
+        }
+        var r = await Subir(m.Calcula, zip, "b.xlsx");
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Contains("archivo_ilegible", await r.Content.ReadAsStringAsync());
+
+        byte[] bytes;
+        using (var libro = new XLWorkbook())
+        {
+            var h = libro.AddWorksheet("Rebajas");
+            var enc = Encabezado.Split(';');
+            for (var i = 0; i < enc.Length; i++) h.Cell(1, i + 1).Value = enc[i];
+            h.Cell(2, 1).Value = m.Cod + "-1"; h.Cell(2, 2).Value = cod; h.Cell(2, 3).Value = "MontoFijo"; h.Cell(2, 4).Value = 1E+30;
+            h.Cell(2, 7).Value = "X"; h.Cell(2, 8).Value = "1"; h.Cell(2, 10).Value = new DateTime(2027, 1, 1); h.Cell(2, 11).Value = new DateTime(2027, 1, 1);
+            using var ms = new MemoryStream();
+            libro.SaveAs(ms);
+            bytes = ms.ToArray();
+        }
+        var lote = await Json(await Subir(m.Calcula, bytes, "c.xlsx"), HttpStatusCode.Created);
+        Assert.Equal(0, lote.GetProperty("filasValidas").GetInt32());
+        Assert.Equal("monto_invalido", (await Lote(m.Ver, lote.GetProperty("id").GetInt64())).GetProperty("errores")[0].GetProperty("mensaje").GetString());
+    }
+
+    [Fact]
     public async Task Fila_identica_es_duplicada()
     {
         var m = await Armar(pg, "lt-dup");
