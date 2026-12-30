@@ -51,6 +51,16 @@ export class EscalaDetalleComponent implements OnInit {
   protected readonly ediciones = signal<Record<number, Edicion>>({});
 
   protected readonly profesionales = computed(() => (this.escala()?.lineas ?? []).filter((l) => l.profesional));
+  /** Referencia estable derivada del detalle (un objeto nuevo por cada deteccion de cambios daria NG0100). */
+  protected readonly valorForm = computed<ArmadoEscala | null>(() => {
+    const e = this.escala();
+    return e && {
+      fechaAplicacion: e.fechaAplicacion, aplicaSalarioGlobal: e.aplicaSalarioGlobal,
+      tipoProfesional: e.tipoAumentoProfesional, valorProfesional: e.valorAumentoProfesional,
+      tipoNoProfesional: e.tipoAumentoNoProfesional, valorNoProfesional: e.valorAumentoNoProfesional,
+      resolucion: e.resolucion, observacion: e.observacion,
+    };
+  });
   protected readonly noProfesionales = computed(() => (this.escala()?.lineas ?? []).filter((l) => !l.profesional));
   protected readonly estado = textoEscala;
   protected readonly clase = claseEscala;
@@ -167,15 +177,5 @@ export class EscalaDetalleComponent implements OnInit {
       this.rechazando.set(false);
       this.motivo.set('');
     }
-  }
-
-  protected valorForm(): ArmadoEscala | null {
-    const e = this.escala();
-    return e && {
-      fechaAplicacion: e.fechaAplicacion, aplicaSalarioGlobal: e.aplicaSalarioGlobal,
-      tipoProfesional: e.tipoAumentoProfesional, valorProfesional: e.valorAumentoProfesional,
-      tipoNoProfesional: e.tipoAumentoNoProfesional, valorNoProfesional: e.valorAumentoNoProfesional,
-      resolucion: e.resolucion, observacion: e.observacion,
-    };
   }
 }

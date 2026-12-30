@@ -156,4 +156,24 @@ describe('Detalle de escala salarial', () => {
     await esperar(f);
     expect(el.querySelector('[role="alert"]')!.textContent).toContain('NOP-2, PRO-1');
   });
+
+  it('editar_datos_en_borrador_envia_el_PUT_con_el_cuerpo_editado', async () => {
+    const { f, el } = await abrir(escala('Borrador'), ['planilla.configurar']);
+    pulsar(el, 'Editar datos');
+    await esperar(f);
+    llenar(el, 'es-fecha', '2027-03-01');
+    llenar(el, 'es-tipo-prof', 'Porcentaje');
+    llenar(el, 'es-val-prof', '4');
+    await esperar(f);
+    pulsar(el, 'Guardar datos');
+    const r = http.expectOne(url);
+    expect(r.request.method).toBe('PUT');
+    expect(r.request.body).toEqual({
+      fechaAplicacion: '2027-03-01', aplicaSalarioGlobal: false, tipoProfesional: 'Porcentaje', valorProfesional: 4,
+      tipoNoProfesional: null, valorNoProfesional: null, resolucion: null, observacion: null,
+    });
+    r.flush(escala('Borrador', { fechaAplicacion: '2027-03-01' }));
+    await esperar(f);
+    expect(el.querySelector('#es-fecha')).toBeNull();
+  });
 });
