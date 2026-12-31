@@ -13,7 +13,7 @@ public sealed record EntradaAumento(EsquemaSalarial Esquema, decimal MontoAnteri
 public sealed record DecisionAumento(ResultadoAumento Resultado, ClaseMovimiento Clase, EsquemaSalarial EsquemaNuevo, decimal MontoNuevo,
     decimal? CompuestoAnterior, decimal? CompuestoProyectado, decimal? MontoGlobalCategoria);
 
-/// <summary>Regla pura (sin I/O) del resultado de una escala salarial para una persona (Inc 38, dise\u00f1o 7.2).</summary>
+/// <summary>Regla pura (sin I/O) del resultado de una escala salarial para una persona (Inc 38, diseño 7.2).</summary>
 public static class ReglaAumentoEscala
 {
     /// <summary>True si hay que calcular el compuesto: Compuesto, la escala aplica global y la categoria tiene GlobalNuevo.</summary>

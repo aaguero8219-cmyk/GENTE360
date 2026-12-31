@@ -100,6 +100,25 @@ public sealed class ReglaAumentoEscalaTests
         Assert.Equal(840000.01m, ReglaAumentoEscala.Decidir(Compuesto(100000m, aplicaGlobal: false, baseNueva: 840000.005m)).MontoNuevo);
 
     [Fact]
+    public void falta_el_monto_que_la_rama_necesita_lanza_ArgumentException()
+    {
+        // Global sin GlobalNuevo.
+        Assert.Throws<ArgumentException>(() =>
+            ReglaAumentoEscala.Decidir(new(EsquemaSalarial.Global, 1000000m, 1100000m, null, true, null, null)));
+        // Compuesto sin BaseNueva.
+        Assert.Throws<ArgumentException>(() =>
+            ReglaAumentoEscala.Decidir(new(EsquemaSalarial.Compuesto, 800000m, null, 1050000m, true, 100000m, 100000m)));
+        // Compuesto que evalua el traslado sin pluses (anterior o proyectado).
+        Assert.Throws<ArgumentException>(() =>
+            ReglaAumentoEscala.Decidir(new(EsquemaSalarial.Compuesto, 800000m, 840000m, 1050000m, true, null, 100000m)));
+        Assert.Throws<ArgumentException>(() =>
+            ReglaAumentoEscala.Decidir(new(EsquemaSalarial.Compuesto, 800000m, 840000m, 1050000m, true, 100000m, null)));
+        // Sin traslado los pluses no se exigen.
+        Assert.Equal(ResultadoAumento.Aumento,
+            ReglaAumentoEscala.Decidir(new(EsquemaSalarial.Compuesto, 800000m, 840000m, 1050000m, false, null, null)).Resultado);
+    }
+
+    [Fact]
     public void EvaluaTraslado_solo_compuesto_con_global_en_escala_y_categoria()
     {
         Assert.True(ReglaAumentoEscala.EvaluaTraslado(EsquemaSalarial.Compuesto, true, 1m));
