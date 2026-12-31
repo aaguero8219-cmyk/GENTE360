@@ -194,18 +194,31 @@ public sealed class AplicacionSalarioReconocido(IReloj reloj) : IAplicacionSalar
         };
         var terminales = new[] { EstadoSolicitudAccion.Rechazada, EstadoSolicitudAccion.Cancelada };
         var ahora = DateTimeOffset.UtcNow;
+
+        // Revision T9, ronda 2 (orden de bloqueo sin ciclos): aqui ya se tiene la PERSONA, y el orden global es accion -> persona.
+        // Esperar la fila de otra accion invertiria el orden (la aplicacion salarial de esa accion la tiene y espera a la persona):
+        // se toman SIN esperar (FOR UPDATE SKIP LOCKED, por id) y solo se cancelan las obtenidas. Una saltada es la que alguien
+        // resuelve en este momento: si es su aplicacion, al obtener la persona lee el nombramiento nuevo (ya confirmado) y se
+        // cancela sola (CategoriaCambiadaAlAplicar); si es otra resolucion, la aplicacion posterior lo detecta igual.
+        var accionIds = filas.Select(f => f.AccionId).Distinct().OrderBy(x => x).ToArray();
+        var obtenidas = (await general.SolicitudesAccionPersonal
+                .FromSqlInterpolated($@"SELECT * FROM solicitud_accion_personal
+                    WHERE institucion_id = {inst} AND id = ANY({accionIds}) ORDER BY id FOR UPDATE SKIP LOCKED")
+                .AsNoTracking().Select(s => new { s.Id, s.Estado }).ToListAsync(ct))
+            .ToDictionary(s => s.Id, s => s.Estado);
+
         foreach (var f in filas)
         {
+            if (!obtenidas.TryGetValue(f.AccionId, out var estado)) continue; // bloqueada por otra sesion: no se toca
             // EnFirma: el paquete de RUBRICA sigue en curso; la aplicacion lo detectara (CategoriaCambiadaAlAplicar).
-            var cancelada = await general.SolicitudesAccionPersonal
+            var cancelada = vivas.Contains(estado) && await general.SolicitudesAccionPersonal
                 .Where(s => s.InstitucionId == inst && s.Id == f.AccionId && vivas.Contains(s.Estado))
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(x => x.Estado, EstadoSolicitudAccion.Cancelada)
                     .SetProperty(x => x.MotivoRechazo, MotivoCambioCategoria)
                     .SetProperty(x => x.ResueltoPor, usuarioId)
                     .SetProperty(x => x.FechaResolucion, ahora), ct) > 0;
-            var huerfana = !cancelada && await general.SolicitudesAccionPersonal.AsNoTracking()
-                .AnyAsync(s => s.InstitucionId == inst && s.Id == f.AccionId && terminales.Contains(s.Estado), ct);
+            var huerfana = !cancelada && terminales.Contains(estado);
             if (!cancelada && !huerfana) continue;
             await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET anulado_en = {ahora}
                 WHERE id = {f.Id} AND institucion_id = {inst} AND aplicado_en IS NULL AND anulado_en IS NULL", ct);

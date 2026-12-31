@@ -467,14 +467,20 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         return c;
     }
 
-    /// <summary>Espera (consultando pg_stat_activity, sin dormir a ciegas) a que haya n sesiones esperando un candado sobre la accion.</summary>
-    private async Task EsperarBloqueadas(int n)
+    /// <summary>
+    /// Espera (consultando pg_stat_activity, sin dormir a ciegas) a que haya n sesiones bloqueadas, directa o transitivamente
+    /// (en cola detras de otra), por la conexion <paramref name="bloqueador"/>. Solo cuenta las de esta prueba, no las de otras clases.
+    /// </summary>
+    private async Task EsperarBloqueadas(int bloqueador, int n)
     {
         var limite = DateTime.UtcNow.AddSeconds(60);
         while (true)
         {
-            var esperando = (long)(await Valor(@"SELECT count(*) FROM pg_stat_activity
-                WHERE wait_event_type = 'Lock' AND query ILIKE '%solicitud_accion_personal%'"))!;
+            var esperando = (long)(await Valor(@"WITH RECURSIVE b(pid) AS (
+                    SELECT a.pid FROM pg_stat_activity a WHERE pg_blocking_pids(a.pid) @> ARRAY[@b]
+                    UNION
+                    SELECT a.pid FROM pg_stat_activity a JOIN b ON pg_blocking_pids(a.pid) @> ARRAY[b.pid])
+                SELECT count(*) FROM b", ("b", bloqueador)))!;
             if (esperando >= n) return;
             Assert.True(DateTime.UtcNow < limite, $"Solo {esperando} de {n} peticiones llegaron a esperar el candado.");
             await Task.Delay(50);
@@ -513,6 +519,7 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         await using (var bloqueo = new NpgsqlConnection(pg.CadenaAdmin))
         {
             await bloqueo.OpenAsync();
+            var pidBloqueo = bloqueo.ProcessID;
             await using var tx = await bloqueo.BeginTransactionAsync();
             await using (var cmd = new NpgsqlCommand("SELECT 1 FROM solicitud_accion_personal WHERE id = @id FOR UPDATE", bloqueo, tx))
             {
@@ -520,9 +527,9 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
                 await cmd.ExecuteScalarAsync();
             }
             var t1 = apruebaPrimero ? Aprobacion() : Rechazo();
-            await EsperarBloqueadas(1);
+            await EsperarBloqueadas(pidBloqueo, 1);
             var t2 = apruebaPrimero ? Rechazo() : Aprobacion();
-            await EsperarBloqueadas(2);
+            await EsperarBloqueadas(pidBloqueo, 2);
             await tx.CommitAsync();
             primera = await t1;
             segunda = await t2;
@@ -694,5 +701,74 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         Assert.Equal("FirmadaPendienteAplicar", r.GetProperty("solicitud").GetProperty("estado").GetString());
         Assert.Null(await Fila(id, "aplicado_en"));
         Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ascenso_y_aplicacion_de_escala_concurrentes_no_se_bloquean_mutuamente(bool ascensoPrimero)
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var b = acc[m.P1.Id];
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, b), HttpStatusCode.OK);
+        var a = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2);
+
+        // Pool amplio: con el del fixture (MaxPoolSize=1) las dos peticiones se serializarian en el pool.
+        await using var f = new FabricaApi(new NpgsqlConnectionStringBuilder(pg.CadenaApp) { MaxPoolSize = 30 }.ConnectionString);
+        Task<HttpResponseMessage> Ascenso() => Con(f, m.Jefa.UsuarioId, m.Inst).PostAprobarAsync($"/acciones-personal/{a}/aprobar");
+        Task<HttpResponseMessage> Escala() => Con(f, m.Rh.UsuarioId, m.Inst).PostAprobarAsync($"/acciones-personal/{b}/aprobar");
+
+        // Una conexion admin retiene el candado de la PERSONA: cada peticion llega a esperarlo con su propia accion ya bloqueada
+        // (el ascenso ademas con su nombramiento nuevo escrito). La cola del advisory lock es FIFO: gana la que llego primero.
+        HttpResponseMessage ra, rb;
+        await using (var bloqueo = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await bloqueo.OpenAsync();
+            var pidBloqueo = bloqueo.ProcessID;
+            await using var tx = await bloqueo.BeginTransactionAsync();
+            await using (var cmd = new NpgsqlCommand(
+                "SELECT pg_advisory_xact_lock(hashtextextended('planilla.salario_global:' || @i::text || ':' || @p::text, 0))", bloqueo, tx))
+            {
+                cmd.Parameters.AddWithValue("i", m.Inst);
+                cmd.Parameters.AddWithValue("p", m.P1.Id);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            var t1 = ascensoPrimero ? Ascenso() : Escala();
+            await EsperarBloqueadas(pidBloqueo, 1);
+            var t2 = ascensoPrimero ? Escala() : Ascenso();
+            await EsperarBloqueadas(pidBloqueo, 2);
+            await tx.CommitAsync();
+            (ra, rb) = ascensoPrimero ? (await t1, await t2) : (await t2, await t1);
+        }
+
+        // Ninguna muere por bloqueo mutuo (40P01 -> 500): las dos aprobaciones quedan.
+        Assert.Equal(HttpStatusCode.OK, ra.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, rb.StatusCode);
+        Assert.Equal("Aprobada", await Estado(a));
+        var estadoB = await Estado(b);
+        var aplicada = await Fila(b, "aplicado_en") is not null;
+        var anulada = await Fila(b, "anulado_en") is not null;
+        if (ascensoPrimero)
+        {
+            // El ascenso salto la accion de escala (bloqueada por su aplicacion); esta, al obtener la persona, vio la categoria nueva.
+            Assert.Equal("Cancelada", estadoB);
+            Assert.True(anulada && !aplicada);
+            // La cancelo SU PROPIA aplicacion (resuelve Rh), no el ascenso (Jefa): con el ciclo de candados, Postgres abortaba la
+            // aplicacion de la escala (40P01) y era el ascenso el que la cancelaba al quedar libre la fila.
+            Assert.Equal(m.Rh.UsuarioId, await Valor("SELECT resuelto_por FROM solicitud_accion_personal WHERE id = @id", ("id", b)));
+        }
+        else
+        {
+            // La escala se aplico en la categoria vieja antes de que el ascenso confirmara; el ascenso ya no la toca.
+            Assert.Equal("Aprobada", estadoB);
+            Assert.True(aplicada && !anulada);
+        }
+        Assert.Equal(0L, await Valor(@"SELECT count(*) FROM planilla.salario_reconocido
+            WHERE persona_id = @p AND aplicado_en IS NULL AND anulado_en IS NULL", ("p", m.P1.Id)));
+        // Ninguna quedo pendiente de aplicar por un error de base (I-3 convierte un 40P01 de la escala en ese aviso).
+        Assert.Equal(0L, await Valor("SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_pendiente_aplicar'",
+            ("id", b.ToString())));
     }
 }

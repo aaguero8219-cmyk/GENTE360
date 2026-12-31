@@ -22,7 +22,10 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
     /// Carga la accion con su fila BLOQUEADA (<c>FOR UPDATE</c>) dentro de la transaccion abierta y devuelve su estado ACTUAL (descarta
     /// una copia rastreada vieja). Todo camino que resuelve la accion (aprobar, rechazar, aplicar, cerrar la firma, cancelar) la
     /// bloquea PRIMERO: asi dos resoluciones concurrentes se serializan y la segunda re-valida el estado (sin actualizaciones
-    /// perdidas). Orden de candados: accion -> persona (planilla) -> fila de salario reconocido.
+    /// perdidas).
+    /// ORDEN GLOBAL DE CANDADOS (sin ciclos): accion propia (esta fila) -> persona (advisory de planilla) -> salario reconocido
+    /// -> componentes/perfil. Quien ya tiene la persona NUNCA espera la fila de otra accion: el ascenso que cancela las acciones
+    /// de escala de la persona las toma con FOR UPDATE SKIP LOCKED (AplicacionSalarioReconocido.CancelarPorCambioCategoriaAsync).
     /// </summary>
     private async Task<SolicitudAccionPersonal?> CargarBloqueadaAsync(long inst, long id, CancellationToken ct)
     {
@@ -58,7 +61,13 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
 
     private async Task RevisarCarreraAsync(Carrera.MovimientoPersonal? movimiento, CancellationToken ct)
     {
-        if (movimiento is not null && revisionCarrera is not null) await revisionCarrera.ProcesarSeguroAsync(movimiento, ct);
+        if (movimiento is null || revisionCarrera is null) return;
+        // Despues del commit: la accion YA quedo aplicada. Una falla aqui se registra y no cambia el resultado (revision T9, ronda 2).
+        try { await revisionCarrera.ProcesarSeguroAsync(movimiento, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogError(ex, "Fallo la revision de carrera posterior a aplicar una accion de personal (persona {PersonaId}).", movimiento.PersonaId);
+        }
     }
 
 
@@ -597,6 +606,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         EstadoSolicitudAccion estadoEsperado, CancellationToken ct)
     {
         ResultadoResolucionAccion resultado;
+        var aplicada = false;
+        Carrera.MovimientoPersonal? movimientoAplicado = null;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             var sol = await CargarBloqueadaAsync(inst, id, ct);
@@ -620,8 +631,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
                     sol.MotivoRechazo = null; // se resolvio: limpia un conflicto previo
                     await db.SaveChangesAsync(ct);
                     await tx.CommitAsync(ct);
-                    await RevisarCarreraAsync(movimiento, ct);
-                    return ResultadoResolucionAccion.Resuelta;
+                    aplicada = true; // lo que siga al commit NO puede convertir la aplicacion en ErrorInternoAlAplicar
+                    movimientoAplicado = movimiento;
                 }
             }
             catch (Exception ex) when (esSalarial && ex is not OperationCanceledException)
@@ -629,6 +640,11 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
                 logger?.LogError(ex, "Error no clasificado al aplicar la accion de personal {AccionId} de la institucion {InstitucionId}.", id, inst);
                 TomarMovimiento();
                 resultado = ResultadoResolucionAccion.ErrorInternoAlAplicar;
+            }
+            if (aplicada)
+            {
+                await RevisarCarreraAsync(movimientoAplicado, ct); // post-commit: registra y no lanza
+                return ResultadoResolucionAccion.Resuelta;
             }
             try { await tx.RollbackAsync(ct); } // el intento fallido no deja rastro (el vigente sigue abierto)
             catch (Exception ex) when (esSalarial && ex is not OperationCanceledException)
