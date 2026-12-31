@@ -42,6 +42,13 @@ public static class ReglaAumentoEscala
         if (compAnt > g)
             return new(ResultadoAumento.Congelado, ClaseMovimiento.ActualizacionInformacion, EsquemaSalarial.Compuesto,
                 anterior, compAnt, compProy, g);
+        // Revision final (I-3 / C1): tambien al evaluar el traslado, si el monto nuevo no supera al reconocido no hay aumento
+        // (escala con 0 % para el grupo, base ajustada a mano por debajo, o global igual a la base sin pluses): SinCambio en
+        // Compuesto con el monto anterior, conservando la explicacion (compuestos y global de la categoria).
+        var montoNuevo = compProy < g ? baseNueva : g;
+        if (montoNuevo <= anterior)
+            return new(ResultadoAumento.SinCambio, ClaseMovimiento.ActualizacionInformacion, EsquemaSalarial.Compuesto,
+                anterior, compAnt, compProy, g);
         if (compProy < g)
             return new(ResultadoAumento.Aumento, ClaseMovimiento.AumentoEscala, EsquemaSalarial.Compuesto,
                 baseNueva, compAnt, compProy, g);

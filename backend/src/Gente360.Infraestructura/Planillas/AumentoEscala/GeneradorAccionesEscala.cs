@@ -8,6 +8,7 @@ using Gente360.Dominio.Planillas.Pluses;
 using Gente360.Infraestructura.Carrera;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Gente360.Infraestructura.Planillas.AumentoEscala;
@@ -17,6 +18,8 @@ public enum MotivoNoGenerada
 {
     SinTipoAccion, SinPerfilPago, SinPlaza, SinCategoria, CategoriaFueraDeEscala, EsquemaNoCalza,
     AccionAnteriorPendiente, CompuestoIncalculable,
+    /// <summary>La base de datos rechazo la accion o la fila de esa persona al generar (se revirtio solo ella; el resto siguio).</summary>
+    ErrorAlGenerar,
 }
 
 /// <summary>Código estable y mensaje (sin montos) de cada <see cref="MotivoNoGenerada"/>.</summary>
@@ -32,6 +35,7 @@ public static class MotivosNoGenerada
         MotivoNoGenerada.EsquemaNoCalza => "esquema_no_calza",
         MotivoNoGenerada.AccionAnteriorPendiente => "accion_anterior_pendiente",
         MotivoNoGenerada.CompuestoIncalculable => "compuesto_incalculable",
+        MotivoNoGenerada.ErrorAlGenerar => "error_al_generar",
         _ => throw new ArgumentOutOfRangeException(nameof(m)),
     };
 
@@ -45,6 +49,8 @@ public static class MotivosNoGenerada
         MotivoNoGenerada.EsquemaNoCalza => "El esquema salarial de la persona no calza con el tipo de la categor\u00eda en la escala.",
         MotivoNoGenerada.AccionAnteriorPendiente => "La persona tiene pendiente de aplicar la acci\u00f3n de una escala anterior.",
         MotivoNoGenerada.CompuestoIncalculable => "No se pudo calcular el salario compuesto de la persona (pluses o carrera profesional).",
+        MotivoNoGenerada.ErrorAlGenerar =>
+            "No se pudo registrar la acci\u00f3n de la persona: la base de datos rechaz\u00f3 sus datos. Revise sus datos salariales y vuelva a generar; si persiste, avise a soporte.",
         _ => throw new ArgumentOutOfRangeException(nameof(m)),
     };
 }
@@ -86,7 +92,8 @@ public interface IGeneradorAccionesEscala
 /// (la pone el endpoint).
 /// </summary>
 public sealed class GeneradorAccionesEscala(Gente360DbContext db, PlanillasDbContext planillas, IFuenteInsumos fuente,
-    ISalarioReconocido salario, ILineasEscala lineas, IEstructuraSalarial estructura, IReglasCarrera reglas, TimeProvider reloj)
+    ISalarioReconocido salario, ILineasEscala lineas, IEstructuraSalarial estructura, IReglasCarrera reglas, TimeProvider reloj,
+    ILogger<GeneradorAccionesEscala>? logger = null)
     : IGeneradorAccionesEscala
 {
     private const string IndiceEscalaPersona = "ux_salario_reconocido_escala_persona";
@@ -150,6 +157,22 @@ public sealed class GeneradorAccionesEscala(Gente360DbContext db, PlanillasDbCon
             {
                 await tx.RollbackAsync(ct);
                 yaExistian++;
+            }
+            catch (Exception ex) when (ex is DbUpdateException or NpgsqlException && !ct.IsCancellationRequested)
+            {
+                // Revision final (infra C1, punto 3): un rechazo de la base para UNA persona (CHECK 23514, FK, trigger...) no corta
+                // la generacion de las demas: se revierte solo la suya, se informa como no generada y se sigue. El log lleva ids,
+                // tipo, SQLSTATE y restriccion; nunca el mensaje ni el detalle de Postgres (traerian la fila con sus montos).
+                var pg = ex as PostgresException ?? ex.InnerException as PostgresException;
+                logger?.LogError("No se pudo generar la accion de escala de la persona {PersonaId} (nombramiento {NombramientoId}, escala {EscalaId}, " +
+                    "institucion {Inst}): {Tipo} {SqlState} {Restriccion}.", ev.PersonaId, ev.NombramientoId, escala.Id, inst, ex.GetType().Name,
+                    pg?.SqlState, pg?.ConstraintName);
+                try { await tx.RollbackAsync(ct); }
+                catch (Exception ex2) when (ex2 is not OperationCanceledException)
+                {
+                    logger?.LogError("No se pudo revertir la generacion fallida de la persona {PersonaId} ({Tipo}).", ev.PersonaId, ex2.GetType().Name);
+                }
+                noGeneradas.Add(ev with { Decision = null, Motivo = MotivoNoGenerada.ErrorAlGenerar });
             }
             finally
             {

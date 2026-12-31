@@ -310,6 +310,114 @@ public class GeneradorAccionesEscalaTests(PostgresFixture pg) : IClassFixture<Po
         Assert.Equal("ex_nombramiento_sin_solape", Assert.IsType<PostgresException>(ex.InnerException).ConstraintName);
     }
 
+    // ----- Revision final (infra C1 / API I-3, tests I-5) -----
+
+    /// <summary>
+    /// Deja la escala 2 con 0 % para el grupo (base de C igual a la de la escala 1), conservando el salario global: el caso del
+    /// salario global nuevo con las bases del compuesto congeladas. Con el rol administrador y sin triggers (la escala ya esta aprobada).
+    /// </summary>
+    private async Task EscalaDosSinAumentoDeBase(Mundo m)
+    {
+        await using var cn = new NpgsqlConnection(pg.CadenaAdmin);
+        await cn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(@"SET session_replication_role = replica;
+            UPDATE planilla.escala_salarial SET valor_aumento_no_profesional = 0, valor_aumento_profesional = 0 WHERE id = @e;
+            UPDATE planilla.escala_salarial_linea SET monto_base = monto_base_anterior WHERE escala_id = @e;
+            SET session_replication_role = origin;", cn);
+        cmd.Parameters.AddWithValue("e", m.Escala2);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public async Task escala_sin_aumento_con_salario_global_genera_sin_cambio_y_no_corta()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        await EscalaDosSinAumentoDeBase(m);
+
+        var r = await Generar(s, m, m.Escala2);
+
+        Assert.Equal(4, r.Generadas);
+        Assert.Empty(r.NoGeneradas);
+        var filas = await Filas(m.Inst);
+        Fila De(PersonaEscala p) => filas.Single(f => f.PersonaId == p.Id);
+        // P1 y P2 quedan bajo el global con la base igual: sin cambio (no "Aumento" sin aumento, que el CHECK rechazaria).
+        Assert.Equal(("SinCambio", 800000m, 800000m, "Compuesto", "ActualizacionInformacion"), Tupla(De(m.P1)));
+        Assert.Equal(("SinCambio", 800000m, 800000m, "Compuesto", "ActualizacionInformacion"), Tupla(De(m.P2)));
+        Assert.Equal(("Congelado", 800000m, 800000m, "Compuesto", "ActualizacionInformacion"), Tupla(De(m.P3)));
+        Assert.Equal(("Aumento", 1000000m, 1050000m, "Global", "AumentoEscala"), Tupla(De(m.P4)));
+    }
+
+    /// <summary>Decorador de <see cref="ISalarioReconocido"/> que devuelve monto 0 para un nombramiento (la fila viola el CHECK de montos).</summary>
+    private sealed class SalarioEnCero(ISalarioReconocido interno, long nombramientoId) : ISalarioReconocido
+    {
+        public async Task<SalarioBase?> BaseAsync(long institucionId, long nombramiento, DateOnly fecha, CancellationToken ct)
+        {
+            var b = await interno.BaseAsync(institucionId, nombramiento, fecha, ct);
+            return nombramiento == nombramientoId && b is not null ? b with { Monto = 0m } : b;
+        }
+    }
+
+    [Fact]
+    public async Task error_de_base_en_una_persona_no_corta_la_generacion()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        await using var base0 = new FabricaApi(pg.CadenaApp);
+        await using var fabrica = base0.WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.AddScoped<ISalarioReconocido>(sp => new SalarioEnCero(ActivatorUtilities.CreateInstance<SalarioReconocidoLector>(sp), m.P1.NombramientoId))));
+
+        var r = await s.EnAlcance<IGeneradorAccionesEscala, ResultadoGeneracion>(m.Inst,
+            g => g.GenerarAsync(m.Inst, m.Escala2, m.Calc, default), fabrica);
+
+        Assert.Equal(3, r.Generadas);
+        var fallida = Assert.Single(r.NoGeneradas);
+        Assert.Equal(m.P1.Id, fallida.PersonaId);
+        Assert.Equal(MotivoNoGenerada.ErrorAlGenerar, fallida.Motivo);
+        Assert.Null(fallida.Decision);
+        Assert.Equal("error_al_generar", MotivosNoGenerada.Codigo(MotivoNoGenerada.ErrorAlGenerar));
+        Assert.DoesNotMatch(@"\d", MotivosNoGenerada.Mensaje(MotivoNoGenerada.ErrorAlGenerar));
+        // La persona fallida no deja accion ni fila (se revirtio); las demas si.
+        Assert.Equal(new[] { m.P2.Id, m.P3.Id, m.P4.Id }.Order(), (await Filas(m.Inst)).Select(f => f.PersonaId).Order());
+        await using var db = m.D.Admin();
+        Assert.Equal(0, await db.SolicitudesAccionPersonal.CountAsync(x => x.InstitucionId == m.Inst && x.PersonaId == m.P1.Id));
+
+        // Corregido el dato, reintentar genera solo la que faltaba.
+        var r2 = await Generar(s, m, m.Escala2);
+        Assert.Equal(1, r2.Generadas);
+        Assert.Equal(4, (await Filas(m.Inst)).Count);
+    }
+
+    [Fact]
+    public async Task compuesto_incalculable_sin_valor_del_punto_no_genera()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        // Persona Compuesto en C con carrera vigente y SIN valor del punto: la carrera no se puede valorar.
+        var p = await s.Persona(m, Ingreso, await s.Plaza(m, m.CategoriaC), EsquemaSalarial.Compuesto);
+        await s.Carrera(m, p.Id, A1, "Alta", 17m, 1m, reconocimientoId: 1);
+        var sinCategoria = await s.Persona(m, Ingreso, await s.Plaza(m, null));
+
+        var ev = await Evaluar(s, m, m.Escala2);
+        var e = ev.Single(x => x.PersonaId == p.Id);
+        Assert.Equal(MotivoNoGenerada.CompuestoIncalculable, e.Motivo);
+        Assert.Null(e.Decision);
+        var sc = ev.Single(x => x.PersonaId == sinCategoria.Id);
+        Assert.Equal(MotivoNoGenerada.SinCategoria, sc.Motivo);
+        Assert.Null(sc.Decision);
+
+        var r = await Generar(s, m, m.Escala2);
+        Assert.Equal(4, r.Generadas);
+        Assert.Equal(MotivoNoGenerada.CompuestoIncalculable, r.NoGeneradas.Single(x => x.PersonaId == p.Id).Motivo);
+        Assert.Equal(MotivoNoGenerada.SinCategoria, r.NoGeneradas.Single(x => x.PersonaId == sinCategoria.Id).Motivo);
+        Assert.DoesNotContain(await Filas(m.Inst), f => f.PersonaId == p.Id || f.PersonaId == sinCategoria.Id);
+        await using var db = m.D.Admin();
+        Assert.Equal(0, await db.SolicitudesAccionPersonal.CountAsync(x => x.InstitucionId == m.Inst
+            && (x.PersonaId == p.Id || x.PersonaId == sinCategoria.Id)));
+        Assert.DoesNotMatch(@"\d", MotivosNoGenerada.Mensaje(MotivoNoGenerada.CompuestoIncalculable));
+        Assert.DoesNotMatch(@"\d", MotivosNoGenerada.Mensaje(MotivoNoGenerada.SinCategoria));
+    }
+
     /// <summary>Decorador de <see cref="ISalarioReconocido"/> que ejecuta <paramref name="antes"/> la primera vez que se lee el nombramiento dado.</summary>
     private sealed class SalarioConCostura(ISalarioReconocido interno, long nombramientoId, Func<Task> antes) : ISalarioReconocido
     {

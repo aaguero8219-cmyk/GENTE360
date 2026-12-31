@@ -95,6 +95,34 @@ public sealed class ReglaAumentoEscalaTests
         Assert.Equal(800000m, d.MontoNuevo);
     }
 
+    // ----- Revision final (API I-3 / infra C1): tambien al evaluar el traslado, sin aumento no hay "Aumento" -----
+
+    [Fact]
+    public void evaluando_traslado_misma_base_es_SinCambio_con_su_explicacion()
+    {
+        // Escala con aplica salario global y 0 % para el grupo: la base no cambia y el proyectado queda bajo el global.
+        var d = ReglaAumentoEscala.Decidir(Compuesto(100000m, baseNueva: 800000m));
+        Assert.Equal(new DecisionAumento(ResultadoAumento.SinCambio, ClaseMovimiento.ActualizacionInformacion, EsquemaSalarial.Compuesto,
+            800000m, 900000m, 900000m, 1050000m), d);
+    }
+
+    [Fact]
+    public void evaluando_traslado_base_menor_no_baja_el_salario()
+    {
+        var d = ReglaAumentoEscala.Decidir(Compuesto(100000m, baseNueva: 790000m));
+        Assert.Equal(new DecisionAumento(ResultadoAumento.SinCambio, ClaseMovimiento.ActualizacionInformacion, EsquemaSalarial.Compuesto,
+            800000m, 900000m, 890000m, 1050000m), d);
+    }
+
+    [Fact]
+    public void traslado_con_global_igual_al_reconocido_es_SinCambio()
+    {
+        // Base igual al global y sin pluses: trasladarse no aumenta nada; queda en Compuesto con el mismo monto.
+        var d = ReglaAumentoEscala.Decidir(new(EsquemaSalarial.Compuesto, 1050000m, 1050000m, 1050000m, true, 0m, 0m));
+        Assert.Equal(new DecisionAumento(ResultadoAumento.SinCambio, ClaseMovimiento.ActualizacionInformacion, EsquemaSalarial.Compuesto,
+            1050000m, 1050000m, 1050000m, 1050000m), d);
+    }
+
     [Fact]
     public void redondeo_mitad_lejos_de_cero() =>
         Assert.Equal(840000.01m, ReglaAumentoEscala.Decidir(Compuesto(100000m, aplicaGlobal: false, baseNueva: 840000.005m)).MontoNuevo);
