@@ -5,11 +5,13 @@ using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Notificaciones;
 using Gente360.Infraestructura.Planillas.AumentoEscala;
+using Gente360.Infraestructura.Planillas.Escala;
 using Gente360.Pruebas.Integracion;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using static Gente360.Pruebas.Planillas.SemillaAumentoEscala;
 
@@ -32,7 +34,7 @@ public class AccionesEscalaApiTests(PostgresFixture pg) : IClassFixture<Postgres
             throw new InvalidOperationException("falla simulada");
     }
 
-    private static HttpClient Con(FabricaApi f, long usuario, long inst)
+    private static HttpClient Con(WebApplicationFactory<Program> f, long usuario, long inst)
     {
         var c = f.CreateClient();
         c.DefaultRequestHeaders.Add("X-Usuario", usuario.ToString());
@@ -335,5 +337,131 @@ public class AccionesEscalaApiTests(PostgresFixture pg) : IClassFixture<Postgres
         Assert.Equal(HttpStatusCode.NotFound, (await GenerarHttp(calcB, a.Escala2)).StatusCode);
         Assert.Equal(0, await FilasVivas(a.Inst));
         Assert.Equal(0, await FilasVivas(b.Inst));
+    }
+
+    // ---------------------------------------------------------------- N-1: error_al_generar visible
+
+    /// <summary>Decorador de <see cref="ISalarioReconocido"/> que devuelve monto 0 para un nombramiento (la fila viola el CHECK de montos).</summary>
+    private sealed class SalarioEnCero(ISalarioReconocido interno, long nombramientoId) : ISalarioReconocido
+    {
+        public async Task<SalarioBase?> BaseAsync(long institucionId, long nombramiento, DateOnly fecha, CancellationToken ct)
+        {
+            var b = await interno.BaseAsync(institucionId, nombramiento, fecha, ct);
+            return nombramiento == nombramientoId && b is not null ? b with { Monto = 0m } : b;
+        }
+    }
+
+    /// <summary>Proveedor de log que guarda nivel y mensaje ya formateado (para comprobar el aviso sin montos).</summary>
+    private sealed class LogCaptura : ILoggerProvider
+    {
+        public readonly System.Collections.Concurrent.ConcurrentQueue<(LogLevel Nivel, string Mensaje)> Entradas = new();
+        public ILogger CreateLogger(string categoryName) => new Registro(this);
+        public void Dispose() { }
+
+        private sealed class Registro(LogCaptura dueno) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                dueno.Entradas.Enqueue((logLevel, formatter(state, exception)));
+        }
+    }
+
+    private static WebApplicationFactory<Program> ConSalarioEnCero(FabricaApi f, long nombramientoId, LogCaptura? log = null) =>
+        f.WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+        {
+            sv.AddScoped<ISalarioReconocido>(sp =>
+                new SalarioEnCero(ActivatorUtilities.CreateInstance<SalarioReconocidoLector>(sp), nombramientoId));
+            if (log is not null) sv.AddSingleton<ILoggerProvider>(log);
+        }));
+
+    private static readonly string[] Montos = ["840000", "1050000", "1020000", "800000"];
+
+    [Fact]
+    public async Task generar_informa_las_personas_con_error_y_las_cuenta_en_bitacora()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+
+        await using var f = new FabricaApi(pg.CadenaApp);
+        await using var conError = ConSalarioEnCero(f, m.P1.NombramientoId);
+        var texto = await (await GenerarHttp(Con(conError, m.Calc, m.Inst), m.Escala2)).Content.ReadAsStringAsync();
+        var g = JsonDocument.Parse(texto).RootElement;
+
+        Assert.Equal(3, g.GetProperty("generadas").GetInt32());
+        Assert.Equal(1, g.GetProperty("noGeneradas").GetInt32());
+        Assert.Equal(1, g.GetProperty("fallidas").GetInt32());
+        var fallida = Assert.Single(g.GetProperty("personasFallidas").EnumerateArray());
+        Assert.Equal(m.P1.Id, fallida.GetProperty("personaId").GetInt64());
+        Assert.Equal(m.P1.NombramientoId, fallida.GetProperty("nombramientoId").GetInt64());
+        Assert.False(string.IsNullOrWhiteSpace(fallida.GetProperty("persona").GetString()));
+        Assert.Equal("error_al_generar", fallida.GetProperty("motivo").GetString());
+        Assert.Equal(MotivosNoGenerada.Mensaje(MotivoNoGenerada.ErrorAlGenerar), fallida.GetProperty("mensaje").GetString());
+        foreach (var monto in Montos) Assert.DoesNotContain(monto, texto);
+        Assert.Equal(3, await FilasVivas(m.Inst));
+
+        await using var db = m.D.Admin();
+        var fila = Assert.Single(await db.Bitacora.AsNoTracking()
+            .Where(b => b.InstitucionId == m.Inst && b.Accion == "escala_acciones_generadas").ToListAsync());
+        var json = JsonDocument.Parse(fila.ValorAnterior!).RootElement;
+        Assert.Equal(3, json.GetProperty("cantidad").GetInt32());
+        Assert.Equal(1, json.GetProperty("fallidas").GetInt32());
+        var persona = Assert.Single(json.GetProperty("personasFallidas").EnumerateArray());
+        Assert.Equal(m.P1.Id, persona.GetProperty("personaId").GetInt64());
+        Assert.Equal(m.P1.NombramientoId, persona.GetProperty("nombramientoId").GetInt64());
+        foreach (var monto in Montos) Assert.DoesNotContain(monto, fila.ValorAnterior!);
+    }
+
+    [Fact]
+    public async Task generar_sin_ninguna_generada_igual_deja_las_fallidas_en_bitacora_sin_aviso()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        // Primero se generan las otras tres; luego solo queda P1, que falla.
+        await using var f = new FabricaApi(pg.CadenaApp);
+        await using var conError = ConSalarioEnCero(f, m.P1.NombramientoId);
+        var calc = Con(conError, m.Calc, m.Inst);
+        await Json(await GenerarHttp(calc, m.Escala2), HttpStatusCode.OK);
+        var g = await Json(await GenerarHttp(calc, m.Escala2), HttpStatusCode.OK);
+
+        Assert.Equal(0, g.GetProperty("generadas").GetInt32());
+        Assert.Equal(1, g.GetProperty("fallidas").GetInt32());
+        Assert.Equal(m.P1.Id, Assert.Single(g.GetProperty("personasFallidas").EnumerateArray()).GetProperty("personaId").GetInt64());
+
+        await using var db = m.D.Admin();
+        var bitacora = await db.Bitacora.AsNoTracking().Where(b => b.InstitucionId == m.Inst).ToListAsync();
+        // Una sola fila de "generadas" (la primera corrida); la segunda, sin generadas, no dispara el aviso pero si deja huella.
+        Assert.Single(bitacora, b => b.Accion == "escala_acciones_generadas");
+        var conError2 = Assert.Single(bitacora, b => b.Accion == "escala_acciones_con_error");
+        var json = JsonDocument.Parse(conError2.ValorAnterior!).RootElement;
+        Assert.Equal(1, json.GetProperty("fallidas").GetInt32());
+        Assert.Equal(m.P1.Id, Assert.Single(json.GetProperty("personasFallidas").EnumerateArray()).GetProperty("personaId").GetInt64());
+    }
+
+    [Fact]
+    public async Task aprobar_con_una_persona_con_error_lo_registra_en_bitacora_y_en_el_log()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear(escala2Aprobada: false);
+
+        var log = new LogCaptura();
+        await using var f = new FabricaApi(pg.CadenaApp);
+        await using (var conError = ConSalarioEnCero(f, m.P1.NombramientoId, log))
+            Assert.Equal("Aprobada", (await Json(await Aprobar(Con(conError, m.Rev, m.Inst), m.Escala2), HttpStatusCode.OK))
+                .GetProperty("estado").GetString());
+        Assert.Equal(3, await FilasVivas(m.Inst));
+
+        await using (var db = m.D.Admin())
+        {
+            var fila = Assert.Single(await db.Bitacora.AsNoTracking()
+                .Where(b => b.InstitucionId == m.Inst && b.Accion == "escala_acciones_generadas").ToListAsync());
+            var json = JsonDocument.Parse(fila.ValorAnterior!).RootElement;
+            Assert.Equal(3, json.GetProperty("cantidad").GetInt32());
+            Assert.Equal(1, json.GetProperty("fallidas").GetInt32());
+        }
+
+        var aviso = Assert.Single(log.Entradas, e => e.Nivel == LogLevel.Warning && e.Mensaje.Contains("no se pudieron generar"));
+        Assert.Contains(m.Escala2.ToString(), aviso.Mensaje);
+        foreach (var monto in Montos) Assert.DoesNotContain(monto, aviso.Mensaje);
     }
 }

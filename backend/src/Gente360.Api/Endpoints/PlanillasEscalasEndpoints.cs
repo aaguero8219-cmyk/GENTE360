@@ -52,7 +52,11 @@ public static class PlanillasEscalasEndpoints
     public sealed record NoGeneradaDto(long PersonaId, string Persona, long NombramientoId, string Motivo, string Mensaje);
     public sealed record AccionesEscalaDto(long EscalaId, int Numero, bool Generable, AvanceAccionesDto Avance,
         IReadOnlyList<AccionEscalaDto> Acciones, IReadOnlyList<NoGeneradaDto> NoGeneradas);
-    public sealed record GeneracionDto(int Generadas, int YaExistian, int NoGeneradas);
+    /// <summary>
+    /// Resultado de "Generar acciones". <c>Fallidas</c>/<c>PersonasFallidas</c>: personas cuya accion rechazo la base al generarla
+    /// (motivo <c>error_al_generar</c>; ya cuentan dentro de <c>NoGeneradas</c>). Sin montos.
+    /// </summary>
+    public sealed record GeneracionDto(int Generadas, int YaExistian, int NoGeneradas, int Fallidas, IReadOnlyList<NoGeneradaDto> PersonasFallidas);
 
     public static void MapPlanillasEscalas(this RouteGroupBuilder planillas)
     {
@@ -331,7 +335,11 @@ public static class PlanillasEscalasEndpoints
                     logs.CreateLogger("PlanillasEscalas").LogError(ex,
                         "La escala {Escala} se aprob\u00f3 pero no se pudieron generar sus acciones de personal; se generan con \u00abGenerar acciones\u00bb.", id);
                 }
-                if (r is not null) await RegistrarGeneradasSinFallarAsync(bitacora, logs, escala.Id, escala.Numero, r, ct);
+                if (r is not null)
+                {
+                    AvisarFallidas(logs, escala.Id, r, automatica: true);
+                    await RegistrarGeneradasSinFallarAsync(bitacora, logs, escala.Id, escala.Numero, r, ct);
+                }
             }
         }
         return Results.Ok(await DetalleAsync(id, inst, db, general, ct));
@@ -459,9 +467,18 @@ public static class PlanillasEscalasEndpoints
         try { r = await generador.GenerarAsync(inst, id, actor, ct); }
         catch (EscalaNoGenerableException ex) { return Conflicto(ex.Codigo, ex.Message); }
 
+        AvisarFallidas(logs, escala.Id, r, automatica: false);
         await RegistrarGeneradasSinFallarAsync(bitacora, logs, escala.Id, escala.Numero, r, ct);
-        return Results.Ok(new GeneracionDto(r.Generadas, r.YaExistian, r.NoGeneradas.Count));
+        var fallidas = Fallidas(r)
+            .Select(e => new NoGeneradaDto(e.PersonaId, e.Persona, e.NombramientoId, MotivosNoGenerada.Codigo(MotivoNoGenerada.ErrorAlGenerar),
+                MotivosNoGenerada.Mensaje(MotivoNoGenerada.ErrorAlGenerar)))
+            .ToList();
+        return Results.Ok(new GeneracionDto(r.Generadas, r.YaExistian, r.NoGeneradas.Count, fallidas.Count, fallidas));
     }
+
+    /// <summary>Las no generadas porque la base rechazo su accion al generarla (se revirtio solo la suya).</summary>
+    private static List<EvaluacionNombramiento> Fallidas(ResultadoGeneracion r) =>
+        [.. r.NoGeneradas.Where(e => e.Motivo == MotivoNoGenerada.ErrorAlGenerar)];
 
     /// <summary>
     /// Bitacora (y con ella el aviso) de una generacion YA confirmada: si falla, se registra en el log (solo ids) y la respuesta sigue
@@ -478,12 +495,33 @@ public static class PlanillasEscalasEndpoints
         }
     }
 
-    /// <summary>Bitacora de una generacion con acciones nuevas (alimenta el aviso acciones_pendientes_enviar_firmar). Sin montos.</summary>
+    /// <summary>
+    /// Bitacora de una generacion, sin montos. Con acciones nuevas: <c>escala_acciones_generadas</c> (alimenta el aviso
+    /// acciones_pendientes_enviar_firmar) con la cantidad y las fallidas. Sin nuevas pero con fallidas: <c>escala_acciones_con_error</c>
+    /// (no dispara aviso de pendientes). Las fallidas van solo con ids de persona y nombramiento.
+    /// </summary>
     private static async Task RegistrarGeneradasAsync(IBitacoraServicio bitacora, long escalaId, int numero, ResultadoGeneracion r, CancellationToken ct)
     {
-        if (r.Generadas <= 0) return;
-        await bitacora.Registrar("escala_acciones_generadas", Entidad, Id(escalaId),
-            JsonSerializer.Serialize(new { escalaId, numero, cantidad = r.Generadas }), ct);
+        var fallidas = Fallidas(r);
+        var personasFallidas = fallidas.Select(e => new { personaId = e.PersonaId, nombramientoId = e.NombramientoId }).ToList();
+        if (r.Generadas > 0)
+            await bitacora.Registrar("escala_acciones_generadas", Entidad, Id(escalaId),
+                JsonSerializer.Serialize(new { escalaId, numero, cantidad = r.Generadas, fallidas = fallidas.Count, personasFallidas }), ct);
+        else if (fallidas.Count > 0)
+            await bitacora.Registrar("escala_acciones_con_error", Entidad, Id(escalaId),
+                JsonSerializer.Serialize(new { escalaId, numero, fallidas = fallidas.Count, personasFallidas }), ct);
+    }
+
+    /// <summary>Aviso en el log (solo ids y conteo) de las personas que la base rechazo al generar; nunca se descarta en silencio.</summary>
+    private static void AvisarFallidas(ILoggerFactory logs, long escalaId, ResultadoGeneracion r, bool automatica)
+    {
+        var fallidas = Fallidas(r);
+        if (fallidas.Count == 0) return;
+        logs.CreateLogger("PlanillasEscalas").LogWarning(
+            "En la generacion {Origen} de la escala {Escala} no se pudieron generar {Fallidas} acciones de personal (error_al_generar); " +
+            "personas {Personas}. Se reintentan con \u00abGenerar acciones\u00bb.",
+            automatica ? "automatica al aprobar" : "manual", escalaId, fallidas.Count,
+            string.Join(",", fallidas.Select(e => e.PersonaId.ToString(CultureInfo.InvariantCulture))));
     }
 
     private static string Dinero(decimal m) => m.ToString("0.00", CultureInfo.InvariantCulture);
