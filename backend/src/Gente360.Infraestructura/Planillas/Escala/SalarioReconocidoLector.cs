@@ -37,6 +37,7 @@ public sealed class SalarioReconocidoLector(Gente360DbContext db, PlanillasDbCon
         if (PermanenciaCategoria.Inicio(tramos, nombramientoId) is not { } inicio || fecha < inicio) return null;
 
         // Regla 1: accion aplicada en esta permanencia (quien vuelve a la categoria parte de nuevo: rige_desde >= inicio).
+        // Con varias filas aplicadas gana la de mayor rige_desde y, en empate, la de mayor id (la ultima escrita).
         var fila = await planillas.SalariosReconocidos.AsNoTracking()
             .Where(r => r.InstitucionId == inst && r.PersonaId == persona && r.CategoriaSalarialId == cat
                 && r.AplicadoEn != null && r.AnuladoEn == null && r.RigeDesde >= inicio && r.RigeDesde <= fecha)
@@ -44,11 +45,14 @@ public sealed class SalarioReconocidoLector(Gente360DbContext db, PlanillasDbCon
             .FirstOrDefaultAsync(ct);
         if (fila is not null)
         {
+            // La FK compuesta garantiza la escala; si aun asi no se ve (dato inesperado), no hay base confiable: null, sin lanzar.
             var numero = await planillas.EscalasSalariales.AsNoTracking()
                 .Where(e => e.InstitucionId == inst && e.Id == fila.EscalaId)
-                .Select(e => e.Numero)
-                .FirstAsync(ct);
-            return new SalarioBase(fila.MontoNuevo, fila.EsquemaNuevo, OrigenSalarioReconocido.Accion, fila.EscalaId, numero, fila.RigeDesde, cat);
+                .Select(e => (int?)e.Numero)
+                .FirstOrDefaultAsync(ct);
+            return numero is { } n
+                ? new SalarioBase(fila.MontoNuevo, fila.EsquemaNuevo, OrigenSalarioReconocido.Accion, fila.EscalaId, n, fila.RigeDesde, cat)
+                : null;
         }
 
         // Regla 2: escala de partida, vigente a max(inicio, A1).

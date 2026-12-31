@@ -75,6 +75,48 @@ public class SalarioReconocidoLectorTests(PostgresFixture pg) : IClassFixture<Po
     }
 
     [Fact]
+    public async Task quien_vuelve_a_la_categoria_ignora_la_fila_de_su_primera_permanencia()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var f = await s.AumentoC(m, m.P1); // aplicada en la primera permanencia en C (rige A2)
+        await s.Aplicar(m, f.Fila);
+        var enD = await s.Trasladar(m, m.P1.Id, m.P1.NombramientoId, await s.Plaza(m, m.CategoriaD), A2.AddDays(30));
+        var regreso = await s.Trasladar(m, m.P1.Id, enD, await s.Plaza(m, m.CategoriaC), A2.AddDays(60));
+
+        // rige_desde (A2) < inicio de la nueva permanencia (A2+60): la fila vieja no cuenta; parte de la escala vigente a su inicio.
+        Assert.Equal(new SalarioBase(BaseC2, EsquemaSalarial.Compuesto, OrigenSalarioReconocido.EscalaDePartida, m.Escala2, 2, A2.AddDays(60), m.CategoriaC),
+            await Base(s, m.Inst, regreso, A2.AddDays(70)));
+    }
+
+    [Fact]
+    public async Task dos_filas_aplicadas_gana_la_de_mayor_rige_desde_y_en_empate_la_de_mayor_id()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var escala3 = await s.EscalaNueva(m, 3, A2.AddDays(10), false, m.Escala2, aprobar: false, (m.CategoriaC, BaseC2, GlobalC2, 870000m, null));
+        async Task<long> Fila(long escala, decimal nuevo, DateOnly rige)
+        {
+            var accion = await s.Accion(m, m.P1.Id);
+            var id = await s.Reconocido(m, new FilaReconocida(accion, m.P1.Id, m.P1.NombramientoId, m.CategoriaC, escala, ResultadoAumento.Aumento,
+                EsquemaSalarial.Compuesto, EsquemaSalarial.Compuesto, BaseC1, nuevo, rige));
+            await s.Aplicar(m, id);
+            return id;
+        }
+
+        // Orden primario: rige_desde descendente, aunque la fila mas reciente (mayor id) rija antes.
+        await Fila(m.Escala1, 860000m, A2.AddDays(10));
+        await Fila(m.Escala2, BaseC2, A2);
+        Assert.Equal(860000m, (await Base(s, m.Inst, m.P1.NombramientoId, A2.AddDays(20)))!.Monto);
+        Assert.Equal(BaseC2, (await Base(s, m.Inst, m.P1.NombramientoId, A2.AddDays(5)))!.Monto);
+
+        // Orden secundario: con el mismo rige_desde gana el mayor id (la ultima fila escrita).
+        await Fila(escala3, 870000m, A2.AddDays(10));
+        Assert.Equal(new SalarioBase(870000m, EsquemaSalarial.Compuesto, OrigenSalarioReconocido.Accion, escala3, 3, A2.AddDays(10), m.CategoriaC),
+            await Base(s, m.Inst, m.P1.NombramientoId, A2.AddDays(20)));
+    }
+
+    [Fact]
     public async Task ingreso_despues_de_la_fecha_de_aplicacion_cobra_la_escala_de_su_dia()
     {
         await using var s = new SemillaAumentoEscala(pg);
