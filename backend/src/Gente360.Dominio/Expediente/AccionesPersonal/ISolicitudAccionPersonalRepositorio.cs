@@ -63,6 +63,12 @@ public interface ISolicitudAccionPersonalRepositorio
     /// </summary>
     Task<bool> EnviarAsync(long inst, long id, IReadOnlyList<PasoEnvio> pasos, long usuarioId, long? solicitudFirmaId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Firmantes (nombre y cedula) de los pasos ya resueltos del envio (con suplentes), en su orden; Cedula null si la persona
+    /// no existe o no tiene identificacion. Para el paquete RUBRICA de una accion de escala (Inc 38).
+    /// </summary>
+    Task<IReadOnlyList<FirmanteCadena>> FirmantesAsync(long inst, IReadOnlyList<PasoEnvio> pasos, CancellationToken ct = default);
+
     /// <summary>Deja en <c>MotivoRechazo</c> por que no se pudo enviar una accion que sigue PendienteEnviar; false si ya no lo esta.</summary>
     Task<bool> MarcarNoEnviadaAsync(long inst, long id, string motivo, CancellationToken ct = default);
 

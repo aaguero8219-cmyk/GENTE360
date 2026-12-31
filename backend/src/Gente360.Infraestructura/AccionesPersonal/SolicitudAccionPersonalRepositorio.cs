@@ -443,8 +443,17 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             join p in db.PasosAprobacionTipo.AsNoTracking() on new { Id = t.TipoAprobacionId, t.InstitucionId } equals new { Id = p.TipoAprobacionId, p.InstitucionId }
             where t.InstitucionId == inst && t.Id == tipoAccionId
             orderby p.Orden, p.AprobadorPersonaId
-            select new { p.Orden, p.AprobadorPersonaId }).ToListAsync(ct);
+            select new PasoEnvio(p.Orden, p.AprobadorPersonaId)).ToListAsync(ct);
 
+        var firmantes = await FirmantesAsync(inst, pasos, ct);
+
+        var nombreDestino = string.Join(' ',
+            new[] { destino.Nombre, destino.PrimerApellido, destino.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        return new DatosFirmaAccion(instNombre, nombreDestino, unidadNombre, firmantes);
+    }
+
+    public async Task<IReadOnlyList<FirmanteCadena>> FirmantesAsync(long inst, IReadOnlyList<PasoEnvio> pasos, CancellationToken ct = default)
+    {
         var ids = pasos.Select(p => p.AprobadorPersonaId).Distinct().ToList();
         var personas = await db.Personas.AsNoTracking()
             .Where(p => p.InstitucionId == inst && ids.Contains(p.Id))
@@ -452,8 +461,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             .ToDictionaryAsync(p => p.Id, ct);
 
         // LEFT JOIN manual: un paso cuyo aprobador no existe o no tiene identificacion queda con Cedula null (el endpoint
-        // lo rechaza con 422, sin crear el paquete). No se pre-excluye por tipo de identificacion: RUBRICA es el gate real.
-        var firmantes = pasos.Select(x =>
+        // lo rechaza sin crear el paquete). No se pre-excluye por tipo de identificacion: RUBRICA es el gate real.
+        return pasos.Select(x =>
         {
             personas.TryGetValue(x.AprobadorPersonaId, out var per);
             var nombre = per is null ? "" : string.Join(' ',
@@ -461,10 +470,6 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             var cedula = string.IsNullOrWhiteSpace(per?.NumeroIdentificacion) ? null : per!.NumeroIdentificacion.Trim();
             return new FirmanteCadena(x.Orden, x.AprobadorPersonaId, nombre, cedula);
         }).ToList();
-
-        var nombreDestino = string.Join(' ',
-            new[] { destino.Nombre, destino.PrimerApellido, destino.SegundoApellido }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        return new DatosFirmaAccion(instNombre, nombreDestino, unidadNombre, firmantes);
     }
 
     public async Task<bool> MarcarEnFirmaAsync(long inst, long id, long solicitudFirmaId, long usuarioId, CancellationToken ct = default)

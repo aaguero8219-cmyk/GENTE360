@@ -228,6 +228,7 @@ builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gent
 // Efectos de cierre (el callback de RUBRICA despacha por TipoFirma): constancia oficial (T6) y resolucion de accion (T9).
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Constancias.CierreConstanciaOficial>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccion>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccionSalarial>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.ManualPuestos.CierreManualPuesto>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Firma.CierreResolucionCarrera>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();

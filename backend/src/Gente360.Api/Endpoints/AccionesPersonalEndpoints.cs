@@ -241,7 +241,8 @@ public static class AccionesPersonalEndpoints
         // Inc 38: enviar a firmar en lote las acciones generadas por la escala (PendienteEnviar). Cada una en su transaccion.
         g.MapPost("/enviar", async (IdsAcciones? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
             ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, IDelegacionRepositorio delegaciones,
-            IReloj reloj, CancellationToken ct) =>
+            IReloj reloj, IOptions<RubricaOpciones> rubricaOpc, ISolicitudFirmaRepositorio firmas, IGeneradorResolucionAccionPdf generador,
+            TimeProvider tiempo, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -297,7 +298,17 @@ public static class AccionesPersonalEndpoints
                     continue;
                 }
 
-                // Sin RUBRICA: cadena por clave (EnAprobacion). Con RUBRICA lo completa la T10.
+                // Con RUBRICA (§7.4): cada accion es un documento (la resolucion salarial) que la cadena firma alla.
+                if (rubricaOpc.Value.Habilitado)
+                {
+                    var fallo = await EnviarEnFirmaAsync(http, inst, actor, det.Solicitud, tipo, pasos, solicitudes, firmas, generador,
+                        rubricaOpc.Value, tiempo, ct);
+                    if (fallo is null) enviadas.Add(new EnvioOk(id, EstadoSolicitudAccion.EnFirma.ToString()));
+                    else fallidas.Add(fallo);
+                    continue;
+                }
+
+                // Sin RUBRICA: cadena por clave (EnAprobacion).
                 if (await solicitudes.EnviarAsync(inst, id, pasos, actor.Id, solicitudFirmaId: null, ct))
                     enviadas.Add(new EnvioOk(id, EstadoSolicitudAccion.EnAprobacion.ToString()));
                 else
@@ -554,6 +565,113 @@ public static class AccionesPersonalEndpoints
             solicitudFirmaId = firma.Id,
         });
     }
+
+    /// <summary>
+    /// Envio con RUBRICA de una accion de escala (Inc 38, §7.4). Nada se persiste hasta tener el paquete: firmantes de los pasos
+    /// ya resueltos (sin cedula -> <c>sin_cedula</c>), nombres, montos de su fila viva de <c>planilla.salario_reconocido</c>,
+    /// resolucion salarial en PDF, paquete RUBRICA (falla -> <c>rubrica_error</c>, la accion sigue PendienteEnviar), SolicitudFirma
+    /// y recien ahi <c>EnviarAsync</c> a EnFirma (que avisa a la cadena). Devuelve null si se envio, o el fallo. Nunca lleva montos
+    /// en el mensaje.
+    /// </summary>
+    private static async Task<EnvioFallido?> EnviarEnFirmaAsync(
+        HttpContext http, long inst, Usuario actor, SolicitudAccionPersonal sol, TipoAccionPersonal tipo, IReadOnlyList<PasoEnvio> pasos,
+        ISolicitudAccionPersonalRepositorio solicitudes, ISolicitudFirmaRepositorio firmas, IGeneradorResolucionAccionPdf generador,
+        RubricaOpciones opc, TimeProvider tiempo, CancellationToken ct)
+    {
+        const string ErrorRubrica = "R\u00daBRICA no pudo crear el paquete de firma; la acci\u00f3n sigue pendiente de enviar.";
+        var id = sol.Id;
+        if (http.RequestServices.GetService<IClienteRubrica>() is not { } cliente)
+            return new EnvioFallido(id, "rubrica_error", ErrorRubrica);
+
+        var firmantes = await solicitudes.FirmantesAsync(inst, pasos, ct);
+        if (firmantes.Any(f => string.IsNullOrWhiteSpace(f.Cedula)))
+            return new EnvioFallido(id, "sin_cedula", "No se puede enviar a firma: hay aprobadores de la cadena sin c\u00e9dula registrada.");
+
+        if (await solicitudes.PrepararFirmaAsync(inst, tipo.Id, sol.PersonaId, sol.UnidadId, ct) is not { } datos)
+            return new EnvioFallido(id, "no_encontrada", "La acci\u00f3n de personal no existe.");
+
+        var planillas = http.RequestServices.GetRequiredService<PlanillasDbContext>();
+        var fila = await (
+            from r in planillas.SalariosReconocidos.AsNoTracking()
+            join e in planillas.EscalasSalariales.AsNoTracking() on r.EscalaId equals e.Id
+            where r.InstitucionId == inst && e.InstitucionId == inst && r.AccionId == id && r.AnuladoEn == null
+            orderby r.Id descending
+            select new { e.Numero, r.Resultado, r.EsquemaAnterior, r.EsquemaNuevo, r.MontoAnterior, r.MontoNuevo, r.RigeDesde })
+            .FirstOrDefaultAsync(ct);
+        if (fila is null)
+            return new EnvioFallido(id, "sin_salario_reconocido", "La acci\u00f3n no tiene un salario reconocido vigente: se anul\u00f3 o no existe.");
+
+        var numeroAccion = string.IsNullOrWhiteSpace(sol.NumeroAccionPersonal)
+            ? "AP-" + id.ToString(CultureInfo.InvariantCulture) : sol.NumeroAccionPersonal!;
+        var pdf = generador.GenerarSalarial(new DatosResolucionSalarial(
+            datos.InstitucionNombre, numeroAccion, datos.PersonaDestinoNombre, sol.Puesto, sol.Clase, datos.UnidadDestinoNombre,
+            tipo.Clase, ResultadoTexto(fila.Resultado), fila.Numero, fila.RigeDesde, EsquemaTexto(fila.EsquemaAnterior),
+            EsquemaTexto(fila.EsquemaNuevo), fila.MontoAnterior, fila.MontoNuevo, sol.Justificacion,
+            firmantes.Select(f => new FirmanteResolucion("Firmante " + f.Orden.ToString(CultureInfo.InvariantCulture), f.Nombre)).ToList()));
+
+        var intento = await firmas.ContarPorEntidadAsync(inst, EntidadFirma, id, ct) + 1;
+        var referencia = string.Create(CultureInfo.InvariantCulture, $"g360-{inst}-accion-{id}-{intento}");
+        var urlRetorno = opc.UrlRetornoBase.TrimEnd('/') + "/" + id.ToString(CultureInfo.InvariantCulture);
+        var cedulas = firmantes.Select(f => f.Cedula!).ToList();
+        var datosPaquete = new DatosPaquete("Resoluci\u00f3n salarial de acci\u00f3n de personal " + numeroAccion, referencia,
+            cedulas, urlRetorno, FechaLimite: null, Posicion: null);
+        var nombreArchivo = "resolucion-accion-salarial-" + id.ToString(CultureInfo.InvariantCulture) + ".pdf";
+
+        PaqueteCreado paquete;
+        try
+        {
+            paquete = await cliente.CrearPaqueteAsync(pdf, nombreArchivo, datosPaquete, ct);
+        }
+        catch (ErrorRubricaException)
+        {
+            return new EnvioFallido(id, "rubrica_error", ErrorRubrica);
+        }
+
+        var firma = new SolicitudFirma
+        {
+            InstitucionId = inst,
+            PersonaId = sol.PersonaId, // el expediente que recibe la resolucion es el de la persona destinataria
+            Tipo = TipoFirma.ResolucionAccionSalarial,
+            ReferenciaExterna = referencia,
+            CodigoRubrica = paquete.Codigo,
+            Estado = EstadoFirma.Enviada,
+            FirmantesJson = JsonSerializer.Serialize(cedulas.Select(c => new { cedula = c }).ToList()),
+            EntidadTipo = EntidadFirma,
+            EntidadId = id,
+            FechaCreacion = tiempo.GetUtcNow(),
+        };
+        try
+        {
+            await firmas.CrearEnviadaAsync(firma, actor.Id, ct);
+        }
+        catch (DbUpdateException)
+        {
+            try { await cliente.CancelarAsync(paquete.Codigo, ct); } catch (ErrorRubricaException) { }
+            return new EnvioFallido(id, "estado_invalido", "La acci\u00f3n de personal no est\u00e1 pendiente de enviar.");
+        }
+
+        if (await solicitudes.EnviarAsync(inst, id, pasos, actor.Id, firma.Id, ct)) return null;
+        // Carrera: otro envio la saco de PendienteEnviar. El paquete queda cancelado aqui y en RUBRICA.
+        await firmas.MarcarCanceladaAsync(inst, firma.Id, actor.Id, ct);
+        try { await cliente.CancelarAsync(paquete.Codigo, ct); } catch (ErrorRubricaException) { }
+        return new EnvioFallido(id, "estado_invalido", "La acci\u00f3n de personal no est\u00e1 pendiente de enviar.");
+    }
+
+    private static string ResultadoTexto(Dominio.Planillas.Escala.ResultadoAumento r) => r switch
+    {
+        Dominio.Planillas.Escala.ResultadoAumento.Aumento => "Aumento de salario",
+        Dominio.Planillas.Escala.ResultadoAumento.AumentoConTraslado => "Aumento con traslado a salario global",
+        Dominio.Planillas.Escala.ResultadoAumento.SinCambio => "Sin cambio de salario",
+        Dominio.Planillas.Escala.ResultadoAumento.Congelado => "Salario congelado",
+        _ => r.ToString(),
+    };
+
+    private static string EsquemaTexto(Dominio.Planillas.Insumos.EsquemaSalarial e) => e switch
+    {
+        Dominio.Planillas.Insumos.EsquemaSalarial.Compuesto => "Salario compuesto",
+        Dominio.Planillas.Insumos.EsquemaSalarial.Global => "Salario global",
+        _ => e.ToString(),
+    };
 
     /// <summary>Puede ver/resolver quien no revela la existencia a terceros: admin de institucion (bypass) o aprobador de la cadena.</summary>
     private static bool VisibleParaResolver(Usuario actor, SolicitudAccionDetalle det) =>
