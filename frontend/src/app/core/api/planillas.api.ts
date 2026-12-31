@@ -171,11 +171,30 @@ export interface AccionEscala {
   compuestoProyectado: string | null; montoGlobalCategoria: string | null; rigeDesde: string; aplicadoEn: string | null;
   anuladoEn: string | null; motivo: string | null;
 }
+/** Persona a la que no se le genero la accion de la escala, con su motivo (sin montos). */
+export interface NoGeneradaEscala { personaId: number; persona: string; nombramientoId: number; motivo: string; mensaje: string }
 export interface AccionesEscala {
   escalaId: number; numero: number; generable: boolean;
   avance: { generadas: number; pendientesEnviar: number; enFirma: number; pendientesAplicar: number; aplicadas: number; anuladas: number };
   acciones: AccionEscala[];
-  noGeneradas: { personaId: number; persona: string; nombramientoId: number; motivo: string; mensaje: string }[];
+  noGeneradas: NoGeneradaEscala[];
+}
+/**
+ * Resultado de "Generar acciones". fallidas/personasFallidas: personas cuya accion rechazo la base al generarla
+ * (motivo error_al_generar; ya cuentan en noGeneradas). Opcionales por compatibilidad con respuestas viejas.
+ */
+export interface GeneracionAccionesEscala {
+  generadas: number; yaExistian: number; noGeneradas: number; fallidas?: number; personasFallidas?: NoGeneradaEscala[];
+}
+
+/** Texto del motivo de una persona sin accion: error_al_generar se explica aqui (con como reintentar); el resto, el mensaje del servidor. */
+export const MOTIVO_NO_GENERADA: Readonly<Record<string, string>> = {
+  error_al_generar:
+    'No se pudo registrar la acci\u00f3n de la persona: la base de datos rechaz\u00f3 sus datos. Revise sus datos salariales y vuelva a ' +
+    'pulsar \u00abGenerar acciones\u00bb; si persiste, avise a soporte.',
+};
+export function textoMotivoNoGenerada(n: Pick<NoGeneradaEscala, 'motivo' | 'mensaje'>): string {
+  return MOTIVO_NO_GENERADA[n.motivo] ?? (n.mensaje || n.motivo);
 }
 export interface ArmadoEscala {
   fechaAplicacion: string | null; aplicaSalarioGlobal: boolean; tipoProfesional: TipoAumento | null; valorProfesional: number | null;
@@ -319,7 +338,7 @@ export class PlanillasApi {
   rechazarEscala(id: number, motivo: string): Promise<EscalaDetalle> { return this.stepUp.post(`/planillas/escalas/${id}/rechazar`, { motivo }); }
   // Acciones de personal de la escala (Inc 38): ver con planilla.ver; generar con planilla.calcular.
   accionesEscala(id: number): Promise<AccionesEscala> { return this.api.get(`/planillas/escalas/${id}/acciones`); }
-  generarAccionesEscala(id: number): Promise<{ generadas: number; yaExistian: number; noGeneradas: number }> {
+  generarAccionesEscala(id: number): Promise<GeneracionAccionesEscala> {
     return this.api.post(`/planillas/escalas/${id}/acciones/generar`, null);
   }
 }

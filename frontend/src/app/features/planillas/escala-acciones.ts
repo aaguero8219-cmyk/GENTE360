@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
 import { textoClaseMovimiento, textoEstadoAccion, textoResultadoSalario } from '@core/api/acciones-personal.api';
-import { AccionesEscala, PlanillasApi } from '@core/api/planillas.api';
+import { AccionesEscala, NoGeneradaEscala, PlanillasApi, textoMotivoNoGenerada } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { colonesTexto, fechaCr, mensajePlanillas } from './cifras';
 
@@ -25,6 +25,12 @@ export class EscalaAccionesComponent implements OnInit {
   protected readonly error = signal('');
   protected readonly exito = signal('');
   protected readonly ocupado = signal(false);
+  /**
+   * Personas cuya accion rechazo la base en la ultima generacion (error_al_generar). Solo las informa la respuesta de "Generar
+   * acciones": al recargar, la pestana las vuelve a ver como generables, asi que el aviso se conserva hasta el proximo intento.
+   */
+  protected readonly fallidas = signal<NoGeneradaEscala[]>([]);
+  protected readonly motivo = textoMotivoNoGenerada;
 
   protected readonly clase = textoClaseMovimiento;
   protected readonly estado = textoEstadoAccion;
@@ -44,10 +50,12 @@ export class EscalaAccionesComponent implements OnInit {
     if (!this.puedeGenerar() || this.ocupado()) return;
     this.error.set('');
     this.exito.set('');
+    this.fallidas.set([]);
     this.ocupado.set(true);
     try {
       const r = await this.api.generarAccionesEscala(this.escalaId());
       this.exito.set(r.generadas === 1 ? 'Se gener\u00f3 1 acci\u00f3n.' : `Se generaron ${r.generadas} acciones.`);
+      this.fallidas.set(r.personasFallidas ?? []);
     } catch (e) {
       this.error.set(mensajePlanillas(e, 'generar las acciones de la escala'));
       this.ocupado.set(false);

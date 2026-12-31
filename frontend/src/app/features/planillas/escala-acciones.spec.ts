@@ -132,6 +132,54 @@ describe('Acciones de personal de la escala', () => {
     expect(botones(el).map((b) => b.textContent!.trim())).toContain('Reintentar');
   });
 
+  it('generar_con_personas_con_error_muestra_aviso_con_nombres_y_reintento', async () => {
+    const { f, el } = await abrir(['planilla.ver', 'planilla.calcular']);
+    http.expectOne(url).flush(datos());
+    await esperar(f);
+    expect(el.querySelector('[data-id="aviso-fallidas"]')).toBeNull();
+    pulsar(el, 'Generar acciones');
+    http.expectOne(`${url}/generar`).flush({
+      generadas: 2, yaExistian: 0, noGeneradas: 2, fallidas: 2,
+      personasFallidas: [
+        { personaId: 8, persona: 'Rosa Vargas', nombramientoId: 18, motivo: 'error_al_generar', mensaje: 'x' },
+        { personaId: 9, persona: 'Juan Brenes', nombramientoId: 19, motivo: 'error_al_generar', mensaje: 'x' },
+      ],
+    });
+    await esperar(f);
+    http.expectOne(url).flush(datos());
+    await esperar(f);
+    const aviso = el.querySelector('[data-id="aviso-fallidas"]')!;
+    expect(aviso).not.toBeNull();
+    expect(aviso.getAttribute('role')).toBe('alert');
+    const texto = aviso.textContent!;
+    expect(texto).toContain('2 personas');
+    expect(texto).toContain('Rosa Vargas');
+    expect(texto).toContain('Juan Brenes');
+    expect(texto).toContain('Generar acciones');
+    expect(texto).toContain('soporte');
+    expect(el.querySelector('.n-ok')!.textContent).toContain('Se generaron 2 acciones.');
+
+    // Un nuevo intento sin fallidas quita el aviso.
+    pulsar(el, 'Generar acciones');
+    http.expectOne(`${url}/generar`).flush({ generadas: 2, yaExistian: 0, noGeneradas: 0, fallidas: 0, personasFallidas: [] });
+    await esperar(f);
+    http.expectOne(url).flush(datos());
+    await esperar(f);
+    expect(el.querySelector('[data-id="aviso-fallidas"]')).toBeNull();
+  });
+
+  it('el_motivo_error_al_generar_se_explica_en_la_tabla_de_no_generadas', async () => {
+    const { f, el } = await abrir(['planilla.ver']);
+    http.expectOne(url).flush(datos({
+      noGeneradas: [{ personaId: 8, persona: 'Rosa Vargas', nombramientoId: 18, motivo: 'error_al_generar', mensaje: '' }],
+    }));
+    await esperar(f);
+    const no = el.querySelector('#tabla-no-generadas')!.textContent!;
+    expect(no).toContain('Rosa Vargas');
+    expect(no).toContain('No se pudo registrar la acci\u00f3n');
+    expect(no).not.toContain('error_al_generar');
+  });
+
   it('error_de_carga_se_muestra', async () => {
     const { f, el } = await abrir(['planilla.ver']);
     http.expectOne(url).flush({}, { status: 403, statusText: 'Forbidden' });

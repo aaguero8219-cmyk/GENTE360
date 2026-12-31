@@ -5,6 +5,20 @@
   </div>
 }
 @if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+@if (fallidas().length) {
+  <div class="nota n-av" role="alert" data-id="aviso-fallidas" style="margin-bottom:14px">
+    <strong>
+      @if (fallidas().length === 1) { A 1 persona no se le pudo registrar la acci&oacute;n de personal: }
+      @else { A {{ fallidas().length }} personas no se les pudo registrar la acci&oacute;n de personal: }
+    </strong>
+    la base de datos rechaz&oacute; sus datos y no quedaron en la lista de acciones.
+    <ul style="margin:6px 0">
+      @for (p of fallidas(); track p.nombramientoId) { <li>{{ p.persona }}</li> }
+    </ul>
+    Revise sus datos salariales y vuelva a pulsar &laquo;Generar acciones&raquo;: solo se generan las que faltan. Si el error persiste,
+    avise a soporte.
+  </div>
+}
 @if (cargando() && !datos()) { <div class="muted" role="status">Cargando&hellip;</div> }
 
 @if (datos(); as d) {
@@ -56,7 +70,7 @@
         <thead><tr><th>Persona</th><th>Motivo</th></tr></thead>
         <tbody>
           @for (n of d.noGeneradas; track n.nombramientoId) {
-            <tr><td>{{ n.persona }}</td><td>{{ n.mensaje }}</td></tr>
+            <tr><td>{{ n.persona }}</td><td>{{ motivo(n) }}</td></tr>
           }
         </tbody>
       </table>
