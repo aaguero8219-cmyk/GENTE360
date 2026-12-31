@@ -134,10 +134,78 @@ public class MotorBrutoTests
     }
 
     [Fact]
-    public void Nombramientos_contiguos_con_igual_base_se_funden()
+    public void Un_nombramiento_partido_en_tramos_contiguos_se_funde()
     {
-        var r = MotorPlanilla.Calcular(I([T("2027-01-01", "2027-01-15", b: 100.01m, id: 1), T("2027-01-16", "2027-01-31", b: 100.01m, id: 2)]), P, Mes);
+        var r = MotorPlanilla.Calcular(I([T("2027-01-01", "2027-01-15", b: 100.01m, id: 1), T("2027-01-16", "2027-01-31", b: 100.01m, id: 1)]), P, Mes);
         Assert.Equal(100.01m, Assert.Single(r.Lineas, x => x.Origen == "Escala").Monto);
+    }
+
+    [Fact]
+    public void Nombramientos_distintos_contiguos_se_pagan_por_nombramiento()
+    {
+        // Ruling C1: el pago base se atribuye por nombramiento; solo se funden tramos contiguos del MISMO nombramiento.
+        // Con dos nombramientos seguidos de igual base cada uno se redondea por separado: puede haber 0.01 de diferencia
+        // contra el monto mensual (aqui 50.01 + 50.01 = 100.02 sobre 100.01). Diferencia aceptada por el ruling.
+        var r = MotorPlanilla.Calcular(I([T("2027-01-01", "2027-01-15", b: 100.01m, id: 1), T("2027-01-16", "2027-01-31", b: 100.01m, id: 2)]), P, Mes);
+        Assert.Equal(2, r.Lineas.Count(x => x.Origen == "Escala"));
+        Assert.Equal(100.02m, r.Bruto);
+    }
+
+    [Fact]
+    public void Dos_nombramientos_simultaneos_media_jornada_pagan_la_base_completa()
+    {
+        var r = MotorPlanilla.Calcular(I([T(j: 0.5m, b: 500_000m, id: 1), T(j: 0.5m, b: 500_000m, id: 2)]), P, Mes);
+        Assert.False(r.ConError, r.CodigoError);
+        Assert.Equal(2, r.Lineas.Count(x => x.Origen == "Escala"));
+        Assert.Equal(500_000.00m, r.Bruto);
+    }
+
+    [Fact]
+    public void Simultaneos_componentes_por_nombramiento_y_carrera_una_vez()
+    {
+        var r = MotorPlanilla.Calcular(I([T(j: 0.5m, b: 800_000m, id: 1), T(j: 0.5m, b: 800_000m, id: 2)], [C(120_000m)], [Car()]), P, Mes);
+        Assert.False(r.ConError, r.CodigoError);
+        var comps = r.Lineas.Where(x => x.Origen == "Componente").ToList();
+        Assert.Equal(2, comps.Count);
+        Assert.All(comps, x => Assert.Equal(60_000.00m, x.Monto));
+        Assert.Equal(38_641.00m, Assert.Single(r.Lineas, x => x.Origen == "Carrera").Monto);
+        Assert.Equal(958_641.00m, r.Bruto);
+    }
+
+    [Fact]
+    public void Carrera_con_jornadas_que_suman_mas_de_uno_se_topa_en_uno()
+    {
+        var r = MotorPlanilla.Calcular(I([T(j: 1m, b: 800_000m, id: 1), T(j: 0.5m, b: 400_000m, id: 2)], [C(120_000m)], [Car()]), P, Mes);
+        Assert.False(r.ConError, r.CodigoError);
+        Assert.Equal(180_000.00m, r.Lineas.Where(x => x.Origen == "Componente").Sum(x => x.Monto));
+        Assert.Equal(38_641.00m, Assert.Single(r.Lineas, x => x.Origen == "Carrera").Monto);
+    }
+
+    [Fact]
+    public void Carrera_sigue_la_suma_de_jornadas_vigentes_por_tramo()
+    {
+        // 1-15: 0,5 + 0,5 = 1; 16-31: solo 0,5.
+        var r = MotorPlanilla.Calcular(I([T("2027-01-01", "2027-01-15", j: 0.5m, b: 800_000m, id: 1), T(j: 0.5m, b: 800_000m, id: 2)], ca: [Car()]), P, Mes);
+        Assert.False(r.ConError, r.CodigoError);
+        Assert.Equal(19_320.50m + 9_660.25m, r.Lineas.Where(x => x.Origen == "Carrera").Sum(x => x.Monto));
+    }
+
+    [Fact]
+    public void Carrera_media_jornada() =>
+        Assert.Equal(19_320.50m, Assert.Single(MotorPlanilla.Calcular(I([T(j: 0.5m, b: 800_000m)], ca: [Car()]), P, Mes).Lineas, x => x.Origen == "Carrera").Monto);
+
+    private static readonly ConceptoPago CarreraNoGlobal = new(6, "CARNG", "Carrera", true, true, true, true, false, 6);
+
+    [Fact]
+    public void Error_global_con_carrera_no_permitida() =>
+        Assert.Equal("componente_no_permitido_en_global",
+            Err(I([T(e: EsquemaSalarial.Global)], ca: [new CarreraTramo(D("2027-01-01"), D("2027-12-31"), 17m, 2273m, CarreraNoGlobal)])));
+
+    [Fact]
+    public void Global_con_carrera_fuera_del_periodo_no_falla()
+    {
+        var car = new CarreraTramo(D("2027-02-01"), D("2027-12-31"), 17m, 2273m, CarreraNoGlobal);
+        Assert.False(MotorPlanilla.Calcular(I([T(e: EsquemaSalarial.Global)], ca: [car]), P, Mes).ConError);
     }
 
     [Fact]

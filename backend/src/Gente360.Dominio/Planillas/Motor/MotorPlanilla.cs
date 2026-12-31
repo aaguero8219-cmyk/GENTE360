@@ -44,36 +44,54 @@ public static class MotorPlanilla
         if (items.Any(x => (x.Comp.EstadoInc34 == EstadoPlusPuesto.NoAplicaSalarioGlobal && x.Tramo.EsquemaEscala == EsquemaSalarial.Global)
                            || (x.Tramo.EsquemaEscala == EsquemaSalarial.Global && !x.Comp.Concepto!.PermiteSalarioGlobal)))
             return Error("componente_no_permitido_en_global");
+        // La carrera profesional tampoco se paga con salario global si su concepto no lo permite (spec 7.2).
+        if (i.Carrera.Any(c => !c.Concepto.PermiteSalarioGlobal
+                               && tramos.Any(t => t.T.EsquemaEscala == EsquemaSalarial.Global && Max(t.D, c.Desde) <= Min(t.H, c.Hasta))))
+            return Error("componente_no_permitido_en_global");
         if (i.EsquemaPerfil is { } ep && tramos.Any(x => x.T.EsquemaEscala is { } ee && ee != ep))
             return Error("esquema_inconsistente");
 
+        // Pago base y componentes se atribuyen POR NOMBRAMIENTO (varios nombramientos simultaneos se suman, spec 7.0).
         var segs = new List<Seg>();
         foreach (var (t, d, h) in tramos)
-            segs.Add(new Seg("B", "Escala", i.ConceptoBase, t.BaseMensual!.Value, t.ProporcionJornada!.Value, d, h, $"Escala {i.ConceptoBase.Nombre}"));
+            segs.Add(new Seg("B" + t.NombramientoId, "Escala", i.ConceptoBase, t.BaseMensual!.Value, t.ProporcionJornada!.Value, d, h, $"Escala {i.ConceptoBase.Nombre}"));
         foreach (var it in items)
-            segs.Add(new Seg("C" + it.Comp.ComponenteId, "Componente", it.Comp.Concepto!, it.Comp.MontoMensual!.Value, it.Tramo.ProporcionJornada!.Value, it.D, it.H, $"Componente {it.Comp.Concepto!.Nombre}"));
+            segs.Add(new Seg("C" + it.Comp.ComponenteId + "N" + it.Tramo.NombramientoId, "Componente", it.Comp.Concepto!, it.Comp.MontoMensual!.Value,
+                it.Tramo.ProporcionJornada!.Value, it.D, it.H, $"Componente {it.Comp.Concepto!.Nombre}"));
+        // La carrera es de la persona: se paga UNA vez con jornada = min(1, suma de las jornadas vigentes en cada tramo).
         for (var k = 0; k < i.Carrera.Count; k++)
         {
             var c = i.Carrera[k];
-            foreach (var (t, td, th) in tramos)
+            var cortes = new SortedSet<DateOnly>();
+            foreach (var (_, td, th) in tramos)
             {
-                var d = Max(td, c.Desde);
-                var h = Min(th, c.Hasta);
-                if (d > h) continue;
-                segs.Add(new Seg("K" + k, "Carrera", c.Concepto, Redondear(c.Puntos * c.ValorPunto), t.ProporcionJornada!.Value, d, h,
+                if (td >= c.Desde && td <= c.Hasta) cortes.Add(td);
+                var sig = th.AddDays(1);
+                if (sig >= c.Desde && sig <= c.Hasta) cortes.Add(sig);
+            }
+            cortes.Add(c.Desde);
+            var lc = cortes.ToList();
+            for (var n = 0; n < lc.Count; n++)
+            {
+                var d = lc[n];
+                var h = n + 1 < lc.Count ? lc[n + 1].AddDays(-1) : c.Hasta;
+                var suma = tramos.Where(t => t.D <= d && t.H >= h).Sum(t => t.T.ProporcionJornada!.Value);
+                if (suma <= 0m) continue;
+                segs.Add(new Seg("K" + k, "Carrera", c.Concepto, Redondear(c.Puntos * c.ValorPunto), Math.Min(1m, suma), d, h,
                     $"Carrera: {c.Puntos} puntos x {c.ValorPunto}"));
             }
         }
 
-        // Se funden tramos contiguos de la misma fuente con igual monto y jornada: un mes completo paga el monto mensual exacto.
+        // Se funden solo tramos ESTRICTAMENTE contiguos (nunca solapados) de la misma fuente y nombramiento con igual monto y
+        // jornada: un mes completo paga el monto mensual exacto aunque otro dato parta el periodo.
         var lineas = new List<LineaResultado>();
         foreach (var g in segs.GroupBy(s => s.Clave))
         {
             Seg? cur = null;
             foreach (var s in g.OrderBy(s => s.D))
             {
-                if (cur is not null && s.D <= cur.H.AddDays(1) && s.Mensual == cur.Mensual && s.Jornada == cur.Jornada)
-                    cur = cur with { H = Max(cur.H, s.H) };
+                if (cur is not null && s.D == cur.H.AddDays(1) && s.Mensual == cur.Mensual && s.Jornada == cur.Jornada)
+                    cur = cur with { H = s.H };
                 else
                 {
                     if (cur is not null) AgregarPago(lineas, cur);
