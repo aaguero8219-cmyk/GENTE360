@@ -224,4 +224,32 @@ public class MotorRebajosTests
         Assert.Contains("pension_parcial", r.Alertas);
         Assert.Equal(636275.00m, r.Neto);
     }
+
+    [Fact]
+    public void Parte_embargable_vigente_medio_periodo_se_prorratea_por_dias()
+    {
+        // Mes completo: parte embargable 175.772,50; la rebaja rige del 1 al 15 -> 15/30.
+        var r = MotorPlanilla.Calcular(I(1_500_000m, true,
+            R(1, "EMB", 1, ClaseRebajo.Embargo, FormaRebajo.ParteEmbargable, saldo: 500_000m, hasta: "2027-01-15", minAlRecibir: 284_730m)), P, Mes);
+        Assert.False(r.ConError, r.CodigoError);
+        Assert.Equal(87886.25m, Aplicado(r, "EMB"));
+    }
+
+    [Fact]
+    public void Embargo_sin_minimo_a_la_fecha_de_recibido_alerta()
+    {
+        var r = MotorPlanilla.Calcular(I(1_500_000m, true,
+            R(1, "EMB", 1, ClaseRebajo.Embargo, FormaRebajo.MontoFijo, 10_000m)), P, Mes);
+        Assert.False(r.ConError, r.CodigoError);
+        Assert.Contains("minimo_inembargable_al_recibir_ausente", r.Alertas);
+        Assert.Equal(10000.00m, Aplicado(r, "EMB"));
+    }
+
+    [Fact]
+    public void Embargo_con_minimo_a_la_fecha_de_recibido_no_alerta()
+    {
+        var r = MotorPlanilla.Calcular(I(1_500_000m, true,
+            R(1, "EMB", 1, ClaseRebajo.Embargo, FormaRebajo.MontoFijo, 10_000m, minAlRecibir: 284_730m)), P, Mes);
+        Assert.DoesNotContain("minimo_inembargable_al_recibir_ausente", r.Alertas);
+    }
 }

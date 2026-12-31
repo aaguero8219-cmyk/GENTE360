@@ -109,13 +109,17 @@ public static class AplicadorRebajos
             var tomado = 0m;
             foreach (var x in embargos)
             {
+                // Sin minimo aprobado a la fecha de recibido se usa el del periodo (protege a la persona) y queda una alerta.
+                if (x.R.MinimoInembargableAlRecibir is null) Alerta("minimo_inembargable_al_recibir_ausente");
                 var minimo = MotorPlanilla.Redondear((x.R.MinimoInembargableAlRecibir ?? p.MinimoInembargable)!.Value * fraccion);
                 var parte = ParteEmbargable(baseEmb, minimo, f1, f2, mult);
                 var cap = Math.Max(0m, parte - tomado);
                 decimal sol;
                 if (x.R.Forma == FormaRebajo.ParteEmbargable)
                 {
-                    sol = Math.Min(cap, x.R.SaldoInicial!.Value);
+                    // Vigente solo parte del periodo: la parte embargable se prorratea por los dias de la rebaja (spec 7.2).
+                    var propia = x.Dias >= diasPeriodo ? cap : MotorPlanilla.Redondear(cap * x.Dias / diasPeriodo);
+                    sol = Math.Min(propia, x.R.SaldoInicial!.Value);
                 }
                 else sol = Solicitado(x);
                 var apl = Math.Max(0m, Math.Min(sol, Math.Min(cap, restante)));

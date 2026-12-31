@@ -60,6 +60,7 @@ public sealed class ProcesadorCorrida(IServiceScopeFactory fabricaScopes, TimePr
         ["renta_retenida_en_exceso"] = "Lo retenido en la primera quincena supera la renta real del mes. Requiere revisi\u00f3n.",
         ["quincena_anterior_sin_calcular"] = "La primera quincena del mes no tiene corrida terminada; la renta se proyect\u00f3.",
         ["quincena_anterior_con_error"] = "El resultado de la persona en la primera quincena del mes qued\u00f3 con error; la renta se proyect\u00f3.",
+        ["minimo_inembargable_al_recibir_ausente"] = "No hay un m\u00ednimo inembargable aprobado a la fecha de recibido de un embargo; se us\u00f3 el vigente en el periodo. Revise el resultado.",
     };
 
     public static string MensajeAlerta(string codigo) =>

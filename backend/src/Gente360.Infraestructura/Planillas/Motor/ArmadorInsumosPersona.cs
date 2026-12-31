@@ -140,6 +140,8 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
         var perfilDe = perfiles.GroupBy(p => p.PersonaId).ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.VigenteDesde).First());
         var planes = new List<(long Persona, List<NombramientoInsumo> Noms, List<(DateOnly D, DateOnly H)> Segs, List<CompSeg> CompSegs)>();
         var necesarios = new HashSet<(long Plaza, DateOnly Fecha)>();
+        var componentesDe = componentes.ToLookup(c => c.PersonaId);
+        var reconocimientosDe = reconocimientos.ToLookup(r => r.PersonaId);
         foreach (var grupo in noms.Values.GroupBy(n => n.PersonaId).OrderBy(g => g.Key))
         {
             var lista = grupo.OrderBy(n => n.NombramientoId).ToList();
@@ -152,7 +154,7 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
                 Cortar(n.VigenciaHasta);
                 if (n.PlazaId is { } pz && cortesPlaza.TryGetValue(pz, out var cp)) foreach (var f in cp) Cortar(f);
             }
-            var propios = componentes.Where(c => c.PersonaId == grupo.Key).ToList();
+            var propios = componentesDe[grupo.Key].ToList();
             foreach (var c in propios)
             {
                 Cortar(c.VigenteDesde);
@@ -160,15 +162,15 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
                 if (pluses.TryGetValue(c.PlusId, out var plus) && plus.ConceptoId is { } cid && versiones.TryGetValue(cid, out var vs))
                     foreach (var v in vs) { Cortar(v.VigenteDesde); Cortar(v.VigenteHasta); }
             }
-            foreach (var r in reconocimientos.Where(r => r.PersonaId == grupo.Key))
+            foreach (var r in reconocimientosDe[grupo.Key])
             {
                 Cortar(r.Rige);
                 if (r.UltimoDiaPago is { } u) Cortar(u.AddDays(1));
             }
-            if (reconocimientos.Any(r => r.PersonaId == grupo.Key))
+            if (reconocimientosDe[grupo.Key].Any())
                 foreach (var v in valoresPunto) { Cortar(v.VigenteDesde); if (v.VigenteHasta is { } vh) Cortar(vh.AddDays(1)); }
             foreach (var v in versiones.Values.SelectMany(x => x).Where(v => conceptos.TryGetValue(v.ConceptoId, out var c) && c.Origen == OrigenConcepto.CarreraProfesional))
-                if (reconocimientos.Any(r => r.PersonaId == grupo.Key)) { Cortar(v.VigenteDesde); Cortar(v.VigenteHasta); }
+                if (reconocimientosDe[grupo.Key].Any()) { Cortar(v.VigenteDesde); Cortar(v.VigenteHasta); }
 
             var lc = cortes.ToList();
             var segs = lc.Select((c, i) => (D: c, H: i + 1 < lc.Count ? lc[i + 1].AddDays(-1) : h0)).ToList();
@@ -231,9 +233,10 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
                     : await db.ResultadosLinea.AsNoTracking()
                         .Where(l => l.InstitucionId == inst && resIds.Contains(l.ResultadoId) && (l.Clase == ClaseLinea.Renta || l.GravaRenta))
                         .Select(l => new { l.ResultadoId, l.Clase, l.Monto, l.GravaRenta }).ToListAsync(ct);
+                var porResultado = lineas.ToLookup(l => l.ResultadoId);
                 foreach (var r in res)
                 {
-                    var propias = lineas.Where(l => l.ResultadoId == r.Id).ToList();
+                    var propias = porResultado[r.Id].ToList();
                     previa[r.PersonaId] = (propias.Where(l => l.GravaRenta).Sum(l => l.Monto), propias.Where(l => l.Clase == ClaseLinea.Renta).Sum(l => l.Monto));
                 }
             }
@@ -248,6 +251,14 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
             if (!escalas.TryGetValue((cat, clave), out var m)) escalas[(cat, clave)] = m = await escala.MontoAprobadoAsync(inst, cat, clave, ct);
             return m;
         }
+
+        // Conceptos de carrera (una vez, no por persona y tramo) y datos por persona agrupados de antemano.
+        var conceptosCarrera = conceptos.Values
+            .Where(c => c.Naturaleza == NaturalezaConcepto.Pago && c.Origen == OrigenConcepto.CarreraProfesional).Select(c => c.Id).ToList();
+        var manualesDe = manuales.ToLookup(n => n.PersonaId);
+        var rebajosDe = rebajos.ToLookup(r => r.PersonaId);
+        var creditosDe = creditos.ToLookup(c => c.PersonaId);
+        var conCuenta = cuentas.ToHashSet();
 
         var salida = new List<(long, InsumosPersona)>();
         foreach (var (personaId, lista, segs, compSegs) in planes)
@@ -305,7 +316,7 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
 
             // Carrera: puntos del reconocimiento vigente x valor del punto vigente en el tramo, por el concepto de carrera.
             var carrera = new List<CarreraTramo>();
-            foreach (var r in reconocimientos.Where(r => r.PersonaId == personaId).OrderBy(r => r.Id))
+            foreach (var r in reconocimientosDe[personaId].OrderBy(r => r.Id))
             {
                 var rh = r.UltimoDiaPago ?? h0;
                 foreach (var s in segs)
@@ -313,9 +324,7 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
                     var d = s.D > r.Rige ? s.D : r.Rige;
                     var h = s.H < rh ? s.H : rh;
                     if (d > h) continue;
-                    var vigentesCarrera = conceptos.Values
-                        .Where(c => c.Naturaleza == NaturalezaConcepto.Pago && c.Origen == OrigenConcepto.CarreraProfesional)
-                        .Select(c => PagoDe(c.Id, d)).Where(x => x != null).ToList();
+                    var vigentesCarrera = conceptosCarrera.Select(id => PagoDe(id, d)).Where(x => x != null).ToList();
                     if (vigentesCarrera.Count > 1) { Fallar("concepto_carrera_ambiguo"); continue; }
                     var concepto = vigentesCarrera.FirstOrDefault();
                     if (concepto is null) { Fallar("sin_concepto_carrera"); continue; }
@@ -327,7 +336,7 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
             }
 
             var pagos = new List<PagoManual>();
-            foreach (var n in manuales.Where(n => n.PersonaId == personaId).OrderBy(n => n.Id))
+            foreach (var n in manualesDe[personaId].OrderBy(n => n.Id))
             {
                 var concepto = n.ConceptoId is { } cid && n.Monto is not null ? PagoDe(cid, n.FechaRige) : null;
                 if (concepto is null) { Fallar("pago_manual_sin_concepto"); continue; }
@@ -335,7 +344,7 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
             }
 
             var rebs = new List<RebajoInsumo>();
-            foreach (var r in rebajos.Where(r => r.PersonaId == personaId).OrderBy(r => r.Id))
+            foreach (var r in rebajosDe[personaId].OrderBy(r => r.Id))
             {
                 var desde = r.VigenteDesde > d0 ? r.VigenteDesde : d0;
                 var hasta = r.VigenteHasta is { } vh && vh.AddDays(-1) < h0 ? vh.AddDays(-1) : h0;
@@ -346,15 +355,15 @@ public sealed class ArmadorInsumosPersona(IFuenteInsumos fuente, IEscalaSalarial
                 rebs.Add(new RebajoInsumo(r.Id, concepto, clase.Value, r.Forma, r.Monto, r.Tasa, r.SaldoInicial, r.RecibidoEn, desde, hasta, minimo));
             }
 
-            var hijos = creditos.Where(c => c.PersonaId == personaId && c.Tipo == TipoCreditoFiscal.Hijo).Select(c => c.DependienteIdentificacion).Distinct().Count();
-            var conyuges = creditos.Where(c => c.PersonaId == personaId && c.Tipo == TipoCreditoFiscal.Conyuge).Select(c => c.DependienteIdentificacion).Distinct().Count();
+            var hijos = creditosDe[personaId].Where(c => c.Tipo == TipoCreditoFiscal.Hijo).Select(c => c.DependienteIdentificacion).Distinct().Count();
+            var conyuges = creditosDe[personaId].Where(c => c.Tipo == TipoCreditoFiscal.Conyuge).Select(c => c.DependienteIdentificacion).Distinct().Count();
             var (baseAnt, retenido) = previa is not null && previa.TryGetValue(personaId, out var p) ? p : (0m, 0m);
             // Sin corrida terminada de la primera quincena (o sin resultado valido de la persona), el motor calcula la segunda como si fuera igual.
             var sinCalcular = segunda && !corridaPrevia;
             var conError = segunda && corridaPrevia && conErrorPrevio.Contains(personaId);
 
             salida.Add((personaId, new InsumosPersona(personaId, tramos, perfil?.Esquema, baseConcepto, comps, carrera, pagos, hijos, conyuges,
-                cuentas.Contains(personaId), rebs, baseAnt, retenido, sinCalcular, error, conError)));
+                conCuenta.Contains(personaId), rebs, baseAnt, retenido, sinCalcular, error, conError)));
         }
         return salida;
     }
