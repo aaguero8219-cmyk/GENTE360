@@ -187,6 +187,54 @@ public class RebajosApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
     }
 
     [Fact]
+    public async Task Nadie_cierra_una_rebaja_sobre_su_propio_salario()
+    {
+        var m = await Armar(pg, "rb-propio");
+        var (concepto, _) = await ConceptoDe(m, "Rebajo", "Embargo");
+        var x = await ProponerOk(m.Calcula, m.Persona, concepto);
+        Assert.Equal(HttpStatusCode.NoContent, (await Resolver(m.Revisa, m.Revisa, x, "aprobar")).StatusCode);
+        // Quien tiene planilla.calcular resulta ser la persona embargada.
+        await using (var db = m.D.Admin())
+            await db.Database.ExecuteSqlRawAsync("UPDATE usuario SET persona_id = {0} WHERE id = {1}; UPDATE usuario SET persona_confirmada_id = persona_id WHERE id = {1}",
+                m.Persona, m.UsuarioCalcula);
+        var r = await m.Calcula.PostAsJsonAsync($"/planillas/rebajos/{x.Id}/cerrar", new { hasta = "2099-01-01" });
+        Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+        Assert.Contains("datos_propios", await r.Content.ReadAsStringAsync());
+        Assert.Null((await Listar(m.Ver, m.Persona)).Single().VigenteHasta);
+        // Otra persona con calcular si la cierra (a futuro).
+        Assert.Equal(HttpStatusCode.OK, (await m.Revisa.PostAsJsonAsync($"/planillas/rebajos/{x.Id}/cerrar", new { hasta = "2099-01-01" })).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("PensionAlimentaria")]
+    [InlineData("Embargo")]
+    public async Task Pension_y_embargo_no_se_cierran_con_fecha_pasada(string clase)
+    {
+        var m = await Armar(pg, "rb-retro-" + clase[..3].ToLowerInvariant());
+        var (concepto, _) = await ConceptoDe(m, "Rebajo", clase);
+        var x = await ProponerOk(m.Calcula, m.Persona, concepto);
+        Assert.Equal(HttpStatusCode.NoContent, (await Resolver(m.Revisa, m.Revisa, x, "aprobar")).StatusCode);
+        // Una rebaja que rige desde 2021: cerrarla en 2022 (posterior al inicio pero anterior a hoy) seria retroactivo.
+        var y = (await Json(await Proponer(m.Calcula, m.Persona, concepto, desde: "2021-01-01"), HttpStatusCode.Created)).Deserialize<RebajoDto>(Web)!;
+        Assert.Equal(HttpStatusCode.NoContent, (await Resolver(m.Revisa, m.Revisa, y, "aprobar")).StatusCode);
+        var r = await m.Calcula.PostAsJsonAsync($"/planillas/rebajos/{y.Id}/cerrar", new { hasta = "2022-01-01" });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Contains("cierre_retroactivo", await r.Content.ReadAsStringAsync());
+        // A futuro si se cierra.
+        Assert.Equal(HttpStatusCode.OK, (await m.Calcula.PostAsJsonAsync($"/planillas/rebajos/{x.Id}/cerrar", new { hasta = "2099-01-01" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Voluntaria_si_se_cierra_con_fecha_pasada()
+    {
+        var m = await Armar(pg, "rb-retro-vol");
+        var (concepto, _) = await ConceptoDe(m, "Rebajo", "Voluntario");
+        var y = (await Json(await Proponer(m.Calcula, m.Persona, concepto, desde: "2021-01-01"), HttpStatusCode.Created)).Deserialize<RebajoDto>(Web)!;
+        Assert.Equal(HttpStatusCode.NoContent, (await Resolver(m.Revisa, m.Revisa, y, "aprobar")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await m.Calcula.PostAsJsonAsync($"/planillas/rebajos/{y.Id}/cerrar", new { hasta = "2022-01-01" })).StatusCode);
+    }
+
+    [Fact]
     public async Task Permisos_y_aislamiento()
     {
         var m = await Armar(pg, "rb-perm");

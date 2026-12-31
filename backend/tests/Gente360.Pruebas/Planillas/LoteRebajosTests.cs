@@ -246,4 +246,47 @@ public class LoteRebajosTests(PostgresFixture pg) : IClassFixture<PostgresFixtur
         Assert.Equal(HttpStatusCode.OK, plantilla.StatusCode);
         Assert.Equal(Encabezado, (await plantilla.Content.ReadAsStringAsync()).TrimStart('\uFEFF').Trim());
     }
+
+    [Fact]
+    public async Task Detalle_del_lote_lista_sus_rebajas_para_quien_revisa()
+    {
+        var m = await Armar(pg, "lt-det");
+        var otro = await Armar(pg, "lt-det2");
+        var (pension, codP) = await ConceptoDe(m, "Rebajo", "PensionAlimentaria");
+        var (vol, codV) = await ConceptoDe(m, "Rebajo", "Voluntario");
+        var ident = m.Cod + "-1";
+        var lote = await Json(await Subir(m.Calcula, Csv(
+            Fila(ident, codP, "MontoFijo", "123456.78"),
+            Fila(ident, codV, "Porcentaje", "", "0.10", referencia: ""),
+            Fila("NO-EXISTE", codV, "MontoFijo", "5000.00"))), HttpStatusCode.Created);
+        var id = lote.GetProperty("id").GetInt64();
+
+        // Quien revisa (y cualquiera con planilla.ver) ve a quien, cuanto y a que beneficiario.
+        var filas = (await Json(await m.Revisa.GetAsync($"/planillas/rebajos/lotes/{id}/rebajos"))).EnumerateArray().ToList();
+        Assert.Equal(2, filas.Count);
+        Assert.All(filas, x =>
+        {
+            Assert.Equal(m.Persona, x.GetProperty("personaId").GetInt64());
+            Assert.Equal(ident, x.GetProperty("personaIdentificacion").GetString());
+            Assert.False(string.IsNullOrEmpty(x.GetProperty("persona").GetString()));
+            Assert.Equal("Beneficiario", x.GetProperty("beneficiarioNombre").GetString());
+            Assert.Equal("1-1111-1111", x.GetProperty("beneficiarioIdentificacion").GetString());
+            Assert.Equal("2027-01-01", x.GetProperty("vigenteDesde").GetString());
+            Assert.Equal(id, x.GetProperty("loteId").GetInt64());
+        });
+        var pen = filas.Single(x => x.GetProperty("codigoConcepto").GetString() == codP);
+        Assert.Equal("123456.78", pen.GetProperty("monto").GetString());
+        Assert.Equal("EXP-1", pen.GetProperty("referencia").GetString());
+        Assert.Equal("PensionAlimentaria", pen.GetProperty("clase").GetString());
+        var por = filas.Single(x => x.GetProperty("codigoConcepto").GetString() == codV);
+        Assert.Equal("Porcentaje", por.GetProperty("forma").GetString());
+        Assert.Equal("0.1", por.GetProperty("tasa").GetString());
+        Assert.Equal(2, (await Json(await m.Ver.GetAsync($"/planillas/rebajos/lotes/{id}/rebajos"))).GetArrayLength());
+
+        // Sin planilla.ver no se ve; otra institucion no lo encuentra; un lote inexistente da 404.
+        Assert.Equal(HttpStatusCode.Forbidden, (await m.SoloCalcular.GetAsync($"/planillas/rebajos/lotes/{id}/rebajos")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otro.Ver.GetAsync($"/planillas/rebajos/lotes/{id}/rebajos")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otro.Revisa.GetAsync($"/planillas/rebajos/lotes/{id}/rebajos")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await m.Ver.GetAsync("/planillas/rebajos/lotes/999999999/rebajos")).StatusCode);
+    }
 }

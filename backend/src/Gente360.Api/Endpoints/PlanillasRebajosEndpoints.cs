@@ -37,6 +37,12 @@ public static class PlanillasRebajosEndpoints
         string BeneficiarioNombre, string BeneficiarioIdentificacion, string? Referencia, DateOnly RecibidoEn, string Respaldo, DateOnly VigenteDesde,
         DateOnly? VigenteHasta, string Estado, long PropuestoPor, DateTimeOffset PropuestoEn, string? MotivoRechazo, long? LoteId);
 
+    /// <summary>Rebaja de un lote con la persona a la que se descuenta: lo que quien revisa necesita para aprobar el lote (spec 8.4).</summary>
+    public sealed record RebajoLoteDto(long Id, long ConceptoId, string CodigoConcepto, string? Clase, string Forma, string? Monto, string? Tasa, string? SaldoInicial,
+        string BeneficiarioNombre, string BeneficiarioIdentificacion, string? Referencia, DateOnly RecibidoEn, string Respaldo, DateOnly VigenteDesde,
+        DateOnly? VigenteHasta, string Estado, long PropuestoPor, DateTimeOffset PropuestoEn, string? MotivoRechazo, long? LoteId,
+        long PersonaId, string Persona, string PersonaIdentificacion);
+
     public sealed record ErrorFila(int Fila, string Columna, string Mensaje);
 
     public sealed record LoteDto(long Id, string NombreArchivo, int FilasLeidas, int FilasValidas, int FilasError, string Estado, long CargadoPor,
@@ -49,6 +55,7 @@ public static class PlanillasRebajosEndpoints
     {
         planillas.MapGet("/personas/{personaId:long}/rebajos", ListarAsync);
         planillas.MapGet("/rebajos/lotes/{id:long}", ObtenerLoteAsync);
+        planillas.MapGet("/rebajos/lotes/{id:long}/rebajos", RebajosDelLoteAsync);
         planillas.MapGet("/rebajos/plantilla", () => Results.File(LectorLoteRebajos.Plantilla(), "text/csv; charset=utf-8", "plantilla-rebajos.csv"));
 
         var calcular = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "calcular");
@@ -221,16 +228,33 @@ public static class PlanillasRebajosEndpoints
     }
 
     /// <summary>Cierra la vigencia de una rebaja aprobada y abierta (nada se borra ni se edita): <c>hasta</c> es EXCLUSIVO.</summary>
-    private static async Task<IResult> CerrarAsync(long id, CierreRebajo cuerpo, IContextoInstitucion ctx, PlanillasDbContext db, IBitacoraServicio bitacora,
-        CancellationToken ct)
+    /// <remarks>
+    /// Nadie cierra una rebaja sobre su propio salario (datos_propios). Pensiones y embargos no se cierran con fecha anterior a hoy:
+    /// cerrar hacia atras desviaria del beneficiario judicial lo ya rebajado (cierre_retroactivo). El cierre con doble control
+    /// (propuesta y aprobacion) queda pendiente: la spec asigna cerrar a planilla.calcular.
+    /// </remarks>
+    private static async Task<IResult> CerrarAsync(long id, CierreRebajo cuerpo, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db,
+        IBitacoraServicio bitacora, IReloj dia, CancellationToken ct)
     {
+        var actor = await ActorHelper.CargarAsync(http, ct);
+        if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
         if (cuerpo.Hasta is null) return Error("hasta", "Indique la fecha de cierre.");
         var x = await db.RebajosPersona.AsTracking().FirstOrDefaultAsync(r => r.Id == id && r.InstitucionId == inst, ct);
         if (x is null) return Results.NotFound();
         if (x.Estado != EstadoPropuesta.Aprobado || x.VigenteHasta is not null)
             return Results.Conflict(new { codigo = "rebajo_no_cerrable", mensaje = "Solo se cierra una rebaja aprobada y con vigencia abierta." });
+        if (actor.PersonaId is { } propia && propia == x.PersonaId)
+            return Prohibido("datos_propios", "Debe cerrarla otra persona: la rebaja es sobre su propio salario.");
         if (cuerpo.Hasta.Value <= x.VigenteDesde) return Error("hasta", "El cierre debe ser posterior al inicio de la vigencia.");
+        var clase = await db.Conceptos.AsNoTracking().Where(k => k.Id == x.ConceptoId && k.InstitucionId == inst).Select(k => k.ClaseRebajo).FirstAsync(ct);
+        if (clase is ClaseRebajo.PensionAlimentaria or ClaseRebajo.Embargo && cuerpo.Hasta.Value < dia.HoyCR())
+            return Results.BadRequest(new
+            {
+                codigo = "cierre_retroactivo",
+                campo = "hasta",
+                mensaje = "Una pensi\u00f3n o un embargo no se cierra con una fecha anterior a hoy.",
+            });
 
         x.VigenteHasta = cuerpo.Hasta.Value;
         try { await db.SaveChangesAsync(ct); }
@@ -383,6 +407,28 @@ public static class PlanillasRebajosEndpoints
         var errores = await db.ErroresLoteRebajos.AsNoTracking().Where(e => e.LoteId == id && e.InstitucionId == inst).OrderBy(e => e.Fila).ThenBy(e => e.Id)
             .Select(e => new ErrorFila(e.Fila, e.Columna, e.Mensaje)).ToListAsync(ct);
         return Results.Ok(Mapear(l, errores));
+    }
+
+    /// <summary>Rebajas de un lote, completas y con la persona: con planilla.ver (todo el grupo), solo de la institucion activa.</summary>
+    private static async Task<IResult> RebajosDelLoteAsync(long id, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general, CancellationToken ct)
+    {
+        var inst = ctx.InstitucionId!.Value;
+        if (!await db.LotesRebajos.AsNoTracking().AnyAsync(x => x.Id == id && x.InstitucionId == inst, ct)) return Results.NotFound();
+        var lista = await db.RebajosPersona.AsNoTracking().Where(x => x.InstitucionId == inst && x.LoteId == id).OrderBy(x => x.Id).ToListAsync(ct);
+        var idsConcepto = lista.Select(x => x.ConceptoId).Distinct().ToList();
+        var conceptos = await db.Conceptos.AsNoTracking().Where(c => c.InstitucionId == inst && idsConcepto.Contains(c.Id))
+            .Select(c => new { c.Id, c.Codigo, c.ClaseRebajo }).ToDictionaryAsync(c => c.Id, ct);
+        var idsPersona = lista.Select(x => x.PersonaId).Distinct().ToList();
+        var personas = await general.Personas.AsNoTracking().Where(p => p.InstitucionId == inst && idsPersona.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        return Results.Ok(lista.Select(x =>
+        {
+            var r = Mapear(x, conceptos[x.ConceptoId].Codigo, conceptos[x.ConceptoId].ClaseRebajo);
+            var p = personas.GetValueOrDefault(x.PersonaId);
+            return new RebajoLoteDto(r.Id, r.ConceptoId, r.CodigoConcepto, r.Clase, r.Forma, r.Monto, r.Tasa, r.SaldoInicial, r.BeneficiarioNombre,
+                r.BeneficiarioIdentificacion, r.Referencia, r.RecibidoEn, r.Respaldo, r.VigenteDesde, r.VigenteHasta, r.Estado, r.PropuestoPor, r.PropuestoEn,
+                r.MotivoRechazo, r.LoteId, x.PersonaId, p is null ? "" : string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }.Where(n => !string.IsNullOrWhiteSpace(n))),
+                p?.NumeroIdentificacion ?? "");
+        }).ToList());
     }
 
     private static async Task<IResult> ResolverLoteAsync(bool aprobar, long id, string? motivo, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db,
