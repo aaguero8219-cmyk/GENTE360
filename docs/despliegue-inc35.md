@@ -29,7 +29,7 @@ Aplicar primero a QA, verificar (sección 3) y luego a producción.
 | `rebajo_persona` | Estados `Propuesto`/`Aprobado`/`Rechazado`; vigencia coherente; respaldo, beneficiario y su identificación obligatorios; otra persona resuelve (nadie sobre lo propio); motivo si se rechaza; saldo inicial positivo; solo apunta a conceptos de naturaleza Rebajo de su institución. Triggers: `planilla.proteger_aprobado_rebajo` (lo aprobado solo cierra su vigencia), `proteger_parametro_rechazado` (lo rechazado no cambia) e `impedir_resolver_propio` |
 | `lote_rebajos` y `lote_rebajos_error` | Estados `Cargado`/`Aprobado`/`Rechazado`; contadores coherentes; otra persona resuelve; huella SHA-256 (64 hex) con índice único `ux_lote_rebajos_huella` (institución + huella, mientras el lote no esté `Rechazado`); fila de error mayor que cero |
 | `corrida` | Estados `Pendiente`, `EnProceso`, `Terminada`, `Sustituida`, `Anulada`, `Fallida`; avance coherente; `Fallida` exige `codigo_error`; `Anulada` exige quién y cuándo. Índices únicos parciales `ux_corrida_en_curso_periodo` (una sola corrida `Pendiente`/`EnProceso` por periodo) y `ux_corrida_terminada_periodo` (una sola `Terminada` por periodo) |
-| `resultado_persona`, `resultado_linea`, `resultado_alerta` | `con_error` coincide con la presencia de `codigo_error`; la clase de línea es `Pago`, `CargaPersona`, `Renta`, `Rebajo` o `CargaPatronal`; llaves compuestas hacia el padre |
+| `resultado_persona`, `resultado_linea`, `resultado_alerta` | `con_error` coincide con la presencia de `codigo_error`; la clase de línea es `Pago`, `CargaPersona`, `Renta`, `Rebajo` o `CargaPatronal`; llaves compuestas hacia el padre. Trigger `planilla.proteger_resultado_corrida` (`tr_resultado_*_inmutable`): un resultado solo se actualiza mientras su corrida está `EnProceso`; los de una corrida `Terminada`, `Sustituida`, `Anulada` o `Fallida` quedan inmutables (los cambios de estado son de la fila `corrida`, que no está protegida por este trigger) |
 
 Son **7 tablas nuevas**: `rebajo_persona`, `lote_rebajos`, `lote_rebajos_error`, `corrida`, `resultado_persona`, `resultado_linea`,
 `resultado_alerta`. Todas llevan `aislamiento_institucion` (RLS) y la aplicación solo tiene SELECT, INSERT y UPDATE: ninguna otorga
@@ -121,8 +121,25 @@ datos demo. Para cada institución:
 **Archivos de lote.** CSV (UTF-8, o Windows-1252 como lo guarda Excel) o XLSX. El mismo archivo no puede cargarse dos veces mientras
 su lote esté vivo (`Cargado` o `Aprobado`); si se rechaza, puede volver a cargarse.
 
+**`vigente_hasta` es EXCLUSIVA.** En la plantilla, como en la pantalla, `vigente_hasta` es el **primer día en que la rebaja ya no se
+aplica**, no el último día con rebaja. Una orden judicial que rige «hasta el 15 de marzo inclusive» se carga como `2027-03-16`; si se
+carga `2027-03-15`, se cobra un día menos. Vacía = sin fin. Avisar a quien prepara los archivos.
+
+**Revisión de un lote.** Quien revisa ve, en la pantalla del lote (`GET /planillas/rebajos/lotes/{id}/rebajos`, con `planilla.ver`),
+cada rebaja del lote completa: persona e identificación, concepto, forma, monto/tasa/saldo, beneficiario, referencia y vigencia. La
+bandeja «Por revisar» sigue sin montos; la fila de una rebaja suelta enlaza a las rebajas de la persona.
+
+**Cierre de una rebaja.** Lo hace quien tiene `planilla.calcular`, pero nunca sobre su propio salario (`403 datos_propios`), y una
+pensión alimentaria o un embargo no se cierra con una fecha anterior a hoy (`400 cierre_retroactivo`). El cierre todavía no tiene doble
+control (propuesta + aprobación de otra persona); ver la sección 7.
+
 **Estados de la corrida.** `Pendiente` → `EnProceso` → `Terminada`. Una terminada puede quedar `Sustituida` (por una nueva) o
 `Anulada`. Tras 3 intentos fallidos pasa a `Fallida` con `codigo_error`, y libera el periodo para solicitar otra.
+
+**Anular la corrida terminada deja el periodo sin resultado vigente.** La corrida `Sustituida` anterior **no** vuelve a quedar
+vigente: el periodo se queda sin corrida `Terminada` hasta que se solicite y termine una nueva. Mientras tanto, en planillas
+quincenales, la segunda quincena del mes calcula la renta proyectada con la alerta `quincena_anterior_sin_calcular`. Después de anular,
+volver a calcular el periodo antes de seguir.
 
 ## 7. Límites de esta entrega
 
@@ -130,10 +147,17 @@ su lote esté vivo (`Cargado` o `Aprobado`); si se rechaza, puede volver a carga
   (lease): con más de una instancia activa, una corrida detenida a medias no se recupera de forma segura. Operar con una instancia
   hasta que exista el lease.
 - No hay endpoint para listar lotes de rebajos.
-- Las alertas y los errores de lote nunca llevan montos.
+- **Cierre de pensiones y embargos sin doble control.** La spec asigna `cerrar` a `planilla.calcular`: un analista puede cerrar a
+  futuro el embargo de un tercero sin una segunda persona (solo se impide el cierre sobre el propio salario y el retroactivo). El
+  cierre como propuesta con aprobación de otra persona queda pendiente para un incremento posterior.
+- **Nombramientos simultáneos.** El salario base y los componentes se pagan por nombramiento (se suman); la carrera profesional se paga
+  una vez por persona con jornada = mín(1, suma de jornadas vigentes). Dos nombramientos distintos seguidos con igual base se
+  redondean por separado: puede haber 0,01 de diferencia contra el monto mensual.
+- Las alertas y los errores de lote nunca llevan montos. Alerta nueva `minimo_inembargable_al_recibir_ausente`: un embargo recibido antes
+  de que existiera un `MINIMO_INEMBARGABLE` aprobado usa el mínimo vigente en el periodo.
 
 ## 8. Reversión
 
 `Inc35Motor` tiene `Down`. Revertir con el `database update` de `docs/despliegue-inc28.md` apuntando a la migración previa de
-`PlanillasDbContext`. `Down` elimina las 7 tablas con sus datos y las columnas `clase_rebajo` y `es_rebajo`, y restaura
+`PlanillasDbContext`. `Down` elimina las 7 tablas con sus datos (y la función `proteger_resultado_corrida`), las columnas `clase_rebajo` y `es_rebajo`, y restaura
 `proteger_concepto()`. Respaldar antes: se pierden las corridas, resultados y rebajos cargados.
