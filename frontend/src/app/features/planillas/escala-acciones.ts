@@ -55,9 +55,11 @@ export class EscalaAccionesComponent implements OnInit {
     }
     this.ocupado.set(false);
     await this.cargar();
+    if (this.error()) this.exito.set('');
   }
 
-  private async cargar(): Promise<void> {
+  protected async cargar(): Promise<void> {
+    this.error.set('');
     this.cargando.set(true);
     try {
       this.datos.set(await this.api.accionesEscala(this.escalaId()));

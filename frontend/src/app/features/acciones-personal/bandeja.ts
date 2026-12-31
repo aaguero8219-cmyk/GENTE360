@@ -21,6 +21,7 @@ export class BandejaAccionesComponent implements OnInit {
   private readonly shell = inject(ShellService);
   private peticion = 0;
 
+  protected readonly etiquetaSel = (sufijo: string) => 'Seleccionar la acci\u00f3n ' + sufijo;
   protected readonly pagina = signal(1);
   protected readonly items = signal<ItemBandejaAccion[]>([]);
   protected readonly total = signal(0);

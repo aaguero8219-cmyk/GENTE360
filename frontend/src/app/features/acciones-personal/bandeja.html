@@ -50,7 +50,7 @@
         <tr>
           <td>
             @if (deLote(i)) {
-              <input type="checkbox" name="sel-lote" [attr.aria-label]="'Seleccionar la acci\u00f3n de ' + i.personaNombre"
+              <input type="checkbox" name="sel-lote" [attr.aria-label]="etiquetaSel('de ' + i.personaNombre)"
                      [checked]="seleccion().has(i.id)" (change)="alternar(i.id, $any($event.target).checked)">
             }
           </td>

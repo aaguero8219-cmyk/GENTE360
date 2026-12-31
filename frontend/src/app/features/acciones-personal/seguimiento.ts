@@ -8,7 +8,7 @@ import { mensajeAccion } from '@core/api/errores-api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { ShellService } from '@shared/layout/shell.service';
 import { MotivoFormComponent } from '@features/atestados/motivo-form';
-import { colonesTexto } from '@features/planillas/cifras';
+import { colonesTexto, fechaCr } from '@features/planillas/cifras';
 
 /** Resultado del ultimo envio a firmar: cuantas salieron y el mensaje de cada una que no (sin codigos crudos). */
 interface ResumenEnvio { enviadas: number; noEnviadas: { id: number; texto: string }[] }
@@ -47,6 +47,8 @@ export class SeguimientoAccionesComponent implements OnInit {
   protected readonly estado = textoEstadoAccion;
   protected readonly resultado = textoResultadoSalario;
   protected readonly colones = colonesTexto;
+  protected readonly fecha = fechaCr;
+  protected readonly etiquetaSel = (sufijo: string | number) => 'Seleccionar la acci\u00f3n ' + sufijo;
 
   ngOnInit(): void {
     this.shell.migas.set(['Gesti\u00f3n Humana', 'Acciones de personal', 'Seguimiento']);

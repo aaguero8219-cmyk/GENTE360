@@ -1,4 +1,9 @@
-@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (error()) {
+  <div class="nota n-er" role="alert" style="margin-bottom:14px">
+    {{ error() }}
+    @if (!datos() || !cargando()) { <button type="button" class="btn" [disabled]="cargando()" (click)="cargar()"><span>Reintentar</span></button> }
+  </div>
+}
 @if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
 @if (cargando() && !datos()) { <div class="muted" role="status">Cargando&hellip;</div> }
 
@@ -14,6 +19,8 @@
       <button type="button" class="btn" [disabled]="ocupado()" (click)="generar()"><span>Generar acciones</span></button>
       <span class="muted">Genera las acciones de las personas que a&uacute;n no tienen la de esta escala.</span>
     </div>
+  } @else if (d.generable) {
+    <div class="muted" data-id="aviso-permiso-generar" style="margin-bottom:16px">Para generar las acciones se requiere el permiso de c&aacute;lculo de planilla.</div>
   }
 
   <div class="card" style="margin-bottom:16px">

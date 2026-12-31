@@ -94,6 +94,44 @@ describe('Acciones de personal de la escala', () => {
     expect(el.querySelector('[role="status"]')!.textContent).toContain('Se generaron 3 acciones.');
   });
 
+  it('sin_planilla_calcular_explica_por_que_no_puede_generar', async () => {
+    const { f, el } = await abrir(['planilla.ver']);
+    http.expectOne(url).flush(datos());
+    await esperar(f);
+    expect(el.querySelector('[data-id="aviso-permiso-generar"]')!.textContent).toContain('c\u00e1lculo de planilla');
+    f.destroy();
+    const con = await abrir(['planilla.ver', 'planilla.calcular']);
+    http.expectOne(url).flush(datos());
+    await esperar(con.f);
+    expect(con.el.querySelector('[data-id="aviso-permiso-generar"]')).toBeNull();
+  });
+
+  it('error_de_carga_ofrece_reintentar_y_limpia_el_error', async () => {
+    const { f, el } = await abrir(['planilla.ver']);
+    http.expectOne(url).flush({}, { status: 500, statusText: 'Server Error' });
+    await esperar(f);
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    pulsar(el, 'Reintentar');
+    http.expectOne(url).flush(datos());
+    await esperar(f);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.querySelector('#tabla-acciones-escala')!.textContent).toContain('Ana Mora');
+  });
+
+  it('si_falla_la_recarga_tras_generar_no_deja_el_exito_junto_al_error', async () => {
+    const { f, el } = await abrir(['planilla.ver', 'planilla.calcular']);
+    http.expectOne(url).flush(datos());
+    await esperar(f);
+    pulsar(el, 'Generar acciones');
+    http.expectOne(`${url}/generar`).flush({ generadas: 3, yaExistian: 0, noGeneradas: 0 });
+    await esperar(f);
+    http.expectOne(url).flush({}, { status: 500, statusText: 'Server Error' });
+    await esperar(f);
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    expect(el.querySelector('.n-ok')).toBeNull();
+    expect(botones(el).map((b) => b.textContent!.trim())).toContain('Reintentar');
+  });
+
   it('error_de_carga_se_muestra', async () => {
     const { f, el } = await abrir(['planilla.ver']);
     http.expectOne(url).flush({}, { status: 403, statusText: 'Forbidden' });

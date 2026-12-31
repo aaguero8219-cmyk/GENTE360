@@ -37,7 +37,7 @@
               <tr><th scope="row">Esquema</th><td>{{ sa.esquemaAnterior }} &rarr; {{ sa.esquemaNuevo }}</td></tr>
               <tr><th scope="row">Salario anterior</th><td>{{ colones(sa.montoAnterior) }}</td></tr>
               <tr><th scope="row">Salario nuevo</th><td>{{ colones(sa.montoNuevo) }}</td></tr>
-              <tr><th scope="row">Rige desde</th><td class="mono">{{ sa.rigeDesde }}</td></tr>
+              <tr><th scope="row">Rige desde</th><td class="mono">{{ fecha(sa.rigeDesde) }}</td></tr>
               @if (sa.aplicadoEn) { <tr><th scope="row">Aplicado</th><td class="mono">{{ sa.aplicadoEn.slice(0, 10) }}</td></tr> }
             </tbody>
           </table>
@@ -132,7 +132,7 @@
           @if (puedeCalcular()) {
             <td>
               @if (seleccionable(s)) {
-                <input type="checkbox" name="sel-envio" [attr.aria-label]="'Seleccionar la acci\u00f3n ' + s.id"
+                <input type="checkbox" name="sel-envio" [attr.aria-label]="etiquetaSel(s.id)"
                        [checked]="seleccion().has(s.id)" (change)="alternar(s.id, $any($event.target).checked)">
               }
             </td>

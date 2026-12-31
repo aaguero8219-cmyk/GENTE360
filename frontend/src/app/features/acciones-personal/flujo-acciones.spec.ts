@@ -515,7 +515,8 @@ describe('SeguimientoAcciones de escala (Inc 38)', () => {
     expect(bloque).toContain('\u20a11 000 000,00');
     expect(bloque).toContain('\u20a11 050 000,00');
     expect(bloque).toContain('Aumento con traslado a salario global');
-    expect(bloque).toContain('2027-01-01');
+    expect(bloque).toContain('01/01/2027');
+    expect(bloque).not.toContain('2027-01-01');
 
     el(f).querySelector<HTMLButtonElement>('button[name="cerrar-detalle"]')!.click();
     await tick(f);
