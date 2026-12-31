@@ -1,11 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { AccionesPersonalApi, ItemBandejaAccion } from '@core/api/acciones-personal.api';
+import { AccionesPersonalApi, CLASES_SALARIALES, ItemBandejaAccion, textoNoAprobada } from '@core/api/acciones-personal.api';
 import { mensajeAccion } from '@core/api/errores-api';
 import { ShellService } from '@shared/layout/shell.service';
 import { MotivoFormComponent } from '@features/atestados/motivo-form';
 
 const TAMANO = 20;
+
+interface ResumenLote { aprobadas: number; pendientesAplicar: number; noAprobadas: { id: number; persona: string; texto: string }[] }
 
 /** Bandeja del aprobador: acciones de personal pendientes de su nivel (la API filtra). */
 @Component({
@@ -27,6 +29,11 @@ export class BandejaAccionesComponent implements OnInit {
   protected readonly errorAccion = signal('');
   protected readonly enviando = signal(false);
   protected readonly rechazando = signal<ItemBandejaAccion | null>(null);
+  /** Inc 38: acciones salariales marcadas para aprobar en lote (una sola confirmacion de clave). */
+  protected readonly seleccion = signal<ReadonlySet<number>>(new Set());
+  protected readonly resumenLote = signal<ResumenLote | null>(null);
+  protected readonly haySeleccion = computed(() => this.seleccion().size > 0);
+  protected readonly hayDeLote = computed(() => this.items().some((i) => this.deLote(i)));
 
   /** Una clave por solicitud: Angular recrea el formulario al cambiar de fila y arranca limpio. */
   protected readonly claveMotivo = computed(() => { const r = this.rechazando(); return r ? ['r' + r.id] : []; });
@@ -43,7 +50,40 @@ export class BandejaAccionesComponent implements OnInit {
   protected ir(delta: number): void { this.pagina.update(p => p + delta); void this.cargar(delta); }
 
   protected async aprobar(i: ItemBandejaAccion): Promise<void> {
+    this.resumenLote.set(null);
     await this.ejecutar(() => this.api.aprobar(i.id));
+  }
+
+  protected deLote(i: ItemBandejaAccion): boolean { return CLASES_SALARIALES.includes(i.clase); }
+
+  protected alternar(id: number, marcada: boolean): void {
+    this.seleccion.update((s) => {
+      const n = new Set(s);
+      if (marcada) n.add(id); else n.delete(id);
+      return n;
+    });
+  }
+
+  /** Aprueba las marcadas con una confirmacion de clave; lista las que no se aprobaron con su motivo (nunca el codigo). */
+  protected async aprobarSeleccionadas(): Promise<void> {
+    const ids = [...this.seleccion()].sort((a, b) => a - b);
+    if (!ids.length) return;
+    const nombres = new Map(this.items().map((i) => [i.id, i.personaNombre]));
+    this.resumenLote.set(null);
+    await this.ejecutar(async () => {
+      const r = await this.api.aprobarLote(ids);
+      const aprobadas = r.resultados.filter((x) => x.codigo === 'aprobada');
+      this.resumenLote.set({
+        aprobadas: aprobadas.length,
+        pendientesAplicar: aprobadas.filter((x) => x.estado === 'FirmadaPendienteAplicar').length,
+        noAprobadas: r.resultados.filter((x) => x.codigo !== 'aprobada')
+          .map((x) => ({ id: x.id, persona: nombres.get(x.id) ?? `Acci\u00f3n ${x.id}`, texto: textoNoAprobada(x.codigo) })),
+      });
+    });
+  }
+
+  protected textoAprobadas(n: number): string {
+    return n === 1 ? 'Se aprob\u00f3 1 acci\u00f3n.' : `Se aprobaron ${n} acciones.`;
   }
 
   protected abrirRechazo(i: ItemBandejaAccion): void { this.errorAccion.set(''); this.rechazando.set(i); }
@@ -81,6 +121,7 @@ export class BandejaAccionesComponent implements OnInit {
       if (id !== this.peticion) return;
       this.items.set(r.items);
       this.total.set(r.total);
+      this.seleccion.set(new Set());
     } catch (e) {
       if (id !== this.peticion) return;
       if (deltaPagina) this.pagina.update(p => p - deltaPagina);

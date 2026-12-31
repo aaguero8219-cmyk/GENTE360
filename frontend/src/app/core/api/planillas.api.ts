@@ -164,6 +164,19 @@ export interface EscalaDetalle {
   creadaPor: number; creadaEn: string; enviadaPor: number | null; enviadaEn: string | null;
   resueltaPor: number | null; resueltaEn: string | null; anuladaPor: number | null; anuladaEn: string | null; lineas: LineaEscala[];
 }
+/** Acciones de personal de una escala aprobada (Inc 38). Montos como texto "0.00". */
+export interface AccionEscala {
+  accionId: number; personaId: number; persona: string; nombramientoId: number; clase: string; resultado: string; estadoAccion: string;
+  esquemaAnterior: string; esquemaNuevo: string; montoAnterior: string; montoNuevo: string; compuestoAnterior: string | null;
+  compuestoProyectado: string | null; montoGlobalCategoria: string | null; rigeDesde: string; aplicadoEn: string | null;
+  anuladoEn: string | null; motivo: string | null;
+}
+export interface AccionesEscala {
+  escalaId: number; numero: number; generable: boolean;
+  avance: { generadas: number; pendientesEnviar: number; enFirma: number; pendientesAplicar: number; aplicadas: number; anuladas: number };
+  acciones: AccionEscala[];
+  noGeneradas: { personaId: number; persona: string; nombramientoId: number; motivo: string; mensaje: string }[];
+}
 export interface ArmadoEscala {
   fechaAplicacion: string | null; aplicaSalarioGlobal: boolean; tipoProfesional: TipoAumento | null; valorProfesional: number | null;
   tipoNoProfesional: TipoAumento | null; valorNoProfesional: number | null; resolucion: string | null; observacion: string | null;
@@ -304,4 +317,9 @@ export class PlanillasApi {
   anularEscala(id: number): Promise<EscalaDetalle> { return this.api.post(`/planillas/escalas/${id}/anular`, null); }
   aprobarEscala(id: number): Promise<EscalaDetalle> { return this.stepUp.post(`/planillas/escalas/${id}/aprobar`, {}); }
   rechazarEscala(id: number, motivo: string): Promise<EscalaDetalle> { return this.stepUp.post(`/planillas/escalas/${id}/rechazar`, { motivo }); }
+  // Acciones de personal de la escala (Inc 38): ver con planilla.ver; generar con planilla.calcular.
+  accionesEscala(id: number): Promise<AccionesEscala> { return this.api.get(`/planillas/escalas/${id}/acciones`); }
+  generarAccionesEscala(id: number): Promise<{ generadas: number; yaExistian: number; noGeneradas: number }> {
+    return this.api.post(`/planillas/escalas/${id}/acciones/generar`, null);
+  }
 }

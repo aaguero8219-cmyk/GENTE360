@@ -1,0 +1,58 @@
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+@if (cargando() && !datos()) { <div class="muted" role="status">Cargando&hellip;</div> }
+
+@if (datos(); as d) {
+  <div class="grid g3" style="margin-bottom:16px">
+    @for (c of cifras; track c.k) {
+      <div class="kpi" [attr.data-kpi]="c.k"><div class="kv">{{ d.avance[c.k] }}</div><div class="kl">{{ c.t }}</div></div>
+    }
+  </div>
+
+  @if (puedeGenerar()) {
+    <div class="row" style="gap:10px;margin-bottom:16px">
+      <button type="button" class="btn" [disabled]="ocupado()" (click)="generar()"><span>Generar acciones</span></button>
+      <span class="muted">Genera las acciones de las personas que a&uacute;n no tienen la de esta escala.</span>
+    </div>
+  }
+
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-pad"><div class="form-sec" style="margin-top:0">Acciones de personal de la escala n.&ordm; {{ d.numero }}</div></div>
+    <table class="tbl" id="tabla-acciones-escala" aria-label="Acciones de personal de la escala">
+      <thead>
+        <tr><th>Persona</th><th>Clase</th><th>Resultado</th><th>Estado</th><th>Esquema</th><th>Salario anterior</th><th>Salario nuevo</th><th>Rige</th><th>Motivo</th></tr>
+      </thead>
+      <tbody>
+        @for (a of d.acciones; track a.accionId) {
+          <tr>
+            <td>{{ a.persona }}</td>
+            <td>{{ clase(a.clase) }}</td>
+            <td>{{ resultado(a.resultado) }}</td>
+            <td>{{ estado(a.estadoAccion) }} @if (a.anuladoEn) { <span class="badge b-av">anulada</span> }</td>
+            <td>{{ a.esquemaAnterior }} &rarr; {{ a.esquemaNuevo }}</td>
+            <td>{{ colones(a.montoAnterior) }}</td>
+            <td>{{ colones(a.montoNuevo) }}</td>
+            <td class="mono">{{ fecha(a.rigeDesde) }}</td>
+            <td>{{ a.motivo || '' }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="9" class="muted">Esta escala no tiene acciones de personal.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (d.noGeneradas.length) {
+    <div class="card">
+      <div class="card-pad"><div class="form-sec" style="margin-top:0">Personas sin acci&oacute;n generada</div></div>
+      <table class="tbl" id="tabla-no-generadas" aria-label="Personas sin acci&oacute;n generada">
+        <thead><tr><th>Persona</th><th>Motivo</th></tr></thead>
+        <tbody>
+          @for (n of d.noGeneradas; track n.nombramientoId) {
+            <tr><td>{{ n.persona }}</td><td>{{ n.mensaje }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}

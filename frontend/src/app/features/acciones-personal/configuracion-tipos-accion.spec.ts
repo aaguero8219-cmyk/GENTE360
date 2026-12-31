@@ -90,6 +90,24 @@ describe('ConfiguracionTiposAccion', () => {
     expect((llamadas[1].args[1] as { activo: boolean }).activo).toBe(false);
   });
 
+  it('ofrece_las_dos_clases_de_escala', async () => {
+    const f = await abrir();
+    const c = f.componentInstance as unknown as C;
+    c.nuevo();
+    f.detectChanges();
+    await f.whenStable();
+    const opciones = [...(f.nativeElement as HTMLElement).querySelectorAll<HTMLOptionElement>('#tc-clase option')];
+    const porValor = Object.fromEntries(opciones.map((o) => [o.value, o.textContent!.trim()]));
+    expect(porValor['AumentoEscala']).toBe('Aumento por escala');
+    expect(porValor['ActualizacionInformacion']).toBe('Actualizaci\u00f3n de informaci\u00f3n');
+    c.cambiar('nombre', 'Aumento de escala');
+    c.cambiar('codigo', 'AES');
+    c.cambiar('clase', 'AumentoEscala');
+    c.cambiar('tipoAprobacionId', 4);
+    await c.guardar();
+    expect((llamadas[0].args[0] as { clase: string }).clase).toBe('AumentoEscala');
+  });
+
   it('Sin_permiso_no_abre_formulario_ni_guarda', async () => {
     const f = await abrir([]);
     const c = f.componentInstance as unknown as C;
