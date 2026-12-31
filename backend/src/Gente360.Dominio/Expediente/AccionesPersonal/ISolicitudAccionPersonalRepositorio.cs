@@ -5,7 +5,8 @@ namespace Gente360.Dominio.Expediente.AccionesPersonal;
 public enum ResultadoResolucionAccion { Resuelta, NoEncontrada, EstadoInvalido, NoEsAprobador,
     SinVigenteAlAplicar, RangoVacioAlAplicar, TraslapeAlAplicar, PlazaInvalidaAlAplicar, PlazaOcupadaAlAplicar,
     SustitutoNoInterinoAlAplicar, PlazaConSustitutoAlAplicar, SustitutoTraslapadoAlAplicar, SustitutoExcedeAusenciaAlAplicar,
-    SalarioReconocidoNoEncontradoAlAplicar, CategoriaCambiadaAlAplicar, TrasladoGlobalConflictoAlAplicar, MismaPersonaAlAplicar }
+    SalarioReconocidoNoEncontradoAlAplicar, CategoriaCambiadaAlAplicar, TrasladoGlobalConflictoAlAplicar, MismaPersonaAlAplicar,
+    ErrorInternoAlAplicar }
 
 /// <summary>Solicitud con su cadena de aprobacion.</summary>
 public record SolicitudAccionDetalle(SolicitudAccionPersonal Solicitud, IReadOnlyList<AprobacionAccion> Cadena);
@@ -48,9 +49,11 @@ public interface ISolicitudAccionPersonalRepositorio
     /// <summary>
     /// Cancela una solicitud <c>EnAprobacion</c> o <c>PendienteEnviar</c> (Inc 38); en otro estado, EstadoInvalido. Con
     /// <paramref name="estadoEsperado"/>, solo si sigue en ese estado (el que leyó el endpoint al autorizar). Anula su salario reconocido.
+    /// Una accion de clase SALARIAL en <c>FirmadaPendienteAplicar</c> (conflicto sin salida) tambien se cancela, solo con
+    /// <paramref name="motivo"/> (la autorizacion, planilla.calcular sin bypass, la resuelve el endpoint).
     /// </summary>
     Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default,
-        EstadoSolicitudAccion? estadoEsperado = null);
+        EstadoSolicitudAccion? estadoEsperado = null, string? motivo = null);
 
     // --- Envio a firmar de las acciones generadas por la escala (Inc 38). ---
 

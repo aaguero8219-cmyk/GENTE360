@@ -84,6 +84,9 @@ public sealed class AplicacionSalarioReconocido(IReloj reloj) : IAplicacionSalar
             if (resueltoPor is not { } resuelve || resuelve == propuestoPor) return ResultadoResolucionAccion.MismaPersonaAlAplicar;
             var personaResuelve = await general.Usuarios.AsNoTracking().Where(u => u.Id == resuelve).Select(u => u.PersonaId).FirstOrDefaultAsync(ct);
             if (personaResuelve == sol.PersonaId) return ResultadoResolucionAccion.MismaPersonaAlAplicar;
+            // Revision T9 (M-3): tambien por PERSONA, no solo por usuario (dos cuentas de la misma persona no separan deberes).
+            var personaPropone = await general.Usuarios.AsNoTracking().Where(u => u.Id == propuestoPor).Select(u => u.PersonaId).FirstOrDefaultAsync(ct);
+            if (personaResuelve is not null && personaResuelve == personaPropone) return ResultadoResolucionAccion.MismaPersonaAlAplicar;
 
             var rige = fila.RigeDesde;
             var componentes = await planillas.ComponentesPersona
@@ -111,8 +114,13 @@ public sealed class AplicacionSalarioReconocido(IReloj reloj) : IAplicacionSalar
                 !conceptos.TryGetValue(c.PlusId, out var concepto) || concepto is not { } cid
                 || ConceptoVersion.VigenteEn(versiones.Where(v => v.ConceptoId == cid), rige) is { PermiteSalarioGlobal: false }).ToList();
 
+            // Revision T9 (M-2): un plus con concepto pero SIN version aprobada vigente en rige no se sabe si admite el global:
+            // no se deja abierto en silencio, se falla cerrado.
+            var sinVersion = componentes.Any(c => conceptos.TryGetValue(c.PlusId, out var concepto) && concepto is { } cid
+                && ConceptoVersion.VigenteEn(versiones.Where(v => v.ConceptoId == cid), rige) is null);
+
             var perfil = perfiles.FirstOrDefault();
-            if (perfil is null || perfiles.Count != 1 || perfil.Esquema != EsquemaSalarial.Compuesto
+            if (sinVersion || perfil is null || perfiles.Count != 1 || perfil.Esquema != EsquemaSalarial.Compuesto
                 || perfil.VigenteDesde >= rige || perfil.VigenteHasta is not null
                 || aCerrar.Any(c => c.VigenteDesde >= rige || c.VigenteHasta is not null))
                 return ResultadoResolucionAccion.TrasladoGlobalConflictoAlAplicar;

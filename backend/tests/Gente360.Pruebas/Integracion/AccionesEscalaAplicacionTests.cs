@@ -6,8 +6,12 @@ using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Infraestructura.Planillas.AumentoEscala;
+using Gente360.Dominio.Comun;
 using Gente360.Pruebas.Planillas;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gente360.Pruebas.Integracion;
@@ -319,6 +323,14 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         Assert.Equal(2, await Valor("SELECT nivel_actual FROM solicitud_accion_personal WHERE id = @id", ("id", acc[m.P1.Id])));
         Assert.Equal("EnAprobacion", await Estado(ascenso));
         Assert.Equal("PendienteEnviar", await Estado(ajena));
+        // La bitacora del step-up del lote lleva la lista completa de ids.
+        await using (var db = m.D.Admin())
+        {
+            var su = await db.Bitacora.AsNoTracking()
+                .Where(x => x.InstitucionId == m.Inst && x.Accion == "stepup_confirmado" && x.Entidad == "accion_personal_lote").SingleAsync();
+            var listados = JsonDocument.Parse(su.ValorAnterior!).RootElement.GetProperty("ids").EnumerateArray().Select(x => x.GetInt64()).ToList();
+            Assert.Equal(ids.Order(), listados);
+        }
 
         // Segundo nivel por lote (Rh): aplica.
         var r2 = PorId(await Json(await Lote(m, m.Rh.UsuarioId, [acc[m.P1.Id], acc[m.P2.Id]]), HttpStatusCode.OK));
@@ -443,5 +455,244 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         Assert.Equal(ResultadoResolucionAccion.Resuelta, r2);
         Assert.Equal("Cancelada", await Estado(pendiente));
         Assert.NotNull(await Fila(pendiente, "anulado_en"));
+    }
+
+    // ----- Fix round 1 (revision de T9) -----
+
+    private static HttpClient Con(WebApplicationFactory<Program> f, long usuario, long inst)
+    {
+        var c = f.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", usuario.ToString());
+        c.DefaultRequestHeaders.Add("X-Institucion", inst.ToString());
+        return c;
+    }
+
+    /// <summary>Espera (consultando pg_stat_activity, sin dormir a ciegas) a que haya n sesiones esperando un candado sobre la accion.</summary>
+    private async Task EsperarBloqueadas(int n)
+    {
+        var limite = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            var esperando = (long)(await Valor(@"SELECT count(*) FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND query ILIKE '%solicitud_accion_personal%'"))!;
+            if (esperando >= n) return;
+            Assert.True(DateTime.UtcNow < limite, $"Solo {esperando} de {n} peticiones llegaron a esperar el candado.");
+            await Task.Delay(50);
+        }
+    }
+
+    /// <summary>Plus incompatible aprobado desde A2 para P2 (no se puede cerrar en A2): la aplicacion del traslado choca.</summary>
+    private static async Task<long> PlusIncompatibleDesdeA2(SemillaAumentoEscala s, SemillaAumentoEscala.Mundo m)
+    {
+        var (plus, _) = await s.Insumos.Plus(m.Entorno, conVersion: true, permiteGlobal: false);
+        return await s.Insumos.Escalar<long>(@"INSERT INTO planilla.componente_persona (institucion_id, persona_id, plus_id, cantidad, monto, respaldo,
+                vigente_desde, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+            VALUES (@i, @p, @pl, 1, 5000, 'Acuerdo', @d, 'Aprobado', @u, now(), @r, now()) RETURNING id",
+            ("i", m.Inst), ("p", m.P2.Id), ("pl", plus), ("d", SemillaAumentoEscala.A2), ("u", m.Calc), ("r", m.Rev));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task rechazo_concurrente_con_la_ultima_aprobacion_no_deja_fila_aplicada_con_accion_rechazada(bool apruebaPrimero)
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P1.Id];
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, id), HttpStatusCode.OK);
+
+        // Pool amplio: con el del fixture (MaxPoolSize=1) las dos peticiones se serializarian en el pool y nunca competirian.
+        await using var f = new FabricaApi(new NpgsqlConnectionStringBuilder(pg.CadenaApp) { MaxPoolSize = 30 }.ConnectionString);
+        var rh = Con(f, m.Rh.UsuarioId, m.Inst);
+        Task<HttpResponseMessage> Aprobacion() => rh.PostAprobarAsync($"/acciones-personal/{id}/aprobar");
+        Task<HttpResponseMessage> Rechazo() => rh.PostAsJsonAsync($"/acciones-personal/{id}/rechazar", new { motivo = "No procede" });
+
+        // Las dos peticiones ya leyeron EnAprobacion (sus validaciones pasan) y esperan el candado de la fila de la accion, en orden.
+        HttpResponseMessage primera, segunda;
+        await using (var bloqueo = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await bloqueo.OpenAsync();
+            await using var tx = await bloqueo.BeginTransactionAsync();
+            await using (var cmd = new NpgsqlCommand("SELECT 1 FROM solicitud_accion_personal WHERE id = @id FOR UPDATE", bloqueo, tx))
+            {
+                cmd.Parameters.AddWithValue("id", id);
+                await cmd.ExecuteScalarAsync();
+            }
+            var t1 = apruebaPrimero ? Aprobacion() : Rechazo();
+            await EsperarBloqueadas(1);
+            var t2 = apruebaPrimero ? Rechazo() : Aprobacion();
+            await EsperarBloqueadas(2);
+            await tx.CommitAsync();
+            primera = await t1;
+            segunda = await t2;
+        }
+
+        // Gana la primera; la segunda encuentra la accion ya resuelta (409) y no la pisa.
+        Assert.Equal(HttpStatusCode.OK, primera.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, segunda.StatusCode);
+        var estado = await Estado(id);
+        var aplicada = await Fila(id, "aplicado_en") is not null;
+        var anulada = await Fila(id, "anulado_en") is not null;
+        Assert.Equal(apruebaPrimero ? "Aprobada" : "Rechazada", estado);
+        Assert.Equal(estado == "Aprobada", aplicada);
+        if (estado is "Rechazada" or "Cancelada") Assert.True(anulada && !aplicada);
+    }
+
+    [Fact]
+    public async Task pendiente_de_aplicar_sin_salida_se_cancela_y_libera_a_la_persona()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P2.Id];
+        await PlusIncompatibleDesdeA2(s, m);
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, id), HttpStatusCode.OK);
+        await Json(await Aprobar(m, m.Rh.UsuarioId, id), HttpStatusCode.OK);
+        Assert.Equal("FirmadaPendienteAplicar", await Estado(id));
+
+        // Sin planilla.calcular: el admin (403, sin bypass) y Ver (404). Sin motivo: 400.
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await m.D.Cliente(m.Admin, m.Inst).PostAsJsonAsync($"/acciones-personal/{id}/cancelar", new { motivo = "Sin salida" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await m.Entorno.CVer.PostAsJsonAsync($"/acciones-personal/{id}/cancelar", new { motivo = "Sin salida" })).StatusCode);
+        var calc = m.D.Cliente(m.Calc, m.Inst);
+        Assert.Equal(HttpStatusCode.BadRequest, (await calc.PostAsync($"/acciones-personal/{id}/cancelar", null)).StatusCode);
+        Assert.Equal("FirmadaPendienteAplicar", await Estado(id));
+        Assert.Null(await Fila(id, "anulado_en"));
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await calc.PostAsJsonAsync($"/acciones-personal/{id}/cancelar", new { motivo = "El plus no se puede cerrar en la fecha" })).StatusCode);
+        Assert.Equal("Cancelada", await Estado(id));
+        Assert.NotNull(await Fila(id, "anulado_en"));
+        Assert.Null(await Fila(id, "aplicado_en"));
+
+        var r = await s.EnAlcance<IGeneradorAccionesEscala, ResultadoGeneracion>(m.Inst,
+            g => g.GenerarAsync(m.Inst, m.Escala2, m.EscalaCreadaPor, CancellationToken.None));
+        Assert.Equal(1, r.Generadas);
+        Assert.Equal(2L, await Valor("SELECT count(*) FROM solicitud_accion_personal WHERE persona_id = @p AND escala_numero = 2", ("p", m.P2.Id)));
+    }
+
+    [Fact]
+    public async Task una_accion_no_salarial_pendiente_de_aplicar_no_se_cancela()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var mov = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Traslado, await s.Plaza(m, m.CategoriaC), SemillaAumentoEscala.A2);
+        await Valor("UPDATE solicitud_accion_personal SET estado = 'FirmadaPendienteAplicar' WHERE id = @id", ("id", mov));
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await m.D.Cliente(m.Admin, m.Inst).PostAsJsonAsync($"/acciones-personal/{mov}/cancelar", new { motivo = "x" })).StatusCode);
+        Assert.Equal("FirmadaPendienteAplicar", await Estado(mov));
+    }
+
+    /// <summary>Doble de la aplicacion: lanza una excepcion no clasificada para las acciones indicadas; el resto delega en la real.</summary>
+    private sealed class AplicacionQueFalla(IAplicacionSalarioReconocido real, HashSet<long> fallan) : IAplicacionSalarioReconocido
+    {
+        public Task<ResultadoResolucionAccion> AplicarAsync(Gente360.Infraestructura.Persistencia.Gente360DbContext general, long inst,
+            SolicitudAccionPersonal sol, long? usuarioId, CancellationToken ct) =>
+            fallan.Contains(sol.Id) ? throw new InvalidOperationException("falla de prueba") : real.AplicarAsync(general, inst, sol, usuarioId, ct);
+
+        public Task AnularAsync(Gente360.Infraestructura.Persistencia.Gente360DbContext general, long inst, long accionId, CancellationToken ct) =>
+            real.AnularAsync(general, inst, accionId, ct);
+
+        public Task CancelarPorCambioCategoriaAsync(Gente360.Infraestructura.Persistencia.Gente360DbContext general, long inst, long personaId,
+            long? categoriaNueva, long? usuarioId, CancellationToken ct) =>
+            real.CancelarPorCambioCategoriaAsync(general, inst, personaId, categoriaNueva, usuarioId, ct);
+    }
+
+    [Fact]
+    public async Task error_inesperado_al_aplicar_queda_pendiente_con_motivo_y_el_lote_sigue()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var lote = new[] { acc[m.P1.Id], acc[m.P2.Id], acc[m.P3.Id] }.Order().ToArray();
+        var unica = acc[m.P4.Id];
+        var fallan = new HashSet<long> { lote[1], unica };
+        await using var f = new FabricaApi(pg.CadenaApp).WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.AddScoped<IAplicacionSalarioReconocido>(sp => new AplicacionQueFalla(new AplicacionSalarioReconocido(sp.GetRequiredService<IReloj>()), fallan))));
+        var rh = Con(f, m.Rh.UsuarioId, m.Inst);
+
+        // Una sola: la aprobacion queda y la accion pasa a pendiente de aplicar con un motivo (sin 500).
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, unica), HttpStatusCode.OK);
+        var r = await Json(await rh.PostAprobarAsync($"/acciones-personal/{unica}/aprobar"), HttpStatusCode.OK);
+        Assert.Equal("FirmadaPendienteAplicar", r.GetProperty("solicitud").GetProperty("estado").GetString());
+        var motivo = r.GetProperty("solicitud").GetProperty("motivoRechazo").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(motivo));
+        Assert.DoesNotContain("falla de prueba", motivo);
+        Assert.Null(await Fila(unica, "aplicado_en"));
+        Assert.Equal(1L, await Valor("SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_pendiente_aplicar'",
+            ("id", unica.ToString())));
+
+        // Lote de tres con la del medio fallando: tres resultados, las otras dos aplicadas.
+        await Json(await Lote(m, m.Jefa.UsuarioId, lote), HttpStatusCode.OK);
+        var res = PorId(await Json(await rh.PostAprobarJsonAsync("/acciones-personal/aprobar-lote", new { ids = lote }), HttpStatusCode.OK));
+        Assert.Equal(3, res.Count);
+        Assert.Equal("Aprobada", res[lote[0]].GetProperty("estado").GetString());
+        Assert.Equal("FirmadaPendienteAplicar", res[lote[1]].GetProperty("estado").GetString());
+        Assert.Equal("Aprobada", res[lote[2]].GetProperty("estado").GetString());
+        Assert.NotNull(await Fila(lote[0], "aplicado_en"));
+        Assert.Null(await Fila(lote[1], "aplicado_en"));
+        Assert.NotNull(await Fila(lote[2], "aplicado_en"));
+    }
+
+    [Fact]
+    public async Task rechazar_una_accion_de_escala_exige_al_aprobador_del_nivel_y_no_a_la_destinataria()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P1.Id];
+        var cuerpo = new { motivo = "No procede" };
+
+        // Admin fuera de la cadena: 404 (sin bypass en las clases salariales).
+        Assert.Equal(HttpStatusCode.NotFound, (await m.D.Cliente(m.Admin, m.Inst).PostAsJsonAsync($"/acciones-personal/{id}/rechazar", cuerpo)).StatusCode);
+        // La destinataria (admin y en el nivel actual): 409.
+        var admin = await m.D.Usuario(m.Inst, $"admin-p1r@{m.Codigo}.test", admin: true);
+        await Valor("UPDATE usuario SET persona_id = @p WHERE id = @u", ("p", m.P1.Id), ("u", admin));
+        await Valor("UPDATE aprobacion_accion SET aprobador_persona_id = @p WHERE solicitud_id = @s AND orden = 1", ("p", m.P1.Id), ("s", id));
+        Assert.Equal(HttpStatusCode.Conflict, (await m.D.Cliente(admin, m.Inst).PostAsJsonAsync($"/acciones-personal/{id}/rechazar", cuerpo)).StatusCode);
+        // Rh esta en la cadena pero no en el nivel actual: 403.
+        Assert.Equal(HttpStatusCode.Forbidden, (await m.D.Cliente(m.Rh.UsuarioId, m.Inst).PostAsJsonAsync($"/acciones-personal/{id}/rechazar", cuerpo)).StatusCode);
+        Assert.Equal("EnAprobacion", await Estado(id));
+        Assert.Null(await Fila(id, "anulado_en"));
+    }
+
+    [Fact]
+    public async Task traslado_con_plus_sin_version_vigente_queda_pendiente()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P2.Id];
+        var (plus, _) = await s.Insumos.Plus(m.Entorno, conVersion: false);
+        var comp = await s.Insumos.Escalar<long>(@"INSERT INTO planilla.componente_persona (institucion_id, persona_id, plus_id, cantidad, monto, respaldo,
+                vigente_desde, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+            VALUES (@i, @p, @pl, 1, 5000, 'Acuerdo', @d, 'Aprobado', @u, now(), @r, now()) RETURNING id",
+            ("i", m.Inst), ("p", m.P2.Id), ("pl", plus), ("d", SemillaAumentoEscala.A1), ("u", m.Calc), ("r", m.Rev));
+
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, id), HttpStatusCode.OK);
+        var r = await Json(await Aprobar(m, m.Rh.UsuarioId, id), HttpStatusCode.OK);
+        Assert.Equal("FirmadaPendienteAplicar", r.GetProperty("solicitud").GetProperty("estado").GetString());
+        Assert.Null(await Fila(id, "aplicado_en"));
+        Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.componente_persona WHERE id = @id", ("id", comp)));
+        Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
+    }
+
+    [Fact]
+    public async Task resolutor_con_la_persona_del_proponente_queda_pendiente()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P2.Id];
+        // Tras el envio, el usuario que envio (Calc) queda ligado a la persona de Rh, que firma el ultimo paso con otro usuario.
+        await Valor("UPDATE usuario SET persona_id = @p WHERE id = @u", ("p", m.Rh.PersonaId), ("u", m.Calc));
+
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, id), HttpStatusCode.OK);
+        var r = await Json(await Aprobar(m, m.Rh.UsuarioId, id), HttpStatusCode.OK);
+        Assert.Equal("FirmadaPendienteAplicar", r.GetProperty("solicitud").GetProperty("estado").GetString());
+        Assert.Null(await Fila(id, "aplicado_en"));
+        Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
     }
 }

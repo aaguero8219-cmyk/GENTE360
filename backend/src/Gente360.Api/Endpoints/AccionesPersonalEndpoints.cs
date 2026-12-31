@@ -216,12 +216,35 @@ public static class AccionesPersonalEndpoints
         });
 
         g.MapPost("/{id:long}/cancelar", async (long id, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
             var propia = det.Solicitud.SolicitadoPor == actor.Id || ActorHelper.EsAdminInstitucion(actor);
+            if (det.Solicitud.Estado == EstadoSolicitudAccion.FirmadaPendienteAplicar
+                && (await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct))?.Clase.EsSalarial() == true)
+            {
+                // Revision T9 (I-2): la accion salarial firmada que no se puede aplicar (conflicto sin salida legal) la cancela
+                // solo quien tiene planilla.calcular (sin bypass de admin), con motivo obligatorio; su fila se anula y libera a la persona.
+                if (!await PlanillaReservada.PuedeAsync(http, "calcular", ct))
+                    return propia ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.NotFound();
+                MotivoRechazo? cuerpo = null;
+                if (http.Request.HasJsonContentType())
+                {
+                    try { cuerpo = await http.Request.ReadFromJsonAsync<MotivoRechazo>(ct); }
+                    catch (JsonException) { }
+                }
+                var motivo = cuerpo?.Motivo?.Trim();
+                if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
+                    return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
+                return await solicitudes.CancelarAsync(inst, id, actor.Id, ct, estadoEsperado: det.Solicitud.Estado, motivo: motivo) switch
+                {
+                    ResultadoResolucionAccion.Resuelta => Results.NoContent(),
+                    ResultadoResolucionAccion.NoEncontrada => Results.NotFound(),
+                    _ => Results.Conflict(new { error = "La acci\u00f3n de personal ya no est\u00e1 pendiente de aplicar." }),
+                };
+            }
             if (det.Solicitud.Estado == EstadoSolicitudAccion.PendienteEnviar)
             {
                 // Inc 38: una accion pendiente de enviar la cancela quien tiene planilla.calcular (quien la envia a firmar).
@@ -354,47 +377,63 @@ public static class AccionesPersonalEndpoints
         // Inc 38: aprobar en lote las acciones de escala con UNA confirmacion de identidad (step-up). Sin bypass de administracion:
         // cada una la aprueba solo el aprobador de su nivel actual; nunca el proponente ni la persona destinataria.
         g.MapPost("/aprobar-lote", async (IdsAcciones? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, IVerificadorStepUp stepUp, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, ITipoAccionPersonalRepositorio tipos, IVerificadorStepUp stepUp,
+            ILoggerFactory logs, Gente360DbContext db, CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var ids = cuerpo?.Ids;
             if (ids is null || ids.Count is 0 or > MaximoLoteAprobar || ids.Distinct().Count() != ids.Count)
                 return Invalido("ids", "Indique de 1 a 50 acciones, sin repetir.");
-            if (await stepUp.VerificarAsync(http, actor, inst, "accion_personal_lote", ids.Min(), ct) is { } errStepUp) return errStepUp;
+            // La bitacora del step-up lleva la lista COMPLETA de ids (revision T9, M-4).
+            if (await stepUp.VerificarAsync(http, actor, inst, "accion_personal_lote", ids.Min(), ct, ids) is { } errStepUp) return errStepUp;
 
             var resultados = new List<LoteItem>();
             foreach (var id in ids.Order())
             {
+                // Revision T9 (I-3): un error inesperado en una NO esconde las ya aprobadas detras de un 500: se reporta y se sigue.
+                try { resultados.Add(await AprobarDelLoteAsync(id)); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logs.CreateLogger("AccionesPersonal.AprobarLote").LogError(ex,
+                        "Error al aprobar en lote la accion de personal {AccionId} de la institucion {InstitucionId}.", id, inst);
+                    db.ChangeTracker.Clear(); // nada de lo que la fallida dejo rastreado se arrastra a la siguiente
+                    string? estado = null;
+                    try { estado = (await solicitudes.ObtenerAsync(inst, id, ct))?.Solicitud.Estado.ToString(); }
+                    catch (Exception ex2) when (ex2 is not OperationCanceledException) { }
+                    resultados.Add(new LoteItem(id, "error", estado));
+                }
+            }
+            return Results.Ok(new ResultadoLote(resultados));
+
+            async Task<LoteItem> AprobarDelLoteAsync(long id)
+            {
                 var det = await solicitudes.ObtenerAsync(inst, id, ct);
-                if (det is null) { resultados.Add(new LoteItem(id, "no_encontrada", null)); continue; }
+                if (det is null) return new LoteItem(id, "no_encontrada", null);
                 var s = det.Solicitud;
                 var tipo = await tipos.ObtenerAsync(inst, s.TipoAccionPersonalId, ct);
-                if (tipo is null || !tipo.Clase.EsSalarial()) { resultados.Add(new LoteItem(id, "clase_no_admitida", s.Estado.ToString())); continue; }
+                if (tipo is null || !tipo.Clase.EsSalarial()) return new LoteItem(id, "clase_no_admitida", s.Estado.ToString());
                 if (actor.PersonaId is not { } pid
                     || !det.Cadena.Any(c => c.Orden == s.NivelActual && c.AprobadorPersonaId == pid && c.Estado == EstadoPasoAprobacion.Pendiente))
-                {
-                    resultados.Add(new LoteItem(id, "no_es_aprobador", s.Estado.ToString()));
-                    continue;
-                }
-                if (s.Estado != EstadoSolicitudAccion.EnAprobacion) { resultados.Add(new LoteItem(id, "estado_invalido", s.Estado.ToString())); continue; }
-                if (s.SolicitadoPor == actor.Id || s.PersonaId == pid) { resultados.Add(new LoteItem(id, "misma_persona", s.Estado.ToString())); continue; }
+                    return new LoteItem(id, "no_es_aprobador", s.Estado.ToString());
+                if (s.Estado != EstadoSolicitudAccion.EnAprobacion) return new LoteItem(id, "estado_invalido", s.Estado.ToString());
+                if (s.SolicitadoPor == actor.Id || s.PersonaId == pid) return new LoteItem(id, "misma_persona", s.Estado.ToString());
 
                 var r = await solicitudes.AprobarAsync(inst, id, pid, actor.Id, ct);
                 var estado = (await solicitudes.ObtenerAsync(inst, id, ct))?.Solicitud.Estado.ToString();
-                resultados.Add(new LoteItem(id, r switch
+                return new LoteItem(id, r switch
                 {
                     ResultadoResolucionAccion.Resuelta => "aprobada",
                     ResultadoResolucionAccion.NoEncontrada => "no_encontrada",
                     ResultadoResolucionAccion.NoEsAprobador => "no_es_aprobador",
                     _ => "estado_invalido",
-                }, estado));
+                }, estado);
             }
-            return Results.Ok(new ResultadoLote(resultados));
         });
 
         g.MapPost("/{id:long}/rechazar", async (long id, MotivoRechazo? cuerpo, HttpContext http, ContextoInstitucionPeticion ctx,
-            ISolicitudAccionPersonalRepositorio solicitudes, ISolicitudFirmaRepositorio firmas, CancellationToken ct) =>
+            ISolicitudAccionPersonalRepositorio solicitudes, ISolicitudFirmaRepositorio firmas, ITipoAccionPersonalRepositorio tipos,
+            CancellationToken ct) =>
         {
             if (ctx.InstitucionId is not { } inst) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -423,7 +462,10 @@ public static class AccionesPersonalEndpoints
             }
 
             // La elegibilidad (404/403/409, incluida SoD) va ANTES del motivo, igual que el flujo viejo (pre-T8).
-            if (Elegibilidad(actor, det) is { } err) return err;
+            // Clases salariales (revision T9, M-1): misma elegibilidad que aprobar (destinataria 409, sin bypass de admin, solo el
+            // aprobador del nivel actual). Las demas clases, igual que antes.
+            var salarial = (await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct))?.Clase.EsSalarial() == true;
+            if (Elegibilidad(actor, det, salarial) is { } err) return err;
             if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
                 return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
             return await Finalizar(await solicitudes.RechazarAsync(inst, id, actor.PersonaId, actor.Id, motivo, ct), inst, id, solicitudes, ct);
@@ -751,6 +793,8 @@ public static class AccionesPersonalEndpoints
                 "No se pudo aplicar la acci\u00f3n: el traslado a salario global choca con los pluses o el perfil de pago de la persona." }),
             ResultadoResolucionAccion.MismaPersonaAlAplicar => Results.Conflict(new { error =
                 "No se pudo aplicar la acci\u00f3n: quien la envi\u00f3 y quien la firm\u00f3 deben ser personas distintas, y ninguno puede ser la persona destinataria." }),
+            ResultadoResolucionAccion.ErrorInternoAlAplicar => Results.Conflict(new { error =
+                "No se pudo aplicar la acci\u00f3n por un error interno; qued\u00f3 pendiente de aplicar." }),
             _ => Results.Conflict(new { error = "La acci\u00f3n de personal no permite esta operaci\u00f3n en su estado actual." }),
         };
 
