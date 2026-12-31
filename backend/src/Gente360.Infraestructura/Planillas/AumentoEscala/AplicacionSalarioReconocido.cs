@@ -72,6 +72,16 @@ public sealed class AplicacionSalarioReconocido(IReloj reloj) : IAplicacionSalar
             }).FirstOrDefaultAsync(ct);
         if (reciente is null) return ResultadoResolucionAccion.SinVigenteAlAplicar;
         if (reciente.Categoria != fila.CategoriaSalarialId) return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
+        // Revision final (infra Menor 1): misma categoria pero OTRA permanencia (salio y volvio, X -> Y -> X, despues de rige):
+        // la fila es de la permanencia anterior y no se aplica.
+        var tramos = await (
+            from n in general.Nombramientos.AsNoTracking()
+            where n.InstitucionId == inst && n.PersonaId == sol.PersonaId
+            select new TramoNombramiento(n.Id, n.VigenciaDesde, n.VigenciaHasta,
+                general.Plazas.Where(p => p.InstitucionId == inst && p.Id == n.PlazaId).Select(p => p.CategoriaSalarialId).FirstOrDefault()))
+            .ToListAsync(ct);
+        if (PermanenciaCategoria.Inicio(tramos, reciente.Id) is not { } inicio || inicio > fila.RigeDesde)
+            return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
 
         var ahora = DateTimeOffset.UtcNow;
         var cerrados = new List<long>();

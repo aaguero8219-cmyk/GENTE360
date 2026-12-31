@@ -7,6 +7,8 @@ using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Firma;
 using Gente360.Infraestructura.Planillas.AumentoEscala;
 using Gente360.Pruebas.Planillas;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -49,7 +51,7 @@ public class AccionesEscalaFirmaTests(PostgresFixture pg) : IClassFixture<Postgr
         return JsonDocument.Parse(texto).RootElement.Clone();
     }
 
-    private static HttpClient Cliente(FabricaFirmaOficial fab, long usuario, long inst)
+    private static HttpClient Cliente(WebApplicationFactory<Program> fab, long usuario, long inst)
     {
         var c = fab.CreateClient();
         c.DefaultRequestHeaders.Add("X-Usuario", usuario.ToString());
@@ -81,14 +83,14 @@ public class AccionesEscalaFirmaTests(PostgresFixture pg) : IClassFixture<Postgr
             .Where(x => x.InstitucionId == m.Inst && x.EscalaNumero == 2).ToDictionaryAsync(x => x.PersonaId, x => x.Id);
     }
 
-    private static async Task<JsonElement> Enviar(FabricaFirmaOficial fab, SemillaAumentoEscala.Mundo m, IEnumerable<long> ids) =>
+    private static async Task<JsonElement> Enviar(WebApplicationFactory<Program> fab, SemillaAumentoEscala.Mundo m, IEnumerable<long> ids) =>
         await Json(await Cliente(fab, m.Calc, m.Inst).PostAsJsonAsync("/acciones-personal/enviar", new { ids = ids.ToArray() }), HttpStatusCode.OK);
 
     /// <summary>
     /// Lo que hace el callback de RUBRICA al completarse el paquete, en un alcance sin HttpContext con la institucion fijada:
     /// archiva el PDF firmado, marca la SolicitudFirma y despacha al ICierreFirma de su tipo. Devuelve el id del Documento.
     /// </summary>
-    private static Task<long> CerrarComoCallback(SemillaAumentoEscala s, FabricaFirmaOficial fab, SemillaAumentoEscala.Mundo m, long accion, long personaId) =>
+    private static Task<long> CerrarComoCallback(SemillaAumentoEscala s, WebApplicationFactory<Program> fab, SemillaAumentoEscala.Mundo m, long accion, long personaId) =>
         s.EnAlcance<IServiceProvider, long>(m.Inst, async sp =>
         {
             var firmas = sp.GetRequiredService<ISolicitudFirmaRepositorio>();
@@ -414,5 +416,167 @@ public class AccionesEscalaFirmaTests(PostgresFixture pg) : IClassFixture<Postgr
         Assert.Equal(JsonValueKind.Null, (await Firma(m.Admin)).GetProperty("urlFirma").ValueKind); // admin de institucion
         Assert.Equal(JsonValueKind.Null, (await Firma(m.Admin)).GetProperty("codigo").ValueKind);   // ni el codigo que la reconstruye
         // Una accion no salarial sigue como siempre: lo cubre AccionFirmaFlujoTests (el proponente y el admin ven la url).
+
+        // El otro canal: el 409 de /aprobar sobre una salarial EnFirma tampoco entrega el enlace a quien no firma.
+        async Task<JsonElement> Aprobar409(long usuario) =>
+            (await Json(await Cliente(fab, usuario, m.Inst).PostAprobarAsync($"/acciones-personal/{accion}/aprobar"), HttpStatusCode.Conflict))
+                .GetProperty("urlFirma");
+        Assert.Equal(JsonValueKind.String, (await Aprobar409(m.Jefa.UsuarioId)).ValueKind);
+        Assert.Equal(JsonValueKind.String, (await Aprobar409(m.Rh.UsuarioId)).ValueKind);
+        Assert.Equal(JsonValueKind.Null, (await Aprobar409(m.Admin)).ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, (await Cliente(fab, m.Calc, m.Inst).PostAprobarAsync($"/acciones-personal/{accion}/aprobar")).StatusCode);
+        Assert.Equal("EnFirma", await Estado(accion));
+    }
+
+    // ----- Revision final (API I-1/I-2, pruebas I-1/I-2/I-4) -----
+
+    [Fact]
+    public async Task rechazar_en_firma_salarial_exige_un_firmante_que_no_sea_la_destinataria()
+    {
+        var rubrica = new RubricaConFallaDeRed(fallaEn: 0);
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, rubrica);
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        await Enviar(fab, m, acc.Values);
+        var accion = acc[m.P1.Id];
+        var cuerpo = new { motivo = "No procede" };
+        Task<HttpResponseMessage> Rechazar(long usuario) => Cliente(fab, usuario, m.Inst).PostAsJsonAsync($"/acciones-personal/{accion}/rechazar", cuerpo);
+
+        // El admin fuera de la cadena ya no rechaza por bypass (404, no le revela nada).
+        Assert.Equal(HttpStatusCode.NotFound, (await Rechazar(m.Admin)).StatusCode);
+        // La destinataria, aunque sea admin: 409.
+        var adminP1 = await m.D.Usuario(m.Inst, $"admin-p1f@{m.Codigo}.test", admin: true);
+        await Valor("UPDATE usuario SET persona_id = @p WHERE id = @u", ("p", m.P1.Id), ("u", adminP1));
+        Assert.Equal(HttpStatusCode.Conflict, (await Rechazar(adminP1)).StatusCode);
+        // Quien envio (no firma): 404.
+        Assert.Equal(HttpStatusCode.NotFound, (await Rechazar(m.Calc)).StatusCode);
+        Assert.Equal("EnFirma", await Estado(accion));
+        Assert.Null(await Valor("SELECT anulado_en FROM planilla.salario_reconocido WHERE accion_id = @a", ("a", accion)));
+        Assert.Empty(rubrica.Cancelados);
+
+        // Un firmante si: Rechazada, paquete cancelado en RUBRICA y localmente, fila anulada.
+        var codigo = (string)(await Valor("SELECT codigo_rubrica FROM solicitud_firma WHERE entidad_tipo = 'accion_personal' AND entidad_id = @a",
+            ("a", accion)))!;
+        var r = await Json(await Rechazar(m.Jefa.UsuarioId), HttpStatusCode.OK);
+        Assert.Equal("Rechazada", r.GetProperty("solicitud").GetProperty("estado").GetString());
+        Assert.Equal("Rechazada", await Estado(accion));
+        Assert.NotNull(await Valor("SELECT anulado_en FROM planilla.salario_reconocido WHERE accion_id = @a", ("a", accion)));
+        Assert.Equal("Cancelada", await Valor("SELECT estado FROM solicitud_firma WHERE entidad_tipo = 'accion_personal' AND entidad_id = @a",
+            ("a", accion)));
+        Assert.Equal(new[] { codigo }, rubrica.Cancelados);
+    }
+
+    [Fact]
+    public async Task cierre_con_la_destinataria_como_ultimo_firmante_queda_pendiente()
+    {
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, new ClienteRubricaFalsoAccion());
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        await Enviar(fab, m, acc.Values);
+        var accion = acc[m.P2.Id];
+        // El ultimo firmante del paquete resulta ser la propia destinataria (P2, con usuario).
+        await Valor("UPDATE aprobacion_accion SET aprobador_persona_id = @p WHERE solicitud_id = @s AND orden = 2", ("p", m.P2.Id), ("s", accion));
+        await m.D.UsuarioPoblacion(m.Inst, $"p2f@{m.Codigo}.test", m.P2.Id);
+        var perfilesAntes = await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id));
+
+        await CerrarComoCallback(s, fab, m, accion, m.P2.Id);
+
+        Assert.Equal("FirmadaPendienteAplicar", await Estado(accion));
+        Assert.Equal(MotivoMismaPersona, await Valor("SELECT motivo_rechazo FROM solicitud_accion_personal WHERE id = @id", ("id", accion)));
+        Assert.Null(await Valor("SELECT aplicado_en FROM planilla.salario_reconocido WHERE accion_id = @a AND anulado_en IS NULL", ("a", accion)));
+        Assert.Equal(perfilesAntes, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
+        Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.perfil_pago WHERE id = @id", ("id", m.P2.PerfilId!.Value)));
+        foreach (var c in m.P2.Componentes)
+            Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.componente_persona WHERE id = @id", ("id", c.Id)));
+    }
+
+    [Fact]
+    public async Task cierre_tras_ascenso_en_firma_anula_la_accion()
+    {
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, new ClienteRubricaFalsoAccion());
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        await Enviar(fab, m, acc.Values);
+        var accion = acc[m.P1.Id];
+
+        // Ascenso de P1 a la categoria D mientras su accion de escala esta EnFirma: el barrido no la toca (sigue en RUBRICA).
+        var ascenso = await AccionesEscalaAplicacionTests.AccionMovimiento(m, m.P1.Id, Gente360.Dominio.Expediente.AccionesPersonal.ClaseMovimiento.Ascenso,
+            await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2);
+        var r = await Json(await Cliente(fab, m.Jefa.UsuarioId, m.Inst).PostAprobarAsync($"/acciones-personal/{ascenso}/aprobar"), HttpStatusCode.OK);
+        var nuevoNomb = r.GetProperty("solicitud").GetProperty("nombramientoResultanteId").GetInt64();
+        Assert.Equal("EnFirma", await Estado(accion));
+
+        // Al cerrarse la firma, la aplicacion detecta el cambio de categoria: se anula (la resolucion firmada se conserva).
+        var docId = await CerrarComoCallback(s, fab, m, accion, m.P1.Id);
+        Assert.Equal("Cancelada", await Estado(accion));
+        Assert.Equal(AplicacionSalarioReconocido.MotivoCambioCategoria,
+            await Valor("SELECT motivo_rechazo FROM solicitud_accion_personal WHERE id = @id", ("id", accion)));
+        Assert.Equal(docId, await Valor("SELECT resolucion_documento_id FROM solicitud_accion_personal WHERE id = @id", ("id", accion)));
+        Assert.NotNull(await Valor("SELECT anulado_en FROM planilla.salario_reconocido WHERE accion_id = @a", ("a", accion)));
+        Assert.Null(await Valor("SELECT aplicado_en FROM planilla.salario_reconocido WHERE accion_id = @a", ("a", accion)));
+        var b = await s.EnAlcance<Gente360.Dominio.Planillas.Escala.ISalarioReconocido, Gente360.Dominio.Planillas.Escala.SalarioBase?>(m.Inst,
+            l => l.BaseAsync(m.Inst, nuevoNomb, SemillaAumentoEscala.A2, CancellationToken.None));
+        Assert.Equal(SemillaAumentoEscala.BaseD2, b!.Monto);
+    }
+
+    /// <summary>Espia de la persistencia de la firma: anota si el token puede cancelarse y falla al registrar la accion indicada.</summary>
+    private sealed class FirmasEspia(ISolicitudFirmaRepositorio real, long? fallaPara) : ISolicitudFirmaRepositorio
+    {
+        public readonly List<bool> TokensCancelables = [];
+
+        public Task CrearEnviadaAsync(SolicitudFirma s, long actorId, CancellationToken ct = default)
+        {
+            lock (TokensCancelables) TokensCancelables.Add(ct.CanBeCanceled);
+            return s.EntidadId == fallaPara ? throw new InvalidOperationException("falla de prueba al registrar") : real.CrearEnviadaAsync(s, actorId, ct);
+        }
+
+        public Task<SolicitudFirma?> PorReferenciaAsync(long inst, string referencia, CancellationToken ct = default) => real.PorReferenciaAsync(inst, referencia, ct);
+        public Task<int> ContarPorEntidadAsync(long inst, string entidadTipo, long entidadId, CancellationToken ct = default) =>
+            real.ContarPorEntidadAsync(inst, entidadTipo, entidadId, ct);
+        public Task<SolicitudFirma?> ObtenerAsync(long inst, long id, CancellationToken ct = default) => real.ObtenerAsync(inst, id, ct);
+        public Task<bool> MarcarFirmadaAsync(long inst, long id, long documentoId, Guid eventoId, CancellationToken ct = default) =>
+            real.MarcarFirmadaAsync(inst, id, documentoId, eventoId, ct);
+        public Task<bool> MarcarNoCompletadaAsync(long inst, long id, Guid eventoId, CancellationToken ct = default) =>
+            real.MarcarNoCompletadaAsync(inst, id, eventoId, ct);
+        public Task<bool> MarcarCanceladaAsync(long inst, long id, long actorId, CancellationToken ct = default) =>
+            real.MarcarCanceladaAsync(inst, id, actorId, ct);
+    }
+
+    [Fact]
+    public async Task fallo_al_registrar_tras_crear_paquete_lo_cancela_y_queda_pendiente()
+    {
+        var rubrica = new RubricaConFallaDeRed(fallaEn: 0);
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, rubrica);
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        var tres = acc.Values.Order().Take(3).ToList();
+        FirmasEspia? espia = null;
+        await using var f = fab.WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.AddScoped<ISolicitudFirmaRepositorio>(sp => espia = new FirmasEspia(
+                ActivatorUtilities.CreateInstance<SolicitudFirmaRepositorio>(sp), tres[1]))));
+
+        var r = await Enviar(f, m, tres);
+
+        Assert.Equal(new[] { tres[0], tres[2] }, r.GetProperty("enviadas").EnumerateArray().Select(e => e.GetProperty("id").GetInt64()).ToArray());
+        var fallo = Assert.Single(r.GetProperty("noEnviadas").EnumerateArray());
+        Assert.Equal(tres[1], fallo.GetProperty("id").GetInt64());
+        Assert.Equal("error_interno", fallo.GetProperty("codigo").GetString());
+        Assert.DoesNotContain("840000", r.GetRawText());
+        // El paquete de la fallida (el segundo creado) se cancelo en RUBRICA; nada local para ella.
+        Assert.Equal(new[] { "PKG-2" }, rubrica.Cancelados);
+        Assert.Contains(rubrica.Creados, refe => refe.Contains($"-accion-{tres[1]}-"));
+        Assert.Equal(0L, await Valor("SELECT count(*) FROM solicitud_firma WHERE entidad_id = @id AND entidad_tipo = 'accion_personal'", ("id", tres[1])));
+        Assert.Equal(0L, await Valor("SELECT count(*) FROM aprobacion_accion WHERE solicitud_id = @id", ("id", tres[1])));
+        Assert.Equal("PendienteEnviar", await Estado(tres[1]));
+        Assert.Equal("EnFirma", await Estado(tres[0]));
+        Assert.Equal("EnFirma", await Estado(tres[2]));
+        // Desde que existe el paquete, el registro no depende del token de la peticion (un corte del cliente no lo deja huerfano).
+        Assert.NotNull(espia);
+        Assert.Equal(3, espia!.TokensCancelables.Count);
+        Assert.All(espia.TokensCancelables, t => Assert.False(t));
     }
 }

@@ -58,7 +58,9 @@ public static class AccionesPersonalEndpoints
     public sealed record ResultadoEnvio(IReadOnlyList<EnvioOk> Enviadas, IReadOnlyList<EnvioFallido> NoEnviadas);
 
     /// <summary>
-    /// Resultado por accion de la aprobacion en lote (Inc 38). <c>Codigo</c>: aprobada | no_encontrada | clase_no_admitida |
+    /// Resultado por accion de la aprobacion en lote (Inc 38). <c>Codigo</c>: aprobada (el nivel quedo aprobado; si era el ultimo,
+    /// <c>Estado</c> dice si se aplico o quedo FirmadaPendienteAplicar) | cancelada_por_categoria (se aprobo el ultimo nivel pero la
+    /// persona cambio de categoria salarial: la accion quedo Cancelada y su fila anulada) | no_encontrada | clase_no_admitida |
     /// no_es_aprobador | estado_invalido | misma_persona | error (falla inesperada de esa accion; el lote sigue). <c>Estado</c>: el
     /// de la accion despues (null si no se encontro o no se pudo leer).
     /// </summary>
@@ -228,8 +230,8 @@ public static class AccionesPersonalEndpoints
             if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (await solicitudes.ObtenerAsync(inst, id, ct) is not { } det) return Results.NotFound();
             var propia = det.Solicitud.SolicitadoPor == actor.Id || ActorHelper.EsAdminInstitucion(actor);
-            if (det.Solicitud.Estado == EstadoSolicitudAccion.FirmadaPendienteAplicar
-                && (await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct))?.Clase.EsSalarial() == true)
+            var salarial = (await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct))?.Clase.EsSalarial() == true;
+            if (det.Solicitud.Estado == EstadoSolicitudAccion.FirmadaPendienteAplicar && salarial)
             {
                 // Revision T9 (I-2): la accion salarial firmada que no se puede aplicar (conflicto sin salida legal) la cancela
                 // solo quien tiene planilla.calcular (sin bypass de admin), con motivo obligatorio; su fila se anula y libera a la persona.
@@ -255,6 +257,13 @@ public static class AccionesPersonalEndpoints
             {
                 // Inc 38: una accion pendiente de enviar la cancela quien tiene planilla.calcular (quien la envia a firmar).
                 if (!await PlanillaReservada.PuedeAsync(http, "calcular", ct))
+                    return propia ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.NotFound();
+            }
+            else if (salarial && det.Solicitud.Estado == EstadoSolicitudAccion.EnAprobacion)
+            {
+                // Revision final (I-1): una salarial en aprobacion la cancela quien la envio o quien tiene planilla.calcular; sin
+                // bypass de administracion (tampoco para una administradora que es la destinataria).
+                if (det.Solicitud.SolicitadoPor != actor.Id && !await PlanillaReservada.PuedeAsync(http, "calcular", ct))
                     return propia ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.NotFound();
             }
             else if (!propia) return Results.NotFound();
@@ -437,9 +446,13 @@ public static class AccionesPersonalEndpoints
                 if (s.SolicitadoPor == actor.Id || s.PersonaId == pid) return new LoteItem(id, "misma_persona", s.Estado.ToString());
 
                 var r = await solicitudes.AprobarAsync(inst, id, pid, actor.Id, ct);
-                var estado = (await solicitudes.ObtenerAsync(inst, id, ct))?.Solicitud.Estado.ToString();
+                var final = (await solicitudes.ObtenerAsync(inst, id, ct))?.Solicitud.Estado;
+                var estado = final?.ToString();
                 return new LoteItem(id, r switch
                 {
+                    // Revision final (M-1): la aprobacion del ultimo nivel quedo, pero la aplicacion vio que la persona cambio de
+                    // categoria y la accion se cancelo: no se informa como aprobada.
+                    ResultadoResolucionAccion.Resuelta when final == EstadoSolicitudAccion.Cancelada => "cancelada_por_categoria",
                     ResultadoResolucionAccion.Resuelta => "aprobada",
                     ResultadoResolucionAccion.NoEncontrada => "no_encontrada",
                     ResultadoResolucionAccion.NoEsAprobador => "no_es_aprobador",
@@ -458,11 +471,20 @@ public static class AccionesPersonalEndpoints
             var motivo = cuerpo?.Motivo?.Trim();
 
             // Firma activa: rechazar cancela el paquete RUBRICA y deja la accion Rechazada. Puede rechazar cualquier
-            // aprobador de la cadena o el admin (bypass), mientras el paquete siga en proceso; el proponente no (SoD).
+            // aprobador de la cadena o el admin (bypass; en las salariales no), mientras el paquete siga en proceso; el proponente no (SoD).
+            var salarial = (await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct))?.Clase.EsSalarial() == true;
             if (det.Solicitud.Estado == EstadoSolicitudAccion.EnFirma)
             {
                 // La visibilidad/SoD va ANTES del motivo: un actor no elegible SIEMPRE recibe 404, sin oraculo por el motivo.
-                if (!VisibleParaResolver(actor, det)) return Results.NotFound();
+                if (salarial)
+                {
+                    // Revision final (I-1): en las salariales solo rechaza un firmante de la cadena, nunca la destinataria y sin
+                    // bypass de administracion (antes de tocar el paquete de RUBRICA).
+                    if (actor.PersonaId is { } yo && yo == det.Solicitud.PersonaId)
+                        return Results.Conflict(new { error = "Separaci\u00f3n de deberes: la persona destinataria no rechaza su propia acci\u00f3n." });
+                    if (actor.PersonaId is not { } firmante || !det.Cadena.Any(c => c.AprobadorPersonaId == firmante)) return Results.NotFound();
+                }
+                else if (!VisibleParaResolver(actor, det)) return Results.NotFound();
                 if (det.Solicitud.SolicitadoPor == actor.Id)
                     return Results.Conflict(new { error = "Separaci\u00f3n de deberes: el proponente no rechaza su acci\u00f3n; use cancelar." });
                 if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
@@ -481,7 +503,6 @@ public static class AccionesPersonalEndpoints
             // La elegibilidad (404/403/409, incluida SoD) va ANTES del motivo, igual que el flujo viejo (pre-T8).
             // Clases salariales (revision T9, M-1): misma elegibilidad que aprobar (destinataria 409, sin bypass de admin, solo el
             // aprobador del nivel actual). Las demas clases, igual que antes.
-            var salarial = (await tipos.ObtenerAsync(inst, det.Solicitud.TipoAccionPersonalId, ct))?.Clase.EsSalarial() == true;
             if (Elegibilidad(actor, det, salarial) is { } err) return err;
             if (string.IsNullOrEmpty(motivo) || motivo.Length > 1000)
                 return Invalido("motivo", "El motivo es obligatorio (m\u00e1ximo 1000 caracteres).");
@@ -679,6 +700,9 @@ public static class AccionesPersonalEndpoints
         }
 
         // Ya hay paquete: cualquier falla al registrarlo aqui lo cancela en RUBRICA (best effort) antes de informar.
+        // Revision final (I-2): desde aqui NO se usa el token de la peticion. Si el cliente corta, el registro (o la cancelacion
+        // compensatoria) termina igual: nunca queda un paquete vivo en RUBRICA con la accion PendienteEnviar.
+        var sinCorte = CancellationToken.None;
         var firma = new SolicitudFirma
         {
             InstitucionId = inst,
@@ -695,20 +719,20 @@ public static class AccionesPersonalEndpoints
         var creada = false;
         try
         {
-            await firmas.CrearEnviadaAsync(firma, actor.Id, ct);
+            await firmas.CrearEnviadaAsync(firma, actor.Id, sinCorte);
             creada = true;
-            if (await solicitudes.EnviarAsync(inst, id, pasos, actor.Id, firma.Id, ct)) return null;
+            if (await solicitudes.EnviarAsync(inst, id, pasos, actor.Id, firma.Id, sinCorte)) return null;
             // Carrera: otro envio la saco de PendienteEnviar.
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex)
         {
             log.LogError("No se pudo registrar el envio a firma ({Tipo}) de la accion {Accion} (institucion {Inst}).", ex.GetType().Name, id, inst);
             // El contexto puede quedar con la fila fallida trackeada: se limpia para que el resto del lote no la arrastre.
             http.RequestServices.GetRequiredService<Gente360DbContext>().ChangeTracker.Clear();
-            await CancelarPaqueteAsync(cliente, firmas, creada ? firma.Id : null, paquete.Codigo, inst, id, actor.Id, log, ct);
+            await CancelarPaqueteAsync(cliente, firmas, creada ? firma.Id : null, paquete.Codigo, inst, id, actor.Id, log, sinCorte);
             return new EnvioFallido(id, "error_interno", "No se pudo registrar el env\u00edo a firma; la acci\u00f3n sigue pendiente de enviar.");
         }
-        await CancelarPaqueteAsync(cliente, firmas, firma.Id, paquete.Codigo, inst, id, actor.Id, log, ct);
+        await CancelarPaqueteAsync(cliente, firmas, firma.Id, paquete.Codigo, inst, id, actor.Id, log, sinCorte);
         return new EnvioFallido(id, "estado_invalido", "La acci\u00f3n de personal no est\u00e1 pendiente de enviar.");
     }
 

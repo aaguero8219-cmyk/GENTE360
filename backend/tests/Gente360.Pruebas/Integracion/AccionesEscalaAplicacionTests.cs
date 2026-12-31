@@ -6,12 +6,14 @@ using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Infraestructura.Planillas.AumentoEscala;
+using Gente360.Infraestructura.Persistencia;
 using Gente360.Dominio.Comun;
 using Gente360.Pruebas.Planillas;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Gente360.Pruebas.Integracion;
@@ -86,7 +88,7 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         await Valor($"SELECT {columna} FROM planilla.salario_reconocido WHERE accion_id = @a ORDER BY id DESC LIMIT 1", ("a", accion));
 
     /// <summary>Accion de movimiento normal (no salarial) EnAprobacion con cadena de un paso (Jefa), propuesta por el Admin.</summary>
-    private static async Task<long> AccionMovimiento(SemillaAumentoEscala.Mundo m, long personaId, ClaseMovimiento clase, long plazaDestino, DateOnly fecha)
+    internal static async Task<long> AccionMovimiento(SemillaAumentoEscala.Mundo m, long personaId, ClaseMovimiento clase, long plazaDestino, DateOnly fecha)
     {
         await using var db = m.D.Admin();
         var aprob = new TipoAprobacion { InstitucionId = m.Inst, Nombre = "Cadena " + Guid.NewGuid().ToString("N")[..8] };
@@ -770,5 +772,295 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         // Ninguna quedo pendiente de aplicar por un error de base (I-3 convierte un 40P01 de la escala en ese aviso).
         Assert.Equal(0L, await Valor("SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_pendiente_aplicar'",
             ("id", b.ToString())));
+    }
+
+    // ----- Revision final (C-1, I-1, I3 infra, M-1, pruebas I-2/I-6/M-6) -----
+
+    private async Task<long?> Nivel(long accion) =>
+        await Valor("SELECT nivel_actual FROM solicitud_accion_personal WHERE id = @id", ("id", accion)) is int n ? n : null;
+
+    private async Task<long> PasosResueltos(long accion) =>
+        (long)(await Valor("SELECT count(*) FROM aprobacion_accion WHERE solicitud_id = @id AND estado <> 'Pendiente'", ("id", accion)))!;
+
+    [Fact]
+    public async Task dos_aprobaciones_simultaneas_del_aprobador_del_nivel_uno_no_completan_la_cadena()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P1.Id];
+
+        // Pool amplio: con el del fixture (MaxPoolSize=1) las dos peticiones se serializarian en el pool.
+        await using var f = new FabricaApi(new NpgsqlConnectionStringBuilder(pg.CadenaApp) { MaxPoolSize = 30 }.ConnectionString);
+        var jefa = Con(f, m.Jefa.UsuarioId, m.Inst);
+        Task<HttpResponseMessage> Aprobacion() => jefa.PostAprobarAsync($"/acciones-personal/{id}/aprobar");
+
+        // Las dos peticiones de la Jefa ya pasaron la elegibilidad (nivel 1) y esperan el candado de la fila de la accion.
+        HttpResponseMessage primera, segunda;
+        await using (var bloqueo = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await bloqueo.OpenAsync();
+            var pidBloqueo = bloqueo.ProcessID;
+            await using var tx = await bloqueo.BeginTransactionAsync();
+            await using (var cmd = new NpgsqlCommand("SELECT 1 FROM solicitud_accion_personal WHERE id = @id FOR UPDATE", bloqueo, tx))
+            {
+                cmd.Parameters.AddWithValue("id", id);
+                await cmd.ExecuteScalarAsync();
+            }
+            var t1 = Aprobacion();
+            await EsperarBloqueadas(pidBloqueo, 1);
+            var t2 = Aprobacion();
+            await EsperarBloqueadas(pidBloqueo, 2);
+            await tx.CommitAsync();
+            primera = await t1;
+            segunda = await t2;
+        }
+
+        // Solo una aprueba el nivel 1; la otra NO cae al paso del nivel 2 (antes: fallback al primer pendiente del nivel).
+        Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }, new[] { primera.StatusCode, segunda.StatusCode }.Order().ToArray());
+        Assert.Equal("EnAprobacion", await Estado(id));
+        Assert.Equal(2L, await Nivel(id));
+        Assert.Equal(1L, await PasosResueltos(id));
+        Assert.Equal("Pendiente", await Valor("SELECT estado FROM aprobacion_accion WHERE solicitud_id = @id AND orden = 2", ("id", id)));
+        Assert.Null(await Fila(id, "aplicado_en"));
+    }
+
+    [Fact]
+    public async Task el_repositorio_no_marca_el_paso_de_otro_aprobador_en_una_salarial()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P1.Id];
+        Task<ResultadoResolucionAccion> Aprobar(long? persona, long usuario) =>
+            s.EnAlcance<ISolicitudAccionPersonalRepositorio, ResultadoResolucionAccion>(m.Inst,
+                r => r.AprobarAsync(m.Inst, id, persona, usuario, CancellationToken.None));
+        Task<ResultadoResolucionAccion> Rechazar(long? persona, long usuario) =>
+            s.EnAlcance<ISolicitudAccionPersonalRepositorio, ResultadoResolucionAccion>(m.Inst,
+                r => r.RechazarAsync(m.Inst, id, persona, usuario, "No procede", CancellationToken.None));
+
+        // La misma secuencia que dos peticiones simultaneas que ya pasaron la elegibilidad del endpoint con el nivel 1.
+        Assert.Equal(ResultadoResolucionAccion.Resuelta, await Aprobar(m.Jefa.PersonaId, m.Jefa.UsuarioId));
+        Assert.Equal(ResultadoResolucionAccion.NoEsAprobador, await Aprobar(m.Jefa.PersonaId, m.Jefa.UsuarioId));
+        Assert.Equal(ResultadoResolucionAccion.NoEsAprobador, await Rechazar(m.Jefa.PersonaId, m.Jefa.UsuarioId));
+        // Sin persona (admin sin persona ligada): tampoco hay fallback en las salariales.
+        Assert.Equal(ResultadoResolucionAccion.NoEsAprobador, await Aprobar(null, m.Admin));
+        Assert.Equal(ResultadoResolucionAccion.NoEsAprobador, await Rechazar(null, m.Admin));
+        // Separacion de deberes revalidada con la fila bloqueada: quien envio (Calc) no resuelve aunque traiga la persona del nivel.
+        Assert.Equal(ResultadoResolucionAccion.NoEsAprobador, await Aprobar(m.Rh.PersonaId, m.Calc));
+        Assert.Equal(ResultadoResolucionAccion.NoEsAprobador, await Rechazar(m.Rh.PersonaId, m.Calc));
+        // La destinataria tampoco, aunque estuviera en el nivel actual.
+        await Valor("UPDATE aprobacion_accion SET aprobador_persona_id = @p WHERE solicitud_id = @s AND orden = 2", ("p", m.P1.Id), ("s", id));
+        Assert.Equal(ResultadoResolucionAccion.NoEsAprobador, await Aprobar(m.P1.Id, m.Rh.UsuarioId));
+        Assert.Equal(ResultadoResolucionAccion.NoEsAprobador, await Rechazar(m.P1.Id, m.Rh.UsuarioId));
+
+        Assert.Equal("EnAprobacion", await Estado(id));
+        Assert.Equal(2L, await Nivel(id));
+        Assert.Equal(1L, await PasosResueltos(id));
+        Assert.Null(await Fila(id, "aplicado_en"));
+        Assert.Null(await Fila(id, "anulado_en"));
+    }
+
+    [Fact]
+    public async Task rechazar_en_aprobacion_tampoco_lo_hace_quien_envio()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P1.Id];
+        // Calc (quien envio) ligado a la persona del nivel actual.
+        await Valor("UPDATE usuario SET persona_id = @p WHERE id = @u", ("p", m.Jefa.PersonaId), ("u", m.Calc));
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await m.D.Cliente(m.Calc, m.Inst).PostAsJsonAsync($"/acciones-personal/{id}/rechazar", new { motivo = "No procede" })).StatusCode);
+        Assert.Equal("EnAprobacion", await Estado(id));
+        Assert.Null(await Fila(id, "anulado_en"));
+    }
+
+    [Fact]
+    public async Task cancelar_una_salarial_en_aprobacion_exige_a_quien_envio_o_planilla_calcular()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P1.Id];
+
+        // El admin de institucion (sin planilla.calcular) ya no cancela por bypass: 403. Tampoco una admin que es la destinataria.
+        Assert.Equal(HttpStatusCode.Forbidden, (await m.D.Cliente(m.Admin, m.Inst).PostAsync($"/acciones-personal/{id}/cancelar", null)).StatusCode);
+        var adminP1 = await m.D.Usuario(m.Inst, $"admin-p1c@{m.Codigo}.test", admin: true);
+        await Valor("UPDATE usuario SET persona_id = @p WHERE id = @u", ("p", m.P1.Id), ("u", adminP1));
+        Assert.Equal(HttpStatusCode.Forbidden, (await m.D.Cliente(adminP1, m.Inst).PostAsync($"/acciones-personal/{id}/cancelar", null)).StatusCode);
+        // Un aprobador de la cadena tampoco (no la envio ni calcula planilla): no le revela nada.
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await m.D.Cliente(m.Jefa.UsuarioId, m.Inst).PostAsync($"/acciones-personal/{id}/cancelar", null)).StatusCode);
+        Assert.Equal("EnAprobacion", await Estado(id));
+        Assert.Null(await Fila(id, "anulado_en"));
+
+        // Quien la envio (Calc, que ademas tiene planilla.calcular) si.
+        Assert.Equal(HttpStatusCode.NoContent, (await m.D.Cliente(m.Calc, m.Inst).PostAsync($"/acciones-personal/{id}/cancelar", null)).StatusCode);
+        Assert.Equal("Cancelada", await Estado(id));
+        Assert.NotNull(await Fila(id, "anulado_en"));
+
+        // Otro usuario con planilla.calcular que no la envio tambien puede (es quien envia a firmar).
+        var id2 = acc[m.P2.Id];
+        var otroCalc = await m.D.UsuarioPlanilla(m.Inst, $"calc2@{m.Codigo}.test", "ver", "calcular");
+        Assert.Equal(HttpStatusCode.NoContent, (await m.D.Cliente(otroCalc, m.Inst).PostAsync($"/acciones-personal/{id2}/cancelar", null)).StatusCode);
+        Assert.Equal("Cancelada", await Estado(id2));
+    }
+
+    [Fact]
+    public async Task otra_institucion_no_rechaza_ni_cancela()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var a = await s.Crear();
+        var accA = await GenerarYEnviar(s, a);
+        var b = await s.Crear();
+        var id = accA[a.P1.Id];
+        var pendiente = (await GenerarYEnviar(s, b, enviar: false)).Values.First();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await b.D.Cliente(b.Jefa.UsuarioId, b.Inst)
+            .PostAsJsonAsync($"/acciones-personal/{id}/rechazar", new { motivo = "No procede" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.D.Cliente(b.Admin, b.Inst)
+            .PostAsJsonAsync($"/acciones-personal/{id}/rechazar", new { motivo = "No procede" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.D.Cliente(b.Calc, b.Inst).PostAsync($"/acciones-personal/{id}/cancelar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.D.Cliente(b.Admin, b.Inst).PostAsync($"/acciones-personal/{id}/cancelar", null)).StatusCode);
+        Assert.Equal("EnAprobacion", await Estado(id));
+        Assert.Null(await Fila(id, "anulado_en"));
+        // Y a la inversa con una PendienteEnviar de B.
+        Assert.Equal(HttpStatusCode.NotFound, (await a.D.Cliente(a.Calc, a.Inst).PostAsync($"/acciones-personal/{pendiente}/cancelar", null)).StatusCode);
+        Assert.Equal("PendienteEnviar", await Estado(pendiente));
+        Assert.Null(await Fila(pendiente, "anulado_en"));
+    }
+
+    [Fact]
+    public async Task lote_que_termina_cancelado_por_cambio_de_categoria_no_se_reporta_aprobada()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P1.Id];
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, id), HttpStatusCode.OK);
+        // La persona pasa a la categoria D por fuera del flujo de acciones (sin barrido de cancelacion): la accion sigue viva.
+        await s.Trasladar(m, m.P1.Id, m.P1.NombramientoId, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2);
+        Assert.Equal("EnAprobacion", await Estado(id));
+
+        var r = PorId(await Json(await Lote(m, m.Rh.UsuarioId, [id]), HttpStatusCode.OK));
+        Assert.Equal("cancelada_por_categoria", r[id].GetProperty("codigo").GetString());
+        Assert.Equal("Cancelada", r[id].GetProperty("estado").GetString());
+        Assert.Equal("Cancelada", await Estado(id));
+        Assert.NotNull(await Fila(id, "anulado_en"));
+    }
+
+    /// <summary>Doble de la aplicacion cuyo AnularAsync falla (como si faltara el esquema planilla); el resto delega.</summary>
+    private sealed class AnularQueFalla(IAplicacionSalarioReconocido real) : IAplicacionSalarioReconocido
+    {
+        public Task<ResultadoResolucionAccion> AplicarAsync(Gente360.Infraestructura.Persistencia.Gente360DbContext general, long inst,
+            SolicitudAccionPersonal sol, long? usuarioId, CancellationToken ct) => real.AplicarAsync(general, inst, sol, usuarioId, ct);
+
+        public Task AnularAsync(Gente360.Infraestructura.Persistencia.Gente360DbContext general, long inst, long accionId, CancellationToken ct) =>
+            throw new InvalidOperationException("planilla.salario_reconocido no existe");
+
+        public Task CancelarPorCambioCategoriaAsync(Gente360.Infraestructura.Persistencia.Gente360DbContext general, long inst, long personaId,
+            long? categoriaNueva, long? usuarioId, CancellationToken ct) =>
+            real.CancelarPorCambioCategoriaAsync(general, inst, personaId, categoriaNueva, usuarioId, ct);
+    }
+
+    [Fact]
+    public async Task rechazar_y_cancelar_una_accion_no_salarial_no_tocan_el_salario_reconocido()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var rechazo = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Traslado, await s.Plaza(m, m.CategoriaC), SemillaAumentoEscala.A2);
+        var cancelo = await AccionMovimiento(m, m.P2.Id, ClaseMovimiento.Traslado, await s.Plaza(m, m.CategoriaC), SemillaAumentoEscala.A2);
+        await using var f = new FabricaApi(pg.CadenaApp).WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.AddScoped<IAplicacionSalarioReconocido>(sp => new AnularQueFalla(new AplicacionSalarioReconocido(sp.GetRequiredService<IReloj>())))));
+
+        await Json(await Con(f, m.Jefa.UsuarioId, m.Inst).PostAsJsonAsync($"/acciones-personal/{rechazo}/rechazar", new { motivo = "No procede" }),
+            HttpStatusCode.OK);
+        Assert.Equal("Rechazada", await Estado(rechazo));
+        Assert.Equal(HttpStatusCode.NoContent, (await Con(f, m.Admin, m.Inst).PostAsync($"/acciones-personal/{cancelo}/cancelar", null)).StatusCode);
+        Assert.Equal("Cancelada", await Estado(cancelo));
+    }
+
+    [Fact]
+    public async Task sin_el_servicio_salarial_una_accion_salarial_no_se_rechaza_en_silencio()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P1.Id];
+        await using var f = new FabricaApi(pg.CadenaApp).WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.RemoveAll<IAplicacionSalarioReconocido>()));
+
+        // Falla cerrado: no deja la accion Rechazada con su fila viva.
+        await using (var scope = f.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ContextoInstitucionPeticion>().Establecer(m.Inst);
+            var repo = scope.ServiceProvider.GetRequiredService<ISolicitudAccionPersonalRepositorio>();
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repo.RechazarAsync(m.Inst, id, m.Jefa.PersonaId, m.Jefa.UsuarioId, "No procede", CancellationToken.None));
+        }
+        Assert.Equal("EnAprobacion", await Estado(id));
+        Assert.Null(await Fila(id, "anulado_en"));
+    }
+
+    /// <summary>Revision de carrera que siempre falla (tambien la "segura").</summary>
+    private sealed class RevisionQueFalla : Gente360.Infraestructura.Carrera.IRevisionPorMovimiento
+    {
+        public Task ProcesarAsync(Gente360.Infraestructura.Carrera.MovimientoPersonal movimiento, CancellationToken ct) =>
+            throw new InvalidOperationException("falla de revision");
+        public Task ProcesarSeguroAsync(Gente360.Infraestructura.Carrera.MovimientoPersonal movimiento, CancellationToken ct) =>
+            throw new InvalidOperationException("falla de revision");
+    }
+
+    [Fact]
+    public async Task falla_de_revision_de_carrera_tras_commit_no_cambia_el_resultado()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var ascenso = await AccionMovimiento(m, m.P3.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2);
+        await using var f = new FabricaApi(pg.CadenaApp).WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.AddScoped<Gente360.Infraestructura.Carrera.IRevisionPorMovimiento, RevisionQueFalla>()));
+
+        var r = await Json(await Con(f, m.Jefa.UsuarioId, m.Inst).PostAprobarAsync($"/acciones-personal/{ascenso}/aprobar"), HttpStatusCode.OK);
+        Assert.Equal("Aprobada", r.GetProperty("solicitud").GetProperty("estado").GetString());
+        Assert.Equal(JsonValueKind.Number, r.GetProperty("solicitud").GetProperty("nombramientoResultanteId").ValueKind);
+        Assert.Equal("Aprobada", await Estado(ascenso));
+        Assert.NotNull(await Valor("SELECT nombramiento_resultante_id FROM solicitud_accion_personal WHERE id = @id", ("id", ascenso)));
+        Assert.Equal(0L, await Valor("SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_pendiente_aplicar'",
+            ("id", ascenso.ToString())));
+    }
+
+    [Fact]
+    public async Task reingreso_a_la_misma_categoria_despues_de_rige_no_aplica_la_fila_vieja()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        // Escala retroactiva: la fila rige en el pasado (antes de hoy), asi la aplicacion mira el nombramiento de hoy.
+        var hoy = DateOnly.FromDateTime(DateTime.Today);
+        var rige = hoy.AddDays(-200);
+        var salida = await s.Accion(m, m.P1.Id, estado: EstadoSolicitudAccion.FirmadaPendienteAplicar);
+        await s.Reconocido(m, new SemillaAumentoEscala.FilaReconocida(salida, m.P1.Id, m.P1.NombramientoId, m.CategoriaC, m.Escala2,
+            ResultadoAumento.Aumento, EsquemaSalarial.Compuesto, EsquemaSalarial.Compuesto, SemillaAumentoEscala.BaseC1, SemillaAumentoEscala.BaseC2, rige));
+        // X -> Y -> X: sale de C a D despues de rige y vuelve a C (nueva permanencia que empieza despues de rige).
+        var enD = await s.Trasladar(m, m.P1.Id, m.P1.NombramientoId, await s.Plaza(m, m.CategoriaD), rige.AddDays(30));
+        await s.Trasladar(m, m.P1.Id, enD, await s.Plaza(m, m.CategoriaC), rige.AddDays(60));
+
+        // Control: P3 solo se traslada dentro de C (la permanencia sigue desde 2020): la misma fila se aplica.
+        var sigue = await s.Accion(m, m.P3.Id, estado: EstadoSolicitudAccion.FirmadaPendienteAplicar);
+        await s.Reconocido(m, new SemillaAumentoEscala.FilaReconocida(sigue, m.P3.Id, m.P3.NombramientoId, m.CategoriaC, m.Escala2,
+            ResultadoAumento.Aumento, EsquemaSalarial.Compuesto, EsquemaSalarial.Compuesto, SemillaAumentoEscala.BaseC1, SemillaAumentoEscala.BaseC2, rige));
+        await s.Trasladar(m, m.P3.Id, m.P3.NombramientoId, await s.Plaza(m, m.CategoriaC), rige.AddDays(60));
+
+        Task<ResultadoResolucionAccion> Reaplicar(long id) => s.EnAlcance<ISolicitudAccionPersonalRepositorio, ResultadoResolucionAccion>(m.Inst,
+            r => r.ReaplicarNombramientoAsync(m.Inst, id, m.Admin, CancellationToken.None));
+
+        Assert.Equal(ResultadoResolucionAccion.CategoriaCambiadaAlAplicar, await Reaplicar(salida));
+        Assert.Equal("Cancelada", await Estado(salida));
+        Assert.NotNull(await Fila(salida, "anulado_en"));
+        Assert.Null(await Fila(salida, "aplicado_en"));
+
+        Assert.Equal(ResultadoResolucionAccion.Resuelta, await Reaplicar(sigue));
+        Assert.Equal("Aprobada", await Estado(sigue));
+        Assert.NotNull(await Fila(sigue, "aplicado_en"));
     }
 }

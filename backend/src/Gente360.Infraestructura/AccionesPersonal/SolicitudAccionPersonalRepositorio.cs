@@ -41,9 +41,29 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         db.TiposAccionPersonal.AsNoTracking().Where(t => t.InstitucionId == inst && t.Id == tipoId)
             .Select(t => (ClaseMovimiento?)t.Clase).FirstOrDefaultAsync(ct);
 
-    /// <summary>Anula el salario reconocido vivo de la accion (Inc 38) dentro de la transaccion abierta; no-op sin fila o sin servicio.</summary>
-    private Task AnularSalarioAsync(long inst, long id, CancellationToken ct) =>
-        salarial is null ? Task.CompletedTask : salarial.AnularAsync(db, inst, id, ct);
+    /// <summary>
+    /// Anula el salario reconocido vivo de la accion (Inc 38) dentro de la transaccion abierta. Solo para las clases salariales: las
+    /// demas acciones no tocan el esquema planilla (revision final, infra I3). Una salarial sin el servicio falla cerrado (lanza y
+    /// el llamador revierte), en vez de dejar la accion resuelta con su fila viva.
+    /// </summary>
+    private async Task AnularSalarioAsync(long inst, SolicitudAccionPersonal sol, CancellationToken ct)
+    {
+        if ((await ClaseAsync(inst, sol.TipoAccionPersonalId, ct))?.EsSalarial() != true) return;
+        if (salarial is null)
+            throw new InvalidOperationException("La acci\u00f3n es salarial y no est\u00e1 disponible el servicio del salario reconocido.");
+        await salarial.AnularAsync(db, inst, sol.Id, ct);
+    }
+
+    /// <summary>
+    /// Clases salariales (revision final, C-1): el paso a marcar es SOLO el de la persona aprobadora en el nivel actual, sin el
+    /// fallback de administracion, y con la fila bloqueada se revalida la separacion de deberes (ni quien envio ni la destinataria).
+    /// </summary>
+    private static AprobacionAccion? PasoSalarial(IReadOnlyList<AprobacionAccion> cadena, SolicitudAccionPersonal sol, long? personaAprobadoraId,
+        long usuarioId)
+    {
+        if (personaAprobadoraId is not { } pid || pid == sol.PersonaId || sol.SolicitadoPor == usuarioId) return null;
+        return cadena.FirstOrDefault(c => c.Orden == sol.NivelActual && c.Estado == EstadoPasoAprobacion.Pendiente && c.AprobadorPersonaId == pid);
+    }
 
     /// <summary>EntidadTipo con que la SolicitudFirma (Inc 14) liga a una accion de personal (ver RubricaCallbackEndpoints).</summary>
     public const string EntidadFirma = "accion_personal";
@@ -165,7 +185,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
 
         var cadena = await db.AprobacionesAccion.Where(x => x.InstitucionId == inst && x.SolicitudId == id)
             .OrderBy(x => x.Orden).ThenBy(x => x.AprobadorPersonaId).ToListAsync(ct);
-        var paso = PasoAMarcar(cadena, sol.NivelActual, personaAprobadoraId);
+        var esSalarial = (await ClaseAsync(inst, sol.TipoAccionPersonalId, ct))?.EsSalarial() == true;
+        var paso = esSalarial ? PasoSalarial(cadena, sol, personaAprobadoraId, usuarioId) : PasoAMarcar(cadena, sol.NivelActual, personaAprobadoraId);
         if (paso is null) return ResultadoResolucionAccion.NoEsAprobador;
 
         var ahora = DateTimeOffset.UtcNow;
@@ -185,7 +206,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         // Inc 38, clases salariales: la aprobacion queda firme aunque la aplicacion choque (§7.4). Se marca el paso, la accion
         // pasa a FirmadaPendienteAplicar y se confirma; despues se intenta aplicar en su propia transaccion. Si choca, queda
         // FirmadaPendienteAplicar con el motivo y se reintenta con Aplicar. El detalle dice si se aplico.
-        if ((await ClaseAsync(inst, sol.TipoAccionPersonalId, ct))?.EsSalarial() == true)
+        if (esSalarial)
         {
             paso.Estado = EstadoPasoAprobacion.Aprobado;
             paso.ResueltoPor = usuarioId;
@@ -228,7 +249,9 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
 
         var cadena = await db.AprobacionesAccion.Where(x => x.InstitucionId == inst && x.SolicitudId == id)
             .OrderBy(x => x.Orden).ThenBy(x => x.AprobadorPersonaId).ToListAsync(ct);
-        var paso = PasoAMarcar(cadena, sol.NivelActual, personaAprobadoraId);
+        var paso = (await ClaseAsync(inst, sol.TipoAccionPersonalId, ct))?.EsSalarial() == true
+            ? PasoSalarial(cadena, sol, personaAprobadoraId, usuarioId)
+            : PasoAMarcar(cadena, sol.NivelActual, personaAprobadoraId);
         if (paso is null) return ResultadoResolucionAccion.NoEsAprobador;
 
         var ahora = DateTimeOffset.UtcNow;
@@ -241,7 +264,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         sol.ResueltoPor = usuarioId;
         sol.FechaResolucion = ahora;
         Registrar(inst, id, "accion_personal_rechazada", usuarioId, new { estado = "Rechazada", nivel = paso.Orden, motivo });
-        await AnularSalarioAsync(inst, id, ct); // Inc 38: rechazar anula la fila; la escala puede volver a generarla
+        await AnularSalarioAsync(inst, sol, ct); // Inc 38: rechazar anula la fila; la escala puede volver a generarla
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ResultadoResolucionAccion.Resuelta;
@@ -385,7 +408,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         Registrar(inst, id, "accion_personal_cancelada", usuarioId, pendienteSalarial
             ? (object)new { estado = EstadoSolicitudAccion.Cancelada.ToString(), estadoAnterior = estadoAnterior.ToString() }
             : new { estado = EstadoSolicitudAccion.Cancelada.ToString() });
-        await AnularSalarioAsync(inst, id, ct);
+        await AnularSalarioAsync(inst, sol, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ResultadoResolucionAccion.Resuelta;
@@ -524,6 +547,12 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         var ahora = DateTimeOffset.UtcNow;
         // Si quien rechaza es un firmante de la cadena, se marca su paso (trazabilidad); el admin (bypass) no esta en la cadena.
         var cadena = await db.AprobacionesAccion.Where(x => x.InstitucionId == inst && x.SolicitudId == id).ToListAsync(ct);
+        // Clases salariales (revision final, I-1): sin bypass de administracion; con la fila bloqueada se exige un firmante de la
+        // cadena que no sea la destinataria ni quien la envio.
+        if ((await ClaseAsync(inst, sol.TipoAccionPersonalId, ct))?.EsSalarial() == true
+            && (personaAprobadoraId is not { } firmante || firmante == sol.PersonaId || sol.SolicitadoPor == usuarioId
+                || !cadena.Any(c => c.AprobadorPersonaId == firmante)))
+            return ResultadoResolucionAccion.NoEsAprobador;
         var paso = cadena.FirstOrDefault(c => personaAprobadoraId is { } pid && c.AprobadorPersonaId == pid && c.Estado == EstadoPasoAprobacion.Pendiente);
         if (paso is not null)
         {
@@ -537,7 +566,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         sol.ResueltoPor = usuarioId;
         sol.FechaResolucion = ahora;
         Registrar(inst, id, "accion_personal_rechazada", usuarioId, new { estado = "Rechazada", motivo, origen = "firma" });
-        await AnularSalarioAsync(inst, id, ct);
+        await AnularSalarioAsync(inst, sol, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ResultadoResolucionAccion.Resuelta;
@@ -590,7 +619,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         // Bitacora propia (NO accion_personal_rechazada, que notificaria accion_personal_resuelta): dispara firma_no_completada.
         Registrar(inst, id, "accion_personal_firma_no_completada", null,
             new { estado = EstadoSolicitudAccion.Rechazada.ToString(), motivo });
-        await AnularSalarioAsync(inst, id, ct);
+        await AnularSalarioAsync(inst, sol, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return ResultadoResolucionAccion.Resuelta;
@@ -675,7 +704,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         {
             estado = EstadoSolicitudAccion.Cancelada.ToString(), motivo = AplicacionSalarioReconocido.MotivoCambioCategoria, origen = "cambio_categoria",
         });
-        await AnularSalarioAsync(inst, id, ct);
+        await AnularSalarioAsync(inst, sol, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }
