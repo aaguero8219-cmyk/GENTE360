@@ -12,20 +12,24 @@
       <span class="logo-txt">gente<b>360</b><small>InnovaSoft.cr</small></span>
     </div>
     <nav class="nav" aria-label="Navegación principal">
-      @for (grupo of navVisible(); track grupo.g) {
-        <div class="nav-grupo">{{ grupo.g }}</div>
-        @for (it of grupo.items; track it.ruta) {
-        @if (it.pronto) {
-          <span class="nav-i pronto" aria-disabled="true" title="Próximamente">
-            <g360-icono [nombre]="it.i" /><span>{{ it.t }}</span><b class="tag soon">Próximamente</b>
-          </span>
-        } @else {
-          <a class="nav-i" [routerLink]="it.ruta" routerLinkActive="on" (click)="toggleMenu(false)">
-            <g360-icono [nombre]="it.i" /><span>{{ it.t }}</span>
-            @if (it.tag) { <b class="tag">{{ it.tag }}</b> }
-          </a>
-        }
-        }
+      @for (grupo of navVisible(); track grupo.g; let n = $index) {
+        <button type="button" class="nav-grupo" [title]="grupo.g" [attr.aria-expanded]="abierto(grupo.g)" [attr.aria-controls]="'nav-g' + n" (click)="alternarGrupo(grupo.g)">
+          <span>{{ grupo.g }}</span><g360-icono nombre="chevd" />
+        </button>
+        <div class="nav-items" [id]="'nav-g' + n" [class.cerrado]="!abierto(grupo.g)">
+          @for (it of grupo.items; track it.ruta) {
+            @if (it.pronto) {
+              <span class="nav-i pronto" aria-disabled="true" title="Próximamente">
+                <g360-icono [nombre]="it.i" /><span>{{ it.t }}</span><b class="tag soon">Próximamente</b>
+              </span>
+            } @else {
+              <a class="nav-i" [routerLink]="it.ruta" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: exacta(it.ruta) }" (click)="toggleMenu(false)">
+                <g360-icono [nombre]="it.i" /><span>{{ it.t }}</span>
+                @if (it.tag) { <b class="tag">{{ it.tag }}</b> }
+              </a>
+            }
+          }
+        </div>
       }
     </nav>
     <div class="side-pie">
