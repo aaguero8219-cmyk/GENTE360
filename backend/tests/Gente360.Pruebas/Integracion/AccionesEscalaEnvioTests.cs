@@ -80,6 +80,25 @@ public class AccionesEscalaEnvioTests(PostgresFixture pg) : IClassFixture<Postgr
     }
 
     [Fact]
+    public async Task sin_salario_reconocido_vivo_no_se_envia_por_clave()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var ids = await Generar(s, m);
+        var sinFila = ids[0];
+        var fila = long.Parse((await Escalar(m, "SELECT id FROM planilla.salario_reconocido WHERE accion_id = @id", sinFila))!);
+        await s.Anular(m, fila);
+
+        var r = await Json(await Enviar(m.D.Cliente(m.Calc, m.Inst), ids), HttpStatusCode.OK);
+        Assert.Equal(3, r.GetProperty("enviadas").GetArrayLength());
+        var n = Assert.Single(r.GetProperty("noEnviadas").EnumerateArray());
+        Assert.Equal(sinFila, n.GetProperty("id").GetInt64());
+        Assert.Equal("sin_salario_reconocido", n.GetProperty("codigo").GetString());
+        Assert.Equal("PendienteEnviar", await Escalar(m, "SELECT estado FROM solicitud_accion_personal WHERE id = @id", sinFila));
+        Assert.Equal("0", await Escalar(m, "SELECT count(*) FROM aprobacion_accion WHERE solicitud_id = @id", sinFila));
+    }
+
+    [Fact]
     public async Task enviar_pasa_a_aprobacion_con_snapshot_y_remitente()
     {
         await using var s = new SemillaAumentoEscala(pg);

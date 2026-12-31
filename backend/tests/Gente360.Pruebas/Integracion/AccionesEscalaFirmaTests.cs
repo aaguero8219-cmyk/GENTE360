@@ -239,11 +239,12 @@ public class AccionesEscalaFirmaTests(PostgresFixture pg) : IClassFixture<Postgr
         await Enviar(fab, m, acc.Values);
         var docId = await CerrarComoCallback(s, fab, m, acc[m.P1.Id], m.P1.Id);
 
-        // Todos con acceso al expediente y a documentos confidenciales (discapacidad.ver); difieren en planilla.ver y en la cadena.
-        (string, string)[] expediente = [("personas", "ver"), ("personas", "ver.todas"), ("discapacidad", "ver")];
-        await Permisos(m, m.Ver, expediente);           // planilla.ver
-        await Permisos(m, m.Jefa.UsuarioId, expediente); // firmante, sin planilla.ver
-        var ajeno = await m.D.Usuario(m.Inst, $"ajeno@{m.Codigo}.test", false, expediente);
+        // Para este tipo documental la regla REEMPLAZA a la de confidencialidad: planilla.ver o firmante (mas el alcance de
+        // personas.ver); discapacidad.ver no hace falta ni alcanza, y el admin no pasa por bypass.
+        (string, string)[] expediente = [("personas", "ver"), ("personas", "ver.todas")];
+        await Permisos(m, m.Ver, expediente);           // planilla.ver, sin discapacidad.ver
+        await Permisos(m, m.Jefa.UsuarioId, expediente); // firmante, sin planilla.ver ni discapacidad.ver
+        var ajeno = await m.D.Usuario(m.Inst, $"ajeno@{m.Codigo}.test", false, [.. expediente, ("discapacidad", "ver")]);
 
         async Task<bool> Ve(long usuario)
         {
@@ -260,5 +261,73 @@ public class AccionesEscalaFirmaTests(PostgresFixture pg) : IClassFixture<Postgr
         Assert.True(await Ve(m.Jefa.UsuarioId));
         Assert.False(await Ve(ajeno));
         Assert.False(await Ve(m.Admin)); // el bypass de administracion no da acceso a montos
+    }
+
+    /// <summary>Paquetes con codigo propio; el n-esimo (1-based) lanza HttpRequestException (red caida).</summary>
+    private sealed class RubricaConFallaDeRed(int fallaEn) : IClienteRubrica
+    {
+        private int _n;
+        public readonly List<string> Creados = [];
+        public readonly List<string> Cancelados = [];
+
+        public Task<PaqueteCreado> CrearPaqueteAsync(byte[] pdf, string nombreArchivo, DatosPaquete datos, CancellationToken ct)
+        {
+            var n = Interlocked.Increment(ref _n);
+            if (n == fallaEn) throw new HttpRequestException("conexion rechazada");
+            var codigo = "PKG-" + n;
+            lock (Creados) Creados.Add(datos.ReferenciaExterna);
+            return Task.FromResult(new PaqueteCreado(codigo, "https://firma.test/firmar/" + codigo));
+        }
+
+        public Task<EstadoPaqueteRubrica> ObtenerEstadoAsync(string codigo, CancellationToken ct) =>
+            Task.FromResult(new EstadoPaqueteRubrica("EnProceso", []));
+        public Task<byte[]> DescargarDocumentoAsync(string codigo, int orden, CancellationToken ct) => throw new NotSupportedException();
+        public Task CancelarAsync(string codigo, CancellationToken ct) { lock (Cancelados) Cancelados.Add(codigo); return Task.CompletedTask; }
+    }
+
+    [Fact]
+    public async Task red_caida_en_una_accion_no_corta_el_lote()
+    {
+        var rubrica = new RubricaConFallaDeRed(fallaEn: 2);
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, rubrica);
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        var tres = acc.Values.Order().Take(3).ToList();
+
+        var r = await Enviar(fab, m, tres);
+        Assert.Equal(new[] { tres[0], tres[2] }, r.GetProperty("enviadas").EnumerateArray().Select(e => e.GetProperty("id").GetInt64()).ToArray());
+        var fallo = Assert.Single(r.GetProperty("noEnviadas").EnumerateArray());
+        Assert.Equal(tres[1], fallo.GetProperty("id").GetInt64());
+        Assert.Equal("rubrica_error", fallo.GetProperty("codigo").GetString());
+
+        Assert.Equal("EnFirma", await Estado(tres[0]));
+        Assert.Equal("PendienteEnviar", await Estado(tres[1]));
+        Assert.Equal("EnFirma", await Estado(tres[2]));
+        // Ningun paquete vivo para la accion que fallo: ni en RUBRICA ni una SolicitudFirma local.
+        Assert.DoesNotContain(rubrica.Creados, refe => refe.Contains($"-accion-{tres[1]}-"));
+        Assert.Equal(0L, await Valor("SELECT count(*) FROM solicitud_firma WHERE entidad_id = @id AND entidad_tipo = 'accion_personal'", ("id", tres[1])));
+        Assert.Empty(rubrica.Cancelados);
+    }
+
+    [Fact]
+    public async Task url_de_firma_salarial_solo_para_los_firmantes()
+    {
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, new ClienteRubricaFalsoAccion());
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        await Enviar(fab, m, acc.Values);
+        var accion = acc[m.P1.Id];
+
+        async Task<JsonElement> Firma(long usuario) =>
+            (await Json(await Cliente(fab, usuario, m.Inst).GetAsync($"/acciones-personal/{accion}"), HttpStatusCode.OK)).GetProperty("firma");
+
+        Assert.Equal(JsonValueKind.String, (await Firma(m.Jefa.UsuarioId)).GetProperty("urlFirma").ValueKind);
+        Assert.Equal(JsonValueKind.String, (await Firma(m.Rh.UsuarioId)).GetProperty("urlFirma").ValueKind);
+        Assert.Equal(JsonValueKind.Null, (await Firma(m.Calc)).GetProperty("urlFirma").ValueKind);  // remitente con planilla.calcular
+        Assert.Equal(JsonValueKind.Null, (await Firma(m.Admin)).GetProperty("urlFirma").ValueKind); // admin de institucion
+        Assert.Equal(JsonValueKind.Null, (await Firma(m.Admin)).GetProperty("codigo").ValueKind);   // ni el codigo que la reconstruye
+        // Una accion no salarial sigue como siempre: lo cubre AccionFirmaFlujoTests (el proponente y el admin ven la url).
     }
 }

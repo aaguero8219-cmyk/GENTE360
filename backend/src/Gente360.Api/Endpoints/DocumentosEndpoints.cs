@@ -42,9 +42,7 @@ public static class DocumentosEndpoints
                 entId = eid;
             }
             var docs = await repo.ListarAsync(inst, id, entTipo.Length == 0 ? null : entTipo, entId, ct);
-            var libera = await LiberaNoNormal(http, ct);
-            var visibles = await SinResolucionesSalarialesAjenasAsync(http, inst, docs.Where(x => libera || EsNormal(x)).ToList(), ct);
-            return Results.Ok(visibles.Select(Dto));
+            return Results.Ok((await VisiblesAsync(http, inst, docs, ct)).Select(Dto));
         });
 
         g.MapGet("/{docId:long}", async (long id, long docId, HttpContext http, ContextoInstitucionPeticion ctx,
@@ -55,8 +53,7 @@ public static class DocumentosEndpoints
             if (await personas.ObtenerAsync(inst, id, ct) is not { } persona || !await AlcanceHelper.PersonaVisibleAsync(http, inst, persona, ct)) return Results.NotFound();
             if (await repo.ObtenerAsync(inst, docId, ct) is not { } doc || doc.PersonaId != id) return Results.NotFound();
             // Un documento no-normal sin clearance se oculta como inexistente (404, no 403).
-            if (!EsNormal(doc) && !await LiberaNoNormal(http, ct)) return Results.NotFound();
-            if ((await SinResolucionesSalarialesAjenasAsync(http, inst, [doc], ct)).Count == 0) return Results.NotFound();
+            if ((await VisiblesAsync(http, inst, [doc], ct)).Count == 0) return Results.NotFound();
             return await Descargar(doc, almacen, ct);
         });
 
@@ -191,31 +188,40 @@ public static class DocumentosEndpoints
     }
 
     /// <summary>
-    /// Inc 38: la resolucion salarial firmada lleva montos. Ademas de la compuerta de confidencialidad, solo la ve quien tiene
-    /// planilla.ver (sin bypass de administracion, <see cref="PlanillaReservada"/>) o es firmante (aprobador de la cadena) de la
-    /// accion que la tiene ligada. Quita de <paramref name="docs"/> las que el actor no puede ver.
+    /// Documentos que el actor puede ver. Regla general: los normales siempre; los no normales solo con
+    /// <see cref="LiberaNoNormal"/>. Inc 38: la resolucion salarial firmada (lleva montos) tiene su PROPIA regla, que reemplaza a la
+    /// de confidencialidad: la ve quien tiene planilla.ver (<see cref="PlanillaReservada"/>: sin bypass de administracion y con el
+    /// modulo activo) o es firmante (aprobador de la cadena) de la accion que la tiene ligada; discapacidad.ver no hace falta ni
+    /// alcanza. El alcance de personas.ver lo verifica el llamador.
     /// </summary>
-    private static async Task<List<Documento>> SinResolucionesSalarialesAjenasAsync(HttpContext http, long inst, List<Documento> docs,
-        CancellationToken ct)
+    private static async Task<List<Documento>> VisiblesAsync(HttpContext http, long inst, IReadOnlyList<Documento> docs, CancellationToken ct)
     {
-        if (docs.Count == 0) return docs;
+        if (docs.Count == 0) return [];
         var db = http.RequestServices.GetRequiredService<Gente360DbContext>();
         var tipoId = await db.TiposDocumentales.AsNoTracking()
             .Where(t => t.InstitucionId == inst && t.Codigo == Infraestructura.Firma.TiposDocumentalesFirma.ResolucionAccionSalarialFirmada)
             .Select(t => (long?)t.Id).FirstOrDefaultAsync(ct);
-        var salariales = docs.Where(d => tipoId is not null && d.TipoDocumentalId == tipoId).Select(d => d.Id).ToList();
-        if (salariales.Count == 0 || await PlanillaReservada.PuedeAsync(http, "ver", ct)) return docs;
+        var salariales = docs.Where(d => tipoId is not null && d.TipoDocumentalId == tipoId).Select(d => d.Id).ToHashSet();
 
-        var firmadas = new HashSet<long>();
-        if (await ActorHelper.CargarAsync(http, ct) is { PersonaId: { } pid })
-            firmadas = (await (
-                from s in db.SolicitudesAccionPersonal.AsNoTracking()
-                join a in db.AprobacionesAccion.AsNoTracking()
-                    on new { Id = s.Id, s.InstitucionId } equals new { Id = a.SolicitudId, a.InstitucionId }
-                where s.InstitucionId == inst && s.ResolucionDocumentoId != null && salariales.Contains(s.ResolucionDocumentoId.Value)
-                    && a.AprobadorPersonaId == pid
-                select s.ResolucionDocumentoId!.Value).ToListAsync(ct)).ToHashSet();
-        return docs.Where(d => !salariales.Contains(d.Id) || firmadas.Contains(d.Id)).ToList();
+        var permitidas = new HashSet<long>();
+        if (salariales.Count > 0)
+        {
+            if (await PlanillaReservada.PuedeAsync(http, "ver", ct)) permitidas = salariales;
+            else if (await ActorHelper.CargarAsync(http, ct) is { PersonaId: { } pid })
+            {
+                var ids = salariales.ToList();
+                permitidas = (await (
+                    from s in db.SolicitudesAccionPersonal.AsNoTracking()
+                    join a in db.AprobacionesAccion.AsNoTracking()
+                        on new { Id = s.Id, s.InstitucionId } equals new { Id = a.SolicitudId, a.InstitucionId }
+                    where s.InstitucionId == inst && s.ResolucionDocumentoId != null && ids.Contains(s.ResolucionDocumentoId.Value)
+                        && a.AprobadorPersonaId == pid
+                    select s.ResolucionDocumentoId!.Value).ToListAsync(ct)).ToHashSet();
+            }
+        }
+
+        var libera = docs.Any(d => !salariales.Contains(d.Id) && !EsNormal(d)) && await LiberaNoNormal(http, ct);
+        return docs.Where(d => salariales.Contains(d.Id) ? permitidas.Contains(d.Id) : EsNormal(d) || libera).ToList();
     }
 
     private static async Task<bool> Puede(HttpContext http, ContextoInstitucionPeticion ctx, string accion, CancellationToken ct)
