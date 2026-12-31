@@ -324,16 +324,14 @@ public static class PlanillasEscalasEndpoints
             }
             if (escala.EscalaBaseId is not null)
             {
-                try
-                {
-                    var r = await generador.GenerarAsync(inst, id, actor.Id, ct);
-                    await RegistrarGeneradasAsync(bitacora, escala.Id, escala.Numero, r, ct);
-                }
+                ResultadoGeneracion? r = null;
+                try { r = await generador.GenerarAsync(inst, id, actor.Id, ct); }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     logs.CreateLogger("PlanillasEscalas").LogError(ex,
                         "La escala {Escala} se aprob\u00f3 pero no se pudieron generar sus acciones de personal; se generan con \u00abGenerar acciones\u00bb.", id);
                 }
+                if (r is not null) await RegistrarGeneradasSinFallarAsync(bitacora, logs, escala.Id, escala.Numero, r, ct);
             }
         }
         return Results.Ok(await DetalleAsync(id, inst, db, general, ct));
@@ -413,6 +411,9 @@ public static class PlanillasEscalasEndpoints
                 .ToDictionary(p => p.Id, p => string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }
                     .Where(x => !string.IsNullOrWhiteSpace(x))));
 
+        // Avance: cada fila cae en exactamente un balde. Generadas = PendientesEnviar + EnFirma + PendientesAplicar + Aplicadas (las
+        // anuladas no cuentan como generadas). Rechazar o cancelar la accion anula su fila en la misma transaccion; una fila viva cuya
+        // accion ya termino (Rechazada, Cancelada) o no se encuentra es un dato inesperado y se cuenta como anulada, no se pierde.
         int pendientesEnviar = 0, enFirma = 0, pendientesAplicar = 0, aplicadas = 0, anuladas = 0;
         var acciones = new List<AccionEscalaDto>(filas.Count);
         foreach (var f in filas)
@@ -425,6 +426,7 @@ public static class PlanillasEscalasEndpoints
                 case EstadoSolicitudAccion.PendienteEnviar: pendientesEnviar++; break;
                 case EstadoSolicitudAccion.Solicitada or EstadoSolicitudAccion.EnAprobacion or EstadoSolicitudAccion.EnFirma: enFirma++; break;
                 case EstadoSolicitudAccion.FirmadaPendienteAplicar or EstadoSolicitudAccion.Aprobada: pendientesAplicar++; break;
+                default: anuladas++; break; // Rechazada, Cancelada o sin accion
             }
             acciones.Add(new AccionEscalaDto(f.AccionId, f.PersonaId, nombres.GetValueOrDefault(f.PersonaId, ""), f.NombramientoId,
                 s is not null && clases.TryGetValue(s.TipoAccionPersonalId, out var clase) ? clase.ToString() : "",
@@ -438,14 +440,15 @@ public static class PlanillasEscalasEndpoints
                 MotivosNoGenerada.Mensaje(e.Motivo.Value)))
             .ToList();
         return Results.Ok(new AccionesEscalaDto(escala.Id, escala.Numero, generable,
-            new AvanceAccionesDto(filas.Count, pendientesEnviar, enFirma, pendientesAplicar, aplicadas, anuladas),
+            new AvanceAccionesDto(pendientesEnviar + enFirma + pendientesAplicar + aplicadas, pendientesEnviar, enFirma, pendientesAplicar,
+                aplicadas, anuladas),
             [.. acciones.OrderBy(a => a.Persona, StringComparer.Ordinal).ThenBy(a => a.NombramientoId).ThenBy(a => a.AccionId)],
             noGeneradas));
     }
 
     /// <summary>«Generar acciones» (planilla.calcular): crea solo las que faltan. Escala inicial o no aprobada: 409 { codigo, mensaje }.</summary>
     private static async Task<IResult> GenerarAccionesAsync(long id, IContextoInstitucion ctx, IContextoUsuario usuario, PlanillasDbContext db,
-        IGeneradorAccionesEscala generador, IBitacoraServicio bitacora, CancellationToken ct)
+        IGeneradorAccionesEscala generador, IBitacoraServicio bitacora, ILoggerFactory logs, CancellationToken ct)
     {
         if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -456,8 +459,23 @@ public static class PlanillasEscalasEndpoints
         try { r = await generador.GenerarAsync(inst, id, actor, ct); }
         catch (EscalaNoGenerableException ex) { return Conflicto(ex.Codigo, ex.Message); }
 
-        await RegistrarGeneradasAsync(bitacora, escala.Id, escala.Numero, r, ct);
+        await RegistrarGeneradasSinFallarAsync(bitacora, logs, escala.Id, escala.Numero, r, ct);
         return Results.Ok(new GeneracionDto(r.Generadas, r.YaExistian, r.NoGeneradas.Count));
+    }
+
+    /// <summary>
+    /// Bitacora (y con ella el aviso) de una generacion YA confirmada: si falla, se registra en el log (solo ids) y la respuesta sigue
+    /// siendo la normal, para no convertir en 500 una generacion que si ocurrio.
+    /// </summary>
+    private static async Task RegistrarGeneradasSinFallarAsync(IBitacoraServicio bitacora, ILoggerFactory logs, long escalaId, int numero,
+        ResultadoGeneracion r, CancellationToken ct)
+    {
+        try { await RegistrarGeneradasAsync(bitacora, escalaId, numero, r, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logs.CreateLogger("PlanillasEscalas").LogError(ex,
+                "Se generaron {Cantidad} acciones de la escala {Escala} pero no se pudo registrar la bit\u00e1cora (sin aviso).", r.Generadas, escalaId);
+        }
     }
 
     /// <summary>Bitacora de una generacion con acciones nuevas (alimenta el aviso acciones_pendientes_enviar_firmar). Sin montos.</summary>

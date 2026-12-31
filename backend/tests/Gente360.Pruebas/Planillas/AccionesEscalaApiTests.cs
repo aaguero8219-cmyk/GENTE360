@@ -2,9 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Gente360.Dominio.Planillas.Escala;
+using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Notificaciones;
 using Gente360.Infraestructura.Planillas.AumentoEscala;
 using Gente360.Pruebas.Integracion;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -144,15 +146,106 @@ public class AccionesEscalaApiTests(PostgresFixture pg) : IClassFixture<Postgres
             yaExistian += y;
         }
         Assert.Equal(4, generadas);
-        Assert.Equal(4, await FilasVivas(m.Inst));
-        Assert.Equal(4, await Contar("SELECT count(*) FROM public.solicitud_accion_personal WHERE institucion_id = @i AND escala_numero = 2", m.Inst));
         // yaExistian NO suma 20 de forma determinista: solo cuenta los choques con el indice unico (dos peticiones evaluaron a la
         // persona antes de que la otra confirmara). La peticion que evalua DESPUES de que otra confirmo ya no la ve como candidata
         // (ConFilaAsync la filtra en silencio) y no la cuenta. Lo cierto: entre 0 y 5 x 4 = 20.
         Assert.InRange(yaExistian, 0, 20);
-    }
+        Assert.Equal(4, await FilasVivas(m.Inst));
         Assert.Equal(4, await Contar(
             "SELECT count(DISTINCT persona_id) FROM planilla.salario_reconocido WHERE institucion_id = @i AND anulado_en IS NULL", m.Inst));
+        Assert.Equal(4, await Contar("SELECT count(*) FROM public.solicitud_accion_personal WHERE institucion_id = @i AND escala_numero = 2", m.Inst));
+    }
+
+    [Fact]
+    public async Task avance_no_cuenta_anuladas_y_los_baldes_suman_las_generadas()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        await Json(await GenerarHttp(m.D.Cliente(m.Calc, m.Inst), m.Escala2), HttpStatusCode.OK);
+
+        var filas = new Dictionary<long, (long Fila, long Accion)>();
+        await using (var cn = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await cn.OpenAsync();
+            await using (var q = new NpgsqlCommand(
+                "SELECT persona_id, id, accion_id FROM planilla.salario_reconocido WHERE institucion_id = @i AND escala_id = @e", cn))
+            {
+                q.Parameters.AddWithValue("i", m.Inst);
+                q.Parameters.AddWithValue("e", m.Escala2);
+                await using var rd = await q.ExecuteReaderAsync();
+                while (await rd.ReadAsync()) filas[rd.GetInt64(0)] = (rd.GetInt64(1), rd.GetInt64(2));
+            }
+            // P1: accion cancelada con su fila anulada (el camino normal). P2: fila VIVA con la accion Rechazada (dato inesperado).
+            await using (var c0 = new NpgsqlCommand("SET session_replication_role = replica", cn)) await c0.ExecuteNonQueryAsync();
+            foreach (var (accion, estado) in new[] { (filas[m.P1.Id].Accion, "Cancelada"), (filas[m.P2.Id].Accion, "Rechazada") })
+            {
+                await using var up = new NpgsqlCommand("UPDATE public.solicitud_accion_personal SET estado = @s WHERE id = @a", cn);
+                up.Parameters.AddWithValue("s", estado);
+                up.Parameters.AddWithValue("a", accion);
+                await up.ExecuteNonQueryAsync();
+            }
+        }
+        await s.Anular(m, filas[m.P1.Id].Fila);
+        await s.Aplicar(m, filas[m.P3.Id].Fila); // P3 aplicada; P4 sigue pendiente de enviar
+
+        var avance = (await Json(await m.Entorno.CVer.GetAsync($"/planillas/escalas/{m.Escala2}/acciones"), HttpStatusCode.OK))
+            .GetProperty("avance");
+        int V(string k) => avance.GetProperty(k).GetInt32();
+        Assert.Equal(2, V("anuladas"));
+        Assert.Equal(1, V("aplicadas"));
+        Assert.Equal(1, V("pendientesEnviar"));
+        Assert.Equal(0, V("enFirma"));
+        Assert.Equal(0, V("pendientesAplicar"));
+        Assert.Equal(2, V("generadas"));
+        Assert.Equal(V("generadas"), V("pendientesEnviar") + V("enFirma") + V("pendientesAplicar") + V("aplicadas"));
+    }
+
+    /// <summary>Bitacora que falla solo al registrar la generacion de acciones (lo demas lo ignora).</summary>
+    private sealed class BitacoraQueFallaAlGenerar : IBitacoraServicio
+    {
+        public Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior = null, CancellationToken ct = default) =>
+            accion == "escala_acciones_generadas" ? throw new InvalidOperationException("bitacora caida") : Task.CompletedTask;
+        public Task Registrar(string accion, string entidad, string? entidadId, string? valorAnterior, string? valorNuevo, CancellationToken ct = default) =>
+            Registrar(accion, entidad, entidadId, valorAnterior, ct);
+    }
+
+    private static HttpClient ConBitacoraCaida(FabricaApi f, out WebApplicationFactory<Program> conFalla, long usuario, long inst)
+    {
+        conFalla = f.WithWebHostBuilder(b => b.ConfigureTestServices(sv => sv.AddScoped<IBitacoraServicio, BitacoraQueFallaAlGenerar>()));
+        var c = conFalla.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", usuario.ToString());
+        c.DefaultRequestHeaders.Add("X-Institucion", inst.ToString());
+        return c;
+    }
+
+    [Fact]
+    public async Task falla_de_bitacora_tras_generar_no_oculta_la_generacion()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+
+        await using var f = new FabricaApi(pg.CadenaApp);
+        var calc = ConBitacoraCaida(f, out var conFalla, m.Calc, m.Inst);
+        await using (conFalla)
+        {
+            var g = await Json(await GenerarHttp(calc, m.Escala2), HttpStatusCode.OK);
+            Assert.Equal(4, g.GetProperty("generadas").GetInt32());
+        }
+        Assert.Equal(4, await FilasVivas(m.Inst));
+    }
+
+    [Fact]
+    public async Task falla_de_bitacora_tras_generar_al_aprobar_mantiene_aprobacion_y_acciones()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear(escala2Aprobada: false);
+
+        await using var f = new FabricaApi(pg.CadenaApp);
+        var rev = ConBitacoraCaida(f, out var conFalla, m.Rev, m.Inst);
+        await using (conFalla)
+            Assert.Equal("Aprobada", (await Json(await Aprobar(rev, m.Escala2), HttpStatusCode.OK)).GetProperty("estado").GetString());
+        Assert.Equal(4, await FilasVivas(m.Inst));
+    }
 
     [Fact]
     public async Task generar_exige_planilla_calcular()
