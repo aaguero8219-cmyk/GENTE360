@@ -91,6 +91,8 @@ public class AnualidadesEndpointsTests(PostgresFixture pg) : IClassFixture<Postg
         await Espera(HttpStatusCode.BadRequest, Externa("2010-01-01", "2010-12-31", 2));
         await Espera(HttpStatusCode.BadRequest, Externa("2012-01-01", "2011-01-01", 1));
         await Espera(HttpStatusCode.BadRequest, Externa("2010-01-01", "2010-12-31", 1, " "));
+        await Espera(HttpStatusCode.BadRequest, new { origen = "Institucion", primerAnio = 4, cantidad = 1, rige = "2023-12-31", resolucion = "x" });
+        await Espera(HttpStatusCode.BadRequest, new { origen = "OtraInstitucion", entidad = "Y", desde = "2017-06-01", hasta = "2018-05-31", cantidad = 1, rige = "2018-05-31", resolucion = "x" });
         await Espera(HttpStatusCode.BadRequest, new { origen = "7", primerAnio = 1, cantidad = 1, rige = "2023-01-01", resolucion = "x" });
     }
 

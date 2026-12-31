@@ -5,6 +5,8 @@ import { FiltroMovimientos, HistorialMovimientos, Movimiento, PeriodosApi, fecha
 
 const SIN_FILTRO: FiltroMovimientos = { tipo: '', desde: '', hasta: '' };
 const PAGINA = 50;
+/** Tipos cuya falta de fecha final significa que siguen vigentes. */
+const ABIERTOS = ['Nombramiento', 'AccionPersonal'];
 const CLASES: Record<string, string> = {
   Aprobada: 'b-ok', Aprobado: 'b-ok', Vigente: 'b-ok', Verificado: 'b-ok', Resuelta: 'b-ok', Registrada: 'b-in', Registrado: 'b-in', Programado: 'b-in',
   Rechazada: 'b-er', Rechazado: 'b-er', Denegada: 'b-er', Solicitada: 'b-av', Pendiente: 'b-av',
@@ -92,7 +94,7 @@ export class MovimientosPersonaComponent {
 
   protected periodo(m: Movimiento): string {
     if (!m.desde) return '\u2014';
-    return m.desde === m.hasta ? fechaCorta(m.desde) : fechaCorta(m.desde) + (m.hasta ? ' \u2013 ' + fechaCorta(m.hasta) : ' en adelante');
+    return m.desde === m.hasta ? fechaCorta(m.desde) : fechaCorta(m.desde) + (m.hasta ? ' \u2013 ' + fechaCorta(m.hasta) : ABIERTOS.includes(m.tipo) ? ' en adelante' : '');
   }
 
   protected filtrar(f: Partial<FiltroMovimientos>): void {

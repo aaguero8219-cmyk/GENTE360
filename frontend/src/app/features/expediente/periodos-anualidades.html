@@ -8,8 +8,8 @@
     <div class="card card-pad" style="margin-bottom:16px">
       <div class="row wrap-f" style="gap:32px">
         <div><div class="muted">Ingreso a la institución</div><b>{{ fecha(d.institucion.fechaIngreso) }}</b></div>
-        <div><div class="muted">Años cumplidos en {{ d.institucion.nombre }}</div><b data-cumplidas>{{ d.institucion.cumplidas }}</b></div>
-        <div><div class="muted">Anualidades de {{ d.institucion.nombre }} reconocidas</div><b data-reconocidas>{{ d.institucion.reconocidas }}</b></div>
+        <div><div class="muted">Años cumplidos en esta institución</div><b data-cumplidas>{{ d.institucion.cumplidas }}</b></div>
+        <div><div class="muted">Anualidades de esta institución reconocidas</div><b data-reconocidas>{{ d.institucion.reconocidas }}</b></div>
         <div><div class="muted">Reconocidas de otras instituciones</div><b data-otras>{{ d.reconocidasOtras }}</b></div>
       </div>
     </div>
@@ -21,7 +21,7 @@
     @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div> }
 
     <div class="row wrap-f" style="gap:8px;margin-bottom:14px" role="group" aria-label="Anualidades que desea ver">
-      <button type="button" name="ver-actuales" [class]="'btn btn-mini ' + (vista() === 'actuales' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'actuales'" (click)="vista.set('actuales')"><span>Períodos en {{ d.institucion.nombre }}</span></button>
+      <button type="button" name="ver-actuales" [class]="'btn btn-mini ' + (vista() === 'actuales' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'actuales'" (click)="vista.set('actuales')"><span>Períodos en esta institución</span></button>
       <button type="button" name="ver-reconocidos" [class]="'btn btn-mini ' + (vista() === 'reconocidos' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'reconocidos'" (click)="vista.set('reconocidos')"><span>Períodos reconocidos de otras instituciones ({{ externos().length }})</span></button>
       @if (puedeGestionar()) {
         <button type="button" class="btn btn-sec btn-mini" name="registrar-anualidad" style="margin-left:auto"
@@ -31,7 +31,7 @@
 
     @if (alta(); as a) {
       <form class="card card-pad" name="alta-anualidad" style="margin-bottom:16px" (submit)="$event.preventDefault(); guardar()" novalidate>
-        <h3 style="margin-bottom:12px">{{ a.origen === 'Institucion' ? 'Reconocer años de servicio en ' + d.institucion.nombre : 'Período servido en otra institución' }}</h3>
+        <h3 style="margin-bottom:12px">{{ a.origen === 'Institucion' ? 'Reconocer años de servicio en esta institución' : 'Período servido en otra institución' }}</h3>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
           @if (a.origen === 'Institucion') {
             <div class="campo"><label for="an-primero">Primer año de servicio *</label>

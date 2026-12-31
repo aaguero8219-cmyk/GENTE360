@@ -72,9 +72,12 @@ public static class AnualidadesEndpoints
             {
                 if (a.PrimerAnio is not (>= 1 and <= 100) || a.PrimerAnio is not { } primero) return Invalido("primerAnio", "Indique el primer a\u00f1o de servicio que se reconoce.");
                 var persona = (await personas.ObtenerAsync(inst, id, ct))!;
-                var cumplidos = CalculadoraAnualidades.Cumplidos(persona.FechaIngreso, hoy, await periodos.ListarAsync(inst, id, ct));
+                var noComputables = await periodos.ListarAsync(inst, id, ct);
+                var cumplidos = CalculadoraAnualidades.Cumplidos(persona.FechaIngreso, hoy, noComputables);
                 if (primero + cantidad - 1 > cumplidos)
                     return Invalido("cantidad", $"La persona ha cumplido {cumplidos} a\u00f1os de servicio: no se puede reconocer m\u00e1s all\u00e1 de ese a\u00f1o.");
+                var ultimo = CalculadoraAnualidades.Anios(persona.FechaIngreso, hoy, noComputables, [])[primero + cantidad - 2];
+                if (rige <= ultimo.Hasta) return Invalido("rige", $"La \u00faltima anualidad que se reconoce se cumpli\u00f3 el {ultimo.Hasta:dd/MM/yyyy}: debe regir despu\u00e9s de esa fecha.");
                 r.PrimerAnio = primero;
             }
             else
@@ -87,6 +90,7 @@ public static class AnualidadesEndpoints
                 if (hasta > hoy) return Invalido("hasta", "La fecha final no puede ser futura.");
                 var maximo = CalculadoraAnualidades.MaximoTramo(desde, hasta);
                 if (cantidad > maximo) return Invalido("cantidad", $"El per\u00edodo indicado sustenta como m\u00e1ximo {maximo}.");
+                if (rige <= hasta) return Invalido("rige", "Debe regir despu\u00e9s de terminar el per\u00edodo servido.");
                 (r.Entidad, r.Desde, r.Hasta) = (entidad, desde, hasta);
             }
             return await repo.AgregarAsync(r, ct) switch
