@@ -387,6 +387,31 @@ ALTER TABLE planilla.resultado_alerta
   ADD CONSTRAINT fk_resultado_alerta_institucion FOREIGN KEY (institucion_id) REFERENCES public.institucion (id),
   ADD CONSTRAINT fk_resultado_alerta_resultado FOREIGN KEY (resultado_id, institucion_id) REFERENCES planilla.resultado_persona (id, institucion_id);");
 
+            // Resultados inmutables: solo se modifican mientras su corrida esta EnProceso (el worker). Una corrida Terminada, Sustituida,
+            // Anulada o Fallida conserva sus resultados tal cual; los cambios de estado son de la fila de corrida, no de los resultados.
+            // Sin fila visible de la corrida (otra institucion por RLS) tambien se rechaza: falla cerrada.
+            migrationBuilder.Sql(@"
+CREATE FUNCTION planilla.proteger_resultado_corrida() RETURNS trigger LANGUAGE plpgsql AS $fn$
+DECLARE
+    v_estado text;
+BEGIN
+    IF TG_TABLE_NAME = 'resultado_persona' THEN
+        SELECT c.estado INTO v_estado FROM planilla.corrida c WHERE c.id = OLD.corrida_id AND c.institucion_id = OLD.institucion_id;
+    ELSE
+        SELECT c.estado INTO v_estado
+          FROM planilla.resultado_persona r
+          JOIN planilla.corrida c ON c.id = r.corrida_id AND c.institucion_id = r.institucion_id
+         WHERE r.id = OLD.resultado_id AND r.institucion_id = OLD.institucion_id;
+    END IF;
+    IF v_estado IS DISTINCT FROM 'EnProceso' THEN
+        RAISE EXCEPTION 'resultado de corrida: solo se modifica mientras la corrida esta en proceso' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $fn$;
+CREATE TRIGGER tr_resultado_persona_inmutable BEFORE UPDATE ON planilla.resultado_persona FOR EACH ROW EXECUTE FUNCTION planilla.proteger_resultado_corrida();
+CREATE TRIGGER tr_resultado_linea_inmutable BEFORE UPDATE ON planilla.resultado_linea FOR EACH ROW EXECUTE FUNCTION planilla.proteger_resultado_corrida();
+CREATE TRIGGER tr_resultado_alerta_inmutable BEFORE UPDATE ON planilla.resultado_alerta FOR EACH ROW EXECUTE FUNCTION planilla.proteger_resultado_corrida();");
+
             // Aislamiento por institucion y DML sin DELETE para el rol de la app.
             foreach (var tabla in new[] { "rebajo_persona", "lote_rebajos", "lote_rebajos_error", "corrida", "resultado_persona", "resultado_linea", "resultado_alerta" })
             {
@@ -403,6 +428,7 @@ ALTER TABLE planilla.resultado_alerta
             foreach (var tabla in new[] { "resultado_alerta", "resultado_linea", "resultado_persona", "corrida", "rebajo_persona", "lote_rebajos_error", "lote_rebajos" })
                 migrationBuilder.DropTable(name: tabla, schema: "planilla");
             migrationBuilder.Sql("DROP FUNCTION IF EXISTS planilla.proteger_aprobado_rebajo();");
+            migrationBuilder.Sql("DROP FUNCTION IF EXISTS planilla.proteger_resultado_corrida();");
 
             migrationBuilder.Sql(@"
 ALTER TABLE planilla.concepto DROP CONSTRAINT uq_concepto_es_rebajo;

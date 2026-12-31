@@ -103,6 +103,42 @@ public class CorridasTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
     }
 
     [Fact]
+    public async Task Resultados_solo_cambian_mientras_la_corrida_esta_en_proceso()
+    {
+        var (e, _, periodo) = await _c.Mundo("cor-inmut", 1);
+        var id = await Lanzar(Calcula(e), periodo);
+        Assert.Equal(1, await Procesar(e.Inst));
+        var rp = await _c.S.Escalar<long>("SELECT id FROM planilla.resultado_persona WHERE corrida_id = @c", ("c", id));
+
+        // En proceso (como el worker): se escribe y se actualiza.
+        await _c.S.Ejecutar("UPDATE planilla.corrida SET estado = 'EnProceso' WHERE id = @c", ("c", id));
+        await _c.S.Ejecutar("UPDATE planilla.resultado_persona SET requiere_revision = requiere_revision WHERE id = @r", ("r", rp));
+        await _c.S.Ejecutar("UPDATE planilla.resultado_linea SET explicacion = explicacion WHERE resultado_id = @r", ("r", rp));
+        await _c.S.Ejecutar("INSERT INTO planilla.resultado_alerta (institucion_id, resultado_id, codigo, mensaje) VALUES (@i, @r, 'prueba', 'Alerta de prueba')",
+            ("i", e.Inst), ("r", rp));
+        await _c.S.Ejecutar("UPDATE planilla.resultado_alerta SET mensaje = mensaje WHERE resultado_id = @r", ("r", rp));
+
+        // Terminada o Sustituida (el cambio de estado de la corrida si se permite): los resultados ya no se tocan.
+        foreach (var estado in new[] { "Terminada", "Sustituida", "Anulada" })
+        {
+            if (estado == "Anulada")
+                await _c.S.Ejecutar("UPDATE planilla.corrida SET estado = 'Anulada', anulada_por = @u, anulada_en = now() WHERE id = @c", ("c", id), ("u", e.Calc));
+            else
+                await _c.S.Ejecutar("UPDATE planilla.corrida SET estado = @s WHERE id = @c", ("c", id), ("s", estado));
+            foreach (var sql in new[]
+            {
+                "UPDATE planilla.resultado_persona SET neto = 0 WHERE id = @r",
+                "UPDATE planilla.resultado_linea SET monto = 0 WHERE resultado_id = @r",
+                "UPDATE planilla.resultado_alerta SET mensaje = 'x' WHERE resultado_id = @r",
+            })
+            {
+                var ex = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => _c.S.Ejecutar(sql, ("r", rp)));
+                Assert.Equal(Npgsql.PostgresErrorCodes.CheckViolation, ex.SqlState);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Persona_con_error_no_detiene()
     {
         var (e, ps, periodo) = await _c.Mundo("cor-err", 3, 1);
