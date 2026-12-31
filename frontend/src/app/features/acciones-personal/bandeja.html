@@ -1,6 +1,6 @@
 <div class="ph">
   <div>
-    <h1>Aprobación de acciones de personal</h1>
+    <h1>Aprobaci&oacute;n de acciones de personal</h1>
     <div class="sub">Acciones pendientes de su nivel &middot; {{ total() }} {{ total() === 1 ? 'pendiente' : 'pendientes' }}</div>
   </div>
 </div>
@@ -29,7 +29,7 @@
 @for (k of claveMotivo(); track k) {
   @let r = rechazando()!;
   <g360-motivo-form
-    [titulo]="'Rechazar acción de ' + r.personaNombre"
+    [titulo]="'Rechazar acci\u00f3n de ' + r.personaNombre"
     etiquetaAccion="Rechazar"
     [enviando]="enviando()" [error]="errorAccion()"
     (confirmado)="confirmarRechazo($event)" (cancelado)="cerrarRechazo()" />
@@ -67,7 +67,7 @@
           </td>
         </tr>
       } @empty {
-        <tr><td colspan="7" class="muted">{{ cargando() ? 'Cargando…' : 'No hay acciones pendientes. Si no es aprobador de ninguna cadena, esta bandeja siempre estará vacía.' }}</td></tr>
+        <tr><td colspan="7" class="muted">{{ cargando() ? 'Cargando\u2026' : 'No hay acciones pendientes. Si no es aprobador de ninguna cadena, esta bandeja siempre estar\u00e1 vac\u00eda.' }}</td></tr>
       }
     </tbody>
   </table>

@@ -235,6 +235,35 @@ describe('BandejaAcciones', () => {
     expect(texto).not.toContain('misma_persona');
   });
 
+  it('Bandeja_lote_cancelada_por_categoria_se_explica_y_no_cuenta_como_aprobada', async () => {
+    const f = await abrir([item(21, 'AumentoEscala', 'Ana Mora')]);
+    el(f).querySelector<HTMLInputElement>('input[name="sel-lote"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="aprobar-lote"]')!.click();
+    http.expectOne(`${api}/acciones-personal/aprobar-lote`).flush({ resultados: [{ id: 21, codigo: 'cancelada_por_categoria', estado: 'Cancelada' }] });
+    await recargar(f);
+    f.detectChanges();
+    const texto = el(f).textContent!;
+    expect(texto).toContain('Se aprobaron 0 acciones.');
+    expect(texto).toContain('cambi\u00f3 de categor\u00eda');
+    expect(texto).not.toContain('cancelada_por_categoria');
+  });
+
+  it('Bandeja_lote_con_error_del_servidor_muestra_el_aviso_y_no_se_queda_ocupada', async () => {
+    const f = await abrir([item(21, 'AumentoEscala')]);
+    el(f).querySelector<HTMLInputElement>('input[name="sel-lote"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    const lote = el(f).querySelector<HTMLButtonElement>('button[name="aprobar-lote"]')!;
+    lote.click();
+    http.expectOne(`${api}/acciones-personal/aprobar-lote`).flush({}, { status: 500, statusText: 'Error' });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('[role="alert"]')).not.toBeNull();
+    expect(lote.disabled).toBe(false);
+  });
+
   it('Bandeja_lote_con_codigo_desconocido_usa_un_mensaje_generico', async () => {
     const f = await abrir([item(21, 'AumentoEscala')]);
     el(f).querySelector<HTMLInputElement>('input[name="sel-lote"]')!.click();
@@ -469,6 +498,83 @@ describe('SeguimientoAcciones de escala (Inc 38)', () => {
     expect(texto).toContain('Se envi\u00f3 1 acci\u00f3n a firmar.');
     expect(texto).toContain('est\u00e1 en la cadena de aprobaci\u00f3n y no puede firmarla');
     expect(texto).not.toContain('remitente_en_cadena');
+  });
+
+  it('Seguimiento_seleccionar_todas_envia_en_tramos_de_200_y_junta_los_resultados', async () => {
+    const lista = Array.from({ length: 450 }, (_, i) => deEscala(i + 1));
+    const f = await abrir(['planilla.calcular'], lista);
+    const maestra = el(f).querySelector<HTMLInputElement>('input[name="sel-todas"]')!;
+    maestra.click();
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelectorAll<HTMLInputElement>('input[name="sel-envio"]:checked').length).toBe(450);
+    expect(el(f).querySelector('[data-id="aviso-lotes"]')).not.toBeNull();
+    el(f).querySelector<HTMLButtonElement>('button[name="enviar-firma"]')!.click();
+    const p1 = http.expectOne(`${api}/acciones-personal/enviar`);
+    expect(p1.request.body.ids.length).toBe(200);
+    expect(p1.request.body.ids[0]).toBe(1);
+    p1.flush({ enviadas: p1.request.body.ids.map((id: number) => ({ id, estado: 'EnAprobacion' })), noEnviadas: [] });
+    await tick(f);
+    const p2 = http.expectOne(`${api}/acciones-personal/enviar`);
+    expect(p2.request.body.ids.length).toBe(200);
+    expect(p2.request.body.ids[0]).toBe(201);
+    p2.flush({ enviadas: p2.request.body.ids.map((id: number) => ({ id, estado: 'EnAprobacion' })), noEnviadas: [] });
+    await tick(f);
+    const p3 = http.expectOne(`${api}/acciones-personal/enviar`);
+    expect(p3.request.body.ids.length).toBe(50);
+    p3.flush({ enviadas: [], noEnviadas: [{ id: 401, codigo: 'sin_cedula', mensaje: '' }] });
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([]);
+    await tick(f);
+    f.detectChanges();
+    const texto = el(f).textContent!;
+    expect(texto).toContain('Se enviaron 400 acciones a firmar.');
+    expect(texto).toContain('sin c\u00e9dula registrada');
+    expect(texto).not.toContain('sin_cedula');
+  });
+
+  it('Seguimiento_enviar_con_error_403_muestra_el_aviso_y_permite_reintentar', async () => {
+    const f = await abrir(['planilla.calcular'], [deEscala(11)]);
+    el(f).querySelector<HTMLInputElement>('input[name="sel-envio"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="enviar-firma"]')!.click();
+    http.expectOne(`${api}/acciones-personal/enviar`).flush({}, { status: 403, statusText: 'Forbidden' });
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([deEscala(11)]);
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('[role="alert"]')).not.toBeNull();
+    const btn = el(f).querySelector<HTMLButtonElement>('button[name="enviar-firma"]')!;
+    expect(btn.disabled).toBe(true); // la recarga limpio la seleccion
+    el(f).querySelector<HTMLInputElement>('input[name="sel-envio"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    expect(btn.disabled).toBe(false);
+    btn.click();
+    http.expectOne(`${api}/acciones-personal/enviar`).flush({ enviadas: [{ id: 11, estado: 'EnAprobacion' }], noEnviadas: [] });
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([]);
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).textContent).toContain('Se envi\u00f3 1 acci\u00f3n a firmar.');
+  });
+
+  it('Seguimiento_una_respuesta_vieja_no_pisa_a_la_nueva', async () => {
+    const f = await abrir(['planilla.calcular'], [deEscala(1, 'EnAprobacion')]);
+    escribir(f, 'seg-filtro', 'PendienteEnviar');
+    const lenta = http.expectOne(`${api}/acciones-personal?estado=PendienteEnviar`);
+    escribir(f, 'seg-filtro', '');
+    const nueva = http.expectOne(`${api}/acciones-personal`);
+    nueva.flush([sol(2, 'Aprobada')]);
+    await tick(f);
+    lenta.flush([deEscala(99)]);
+    await tick(f);
+    f.detectChanges();
+    const filas = el(f).querySelectorAll('#tabla-seguimiento tbody tr');
+    expect(filas.length).toBe(1);
+    expect(filas[0].textContent).toContain('2');
+    expect(el(f).querySelector('input[name="sel-envio"]')).toBeNull();
   });
 
   it('Seguimiento_no_enviada_sin_mensaje_usa_el_texto_del_codigo', async () => {

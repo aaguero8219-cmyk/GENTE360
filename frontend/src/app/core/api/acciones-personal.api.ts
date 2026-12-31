@@ -73,6 +73,7 @@ const NO_APROBADA: Record<string, string> = {
   no_es_aprobador: 'Usted no es aprobador del nivel actual de esta acci\u00f3n.',
   estado_invalido: 'La acci\u00f3n ya no est\u00e1 en aprobaci\u00f3n (puede estar en firma o resuelta).',
   misma_persona: 'Separaci\u00f3n de deberes: no aprueba una acci\u00f3n que usted envi\u00f3 ni una de la que es destinataria.',
+  cancelada_por_categoria: 'La acci\u00f3n se cancel\u00f3 porque la persona cambi\u00f3 de categor\u00eda; no se aprob\u00f3. Planilla debe generarla de nuevo.',
   error: 'Ocurri\u00f3 un error al aprobarla; revise su estado en el seguimiento.',
 };
 /** Mensaje de una accion no aprobada en el lote (nunca el codigo crudo). */

@@ -54,14 +54,16 @@
   </div>
 
   <div class="tabs" role="tablist" aria-label="Secciones de la escala">
-    <button type="button" class="tab" role="tab" id="tab-categorias" [class.on]="pestana() === 'categorias' || e.estado !== 'Aprobada'"
+    <button type="button" class="tab" role="tab" id="tab-categorias" aria-controls="panel-escala" [class.on]="pestana() === 'categorias' || e.estado !== 'Aprobada'"
             [attr.aria-selected]="pestana() === 'categorias' || e.estado !== 'Aprobada'" (click)="pestana.set('categorias')">Categor&iacute;as</button>
     @if (e.estado === 'Aprobada') {
-      <button type="button" class="tab" role="tab" id="tab-acciones" [class.on]="pestana() === 'acciones'"
+      <button type="button" class="tab" role="tab" id="tab-acciones" aria-controls="panel-escala" [class.on]="pestana() === 'acciones'"
               [attr.aria-selected]="pestana() === 'acciones'" (click)="pestana.set('acciones')">Acciones de personal</button>
     }
   </div>
 
+  <div id="panel-escala" role="tabpanel" tabindex="0"
+       [attr.aria-labelledby]="pestana() === 'acciones' && e.estado === 'Aprobada' ? 'tab-acciones' : 'tab-categorias'">
   @if (pestana() === 'acciones' && e.estado === 'Aprobada') {
     <g360-escala-acciones [escalaId]="e.id" />
   } @else {
@@ -105,4 +107,5 @@
     </div>
   }
   }
+  </div>
 }

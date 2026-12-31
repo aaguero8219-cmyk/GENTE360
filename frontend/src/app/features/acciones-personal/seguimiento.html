@@ -121,11 +121,19 @@
     </div>
     <button type="button" class="btn" name="enviar-firma" [disabled]="!haySeleccion() || enviando()" (click)="enviarAFirmar()"><span>Enviar a firmar</span></button>
   </div>
+  @if (avisoLotes()) {
+    <div class="muted" data-id="aviso-lotes" style="margin-bottom:12px">Se enviar&aacute;n en varios lotes de {{ tope }} acciones como m&aacute;ximo.</div>
+  }
 }
 
 <div class="card">
   <table class="tbl" id="tabla-seguimiento">
-    <thead><tr>@if (puedeCalcular()) { <th aria-label="Seleccionar"></th> }<th>N.&ordm;</th><th>Persona (ID)</th><th>Puesto destino</th><th>Escala</th><th>Fecha efectiva</th><th>Estado</th><th>Nivel</th><th>Acciones</th></tr></thead>
+    <thead><tr>@if (puedeCalcular()) { <th>
+      @if (seleccionables().length) {
+        <input type="checkbox" name="sel-todas" aria-label="Seleccionar todas las acciones pendientes de enviar"
+               [checked]="todasMarcadas()" (change)="alternarTodas($any($event.target).checked)">
+      }
+    </th> }<th>N.&ordm;</th><th>Persona (ID)</th><th>Puesto destino</th><th>Escala</th><th>Fecha efectiva</th><th>Estado</th><th>Nivel</th><th>Acciones</th></tr></thead>
     <tbody>
       @for (s of items(); track s.id) {
         <tr>

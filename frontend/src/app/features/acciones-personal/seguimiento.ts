@@ -11,6 +11,9 @@ import { MotivoFormComponent } from '@features/atestados/motivo-form';
 import { colonesTexto, fechaCr } from '@features/planillas/cifras';
 
 /** Resultado del ultimo envio a firmar: cuantas salieron y el mensaje de cada una que no (sin codigos crudos). */
+/** Tope de ids por POST /acciones-personal/enviar (lo impone la API). */
+export const TOPE_ENVIO = 200;
+
 interface ResumenEnvio { enviadas: number; noEnviadas: { id: number; texto: string }[] }
 
 /**
@@ -43,6 +46,15 @@ export class SeguimientoAccionesComponent implements OnInit {
   protected readonly seleccion = signal<ReadonlySet<number>>(new Set());
   protected readonly resumenEnvio = signal<ResumenEnvio | null>(null);
   protected readonly haySeleccion = computed(() => this.seleccion().size > 0);
+  private peticion = 0;
+  protected readonly tope = TOPE_ENVIO;
+  protected readonly seleccionables = computed(() => this.items().filter((s) => this.seleccionable(s)));
+  protected readonly todasMarcadas = computed(() => {
+    const l = this.seleccionables();
+    return l.length > 0 && l.every((s) => this.seleccion().has(s.id));
+  });
+  /** Aviso cuando se envia en mas de un lote por superar el tope de la API. */
+  protected readonly avisoLotes = computed(() => this.seleccion().size > TOPE_ENVIO);
 
   protected readonly estado = textoEstadoAccion;
   protected readonly resultado = textoResultadoSalario;
@@ -80,23 +92,30 @@ export class SeguimientoAccionesComponent implements OnInit {
     });
   }
 
+  protected alternarTodas(marcada: boolean): void {
+    this.seleccion.set(marcada ? new Set(this.seleccionables().map((s) => s.id)) : new Set());
+  }
+
   protected async enviarAFirmar(): Promise<void> {
     const ids = [...this.seleccion()].sort((a, b) => a - b);
     if (!ids.length || this.enviando() || !this.puedeCalcular()) return;
     this.enviando.set(true);
     this.error.set('');
     this.resumenEnvio.set(null);
+    // La API admite hasta TOPE_ENVIO ids por llamada: se envia en tramos consecutivos y se juntan los resultados.
+    const resumen: ResumenEnvio = { enviadas: 0, noEnviadas: [] };
+    let fallo = false;
     try {
-      const r = await this.api.enviar(ids);
-      this.resumenEnvio.set({
-        enviadas: r.enviadas.length,
-        noEnviadas: r.noEnviadas.map((x) => ({ id: x.id, texto: textoNoEnviada(x.codigo, x.mensaje) })),
-      });
+      for (let i = 0; i < ids.length; i += TOPE_ENVIO) {
+        const r = await this.api.enviar(ids.slice(i, i + TOPE_ENVIO));
+        resumen.enviadas += r.enviadas.length;
+        resumen.noEnviadas.push(...r.noEnviadas.map((x) => ({ id: x.id, texto: textoNoEnviada(x.codigo, x.mensaje) })));
+      }
     } catch (e) {
+      fallo = true;
       this.error.set(mensajeAccion(e, 'enviar acciones a firmar'));
-      this.enviando.set(false);
-      return;
     }
+    if (!fallo || resumen.enviadas || resumen.noEnviadas.length) this.resumenEnvio.set(resumen);
     this.enviando.set(false);
     await this.cargar();
   }
@@ -186,15 +205,20 @@ export class SeguimientoAccionesComponent implements OnInit {
   }
 
   private async cargar(): Promise<void> {
+    const id = ++this.peticion;
     this.cargando.set(true);
     this.seleccion.set(new Set());
     try {
       const f = this.filtro();
-      this.items.set(await (f ? this.api.listar(f) : this.api.listar()));
+      const lista = await (f ? this.api.listar(f) : this.api.listar());
+      if (id !== this.peticion) return;
+      this.items.set(lista);
     } catch (e) {
+      if (id !== this.peticion) return;
+      this.items.set([]);
       this.error.set(mensajeAccion(e, 'consultar las acciones'));
     } finally {
-      this.cargando.set(false);
+      if (id === this.peticion) this.cargando.set(false);
     }
   }
 }
