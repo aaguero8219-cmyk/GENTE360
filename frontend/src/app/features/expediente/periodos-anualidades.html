@@ -1,0 +1,140 @@
+@if (error()) {
+  <div class="nota n-er" role="alert">{{ error() }} <button type="button" class="btn btn-sec btn-mini" (click)="cargar()">Reintentar</button></div>
+} @else if (!datos()) {
+  <div class="card card-pad" role="status" style="margin-bottom:16px">Cargando…</div>
+}
+@if (datos(); as d) {
+  @if (!compacto()) {
+    <div class="card card-pad" style="margin-bottom:16px">
+      <div class="row wrap-f" style="gap:32px">
+        <div><div class="muted">Ingreso a la institución</div><b>{{ fecha(d.institucion.fechaIngreso) }}</b></div>
+        <div><div class="muted">Años cumplidos en esta institución</div><b data-cumplidas>{{ d.institucion.cumplidas }}</b></div>
+        <div><div class="muted">Anualidades de esta institución reconocidas</div><b data-reconocidas>{{ d.institucion.reconocidas }}</b></div>
+        <div><div class="muted">Reconocidas de otras instituciones</div><b data-otras>{{ d.reconocidasOtras }}</b></div>
+      </div>
+    </div>
+  }
+  <g360-vacaciones-vigentes [datos]="d.vacaciones" />
+
+  @if (!compacto()) {
+    @if (aviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ aviso() }}</div> }
+    @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div> }
+
+    <div class="row wrap-f" style="gap:8px;margin-bottom:14px" role="group" aria-label="Anualidades que desea ver">
+      <button type="button" name="ver-actuales" [class]="'btn btn-mini ' + (vista() === 'actuales' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'actuales'" (click)="vista.set('actuales')"><span>Períodos en esta institución</span></button>
+      <button type="button" name="ver-reconocidos" [class]="'btn btn-mini ' + (vista() === 'reconocidos' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'reconocidos'" (click)="vista.set('reconocidos')"><span>Períodos reconocidos de otras instituciones ({{ externos().length }})</span></button>
+      @if (puedeGestionar()) {
+        <button type="button" class="btn btn-sec btn-mini" name="registrar-anualidad" style="margin-left:auto"
+                (click)="abrirAlta(vista() === 'actuales' ? 'Institucion' : 'OtraInstitucion')"><span>{{ vista() === 'actuales' ? 'Reconocer años de servicio' : 'Registrar período de otra institución' }}</span></button>
+      }
+    </div>
+
+    @if (alta(); as a) {
+      <form class="card card-pad" name="alta-anualidad" style="margin-bottom:16px" (submit)="$event.preventDefault(); guardar()" novalidate>
+        <h3 style="margin-bottom:12px">{{ a.origen === 'Institucion' ? 'Reconocer años de servicio en esta institución' : 'Período servido en otra institución' }}</h3>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+          @if (a.origen === 'Institucion') {
+            <div class="campo"><label for="an-primero">Primer año de servicio *</label>
+              <input id="an-primero" class="inp" type="number" min="1" [ngModel]="a.primerAnio" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('primerAnio', '' + ($event ?? ''))"></div>
+          } @else {
+            <div class="campo"><label for="an-entidad">Institución *</label>
+              <input id="an-entidad" class="inp" type="text" maxlength="200" [ngModel]="a.entidad" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('entidad', $event)"></div>
+            <div class="campo"><label for="an-desde">Desde *</label>
+              <input id="an-desde" class="inp" type="date" [ngModel]="a.desde" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('desde', $event)"></div>
+            <div class="campo"><label for="an-hasta">Hasta *</label>
+              <input id="an-hasta" class="inp" type="date" [ngModel]="a.hasta" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('hasta', $event)"></div>
+          }
+          <div class="campo"><label for="an-cantidad">Cantidad de anualidades *</label>
+            <input id="an-cantidad" class="inp" type="number" min="1" max="60" [ngModel]="a.cantidad" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('cantidad', '' + ($event ?? ''))"></div>
+          <div class="campo"><label for="an-rige">Rige desde *</label>
+            <input id="an-rige" class="inp" type="date" [ngModel]="a.rige" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('rige', $event)"></div>
+          <div class="campo"><label for="an-resolucion">Resolución u oficio *</label>
+            <input id="an-resolucion" class="inp" type="text" maxlength="100" [ngModel]="a.resolucion" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('resolucion', $event)"></div>
+          <div class="campo"><label for="an-documento">Documento de respaldo</label>
+            <select id="an-documento" class="inp" [ngModel]="a.documentoId" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('documentoId', $event)">
+              <option value="">Sin documento</option>
+              @for (x of documentos(); track x.id) { <option [value]="'' + x.id">{{ x.nombre }}</option> }
+            </select></div>
+        </div>
+        <div class="campo"><label for="an-observacion">Observación</label>
+          <textarea id="an-observacion" class="inp" rows="2" maxlength="1000" [ngModel]="a.observacion" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('observacion', $event)"></textarea></div>
+        <p class="muted">Queda en el expediente cuando otra persona autorizada lo aprueba. No modifica por sí solo el pago ni el saldo de vacaciones.</p>
+        <div class="row" style="gap:8px;margin-top:10px">
+          <button type="submit" class="btn btn-mini" [disabled]="enviando()"><span>Registrar</span></button>
+          <button type="button" class="btn btn-sec btn-mini" (click)="alta.set(null)"><span>Cancelar</span></button>
+        </div>
+      </form>
+    }
+
+    @if (vista() === 'actuales') {
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-h"><h3>Años de servicio en {{ d.institucion.nombre }}</h3></div>
+        <div style="overflow-x:auto">
+          <table class="tbl">
+            <thead><tr><th>Año</th><th>Período</th><th>Situación</th><th>Rige</th><th>Resolución</th></tr></thead>
+            <tbody>
+              @for (x of d.institucion.anios; track x.numero) {
+                <tr [attr.data-anio]="x.numero">
+                  <td>Año {{ x.numero }}</td>
+                  <td class="mono">{{ fecha(x.desde) }} – {{ x.hasta ? fecha(x.hasta) : 'detenido por licencia' }}</td>
+                  <td><span [class]="'badge ' + situacion(x.situacion).clase">{{ situacion(x.situacion).texto }}</span></td>
+                  <td>{{ fecha(x.rige) }}</td>
+                  <td>{{ x.resolucion ?? '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="card-pad muted">Cumplir el año no otorga por sí solo la anualidad: se reconoce con una resolución aprobada.</div>
+      </div>
+    }
+
+    @if (vista() === 'reconocidos' || propios().length) {
+      <div class="card">
+        <div class="card-h"><h3>{{ vista() === 'actuales' ? 'Resoluciones registradas' : 'Períodos reconocidos de otras instituciones' }}</h3></div>
+        <div style="overflow-x:auto">
+          <table class="tbl">
+            <thead><tr><th>{{ vista() === 'actuales' ? 'Años de servicio' : 'Institución' }}</th><th>Período</th><th>Anualidades</th><th>Rige</th><th>Resolución</th><th>Estado</th>
+              @if (persona() !== null) { <th>Acciones</th> }</tr></thead>
+            <tbody>
+              @for (r of vista() === 'actuales' ? propios() : externos(); track r.id) {
+                <tr [attr.data-registro]="r.id">
+                  <td><b>{{ r.entidad ?? (r.cantidad === 1 ? 'Año ' + r.primerAnio : 'Años ' + r.primerAnio + ' a ' + r.ultimoAnio) }}</b>
+                    @if (r.observacion) { <div class="muted">{{ r.observacion }}</div> }</td>
+                  <td class="mono">{{ r.desde ? fecha(r.desde) + ' – ' + fecha(r.hasta) : '—' }}
+                    @if (r.traslapaServicio) { <div><span class="badge b-av">Coincide con el servicio en esta institución</span></div> }</td>
+                  <td>{{ r.cantidad }}</td>
+                  <td>{{ fecha(r.rige) }}</td>
+                  <td>{{ r.resolucion }}</td>
+                  <td><span [class]="'badge ' + estado(r.estado).clase">{{ estado(r.estado).texto }}</span>
+                    @if (r.motivoResolucion) { <div class="muted">{{ r.motivoResolucion }}</div> }</td>
+                  @if (persona() !== null) {
+                    <td><div class="row wrap-f" style="gap:6px">
+                      @if (r.puedeResolver) {
+                        <button type="button" class="btn btn-mini" name="aprobar" [disabled]="enviando()" (click)="aprobar(r)"><span>Aprobar</span></button>
+                        <button type="button" class="btn btn-sec btn-mini" name="rechazar" (click)="motivo.set({ id: r.id, accion: 'rechazar' })"><span>Rechazar</span></button>
+                      }
+                      @if (puedeGestionar() && (r.estado === 'Registrado' || r.estado === 'Aprobado')) {
+                        <button type="button" class="btn btn-sec btn-mini" name="anular" (click)="motivo.set({ id: r.id, accion: 'anular' })"><span>Anular</span></button>
+                      }
+                    </div></td>
+                  }
+                </tr>
+                @if (motivo()?.id === r.id) {
+                  <tr><td colspan="7">
+                    @for (k of clavesMotivo(); track k) {
+                      <g360-motivo-form [titulo]="motivo()!.accion === 'anular' ? 'Anular el registro' : 'Rechazar el registro'" [etiquetaAccion]="motivo()!.accion === 'anular' ? 'Anular' : 'Rechazar'"
+                                        [enviando]="enviando()" [error]="errorAccion()" (confirmado)="confirmarMotivo($event)" (cancelado)="motivo.set(null)" />
+                    }
+                  </td></tr>
+                }
+              } @empty {
+                <tr><td colspan="7" class="muted">Sin períodos reconocidos de otras instituciones.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    }
+  }
+}

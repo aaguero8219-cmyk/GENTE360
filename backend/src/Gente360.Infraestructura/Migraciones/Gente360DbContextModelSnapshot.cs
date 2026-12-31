@@ -2638,6 +2638,116 @@ namespace Gente360.Infraestructura.Migraciones
                         });
                 });
 
+            modelBuilder.Entity("Gente360.Dominio.Expediente.Anualidades.ReconocimientoAnualidad", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Cantidad")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad");
+
+                    b.Property<DateOnly?>("Desde")
+                        .HasColumnType("date")
+                        .HasColumnName("desde");
+
+                    b.Property<long?>("DocumentoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("documento_id");
+
+                    b.Property<string>("Entidad")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("entidad");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTimeOffset>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_creacion");
+
+                    b.Property<DateTimeOffset?>("FechaResolucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fecha_resolucion");
+
+                    b.Property<DateOnly?>("Hasta")
+                        .HasColumnType("date")
+                        .HasColumnName("hasta");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoResolucion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("motivo_resolucion");
+
+                    b.Property<string>("Observacion")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("observacion");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("origen");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<int?>("PrimerAnio")
+                        .HasColumnType("integer")
+                        .HasColumnName("primer_anio");
+
+                    b.Property<long>("RegistradoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("registrado_por");
+
+                    b.Property<string>("Resolucion")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("resolucion");
+
+                    b.Property<long?>("ResueltoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resuelto_por");
+
+                    b.Property<DateOnly>("Rige")
+                        .HasColumnType("date")
+                        .HasColumnName("rige");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentoId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "PersonaId");
+
+                    b.HasIndex("PersonaId", "InstitucionId");
+
+                    b.ToTable("reconocimiento_anualidad", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_reconocimiento_anualidad_cantidad", "cantidad BETWEEN 1 AND 60");
+
+                            t.HasCheckConstraint("ck_reconocimiento_anualidad_estado", "estado IN ('Registrado','Aprobado','Rechazado','Anulado')");
+
+                            t.HasCheckConstraint("ck_reconocimiento_anualidad_origen", "(origen = 'Institucion' AND primer_anio >= 1 AND entidad IS NULL AND desde IS NULL AND hasta IS NULL) OR (origen = 'OtraInstitucion' AND primer_anio IS NULL AND entidad IS NOT NULL AND desde IS NOT NULL AND hasta >= desde)");
+
+                            t.HasCheckConstraint("ck_reconocimiento_anualidad_resolucion", "(estado = 'Registrado' AND resuelto_por IS NULL) OR estado = 'Anulado' OR (resuelto_por IS NOT NULL AND resuelto_por <> registrado_por)");
+                        });
+                });
+
             modelBuilder.Entity("Gente360.Dominio.Expediente.Atestados.Capacitacion", b =>
                 {
                     b.Property<long>("Id")
@@ -7364,6 +7474,28 @@ namespace Gente360.Infraestructura.Migraciones
                         .HasForeignKey("InstitucionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Expediente.Persona", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Expediente.Anualidades.ReconocimientoAnualidad", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Instituciones.Institucion", null)
+                        .WithMany()
+                        .HasForeignKey("InstitucionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gente360.Dominio.Documentos.Documento", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentoId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Gente360.Dominio.Expediente.Persona", null)
                         .WithMany()

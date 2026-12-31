@@ -307,12 +307,13 @@ describe('ShellComponent menu de planillas', () => {
 
   it('el_comodin_de_admin_no_basta_para_ver_planillas', async () => {
     const r = await render(['*'], ['planillas']);
-    expect(r.grupos).not.toContain('Planillas');
+    expect(r.enlaces).not.toContain('/planillas');
+    expect(r.enlaces).not.toContain('/planillas/parametros');
   });
 
   it('los_demas_grupos_no_dependen_de_la_lista_de_modulos', async () => {
     const r = await render(['*'], []);
-    for (const g of ['Trabajo', 'Gesti\u00f3n Humana', 'Autoservicio', 'Administraci\u00f3n']) expect(r.grupos).toContain(g);
+    for (const g of ['Trabajo', 'Expediente', 'Vacaciones', 'Permisos e incapacidades', 'Asistencia y horas extra', 'Acciones de personal', 'Puestos y plazas', 'Administraci\u00f3n']) expect(r.grupos).toContain(g);
   });
 
   it('las_opciones_del_grupo_dependen_de_los_permisos_de_planilla', async () => {
@@ -357,5 +358,59 @@ describe('ShellComponent menu de plataforma', () => {
     await fixture.whenStable();
     const enlaces = [...(fixture.nativeElement as HTMLElement).querySelectorAll('a.nav-i')].map((n) => n.getAttribute('href') ?? '');
     expect(enlaces).toContain('/planillas/normativa');
+  });
+});
+
+describe('ShellComponent menu agrupado por tema', () => {
+  async function render(url = '/inicio', guardado?: string) {
+    localStorage.clear();
+    if (guardado) localStorage.setItem('g360.menu.grupos', guardado);
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [provideRouter([{ path: '**', children: [] }]), notifVacia, carreraMock('Completo'),
+        { provide: InstitucionActualService, useValue: { modulos: signal(['planillas']), terminologia: signal({}), nombre: signal('') } }],
+    }).compileComponents();
+    TestBed.inject(SesionStore).entrar(jwt({ sub: 'u', institucion_id: 'i1', role: 'admin', permisos: ['*', 'planilla.ver'] }));
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl(url);
+    const f = TestBed.createComponent(ShellComponent);
+    await f.whenStable();
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    const boton = (g: string) => [...el.querySelectorAll<HTMLButtonElement>('button.nav-grupo')].find((b) => b.textContent?.trim() === g)!;
+    const rutas = (g: string) => [...el.querySelector('#' + boton(g).getAttribute('aria-controls'))!.querySelectorAll('a')].map((a) => a.getAttribute('href')!);
+    const abiertos = () => [...el.querySelectorAll('button.nav-grupo[aria-expanded=true]')].map((b) => b.textContent?.trim());
+    return { f, el, router, boton, rutas, abiertos };
+  }
+
+  it('cada_tema_reune_lo_propio_lo_del_equipo_y_su_configuracion', async () => {
+    const { rutas } = await render();
+    expect(rutas('Vacaciones')).toEqual(['/mis-vacaciones', '/vacaciones/bandeja', '/vacaciones/colectivas', '/vacaciones/colectivas/aprobacion', '/vacaciones/configuracion']);
+    const carrera = rutas('Carrera profesional');
+    expect(carrera.length).toBe(13);
+    expect(carrera.every((r) => r.includes('carrera'))).toBe(true);
+    for (const r of ['/mi-expediente', '/mis-datos', '/personas', '/bandeja-atestados', '/mis-constancias']) expect(rutas('Expediente')).toContain(r);
+  });
+
+  it('abre_el_grupo_de_la_pantalla_actual_y_marca_una_sola_opcion', async () => {
+    const { f, el, router, abiertos } = await render('/mi-expediente/carrera/simulador');
+    expect(abiertos()).toEqual(['Carrera profesional']);
+    expect([...el.querySelectorAll('a.nav-i.on')].map((a) => a.getAttribute('href'))).toEqual(['/mi-expediente/carrera/simulador']);
+    await router.navigateByUrl('/mis-vacaciones');
+    await f.whenStable();
+    f.detectChanges();
+    expect(abiertos()).toEqual(['Carrera profesional', 'Vacaciones']);
+  });
+
+  it('recuerda_los_grupos_abiertos_y_tolera_un_valor_danado', async () => {
+    const { f, boton, abiertos } = await render();
+    boton('Vacaciones').click();
+    await f.whenStable();
+    f.detectChanges();
+    expect(abiertos()).toContain('Vacaciones');
+    expect(JSON.parse(localStorage.getItem('g360.menu.grupos')!)).toContain('Vacaciones');
+    expect((await render('/inicio', '["Vacaciones"]')).abiertos()).toEqual(['Trabajo', 'Vacaciones']);
+    expect((await render('/inicio', '{mal')).abiertos()).toEqual(['Trabajo']);
   });
 });

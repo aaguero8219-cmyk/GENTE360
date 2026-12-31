@@ -29,9 +29,11 @@ import { AtestadoRespaldosComponent } from './atestado-respaldos';
 import { DatosFamiliaresComponent } from './datos-familiares';
 import { DocumentosIngresoComponent } from './documentos-ingreso';
 import { FotoPersonaComponent } from './foto-persona';
+import { MovimientosPersonaComponent } from './movimientos-persona';
 import { NombramientoFormComponent } from './nombramiento-form';
+import { PeriodosAnualidadesComponent } from './periodos-anualidades';
 
-type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'documentos-ingreso' | 'tiempo' | 'vacaciones' | 'permisos' | 'incapacidades' | 'carrera';
+type Pestana = 'resumen' | 'nombramientos' | 'atestados' | 'documentos' | 'documentos-ingreso' | 'tiempo' | 'vacaciones' | 'permisos' | 'incapacidades' | 'carrera' | 'periodos' | 'movimientos';
 type Panel = '' | 'atestado' | 'nombramiento' | 'cese' | 'documento';
 
 const AVISOS: Record<Exclude<Panel, ''>, string> = {
@@ -92,7 +94,7 @@ const CONDICIONES: Record<string, string> = { PlazoFijo: 'Plazo fijo' };
 @Component({
   selector: 'g360-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CarreraPersonaComponent, CeseFormComponent, DocumentoCargaComponent, AtestadoRespaldosComponent, DocumentosIngresoComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent],
+  imports: [KeyValuePipe, FormsModule, AtestadoFormComponent, MotivoFormComponent, CarreraPersonaComponent, CeseFormComponent, DocumentoCargaComponent, AtestadoRespaldosComponent, DocumentosIngresoComponent, DatosFamiliaresComponent, FotoPersonaComponent, NombramientoFormComponent, ConstanciasPersonaComponent, CalendarioDiasComponent, SaldoPeriodosComponent, ReintegroDiasComponent, PeriodosAnualidadesComponent, MovimientosPersonaComponent],
   templateUrl: './expediente.html',
 })
 export class ExpedienteComponent implements OnInit {
@@ -117,9 +119,11 @@ export class ExpedienteComponent implements OnInit {
     { id: 'carrera', texto: 'Carrera profesional' },
     { id: 'documentos', texto: 'Documentos' },
     { id: 'documentos-ingreso', texto: 'Documentos de ingreso' },
+    { id: 'periodos', texto: 'Per\u00edodos y anualidades' },
     { id: 'vacaciones', texto: 'Vacaciones' },
     { id: 'permisos', texto: 'Permisos' },
     { id: 'incapacidades', texto: 'Incapacidades' },
+    { id: 'movimientos', texto: 'Movimientos' },
     { id: 'tiempo', texto: 'L\u00ednea de tiempo' },
   ];
 
