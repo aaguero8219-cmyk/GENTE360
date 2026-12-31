@@ -22,6 +22,7 @@
         </div>
         <button type="submit" class="btn" [disabled]="enviando()"><span>Cargar lote</span></button>
       </div>
+      <div class="muted" style="font-size:12px;margin-top:8px">La columna <span class="mono">vigente_hasta</span> es el primer d&iacute;a <b>sin</b> la rebaja (exclusiva): una orden que rige hasta el 15 inclusive se carga con el 16. Vac&iacute;a = sin fin.</div>
     </form>
   </div>
 }
@@ -66,6 +67,30 @@
       }
     </div>
   </div>
+
+  @if (rebajas().length > 0) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-h"><h3>Rebajas del lote ({{ rebajas().length }})</h3></div>
+      <table class="tbl" id="lr-rebajas">
+        <thead><tr><th scope="col">Persona</th><th scope="col">Concepto</th><th scope="col">Rebaja</th><th scope="col">Beneficiario</th><th scope="col">Referencia</th><th scope="col">Rige</th><th scope="col">Estado</th></tr></thead>
+        <tbody>
+          @for (x of rebajas(); track x.id) {
+            <tr>
+              <td>{{ x.persona }}<div class="muted mono" style="font-size:12px">{{ x.personaIdentificacion }}</div></td>
+              <td><span class="mono">{{ x.codigoConcepto }}</span><div class="muted" style="font-size:12px">{{ textoClase(x.clase) }}</div></td>
+              <td>{{ valor(x) }}</td>
+              <td>{{ x.beneficiarioNombre }}<div class="muted" style="font-size:12px">{{ x.beneficiarioIdentificacion }}</div></td>
+              <td>@if (x.referencia) { {{ x.referencia }} } @else { &mdash; }</td>
+              <td>desde {{ fecha(x.vigenteDesde) }}{{ x.vigenteHasta ? ' hasta antes del ' + fecha(x.vigenteHasta) : '' }}</td>
+              <td><span [class]="'badge ' + claseBadge(x.estado)">{{ estado(x.estado) }}</span></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (l.filasValidas === 0) {
+    <div class="nota n-av" style="margin-bottom:16px">El lote no trae rebajas v&aacute;lidas.</div>
+  }
 
   @if (l.errores.length > 0) {
     <div class="card">

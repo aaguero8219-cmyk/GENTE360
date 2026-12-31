@@ -4,7 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Concepto, FormaRebajo, PlanillasApi, PropuestaRebajo, RebajoPersona } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { ShellService } from '@shared/layout/shell.service';
-import { claseEstado, colones, decimalAPorcentaje, fechaCr, mensajePlanillas, montoValido, porcentajeADecimal, textoEstado } from './cifras';
+import { claseEstado, colones, fechaCr, mensajePlanillas, montoValido, porcentajeADecimal, textoEstado, valorRebajo } from './cifras';
 
 const CLASES: Record<string, string> = { PensionAlimentaria: 'Pensi\u00f3n alimentaria', Embargo: 'Embargo', Voluntario: 'Voluntario' };
 const FORMAS: Record<FormaRebajo, string> = { MontoFijo: 'Monto fijo', Porcentaje: 'Porcentaje', ParteEmbargable: 'Parte embargable' };
@@ -80,11 +80,7 @@ export class RebajosPersonaComponent implements OnInit {
   protected textoForma(f: string): string { return FORMAS[f as FormaRebajo] ?? f; }
 
   /** Lo que se descuenta, en una frase: el monto, el porcentaje o el saldo de la parte embargable. */
-  protected valor(x: RebajoPersona): string {
-    if (x.forma === 'MontoFijo') return colones(x.monto);
-    if (x.forma === 'Porcentaje') return x.tasa ? `${decimalAPorcentaje(x.tasa)} %` : '';
-    return `Parte embargable, saldo ${colones(x.saldoInicial)}`;
-  }
+  protected valor(x: RebajoPersona): string { return valorRebajo(x); }
 
   private async cargar(): Promise<void> {
     try {

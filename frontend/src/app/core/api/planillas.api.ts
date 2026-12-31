@@ -184,6 +184,8 @@ export interface PropuestaRebajo {
   conceptoId: number; forma: FormaRebajo; monto: string | null; tasa: string | null; saldoInicial: string | null; beneficiarioNombre: string;
   beneficiarioIdentificacion: string; referencia: string | null; recibidoEn: string; respaldo: string; vigenteDesde: string; vigenteHasta: string | null;
 }
+/** Rebaja de un lote, con la persona a la que se le descuenta: lo que quien revisa necesita ver para aprobar el lote. */
+export interface RebajoLote extends RebajoPersona { personaId: number; persona: string; personaIdentificacion: string }
 export interface ErrorFilaLote { fila: number; columna: string; mensaje: string }
 export interface LoteRebajos {
   id: number; nombreArchivo: string; filasLeidas: number; filasValidas: number; filasError: number; estado: 'Cargado' | 'Aprobado' | 'Rechazado';
@@ -364,6 +366,7 @@ export class PlanillasApi {
   /** hasta es EXCLUSIVO (primer dia sin la rebaja). */
   cerrarRebajo(id: number, hasta: string): Promise<RebajoPersona> { return this.api.post(`/planillas/rebajos/${id}/cerrar`, { hasta }); }
   lote(id: number): Promise<LoteRebajos> { return this.api.get(`/planillas/rebajos/lotes/${id}`); }
+  rebajosLote(id: number): Promise<RebajoLote[]> { return this.api.get(`/planillas/rebajos/lotes/${id}/rebajos`); }
   cargarLote(archivo: File): Promise<LoteRebajos> {
     const datos = new FormData();
     datos.append('archivo', archivo);

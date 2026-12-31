@@ -2,13 +2,15 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { LoteRebajos, PlanillasApi } from '@core/api/planillas.api';
+import { LoteRebajos, PlanillasApi, RebajoLote } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { SesionStore } from '@core/auth/sesion.store';
 import { ShellService } from '@shared/layout/shell.service';
-import { esPropia, fechaCr, mensajePlanillas } from './cifras';
+import { claseEstado, esPropia, fechaCr, mensajePlanillas, textoEstado, valorRebajo } from './cifras';
 
 /** Texto de cada codigo de error de fila que devuelve la carga (sin montos). */
+const CLASES: Record<string, string> = { PensionAlimentaria: 'Pensi\u00f3n alimentaria', Embargo: 'Embargo', Voluntario: 'Voluntario' };
+
 const ERRORES_FILA: Record<string, string> = {
   persona_no_encontrada: 'No hay una persona con esa identificaci\u00f3n.',
   concepto_no_rebajo: 'El c\u00f3digo no es de un concepto de naturaleza Rebajo.',
@@ -32,7 +34,8 @@ function mensajeCarga(e: unknown): string {
 
 /**
  * Carga de rebajas por archivo (CSV o XLSX). Cargar es planilla.calcular; aprobar o rechazar el lote completo es planilla.revisar y
- * lo hace OTRA persona (por eso las acciones se ocultan a quien cargo el lote). Los errores se listan por fila, sin montos.
+ * lo hace OTRA persona (por eso las acciones se ocultan a quien cargo el lote). Los errores se listan por fila, sin montos; las rebajas
+ * validas del lote se listan completas (persona, monto o tasa, beneficiario, referencia, vigencia) para que quien revisa sepa que aprueba.
  */
 @Component({
   selector: 'g360-planillas-lotes-rebajos',
@@ -49,6 +52,7 @@ export class LotesRebajosComponent implements OnInit {
   private readonly ruta = inject(ActivatedRoute);
 
   protected readonly lote = signal<LoteRebajos | null>(null);
+  protected readonly rebajas = signal<RebajoLote[]>([]);
   protected readonly archivo = signal<File | null>(null);
   protected readonly error = signal('');
   protected readonly exito = signal('');
@@ -59,6 +63,10 @@ export class LotesRebajosComponent implements OnInit {
   protected readonly numero = signal('');
 
   protected readonly fecha = fechaCr;
+  protected readonly valor = valorRebajo;
+  protected readonly estado = textoEstado;
+  protected readonly claseBadge = claseEstado;
+  protected textoClase(k: string | null): string { return k ? (CLASES[k] ?? k) : ''; }
 
   ngOnInit(): void {
     this.shell.migas.set(['Planillas', 'Rebajas por archivo']);
@@ -95,9 +103,11 @@ export class LotesRebajosComponent implements OnInit {
     try {
       const l = await this.api.cargarLote(f);
       this.lote.set(l);
+      this.rebajas.set([]);
       this.exito.set(l.filasError > 0
         ? 'Lote cargado. Las filas con error no se incorporan; si se aprueba el lote, solo se incorporan las filas v\u00e1lidas. Para incluir las dem\u00e1s, corrija el archivo y c\u00e1rguelo de nuevo.'
         : 'Lote cargado. Otra persona debe aprobarlo desde Por revisar.');
+      await this.cargarRebajas(l.id);
     } catch (e) {
       this.error.set(mensajeCarga(e));
     } finally {
@@ -113,7 +123,13 @@ export class LotesRebajosComponent implements OnInit {
 
   private async consultar(id: number): Promise<void> {
     this.error.set('');
-    try { this.lote.set(await this.api.lote(id)); } catch (e) { this.error.set(mensajePlanillas(e, 'ver el lote')); }
+    this.rebajas.set([]);
+    try { this.lote.set(await this.api.lote(id)); } catch (e) { this.lote.set(null); this.error.set(mensajePlanillas(e, 'ver el lote')); return; }
+    await this.cargarRebajas(id);
+  }
+
+  private async cargarRebajas(id: number): Promise<void> {
+    try { this.rebajas.set(await this.api.rebajosLote(id)); } catch (e) { this.error.set(mensajePlanillas(e, 'ver las rebajas del lote')); }
   }
 
   protected async aprobar(l: LoteRebajos): Promise<void> {
@@ -136,6 +152,7 @@ export class LotesRebajosComponent implements OnInit {
       this.rechazando.set(false);
       this.motivo.set('');
       this.lote.set(await this.api.lote(l.id));
+      await this.cargarRebajas(l.id);
     } catch (e) {
       (this.rechazando() ? this.errorMotivo : this.error).set(mensajePlanillas(e, 'resolver el lote'));
     } finally {

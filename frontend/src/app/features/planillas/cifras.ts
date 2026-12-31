@@ -122,3 +122,10 @@ export function colones(monto: string | null | undefined): string {
   const miles = m[2].replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
   return `${m[1]}\u20a1${miles}${m[3] ? ',' + m[3] : ''}`;
 }
+
+/** Lo que una rebaja descuenta, en una frase: el monto, el porcentaje o el saldo de la parte embargable. */
+export function valorRebajo(x: { forma: string; monto: string | null; tasa: string | null; saldoInicial: string | null }): string {
+  if (x.forma === 'MontoFijo') return colones(x.monto);
+  if (x.forma === 'Porcentaje') return x.tasa ? `${decimalAPorcentaje(x.tasa)} %` : '';
+  return `Parte embargable, saldo ${colones(x.saldoInicial)}`;
+}

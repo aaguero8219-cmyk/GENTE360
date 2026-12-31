@@ -13,6 +13,13 @@ const lote = (o: object = {}) => ({
   resueltoPor: null, resueltoEn: null, motivoRechazo: null, errores: [{ fila: 4, columna: 'identificacion', mensaje: 'persona_no_encontrada' }], ...o,
 });
 
+const fila = (o: object = {}) => ({
+  id: 51, conceptoId: 3, codigoConcepto: 'PENSION', clase: 'PensionAlimentaria', forma: 'MontoFijo', monto: '123456.78', tasa: null, saldoInicial: null,
+  beneficiarioNombre: 'Luisa Rojas', beneficiarioIdentificacion: '1-2222-3333', referencia: 'EXP-77', recibidoEn: '2027-01-01', respaldo: 'Lote', vigenteDesde: '2027-01-01',
+  vigenteHasta: null, estado: 'Propuesto', propuestoPor: 8, propuestoEn: '2026-12-30T10:00:00Z', motivoRechazo: null, loteId: 12,
+  personaId: 3, persona: 'Ana Mora', personaIdentificacion: '1-0101-0101', ...o,
+});
+
 describe('Rebajas por archivo', () => {
   let http: HttpTestingController;
 
@@ -26,11 +33,13 @@ describe('Rebajas por archivo', () => {
   });
   afterEach(() => { http.verify(); localStorage.clear(); });
 
-  async function abrir(l: object, permisos: string[], sub = '7') {
+  async function abrir(l: object, permisos: string[], sub = '7', filas: object[] = [fila()]) {
     TestBed.inject(SesionStore).entrar(jwt({ sub, institucion_id: '1', role: 'th', permisos }));
     const f = TestBed.createComponent(LotesRebajosComponent);
     await f.whenStable();
     http.expectOne(`${base}/rebajos/lotes/12`).flush(l);
+    await esperar(f);
+    http.expectOne(`${base}/rebajos/lotes/12/rebajos`).flush(filas);
     await esperar(f);
     return { f, el: f.nativeElement as HTMLElement };
   }
@@ -62,6 +71,8 @@ describe('Rebajas por archivo', () => {
     await esperar(f);
     http.expectOne(`${base}/rebajos/lotes/12`).flush(lote({ estado: 'Aprobado' }));
     await esperar(f);
+    http.expectOne(`${base}/rebajos/lotes/12/rebajos`).flush([fila({ estado: 'Aprobado' })]);
+    await esperar(f);
     expect(el.textContent).toContain('Aprobado');
   });
 
@@ -79,6 +90,8 @@ describe('Rebajas por archivo', () => {
     r.flush(null, { status: 204, statusText: 'No Content' });
     await esperar(f);
     http.expectOne(`${base}/rebajos/lotes/12`).flush(lote({ estado: 'Rechazado', motivoRechazo: 'Datos viejos' }));
+    await esperar(f);
+    http.expectOne(`${base}/rebajos/lotes/12/rebajos`).flush([fila({ estado: 'Rechazado' })]);
   });
 
   it('un_lote_sobre_datos_propios_muestra_el_motivo_del_servidor', async () => {
@@ -100,6 +113,8 @@ describe('Rebajas por archivo', () => {
     expect(r.request.body instanceof FormData).toBe(true);
     expect((r.request.body as FormData).get('archivo')).toBeTruthy();
     r.flush(lote({ id: 13, nombreArchivo: 'nuevo.csv', filasError: 0, errores: [] }), { status: 201, statusText: 'Created' });
+    await esperar(f);
+    http.expectOne(`${base}/rebajos/lotes/13/rebajos`).flush([]);
     await esperar(f);
     expect(el.textContent).toContain('nuevo.csv');
   });
@@ -124,5 +139,26 @@ describe('Rebajas por archivo', () => {
     http.expectOne(`${base}/rebajos/lotes`).flush({ codigo: 'formato_no_soportado', mensaje: 'Use un archivo CSV o XLSX.' }, { status: 415, statusText: 'Unsupported' });
     await esperar(f);
     expect(el.querySelector('[role=alert]')?.textContent).toContain('CSV o XLSX');
+  });
+
+  it('lista_las_rebajas_del_lote_con_persona_monto_y_beneficiario', async () => {
+    const { el } = await abrir(lote(), todo, '7', [fila(), fila({ id: 52, codigoConcepto: 'COOP', clase: 'Voluntario', forma: 'Porcentaje', monto: null, tasa: '0.10', referencia: null })]);
+    const tabla = el.querySelector('#lr-rebajas')!;
+    expect(tabla).toBeTruthy();
+    expect(tabla.querySelectorAll('tbody tr').length).toBe(2);
+    expect(tabla.textContent).toContain('Ana Mora');
+    expect(tabla.textContent).toContain('1-0101-0101');
+    expect(tabla.textContent).toContain('PENSION');
+    expect(tabla.textContent).toContain('456,78');
+    expect(tabla.textContent).toContain('Luisa Rojas');
+    expect(tabla.textContent).toContain('1-2222-3333');
+    expect(tabla.textContent).toContain('EXP-77');
+    expect(tabla.textContent).toContain('10');
+  });
+
+  it('un_lote_sin_filas_validas_lo_dice', async () => {
+    const { el } = await abrir(lote({ filasValidas: 0 }), todo, '7', []);
+    expect(el.querySelector('#lr-rebajas')).toBeNull();
+    expect(el.textContent).toContain('no trae rebajas v');
   });
 });

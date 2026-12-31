@@ -29,7 +29,7 @@ import { fechaCr, mensajePlanillas } from './cifras';
             <div>
               <b>{{ x.tipo === 'lote_rebajos' ? 'Archivo ' + x.persona : x.persona }}</b>
               <div>{{ titulo(x) }}: {{ x.detalle }}</div>
-              <div class="muted" style="font-size:12.5px">@if (x.tipo === 'lote_rebajos') { Cargado el {{ fecha(x.vigenteDesde) }} \u00b7 <a [routerLink]="['/planillas/rebajos/lotes']" [queryParams]="{ lote: x.id }">Ver el detalle y los errores</a> } @else { Respaldo: {{ x.respaldo }}@if (x.tipo !== 'cuenta') { \u00b7 Rige desde {{ fecha(x.vigenteDesde) }} } }</div>
+              <div class="muted" style="font-size:12.5px">@if (x.tipo === 'lote_rebajos') { Cargado el {{ fecha(x.vigenteDesde) }} \u00b7 <a [routerLink]="['/planillas/rebajos/lotes']" [queryParams]="{ lote: x.id }">Ver el detalle y los errores</a> } @else { Respaldo: {{ x.respaldo }}@if (x.tipo !== 'cuenta') { \u00b7 Rige desde {{ fecha(x.vigenteDesde) }} }@if (x.tipo === 'rebajo') { \u00b7 <a [routerLink]="['/planillas/personas', x.personaId, 'rebajos']">Ver monto, beneficiario y rebajas de la persona</a> } }</div>
               @for (a of x.alertas; track a) { <div class="nota n-av" style="margin-top:8px">{{ a }}</div> }
             </div>
             @if (x.impedimento) {

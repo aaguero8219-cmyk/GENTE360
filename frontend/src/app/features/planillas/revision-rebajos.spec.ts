@@ -70,4 +70,11 @@ describe('Revision de rebajas y lotes', () => {
     http.expectOne(`${base}/revision`).flush([]);
     expect(botones(el).length).toBeGreaterThanOrEqual(0);
   });
+
+  it('una_rebaja_suelta_enlaza_a_las_rebajas_de_la_persona_sin_mostrar_montos', async () => {
+    const { el } = await abrir([rebajo]);
+    const a = Array.from(el.querySelectorAll('a')).find((x) => x.getAttribute('href')?.includes('/planillas/personas/3/rebajos'));
+    expect(a).toBeTruthy();
+    expect(el.textContent).not.toContain('\u20a1');
+  });
 });
