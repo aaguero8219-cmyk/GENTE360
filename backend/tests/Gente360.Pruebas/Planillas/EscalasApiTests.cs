@@ -5,6 +5,7 @@ using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Pruebas.Integracion;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -332,6 +333,46 @@ public class EscalasApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         var monto = await scope.ServiceProvider.GetRequiredService<IEscalaSalarial>().MontoAprobadoAsync(m.Inst, cat, new DateOnly(2027, 6, 1), default);
         Assert.Equal(840000m, monto!.Monto);
     }
+
+    /// <summary>
+    /// Fuente de insumos que, cuando EnviarAsync la consulta (despues de leer la escala sin bloqueo y antes de abrir la transaccion
+    /// con FOR UPDATE), cambia la fecha de aplicacion de la escala: reproduce sin esperas una edicion concurrente.
+    /// </summary>
+    private sealed class FuenteQueEditaLaEscala(string cadenaAdmin, long escalaId) : IFuenteInsumos
+    {
+        public async Task<IReadOnlyList<NombramientoInsumo>> NombramientosVigentesAsync(long inst, DateOnly fecha, CancellationToken ct)
+        {
+            await using var cn = new NpgsqlConnection(cadenaAdmin);
+            await cn.OpenAsync(ct);
+            await using var up = new NpgsqlCommand(
+                "UPDATE planilla.escala_salarial SET fecha_aplicacion = fecha_aplicacion + 1 WHERE id = @e", cn);
+            up.Parameters.AddWithValue("e", escalaId);
+            await up.ExecuteNonQueryAsync(ct);
+            return [];
+        }
+    }
+
+    [Fact]
+    public async Task Enviar_con_la_escala_editada_en_medio_responde_escala_modificada()
+    {
+        var m = await Armar("esc-modif");
+        var id = await Crear(m.Arma, "2027-03-01", Cuerpo("2027-03-01", global: true));
+        var arma = await m.D.UsuarioPlanilla(m.Inst, $"arma2@esc-modif-{Guid.NewGuid():N}.test", "ver", "configurar");
+
+        await using var f = new FabricaApi(pg.CadenaApp);
+        await using var conEdicion = f.WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.AddScoped<IFuenteInsumos>(_ => new FuenteQueEditaLaEscala(pg.CadenaAdmin, id))));
+        var c = conEdicion.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", arma.ToString());
+        c.DefaultRequestHeaders.Add("X-Institucion", m.Inst.ToString());
+
+        Assert.Equal("escala_modificada", await Codigo(await Enviar(c, id), HttpStatusCode.Conflict));
+        var detalle = await Json(await m.Arma.GetAsync($"/planillas/escalas/{id}"), HttpStatusCode.OK);
+        Assert.Equal("Borrador", detalle.GetProperty("estado").GetString());
+        Assert.Equal("2027-03-02", detalle.GetProperty("fechaAplicacion").GetString());
+        Assert.DoesNotContain("escala_salarial_enviada", await Acciones(m.Inst, id));
+    }
+
     [Fact]
     public async Task Fecha_no_posterior_se_rechaza_al_enviar_y_al_aprobar()
     {
