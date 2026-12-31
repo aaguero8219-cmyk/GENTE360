@@ -328,6 +328,17 @@ public static class PlanillasPersonasEndpoints
                         await db.SaveChangesAsync(ct);
                     }
                 }
+                // El total de anualidades que envia el expediente sustituye al anterior del mismo plus.
+                if (x is ComponentePersona nuevoTotal && nuevoTotal.Respaldo.StartsWith(AnualidadesPlanilla.Prefijo, StringComparison.Ordinal))
+                {
+                    var anterior = await db.ComponentesPersona.AsTracking().FirstOrDefaultAsync(o => o.InstitucionId == inst && o.PersonaId == x.PersonaId
+                        && o.PlusId == nuevoTotal.PlusId && o.Estado == EstadoPropuesta.Aprobado && o.VigenteHasta == null, ct);
+                    if (anterior is not null && anterior.VigenteDesde < x.VigenteDesde)
+                    {
+                        anterior.VigenteHasta = x.VigenteDesde;
+                        await db.SaveChangesAsync(ct);
+                    }
+                }
                 x.Estado = EstadoPropuesta.Aprobado;
             }
             else

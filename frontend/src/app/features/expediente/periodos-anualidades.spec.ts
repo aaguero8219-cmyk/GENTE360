@@ -34,7 +34,7 @@ function preparar(permisos: string[] = []) {
 }
 
 describe('periodos y anualidades del expediente', () => {
-  async function crear(permisos: string[] = [], persona: number | null = 7, compacto = false) {
+  async function crear(permisos: string[] = [], persona: number | null = 7, compacto = false, situacion = 'SinAnualidades') {
     const http = preparar(permisos);
     const f = TestBed.createComponent(PeriodosAnualidadesComponent);
     f.componentRef.setInput('persona', persona);
@@ -42,7 +42,10 @@ describe('periodos y anualidades del expediente', () => {
     f.detectChanges();
     http.expectOne(r => r.url.endsWith(persona === null ? '/me/periodos' : `/personas/${persona}/periodos`)).flush(DATOS);
     await espera(f);
-    return { f, http, el: f.nativeElement as HTMLElement };
+    const pago = http.match(r => r.url.endsWith('/anualidades/pago'));
+    pago.forEach(r => r.flush({ situacion, aprobadas: 3, enPlanilla: null, desde: null }));
+    await espera(f);
+    return { f, http, el: f.nativeElement as HTMLElement, pagos: pago.length };
   }
   const boton = (el: HTMLElement, n: string) => el.querySelector<HTMLButtonElement>(`button[name="${n}"]`);
 
@@ -96,6 +99,28 @@ describe('periodos y anualidades del expediente', () => {
     http.expectOne(x => x.url.endsWith('/personas/7/anualidades/5/aprobar')).flush({ error: 'El registro ya fue resuelto.' }, { status: 409, statusText: 'Conflict' });
     await espera(f);
     expect(el.querySelector('[role="alert"]')!.textContent).toContain('El registro ya fue resuelto.');
+  });
+
+  it('avisa lo que falta por enviar a planillas y lo envia', async () => {
+    const { f, el, http } = await crear(['anualidades.aprobar'], 7, false, 'PorEnviar');
+    expect(el.querySelector('[data-pago]')!.textContent).toContain('Aprobadas: 3');
+    boton(el, 'enviar-pago')!.click();
+    http.expectOne(x => x.method === 'POST' && x.url.endsWith('/personas/7/anualidades/pago')).flush({ situacion: 'PorRevisar', aprobadas: 3, enPlanilla: null, desde: null });
+    await espera(f);
+    http.expectOne(x => x.url.endsWith('/personas/7/periodos')).flush(DATOS);
+    await espera(f);
+    http.expectOne(x => x.method === 'GET' && x.url.endsWith('/anualidades/pago')).flush({ situacion: 'PorRevisar', aprobadas: 3, enPlanilla: null, desde: null });
+    await espera(f);
+    expect(boton(el, 'enviar-pago')).toBeNull();
+    expect(el.querySelector('[data-pago]')!.textContent).toContain('Por revisar');
+  });
+
+  it('la situacion del pago solo la pide quien gestiona o aprueba', async () => {
+    expect((await crear()).pagos).toBe(0);
+    TestBed.resetTestingModule();
+    expect((await crear(['anualidades.gestionar'], 7, true)).pagos).toBe(0);
+    TestBed.resetTestingModule();
+    expect((await crear(['anualidades.gestionar'])).pagos).toBe(1);
   });
 
   it('en lo propio solo consulta', async () => {

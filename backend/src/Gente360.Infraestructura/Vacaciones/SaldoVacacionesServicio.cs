@@ -1,6 +1,7 @@
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Antiguedad;
+using Gente360.Dominio.Expediente.Anualidades;
 using Gente360.Dominio.Vacaciones;
 
 namespace Gente360.Infraestructura.Vacaciones;
@@ -10,7 +11,8 @@ public sealed class SaldoVacacionesServicio(
     IPeriodoNoComputableRepositorio noComputables,
     IProgramaVacacionesRepositorio programas,
     IPeriodoVacacionesRepositorio periodos,
-    IReloj? reloj = null) : ISaldoVacacionesServicio
+    IReloj? reloj = null,
+    IReconocimientoAnualidadRepositorio? anualidades = null) : ISaldoVacacionesServicio
 {
     public async Task<SaldoVacaciones> CalcularAsync(long inst, long personaId, DateOnly corte, CancellationToken ct = default)
     {
@@ -20,7 +22,9 @@ public sealed class SaldoVacacionesServicio(
         if (programa is null) return new SaldoVacaciones([], 0m, false);
 
         var antiguedad = CalculadoraAntiguedad.Calcular(persona.FechaBaseAntiguedad, corte, await noComputables.ListarAsync(inst, personaId, ct));
-        var calculados = MaterializadorPeriodos.Materializar(persona.FechaBaseAntiguedad, programa.Tramos, antiguedad);
+        var meses = anualidades is null ? null
+            : TiempoReconocido.Meses(persona.FechaBaseAntiguedad, persona.FechaIngreso, await anualidades.ListarAsync(inst, personaId, ct));
+        var calculados = MaterializadorPeriodos.Materializar(persona.FechaBaseAntiguedad, programa.Tramos, antiguedad, meses);
         // Saldo proyectado (corte futuro): un periodo que aun no cierra de verdad no se persiste como cerrado,
         // para no congelar su devengo ni adelantar su cierre; se cierra cuando el corte real lo alcance.
         var hoy = reloj?.HoyCR() ?? corte;

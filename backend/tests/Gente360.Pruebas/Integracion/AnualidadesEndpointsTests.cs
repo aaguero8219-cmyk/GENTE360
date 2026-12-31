@@ -50,7 +50,7 @@ public class AnualidadesEndpointsTests(PostgresFixture pg) : IClassFixture<Postg
         Assert.Equal("PorAprobar", antes.GetProperty("institucion").GetProperty("anios")[0].GetProperty("situacion").GetString());
 
         foreach (var id in new[] { propia, externa })
-            Assert.Equal(HttpStatusCode.NoContent, (await e.Aprueba.PostAsJsonAsync($"/personas/{e.Persona}/anualidades/{id}/aprobar", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await e.Aprueba.PostAsJsonAsync($"/personas/{e.Persona}/anualidades/{id}/aprobar", new { })).StatusCode);
 
         var x = await Leer(e.Rh, $"/personas/{e.Persona}/periodos");
         Assert.Equal(3, x.GetProperty("reconocidasOtras").GetInt32());
@@ -69,7 +69,7 @@ public class AnualidadesEndpointsTests(PostgresFixture pg) : IClassFixture<Postg
         var id = await Alta(e.Rh, e.Persona, Propia(1, 1));
         Assert.Equal(HttpStatusCode.Conflict, (await e.Rh.PostAsJsonAsync($"/personas/{e.Persona}/anualidades/{id}/aprobar", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await e.Aprueba.PostAsJsonAsync($"/personas/{e.Persona}/anualidades/{id}/rechazar", new { })).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await e.Aprueba.PostAsJsonAsync($"/personas/{e.Persona}/anualidades/{id}/rechazar", new { motivo = "Falta respaldo" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await e.Aprueba.PostAsJsonAsync($"/personas/{e.Persona}/anualidades/{id}/rechazar", new { motivo = "Falta respaldo" })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await e.Aprueba.PostAsJsonAsync($"/personas/{e.Persona}/anualidades/{id}/aprobar", new { })).StatusCode);
         // Rechazado deja libre el anio para registrarlo de nuevo.
         await Alta(e.Rh, e.Persona, Propia(1, 1));

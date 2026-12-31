@@ -20,6 +20,15 @@
     @if (aviso()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ aviso() }}</div> }
     @if (errorAccion()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div> }
 
+    @if (textoPago(); as t) {
+      <div [class]="'nota ' + t.clase" role="status" data-pago style="margin-bottom:14px">{{ t.texto }}
+        <span class="muted">Aprobadas: {{ pago()!.aprobadas }}@if (pago()!.enPlanilla !== null) { · En planillas: {{ pago()!.enPlanilla }} }</span>
+        @if (pago()!.situacion === 'PorEnviar' && puedeAprobar()) {
+          <button type="button" class="btn btn-sec btn-mini" name="enviar-pago" [disabled]="enviando()" (click)="enviarPago()"><span>Enviar a planillas</span></button>
+        }
+      </div>
+    }
+
     <div class="row wrap-f" style="gap:8px;margin-bottom:14px" role="group" aria-label="Anualidades que desea ver">
       <button type="button" name="ver-actuales" [class]="'btn btn-mini ' + (vista() === 'actuales' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'actuales'" (click)="vista.set('actuales')"><span>Períodos en esta institución</span></button>
       <button type="button" name="ver-reconocidos" [class]="'btn btn-mini ' + (vista() === 'reconocidos' ? '' : 'btn-sec')" [attr.aria-pressed]="vista() === 'reconocidos'" (click)="vista.set('reconocidos')"><span>Períodos reconocidos de otras instituciones ({{ externos().length }})</span></button>
@@ -58,7 +67,7 @@
         </div>
         <div class="campo"><label for="an-observacion">Observación</label>
           <textarea id="an-observacion" class="inp" rows="2" maxlength="1000" [ngModel]="a.observacion" [ngModelOptions]="{standalone:true}" (ngModelChange)="poner('observacion', $event)"></textarea></div>
-        <p class="muted">Queda en el expediente cuando otra persona autorizada lo aprueba. No modifica por sí solo el pago ni el saldo de vacaciones.</p>
+        <p class="muted">{{ a.origen === 'Institucion' ? 'Rige cuando otra persona autorizada lo aprueba. Entonces el total de anualidades pasa a planillas para su revisión y pago.' : 'Rige cuando otra persona autorizada lo aprueba. Entonces suma para los días de vacaciones por año y el total de anualidades pasa a planillas para su revisión y pago.' }}</p>
         <div class="row" style="gap:8px;margin-top:10px">
           <button type="submit" class="btn btn-mini" [disabled]="enviando()"><span>Registrar</span></button>
           <button type="button" class="btn btn-sec btn-mini" (click)="alta.set(null)"><span>Cancelar</span></button>
