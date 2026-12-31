@@ -263,6 +263,91 @@ public class AccionesEscalaFirmaTests(PostgresFixture pg) : IClassFixture<Postgr
         Assert.False(await Ve(m.Admin)); // el bypass de administracion no da acceso a montos
     }
 
+    // --- Autoservicio (/me/documentos): la persona ve su propia resolucion salarial una vez aplicada (decision del producto). ---
+
+    private static async Task<(bool EnLista, HttpStatusCode Descarga)> EnMiExpediente(SemillaAumentoEscala.Mundo m, long usuario, long docId)
+    {
+        var c = m.D.Cliente(usuario, m.Inst);
+        var lista = await Json(await c.GetAsync("/me/documentos"), HttpStatusCode.OK);
+        return (lista.EnumerateArray().Any(d => d.GetProperty("id").GetInt64() == docId), (await c.GetAsync($"/me/documentos/{docId}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task la_destinataria_ve_su_propia_resolucion_aprobada_en_su_expediente()
+    {
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, new ClienteRubricaFalsoAccion());
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        await Enviar(fab, m, acc.Values);
+        var docId = await CerrarComoCallback(s, fab, m, acc[m.P1.Id], m.P1.Id);
+        Assert.Equal("Aprobada", await Estado(acc[m.P1.Id]));
+        var usuarioP1 = await m.D.UsuarioPoblacion(m.Inst, $"p1@{m.Codigo}.test", m.P1.Id);
+
+        Assert.Equal((true, HttpStatusCode.OK), await EnMiExpediente(m, usuarioP1, docId));
+    }
+
+    [Fact]
+    public async Task no_la_ve_mientras_la_accion_no_esta_aprobada()
+    {
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, new ClienteRubricaFalsoAccion());
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        await Enviar(fab, m, acc.Values);
+        // Rh sin usuario: el traslado de P2 queda FirmadaPendienteAplicar, con la resolucion firmada ya archivada y ligada.
+        await using (var db = m.D.Admin())
+            await db.Database.ExecuteSqlRawAsync("UPDATE usuario SET persona_id = NULL WHERE id = {0}", m.Rh.UsuarioId);
+        var docId = await CerrarComoCallback(s, fab, m, acc[m.P2.Id], m.P2.Id);
+        Assert.Equal("FirmadaPendienteAplicar", await Estado(acc[m.P2.Id]));
+        var usuarioP2 = await m.D.UsuarioPoblacion(m.Inst, $"p2@{m.Codigo}.test", m.P2.Id);
+
+        Assert.Equal((false, HttpStatusCode.NotFound), await EnMiExpediente(m, usuarioP2, docId));
+    }
+
+    [Fact]
+    public async Task otra_persona_no_la_ve_en_su_expediente()
+    {
+        using var fab = new FabricaFirmaOficial(pg.CadenaApp, new ClienteRubricaFalsoAccion());
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await Generar(s, m);
+        await Enviar(fab, m, acc.Values);
+        var docId = await CerrarComoCallback(s, fab, m, acc[m.P1.Id], m.P1.Id);
+        var usuarioP3 = await m.D.UsuarioPoblacion(m.Inst, $"p3@{m.Codigo}.test", m.P3.Id);
+
+        Assert.Equal((false, HttpStatusCode.NotFound), await EnMiExpediente(m, usuarioP3, docId));
+    }
+
+    [Fact]
+    public async Task documento_confidencial_de_discapacidad_sigue_oculto_en_mi_expediente()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        long docId;
+        await using (var db = m.D.Admin())
+        {
+            var tipo = new Gente360.Dominio.Catalogos.TipoDocumental
+            {
+                InstitucionId = m.Inst, Codigo = "dictamen-" + m.Codigo, Nombre = "Dictamen de discapacidad", Activo = true,
+            };
+            db.TiposDocumentales.Add(tipo);
+            await db.SaveChangesAsync();
+            var doc = new Gente360.Dominio.Documentos.Documento
+            {
+                InstitucionId = m.Inst, PersonaId = m.P1.Id, TipoDocumentalId = tipo.Id, Nombre = "dictamen.pdf", HuellaSha256 = new string('a', 64),
+                ReferenciaObjeto = "no-existe/dictamen.pdf", TamanoBytes = 10, Fecha = DateTimeOffset.UtcNow,
+                Confidencialidad = Gente360.Dominio.Documentos.NivelConfidencialidad.Confidencial,
+            };
+            db.Documentos.Add(doc);
+            await db.SaveChangesAsync();
+            docId = doc.Id;
+        }
+        var usuarioP1 = await m.D.UsuarioPoblacion(m.Inst, $"p1@{m.Codigo}.test", m.P1.Id);
+
+        Assert.Equal((false, HttpStatusCode.NotFound), await EnMiExpediente(m, usuarioP1, docId));
+    }
+
     /// <summary>Paquetes con codigo propio; el n-esimo (1-based) lanza HttpRequestException (red caida).</summary>
     private sealed class RubricaConFallaDeRed(int fallaEn) : IClienteRubrica
     {
