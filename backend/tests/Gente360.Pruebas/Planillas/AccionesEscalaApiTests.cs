@@ -132,13 +132,27 @@ public class AccionesEscalaApiTests(PostgresFixture pg) : IClassFixture<Postgres
         var calc = Con(f, m.Calc, m.Inst);
         var respuestas = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => GenerarHttp(calc, m.Escala2)));
 
-        var generadas = 0;
+        int generadas = 0, yaExistian = 0;
         foreach (var r in respuestas)
-            generadas += (await Json(r, HttpStatusCode.OK)).GetProperty("generadas").GetInt32();
+        {
+            var j = await Json(r, HttpStatusCode.OK);
+            var (g, y) = (j.GetProperty("generadas").GetInt32(), j.GetProperty("yaExistian").GetInt32());
+            // Cada respuesta ve a lo sumo las 4 personas: las que escribio, las que choco con otra peticion y las que ya filtro.
+            Assert.InRange(g + y, 0, 4);
+            Assert.Equal(0, j.GetProperty("noGeneradas").GetInt32());
+            generadas += g;
+            yaExistian += y;
+        }
         Assert.Equal(4, generadas);
         Assert.Equal(4, await FilasVivas(m.Inst));
         Assert.Equal(4, await Contar("SELECT count(*) FROM public.solicitud_accion_personal WHERE institucion_id = @i AND escala_numero = 2", m.Inst));
+        // yaExistian NO suma 20 de forma determinista: solo cuenta los choques con el indice unico (dos peticiones evaluaron a la
+        // persona antes de que la otra confirmara). La peticion que evalua DESPUES de que otra confirmo ya no la ve como candidata
+        // (ConFilaAsync la filtra en silencio) y no la cuenta. Lo cierto: entre 0 y 5 x 4 = 20.
+        Assert.InRange(yaExistian, 0, 20);
     }
+        Assert.Equal(4, await Contar(
+            "SELECT count(DISTINCT persona_id) FROM planilla.salario_reconocido WHERE institucion_id = @i AND anulado_en IS NULL", m.Inst));
 
     [Fact]
     public async Task generar_exige_planilla_calcular()
