@@ -10,6 +10,8 @@ import { mensajeAccion } from '@core/api/errores-api';
 import { AtestadoBase, Atestados, DocumentoMeta, Nombramiento, TipoAtestado, tipoPlural } from '@core/api/expediente.api';
 import { ShellService } from '@shared/layout/shell.service';
 import { AtestadoFormComponent, EdicionAtestado } from '@features/atestados/atestado-form';
+import { MovimientosPersonaComponent } from '@features/expediente/movimientos-persona';
+import { PeriodosAnualidadesComponent } from '@features/expediente/periodos-anualidades';
 import { MisRespaldosComponent } from './mis-respaldos';
 
 interface FilaAtestado {
@@ -45,7 +47,7 @@ const recortar = (s: string): string | null => s.trim() || null;
 @Component({
   selector: 'g360-mi-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, AtestadoFormComponent, MisRespaldosComponent],
+  imports: [FormsModule, RouterLink, AtestadoFormComponent, MisRespaldosComponent, PeriodosAnualidadesComponent, MovimientosPersonaComponent],
   templateUrl: './mi-expediente.html',
 })
 export class MiExpedienteComponent implements OnInit {
@@ -65,6 +67,7 @@ export class MiExpedienteComponent implements OnInit {
   protected readonly errorIngreso = signal('');
   protected readonly cargando = signal(true);
   protected readonly sinPersona = signal(false);
+  protected readonly vista = signal<'datos' | 'periodos' | 'movimientos'>('datos');
   protected readonly error = signal('');
 
   protected readonly correo = signal('');

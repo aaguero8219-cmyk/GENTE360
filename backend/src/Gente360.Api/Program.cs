@@ -205,6 +205,9 @@ builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ISolicit
 // Generador del PDF de la resolucion que la cadena firma via RUBRICA (Inc 14, 7.2). Puro (sin RUBRICA): siempre registrado.
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.IGeneradorResolucionAccionPdf, Gente360.Infraestructura.AccionesPersonal.GeneradorResolucionAccionPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IReportesConsulta, Gente360.Infraestructura.Reportes.ReportesConsulta>();
+builder.Services.AddScoped<Gente360.Dominio.Reportes.IHistorialMovimientosConsulta, Gente360.Infraestructura.Reportes.HistorialMovimientosConsulta>();
+builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorHistorialMovimientos, Gente360.Infraestructura.Reportes.GeneradorHistorialMovimientos>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.Anualidades.IReconocimientoAnualidadRepositorio, Gente360.Infraestructura.Expediente.ReconocimientoAnualidadRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IExpedienteHistoricoConsulta, Gente360.Infraestructura.Reportes.ExpedienteHistoricoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoXls, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoXls>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoPdf, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoPdf>();
@@ -443,6 +446,8 @@ app.MapAccionesPersonal();
 app.MapPermisos();
 app.MapVacaciones();
 app.MapExpedienteHistorico();
+app.MapMovimientosPersona();
+app.MapAnualidades();
 app.MapVacacionesColectivas();
 app.MapVacacionesBackfill();
 app.MapMiExpediente();
