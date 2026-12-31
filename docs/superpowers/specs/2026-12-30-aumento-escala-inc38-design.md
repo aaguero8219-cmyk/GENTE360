@@ -137,6 +137,11 @@ traslado, una prórroga o un cambio de jornada crean otro nombramiento pero **no
 quitan un congelamiento. Un ingreso o un cambio de categoría (ascenso, reasignación) parten de la escala vigente a
 su inicio.
 
+La permanencia termina el día en que la persona cambia de categoría (o el día del hueco, si sale): desde esa fecha el
+nombramiento viejo ya no da base y la da el de la categoría nueva. Por eso una fila aplicada cuenta solo en
+[`rige_desde`, día del cambio) aunque nunca se anule: es el **tramo ganado** (decisión del usuario, 31 de diciembre de
+2026; ver §7.3). No hace falta una columna de fin en `salario_reconocido`: el fin sale del historial de nombramientos.
+
 Así el personal actual parte de la escala inicial, quien ingresa entra con la escala de su día sin acción de
 aumento, y nadie sube de escala sin acción aplicada.
 
@@ -182,9 +187,19 @@ no se genera la acción y se informa `compuesto_incalculable`.
   pulsar «Generar acciones»; el reporte de datos faltantes suma el aviso `sin_accion_de_escala` (persona vigente
   en la fecha de aplicación sin fila para la escala vigente).
 - Una acción pendiente sigue a la persona: si mientras tanto otro movimiento le crea un nombramiento nuevo en la
-  misma categoría, la acción se aplica igual; si cambió de categoría, se anula sola al aplicarse el movimiento
-  (salvo la que está `EnFirma`: su paquete de RÚBRICA sigue en curso, y al aplicarse detecta el cambio de categoría y
-  se anula).
+  misma categoría, la acción se aplica igual. Si cambió de categoría (ascenso, reasignación), decide la **fecha efectiva
+  del cambio** frente al `rige_desde` de la fila (decisión del usuario, 31 de diciembre de 2026, que reemplaza la regla
+  anterior de anular siempre):
+  - **Cambio con fecha posterior a `rige_desde`:** el aumento **no se anula**. La persona conserva el tramo ganado
+    [`rige_desde`, día anterior al cambio]: la acción sigue viva (se puede enviar, firmar, aprobar y aplicar) y, aplicada,
+    su fila cuenta en ese tramo (§7.1). Desde la fecha del cambio rige lo que dé la categoría nueva. Una fila ya aplicada
+    tampoco se anula. Al aplicar se revisa la categoría del nombramiento **vigente en `rige_desde`**, no la de hoy; vale
+    también si la persona luego vuelve a la categoría (X → Y → X): la fila cuenta solo en su permanencia original.
+  - **Cambio con fecha igual o anterior a `rige_desde`:** la persona nunca estuvo en esa categoría en la fecha del
+    aumento: la acción se anula sola al aplicarse el movimiento (salvo la que está `EnFirma`: su paquete de RÚBRICA sigue
+    en curso, y al aplicarse detecta el cambio de categoría y se anula), como antes.
+  - Mientras la acción de la categoría vieja siga pendiente, la escala siguiente no le genera acción a la persona
+    (`accion_anterior_pendiente`), aunque ya esté en otra categoría: no se inventa salario.
 - Cada acción nace en `PendienteEnviar`. Se envía **un solo aviso por generación** (tipo nuevo
   `acciones_pendientes_enviar_firmar`, con la cantidad y el número de escala, sin montos) a quienes tienen
   `planilla.calcular`, que son también quienes ven el filtro «Pendientes de enviar».
@@ -214,7 +229,7 @@ no se genera la acción y se informa `compuesto_incalculable`.
   cancelar) bloquea primero la fila de la acción (`FOR UPDATE`) y revalida su estado, de modo que dos resoluciones
   concurrentes se serializan; el envío a firmar es un `UPDATE` condicional sobre `PendienteEnviar` (solo el primero de
   dos envíos concurrentes la encuentra en ese estado). Orden global de candados, sin ciclos: acción → persona (candado de planilla) → fila de salario reconocido
-  → componentes y perfil. Quien ya tiene la persona (el ascenso que anula las acciones de escala por cambio de
+  → componentes y perfil. Quien ya tiene la persona (el ascenso que anula las acciones de escala que rigen en su fecha o después, por cambio de
   categoría) toma las filas de esas acciones con `FOR UPDATE SKIP LOCKED` y nunca las espera.
 - **Elegibilidad para aprobar y rechazar** (cadena por clave, una y en lote): solo el aprobador del nivel actual, **sin
   excepción para el administrador de la institución**; la persona destinataria recibe 409; el proponente tampoco
@@ -265,6 +280,9 @@ Pantallas (Angular 22, signals):
 ## 9. Lo que cambia para el motor (Inc 35)
 
 Este incremento entrega `ISalarioReconocido.BaseAsync(institucionId, nombramientoId, fecha)` con la regla de §7.1.
+**El motor debe pedir la base con el nombramiento vigente en cada fecha**: desde el fin de la permanencia (cambio de
+categoría) `BaseAsync` con el nombramiento viejo devuelve null, y con el nuevo da la base de la categoría nueva. Así el
+tramo ganado [`rige_desde`, cambio) se paga sin columna de fin (decisión del usuario, 31 de diciembre de 2026).
 **El motor debe tomar de ahí la base de cada nombramiento, y no directamente de `IEscalaSalarial`.** El esquema
 (Compuesto o Global) lo sigue leyendo del perfil de pago, que este incremento actualiza en el traslado. La pestaña de
 estructura salarial del puesto (Inc 34) no cambia: muestra el puesto, no a la persona.
@@ -315,6 +333,14 @@ Además:
 3. **La persona ve su propia resolución salarial una vez aprobada** (decisión del usuario). Ver §8.
 4. **Los puntos de carrera se valoran con el valor del punto vigente en la fecha de aplicación de la escala**
    (decisión del usuario). Ver §7.2.
+
+## 11 ter. Resuelto con el usuario (31 de diciembre de 2026)
+
+1. **Un cambio de categoría posterior al `rige_desde` del aumento no lo anula** (decisión del usuario; resuelve la
+   decisión abierta I2 / M-5 de la revisión final). La persona conserva el tramo ganado [`rige_desde`, día anterior al
+   cambio]; desde el cambio rige la categoría nueva. Un cambio con fecha igual o anterior a `rige_desde` sigue anulando la
+   acción. Mecanismo: sin cambio de esquema; el fin del tramo se deriva al leer, del historial de nombramientos (fin de la
+   permanencia en la categoría). Ver §7.1, §7.3 y §9.
 
 ## 12. Lo que queda al constructor
 

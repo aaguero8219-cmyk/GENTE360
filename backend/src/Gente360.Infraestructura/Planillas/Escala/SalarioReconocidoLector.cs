@@ -11,8 +11,9 @@ namespace Gente360.Infraestructura.Planillas.Escala;
 /// Salario base reconocido de un nombramiento a una fecha (Inc 38, §7.1). Solo lectura. Primero lee Gente 360 (nombramientos y
 /// plazas de la persona), despues planillas: (1) la fila aplicada y no anulada de <c>planilla.salario_reconocido</c> de la persona en
 /// la categoria con mayor <c>rige_desde</c> dentro de [inicio de la permanencia, fecha]; si no hay, (2) la escala de partida: la
-/// vigente a max(inicio, primera aplicacion). La categoria es la de la plaza del nombramiento (misma fuente que
-/// <see cref="FuenteInsumosGente360"/>). Todo filtrado por institucion ademas de la RLS.
+/// vigente a max(inicio, primera aplicacion). Desde el fin de la permanencia (cambio de categoria posterior) devuelve null: el
+/// tramo ganado de una fila aplicada es [rige_desde, cambio) sin columna de fin (decision 2026-12-31). La categoria es la de la
+/// plaza del nombramiento (misma fuente que <see cref="FuenteInsumosGente360"/>). Todo filtrado por institucion ademas de la RLS.
 /// </summary>
 public sealed class SalarioReconocidoLector(Gente360DbContext db, PlanillasDbContext planillas, ILineasEscala lineas) : ISalarioReconocido
 {
@@ -35,6 +36,10 @@ public sealed class SalarioReconocidoLector(Gente360DbContext db, PlanillasDbCon
         var categoria = tramos.FirstOrDefault(t => t.Id == nombramientoId)?.CategoriaSalarialId;
         if (categoria is not { } cat) return null;
         if (PermanenciaCategoria.Inicio(tramos, nombramientoId) is not { } inicio || fecha < inicio) return null;
+        // Decision del usuario (2026-12-31), tramo ganado: desde el fin de la permanencia (cambio de categoria o hueco) este
+        // nombramiento ya no da base; la da el nombramiento de la categoria nueva. Asi una fila aplicada cuenta solo en
+        // [rige_desde, dia del cambio) aunque nunca se anule.
+        if (PermanenciaCategoria.Fin(tramos, nombramientoId) is { } fin && fecha >= fin) return null;
 
         // Regla 1: accion aplicada en esta permanencia (quien vuelve a la categoria parte de nuevo: rige_desde >= inicio).
         // Con varias filas aplicadas gana la de mayor rige_desde y, en empate, la de mayor id (la ultima escrita).

@@ -75,6 +75,27 @@ public class SalarioReconocidoLectorTests(PostgresFixture pg) : IClassFixture<Po
     }
 
     [Fact]
+    public async Task cambio_de_categoria_posterior_a_rige_conserva_el_tramo_ganado()
+    {
+        // Decision del usuario (2026-12-31): la fila aplicada cuenta en [rige_desde, dia del cambio); desde el cambio, la categoria nueva.
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var f = await s.AumentoC(m, m.P1);
+        await s.Aplicar(m, f.Fila);
+        var cambio = A2.AddDays(30);
+        var nuevo = await s.Trasladar(m, m.P1.Id, m.P1.NombramientoId, await s.Plaza(m, m.CategoriaD), cambio);
+
+        Assert.Equal(new SalarioBase(BaseC2, EsquemaSalarial.Compuesto, OrigenSalarioReconocido.Accion, m.Escala2, 2, A2, m.CategoriaC),
+            await Base(s, m.Inst, m.P1.NombramientoId, A2));
+        Assert.Equal(BaseC2, (await Base(s, m.Inst, m.P1.NombramientoId, cambio.AddDays(-1)))!.Monto);
+        // Desde el cambio, el nombramiento viejo ya no da base (ni el aumento) y el nuevo parte de la escala de su categoria.
+        Assert.Null(await Base(s, m.Inst, m.P1.NombramientoId, cambio));
+        Assert.Null(await Base(s, m.Inst, m.P1.NombramientoId, cambio.AddDays(60)));
+        Assert.Equal(new SalarioBase(BaseD2, EsquemaSalarial.Compuesto, OrigenSalarioReconocido.EscalaDePartida, m.Escala2, 2, cambio, m.CategoriaD),
+            await Base(s, m.Inst, nuevo, cambio));
+    }
+
+    [Fact]
     public async Task quien_vuelve_a_la_categoria_ignora_la_fila_de_su_primera_permanencia()
     {
         await using var s = new SemillaAumentoEscala(pg);

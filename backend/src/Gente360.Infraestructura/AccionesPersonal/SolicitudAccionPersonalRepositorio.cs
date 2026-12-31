@@ -357,7 +357,7 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
 
         // Inc 38: si la persona cambio de categoria, sus acciones de escala vivas de otra categoria se cancelan y sus filas se anulan.
         if (salarial is not null)
-            await salarial.CancelarPorCambioCategoriaAsync(db, inst, sol.PersonaId, plaza.CategoriaSalarialId, usuarioId, ct);
+            await salarial.CancelarPorCambioCategoriaAsync(db, inst, sol.PersonaId, plaza.CategoriaSalarialId, sol.FechaEfectiva, usuarioId, ct);
 
         sol.NombramientoResultanteId = nuevo.Id;
         Registrar(inst, sol.Id, "accion_personal_aplicada", usuarioId,

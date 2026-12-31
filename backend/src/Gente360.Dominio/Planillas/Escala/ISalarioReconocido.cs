@@ -18,7 +18,10 @@ public interface ISalarioReconocido
 {
     /// <summary>
     /// Base del nombramiento a la fecha (regla 7.1). Null: nombramiento inexistente, sin plaza o categoría, fecha anterior al inicio
-    /// de la permanencia, o sin escala aprobada con esa categoría a la fecha de partida.
+    /// de la permanencia, fecha igual o posterior al fin de la permanencia (cambio de categoría o hueco: la base la da el
+    /// nombramiento siguiente), o sin escala aprobada con esa categoría a la fecha de partida. El motor debe pedir la base con el
+    /// nombramiento vigente en cada fecha: así un aumento aplicado cuenta solo en [rige_desde, día del cambio de categoría)
+    /// (decisión del usuario, 31 de diciembre de 2026).
     /// </summary>
     Task<SalarioBase?> BaseAsync(long institucionId, long nombramientoId, DateOnly fecha, CancellationToken ct);
 }

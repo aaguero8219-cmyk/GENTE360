@@ -81,4 +81,36 @@ public sealed class PermanenciaCategoriaTests
         };
         Assert.Equal(Corte, PermanenciaCategoria.Inicio(tramos, 3));
     }
+
+    // ----- Fin de la permanencia (decision del usuario 2026-12-31: se conserva el tramo ganado) -----
+
+    [Fact]
+    public void fin_de_la_permanencia_es_el_cambio_de_categoria()
+    {
+        var tramos = new[] { new TramoNombramiento(1, Ingreso, Corte, 10), new TramoNombramiento(2, Corte, null, 20) };
+        Assert.Equal(Corte, PermanenciaCategoria.Fin(tramos, 1));
+        Assert.Null(PermanenciaCategoria.Fin(tramos, 2));
+    }
+
+    [Fact]
+    public void fin_recorre_traslados_y_prorrogas_en_la_misma_categoria()
+    {
+        var tramos = new[]
+        {
+            new TramoNombramiento(1, Ingreso, new DateOnly(2024, 1, 1), 10),
+            new TramoNombramiento(2, new DateOnly(2024, 1, 1), Corte, 10),
+            new TramoNombramiento(3, Corte, null, 10),
+        };
+        Assert.Null(PermanenciaCategoria.Fin(tramos, 1));
+        var conAscenso = tramos.Select(t => t.Id == 3 ? t with { Hasta = Corte.AddDays(30) } : t)
+            .Append(new TramoNombramiento(4, Corte.AddDays(30), null, 20)).ToArray();
+        Assert.Equal(Corte.AddDays(30), PermanenciaCategoria.Fin(conAscenso, 1));
+    }
+
+    [Fact]
+    public void fin_con_un_dia_de_hueco_es_el_hasta_del_nombramiento()
+    {
+        var tramos = new[] { new TramoNombramiento(1, Ingreso, Corte, 10), new TramoNombramiento(2, Corte.AddDays(1), null, 10) };
+        Assert.Equal(Corte, PermanenciaCategoria.Fin(tramos, 1));
+    }
 }

@@ -31,13 +31,15 @@ public interface IAplicacionSalarioReconocido
     Task AnularAsync(Gente360DbContext general, long inst, long accionId, CancellationToken ct);
 
     /// <summary>
-    /// Tras aplicar un movimiento: cancela las acciones salariales vivas no aplicadas (salvo <c>EnFirma</c>) de la persona en otra
-    /// categoría y anula sus filas. Requiere transacción abierta; la bitácora la guarda el llamador.
+    /// Tras aplicar un movimiento con fecha efectiva <paramref name="fechaCambio"/>: cancela las acciones salariales vivas no
+    /// aplicadas (salvo <c>EnFirma</c>) de la persona en otra categoría cuya fila rige en <paramref name="fechaCambio"/> o después,
+    /// y anula sus filas. Las que rigen antes del cambio se conservan (tramo ganado, decisión del usuario del 31 de diciembre de
+    /// 2026). Requiere transacción abierta; la bitácora la guarda el llamador.
     /// </summary>
-    Task CancelarPorCambioCategoriaAsync(Gente360DbContext general, long inst, long personaId, long? categoriaNueva, long? usuarioId, CancellationToken ct);
+    Task CancelarPorCambioCategoriaAsync(Gente360DbContext general, long inst, long personaId, long? categoriaNueva, DateOnly fechaCambio, long? usuarioId, CancellationToken ct);
 }
 
-public sealed class AplicacionSalarioReconocido(IReloj reloj) : IAplicacionSalarioReconocido
+public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
 {
     /// <summary>Motivo con que se cancela la acción salarial cuando la persona cambió de categoría.</summary>
     public const string MotivoCambioCategoria = "La persona cambi\u00f3 de categor\u00eda salarial; la acci\u00f3n se anul\u00f3.";
@@ -58,30 +60,24 @@ public sealed class AplicacionSalarioReconocido(IReloj reloj) : IAplicacionSalar
         if (fila is null || fila.AnuladoEn is not null) return ResultadoResolucionAccion.SalarioReconocidoNoEncontradoAlAplicar;
         if (fila.AplicadoEn is not null) return ResultadoResolucionAccion.EstadoInvalido;
 
-        // (4) el nombramiento mas reciente a max(rige_desde, hoy) y la categoria de su plaza.
-        var hoy = reloj.HoyCR();
-        var corte = fila.RigeDesde > hoy ? fila.RigeDesde : hoy;
-        var reciente = await (
+        // (4) el nombramiento VIGENTE EN rige_desde y la categoria de su plaza. Decision del usuario (2026-12-31), tramo ganado: lo
+        // que importa es si la persona estaba en la categoria de la fila el dia en que rige el aumento. Un cambio de categoria
+        // posterior (aunque ya este aplicado, y aunque luego vuelva a la categoria: X -> Y -> X) no impide aplicarla; la fila
+        // cuenta solo en [rige_desde, dia del cambio) porque el lector corta la permanencia ahi. Un cambio con fecha <= rige_desde
+        // deja en rige un nombramiento de otra categoria: la accion se anula como antes (CategoriaCambiadaAlAplicar).
+        var rigeFila = fila.RigeDesde;
+        var enRige = await (
             from n in general.Nombramientos.AsNoTracking()
-            where n.InstitucionId == inst && n.PersonaId == sol.PersonaId && n.VigenciaDesde <= corte
+            where n.InstitucionId == inst && n.PersonaId == sol.PersonaId && n.VigenciaDesde <= rigeFila
+                && (n.VigenciaHasta == null || n.VigenciaHasta > rigeFila)
             orderby n.VigenciaDesde descending, n.Id descending
             select new
             {
                 n.Id,
                 Categoria = general.Plazas.Where(p => p.InstitucionId == inst && p.Id == n.PlazaId).Select(p => p.CategoriaSalarialId).FirstOrDefault(),
             }).FirstOrDefaultAsync(ct);
-        if (reciente is null) return ResultadoResolucionAccion.SinVigenteAlAplicar;
-        if (reciente.Categoria != fila.CategoriaSalarialId) return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
-        // Revision final (infra Menor 1): misma categoria pero OTRA permanencia (salio y volvio, X -> Y -> X, despues de rige):
-        // la fila es de la permanencia anterior y no se aplica.
-        var tramos = await (
-            from n in general.Nombramientos.AsNoTracking()
-            where n.InstitucionId == inst && n.PersonaId == sol.PersonaId
-            select new TramoNombramiento(n.Id, n.VigenciaDesde, n.VigenciaHasta,
-                general.Plazas.Where(p => p.InstitucionId == inst && p.Id == n.PlazaId).Select(p => p.CategoriaSalarialId).FirstOrDefault()))
-            .ToListAsync(ct);
-        if (PermanenciaCategoria.Inicio(tramos, reciente.Id) is not { } inicio || inicio > fila.RigeDesde)
-            return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
+        if (enRige is null) return ResultadoResolucionAccion.SinVigenteAlAplicar;
+        if (enRige.Categoria != fila.CategoriaSalarialId) return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
 
         var ahora = DateTimeOffset.UtcNow;
         var cerrados = new List<long>();
@@ -186,14 +182,17 @@ public sealed class AplicacionSalarioReconocido(IReloj reloj) : IAplicacionSalar
             WHERE institucion_id = {inst} AND accion_id = {accionId} AND aplicado_en IS NULL AND anulado_en IS NULL", ct);
     }
 
-    public async Task CancelarPorCambioCategoriaAsync(Gente360DbContext general, long inst, long personaId, long? categoriaNueva, long? usuarioId,
-        CancellationToken ct)
+    public async Task CancelarPorCambioCategoriaAsync(Gente360DbContext general, long inst, long personaId, long? categoriaNueva, DateOnly fechaCambio,
+        long? usuarioId, CancellationToken ct)
     {
         await using var planillas = await TransaccionCompartida.PlanillasAsync(general, ct);
         await BloqueosPlanilla.BloquearPersonaAsync(planillas, inst, personaId, ct);
+        // Decision del usuario (2026-12-31), tramo ganado: solo se cancelan las filas que rigen el dia del cambio o despues
+        // (la persona nunca estuvo en esa categoria en su rige_desde). Las que rigen antes del cambio siguen vivas: su accion se
+        // puede enviar, firmar y aplicar, y la fila cuenta en [rige_desde, fechaCambio). Las aplicadas nunca se tocan.
         var filas = await planillas.SalariosReconocidos.AsNoTracking()
             .Where(r => r.InstitucionId == inst && r.PersonaId == personaId && r.AplicadoEn == null && r.AnuladoEn == null
-                && (categoriaNueva == null || r.CategoriaSalarialId != categoriaNueva))
+                && (categoriaNueva == null || r.CategoriaSalarialId != categoriaNueva) && r.RigeDesde >= fechaCambio)
             .Select(r => new { r.Id, r.AccionId }).ToListAsync(ct);
         if (filas.Count == 0) return;
 

@@ -300,6 +300,77 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         Assert.Equal(SemillaAumentoEscala.GlobalC2, (await Base(s, m, nombP4, SemillaAumentoEscala.A2))!.Monto);
     }
 
+    // ----- Decision del usuario (2026-12-31): un cambio de categoria POSTERIOR a rige_desde no anula el aumento (tramo ganado) -----
+
+    [Fact]
+    public async Task ascenso_posterior_a_rige_con_accion_pendiente_la_conserva_y_se_aplica()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var escalaP1 = acc[m.P1.Id];
+        var cambio = SemillaAumentoEscala.A2.AddDays(30);
+
+        var ascenso = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), cambio);
+        var r = await Json(await Aprobar(m, m.Jefa.UsuarioId, ascenso), HttpStatusCode.OK);
+        Assert.Equal("Aprobada", r.GetProperty("solicitud").GetProperty("estado").GetString());
+        var nuevoNomb = r.GetProperty("solicitud").GetProperty("nombramientoResultanteId").GetInt64();
+
+        // La accion de escala sigue viva y su fila no se anulo.
+        Assert.Equal("EnAprobacion", await Estado(escalaP1));
+        Assert.Null(await Fila(escalaP1, "anulado_en"));
+        Assert.Equal(0L, await Valor("SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_cancelada'",
+            ("id", escalaP1.ToString())));
+
+        // Se firma y se aplica: el tramo [rige, cambio) cuenta; desde el cambio rige la categoria nueva.
+        await AprobarTodas(m, [escalaP1]);
+        Assert.Equal("Aprobada", await Estado(escalaP1));
+        Assert.NotNull(await Fila(escalaP1, "aplicado_en"));
+        Assert.Null(await Fila(escalaP1, "anulado_en"));
+        Assert.Equal(SemillaAumentoEscala.BaseC2, (await Base(s, m, m.P1.NombramientoId, SemillaAumentoEscala.A2))!.Monto);
+        Assert.Equal(SemillaAumentoEscala.BaseC2, (await Base(s, m, m.P1.NombramientoId, cambio.AddDays(-1)))!.Monto);
+        Assert.Null(await Base(s, m, m.P1.NombramientoId, cambio));
+        var enD = await Base(s, m, nuevoNomb, cambio);
+        Assert.Equal((SemillaAumentoEscala.BaseD2, OrigenSalarioReconocido.EscalaDePartida, m.CategoriaD), (enD!.Monto, enD.Origen, enD.CategoriaSalarialId));
+    }
+
+    [Fact]
+    public async Task ascenso_posterior_a_rige_no_anula_la_fila_ya_aplicada()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var escalaP1 = acc[m.P1.Id];
+        await AprobarTodas(m, [escalaP1]);
+        Assert.NotNull(await Fila(escalaP1, "aplicado_en"));
+        var cambio = SemillaAumentoEscala.A2.AddDays(30);
+
+        var ascenso = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), cambio);
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, ascenso), HttpStatusCode.OK);
+
+        Assert.Equal("Aprobada", await Estado(escalaP1));
+        Assert.NotNull(await Fila(escalaP1, "aplicado_en"));
+        Assert.Null(await Fila(escalaP1, "anulado_en"));
+        Assert.Equal(SemillaAumentoEscala.BaseC2, (await Base(s, m, m.P1.NombramientoId, cambio.AddDays(-1)))!.Monto);
+        Assert.Null(await Base(s, m, m.P1.NombramientoId, cambio));
+    }
+
+    [Fact]
+    public async Task ascenso_anterior_a_rige_cancela_la_accion_pendiente_como_antes()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var escalaP1 = acc[m.P1.Id];
+
+        var ascenso = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2.AddDays(-10));
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, ascenso), HttpStatusCode.OK);
+
+        Assert.Equal("Cancelada", await Estado(escalaP1));
+        Assert.NotNull(await Fila(escalaP1, "anulado_en"));
+        Assert.Null(await Fila(escalaP1, "aplicado_en"));
+    }
+
     [Fact]
     public async Task lote_mixto_aprueba_las_elegibles_y_reporta_las_demas()
     {
@@ -605,8 +676,8 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
             real.AnularAsync(general, inst, accionId, ct);
 
         public Task CancelarPorCambioCategoriaAsync(Gente360.Infraestructura.Persistencia.Gente360DbContext general, long inst, long personaId,
-            long? categoriaNueva, long? usuarioId, CancellationToken ct) =>
-            real.CancelarPorCambioCategoriaAsync(general, inst, personaId, categoriaNueva, usuarioId, ct);
+            long? categoriaNueva, DateOnly fechaCambio, long? usuarioId, CancellationToken ct) =>
+            real.CancelarPorCambioCategoriaAsync(general, inst, personaId, categoriaNueva, fechaCambio, usuarioId, ct);
     }
 
     [Fact]
@@ -619,7 +690,7 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         var unica = acc[m.P4.Id];
         var fallan = new HashSet<long> { lote[1], unica };
         await using var f = new FabricaApi(pg.CadenaApp).WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
-            sv.AddScoped<IAplicacionSalarioReconocido>(sp => new AplicacionQueFalla(new AplicacionSalarioReconocido(sp.GetRequiredService<IReloj>()), fallan))));
+            sv.AddScoped<IAplicacionSalarioReconocido>(sp => new AplicacionQueFalla(new AplicacionSalarioReconocido(), fallan))));
         var rh = Con(f, m.Rh.UsuarioId, m.Inst);
 
         // Una sola: la aprobacion queda y la accion pasa a pendiente de aplicar con un motivo (sin 500).
@@ -706,16 +777,20 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ascenso_y_aplicacion_de_escala_concurrentes_no_se_bloquean_mutuamente(bool ascensoPrimero)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task ascenso_y_aplicacion_de_escala_concurrentes_no_se_bloquean_mutuamente(bool ascensoPrimero, bool ascensoPosterior)
     {
         await using var s = new SemillaAumentoEscala(pg);
         var m = await s.Crear();
         var acc = await GenerarYEnviar(s, m);
         var b = acc[m.P1.Id];
         await Json(await Aprobar(m, m.Jefa.UsuarioId, b), HttpStatusCode.OK);
-        var a = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2);
+        // ascensoPosterior: el ascenso rige DESPUES de rige_desde (decision 2026-12-31: el aumento se conserva en cualquier orden).
+        var fechaAscenso = ascensoPosterior ? SemillaAumentoEscala.A2.AddDays(30) : SemillaAumentoEscala.A2;
+        var a = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), fechaAscenso);
 
         // Pool amplio: con el del fixture (MaxPoolSize=1) las dos peticiones se serializarian en el pool.
         await using var f = new FabricaApi(new NpgsqlConnectionStringBuilder(pg.CadenaApp) { MaxPoolSize = 30 }.ConnectionString);
@@ -752,7 +827,13 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         var estadoB = await Estado(b);
         var aplicada = await Fila(b, "aplicado_en") is not null;
         var anulada = await Fila(b, "anulado_en") is not null;
-        if (ascensoPrimero)
+        if (ascensoPosterior)
+        {
+            // Tramo ganado: en los dos ordenes la escala se aplica y su fila no se anula.
+            Assert.Equal("Aprobada", estadoB);
+            Assert.True(aplicada && !anulada);
+        }
+        else if (ascensoPrimero)
         {
             // El ascenso salto la accion de escala (bloqueada por su aplicacion); esta, al obtener la persona, vio la categoria nueva.
             Assert.Equal("Cancelada", estadoB);
@@ -960,8 +1041,8 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
             throw new InvalidOperationException("planilla.salario_reconocido no existe");
 
         public Task CancelarPorCambioCategoriaAsync(Gente360.Infraestructura.Persistencia.Gente360DbContext general, long inst, long personaId,
-            long? categoriaNueva, long? usuarioId, CancellationToken ct) =>
-            real.CancelarPorCambioCategoriaAsync(general, inst, personaId, categoriaNueva, usuarioId, ct);
+            long? categoriaNueva, DateOnly fechaCambio, long? usuarioId, CancellationToken ct) =>
+            real.CancelarPorCambioCategoriaAsync(general, inst, personaId, categoriaNueva, fechaCambio, usuarioId, ct);
     }
 
     [Fact]
@@ -972,7 +1053,7 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         var rechazo = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Traslado, await s.Plaza(m, m.CategoriaC), SemillaAumentoEscala.A2);
         var cancelo = await AccionMovimiento(m, m.P2.Id, ClaseMovimiento.Traslado, await s.Plaza(m, m.CategoriaC), SemillaAumentoEscala.A2);
         await using var f = new FabricaApi(pg.CadenaApp).WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
-            sv.AddScoped<IAplicacionSalarioReconocido>(sp => new AnularQueFalla(new AplicacionSalarioReconocido(sp.GetRequiredService<IReloj>())))));
+            sv.AddScoped<IAplicacionSalarioReconocido>(sp => new AnularQueFalla(new AplicacionSalarioReconocido()))));
 
         await Json(await Con(f, m.Jefa.UsuarioId, m.Inst).PostAsJsonAsync($"/acciones-personal/{rechazo}/rechazar", new { motivo = "No procede" }),
             HttpStatusCode.OK);
@@ -1031,11 +1112,12 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
     }
 
     [Fact]
-    public async Task reingreso_a_la_misma_categoria_despues_de_rige_no_aplica_la_fila_vieja()
+    public async Task reingreso_a_la_misma_categoria_despues_de_rige_aplica_la_fila_solo_en_el_tramo_ganado()
     {
         await using var s = new SemillaAumentoEscala(pg);
         var m = await s.Crear();
-        // Escala retroactiva: la fila rige en el pasado (antes de hoy), asi la aplicacion mira el nombramiento de hoy.
+        // Escala retroactiva: la fila rige en el pasado (antes de hoy). Decision del usuario (2026-12-31): la aplicacion mira el
+        // nombramiento vigente en rige_desde; si entonces estaba en la categoria, el tramo hasta el cambio esta ganado.
         var hoy = DateOnly.FromDateTime(DateTime.Today);
         var rige = hoy.AddDays(-200);
         var salida = await s.Accion(m, m.P1.Id, estado: EstadoSolicitudAccion.FirmadaPendienteAplicar);
@@ -1054,10 +1136,26 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         Task<ResultadoResolucionAccion> Reaplicar(long id) => s.EnAlcance<ISolicitudAccionPersonalRepositorio, ResultadoResolucionAccion>(m.Inst,
             r => r.ReaplicarNombramientoAsync(m.Inst, id, m.Admin, CancellationToken.None));
 
-        Assert.Equal(ResultadoResolucionAccion.CategoriaCambiadaAlAplicar, await Reaplicar(salida));
-        Assert.Equal("Cancelada", await Estado(salida));
-        Assert.NotNull(await Fila(salida, "anulado_en"));
-        Assert.Null(await Fila(salida, "aplicado_en"));
+        // Cambio de categoria ANTES de rige (P2 pasa a D diez dias antes): nunca estuvo en C en rige, la accion se anula como antes.
+        var antes = await s.Accion(m, m.P2.Id, estado: EstadoSolicitudAccion.FirmadaPendienteAplicar);
+        await s.Reconocido(m, new SemillaAumentoEscala.FilaReconocida(antes, m.P2.Id, m.P2.NombramientoId, m.CategoriaC, m.Escala2,
+            ResultadoAumento.Aumento, EsquemaSalarial.Compuesto, EsquemaSalarial.Compuesto, SemillaAumentoEscala.BaseC1, SemillaAumentoEscala.BaseC2, rige));
+        await s.Trasladar(m, m.P2.Id, m.P2.NombramientoId, await s.Plaza(m, m.CategoriaD), rige.AddDays(-10));
+
+        Assert.Equal(ResultadoResolucionAccion.Resuelta, await Reaplicar(salida));
+        Assert.Equal("Aprobada", await Estado(salida));
+        Assert.NotNull(await Fila(salida, "aplicado_en"));
+        Assert.Null(await Fila(salida, "anulado_en"));
+        // Cuenta solo en [rige, salida a D); al volver a C la permanencia nueva no la ve.
+        Assert.Equal(SemillaAumentoEscala.BaseC2, (await Base(s, m, m.P1.NombramientoId, rige.AddDays(29)))!.Monto);
+        Assert.Null(await Base(s, m, m.P1.NombramientoId, rige.AddDays(30)));
+        var regreso = (long)(await Valor("SELECT id FROM nombramiento WHERE persona_id = @p AND vigencia_desde = @d", ("p", m.P1.Id), ("d", rige.AddDays(60))))!;
+        Assert.Equal(OrigenSalarioReconocido.EscalaDePartida, (await Base(s, m, regreso, rige.AddDays(70)))!.Origen);
+
+        Assert.Equal(ResultadoResolucionAccion.CategoriaCambiadaAlAplicar, await Reaplicar(antes));
+        Assert.Equal("Cancelada", await Estado(antes));
+        Assert.NotNull(await Fila(antes, "anulado_en"));
+        Assert.Null(await Fila(antes, "aplicado_en"));
 
         Assert.Equal(ResultadoResolucionAccion.Resuelta, await Reaplicar(sigue));
         Assert.Equal("Aprobada", await Estado(sigue));
