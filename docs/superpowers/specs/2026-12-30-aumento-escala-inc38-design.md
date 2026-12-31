@@ -154,9 +154,13 @@ Se evalúa a la fecha de aplicación A de la escala E, por cada nombramiento vig
   - compuesto proyectado < G → `Aumento`, sigue en Compuesto.
   - en otro caso → `AumentoConTraslado`: esquema Global, monto nuevo = G.
 
-**Compuesto** = base + los componentes reconocidos a la persona vigentes en A (`componente_persona`, con el
-calculador del Inc 34; los porcentuales se recalculan sobre la base que corresponda) + la carrera profesional
-vigente en A (novedades de carrera aprobadas). El **proyectado** usa la base nueva.
+**Compuesto** = base + los componentes reconocidos a la persona vigentes en A (`componente_persona` aprobados, con el
+calculador del Inc 34; los porcentuales se recalculan sobre la base que corresponda; los de plus tipo `Puntos` no se
+suman aquí porque la carrera entra aparte) + la carrera profesional vigente en A (por reconocimiento, la última novedad
+de carrera recibida con rige ≤ A; una baja aporta 0). **Los puntos de carrera se valoran con el valor del punto vigente
+en la fecha de aplicación A de la escala** (decisión del usuario, 30 de diciembre de 2026). El **proyectado** usa la
+base nueva. Si algún componente o la carrera no se pueden calcular (por ejemplo, no hay valor del punto vigente en A),
+no se genera la acción y se informa `compuesto_incalculable`.
 
 `Aumento` y `AumentoConTraslado` generan una acción de clase `AumentoEscala`; `SinCambio` y `Congelado`, una de
 `ActualizacionInformacion`. Los montos se redondean a 2 decimales, mitad lejos de cero.
@@ -170,13 +174,17 @@ vigente en A (novedades de carrera aprobadas). El **proyectado** usa la base nue
 - La escala inicial (sin escala base) no genera acciones.
 - No se genera acción, y se informa el motivo sin montos, cuando: falta el tipo de acción de esa clase, la persona
   no tiene perfil de pago, el nombramiento no tiene plaza o categoría, la categoría no está en la escala, el esquema
-  de la persona no calza con el tipo de la categoría, o la persona tiene pendiente de aplicar la acción de una
-  escala anterior.
+  de la persona no calza con el tipo de la categoría, la persona tiene pendiente de aplicar la acción de una
+  escala anterior, o su compuesto no se puede calcular (§7.2). Códigos: `sin_tipo_accion`, `sin_perfil_pago`,
+  `sin_plaza`, `sin_categoria`, `categoria_fuera_de_escala`, `esquema_no_calza`, `accion_anterior_pendiente`,
+  `compuesto_incalculable`.
 - No hay proceso diario. Quien ingresa entre la aprobación y la fecha de aplicación recibe su acción al volver a
   pulsar «Generar acciones»; el reporte de datos faltantes suma el aviso `sin_accion_de_escala` (persona vigente
   en la fecha de aplicación sin fila para la escala vigente).
 - Una acción pendiente sigue a la persona: si mientras tanto otro movimiento le crea un nombramiento nuevo en la
-  misma categoría, la acción se aplica igual; si cambió de categoría, se anula sola al aplicarse el movimiento.
+  misma categoría, la acción se aplica igual; si cambió de categoría, se anula sola al aplicarse el movimiento
+  (salvo la que está `EnFirma`: su paquete de RÚBRICA sigue en curso, y al aplicarse detecta el cambio de categoría y
+  se anula).
 - Cada acción nace en `PendienteEnviar`. Se envía **un solo aviso por generación** (tipo nuevo
   `acciones_pendientes_enviar_firmar`, con la cantidad y el número de escala, sin montos) a quienes tienen
   `planilla.calcular`, que son también quienes ven el filtro «Pendientes de enviar».
@@ -199,9 +207,29 @@ vigente en A (novedades de carrera aprobadas). El **proyectado** usa la base nue
      proponente quien envió a firmar y como quien resuelve el último firmante; si coinciden, o el firmante es la
      misma persona, la acción queda `FirmadaPendienteAplicar`.
   Si algo choca, la acción queda `FirmadaPendienteAplicar` y se reintenta con «Aplicar», como hoy.
+  En el traslado se cierran los pluses cuyo concepto, vigente en `rige_desde`, no permite salario global, y también los
+  de un plus sin concepto; si un plus tiene concepto pero sin versión aprobada vigente en `rige_desde`, no se adivina:
+  la aplicación choca (`FirmadaPendienteAplicar`). La separación de deberes se revisa por usuario **y por persona**.
+- **Bloqueo por acción.** Toda transición que resuelve la acción (aprobar, rechazar, aplicar, cerrar la firma,
+  cancelar) bloquea primero la fila de la acción (`FOR UPDATE`) y revalida su estado, de modo que dos resoluciones
+  concurrentes se serializan; el envío a firmar es un `UPDATE` condicional sobre `PendienteEnviar` (solo el primero de
+  dos envíos concurrentes la encuentra en ese estado). Orden global de candados, sin ciclos: acción → persona (candado de planilla) → fila de salario reconocido
+  → componentes y perfil. Quien ya tiene la persona (el ascenso que anula las acciones de escala por cambio de
+  categoría) toma las filas de esas acciones con `FOR UPDATE SKIP LOCKED` y nunca las espera.
+- **Elegibilidad para aprobar y rechazar** (cadena por clave, una y en lote): solo el aprobador del nivel actual, **sin
+  excepción para el administrador de la institución**; la persona destinataria recibe 409; el proponente tampoco
+  resuelve. En el lote, cada acción informa su resultado: `aprobada`, `no_encontrada`, `clase_no_admitida`,
+  `no_es_aprobador`, `estado_invalido`, `misma_persona` o `error` (falla inesperada de esa acción; las demás siguen).
+- **Códigos por acción del envío a firmar:** `no_encontrada`, `estado_invalido`, `sin_pasos`, `remitente_en_cadena`,
+  `destinatario_en_cadena`, `sin_salario_reconocido` (su fila se anuló o no existe), `sin_cedula`, `rubrica_error`
+  (RÚBRICA rechazó o no respondió) y `error_interno` (no se pudo registrar el envío; el paquete se cancela). En todos los
+  casos la acción sigue `PendienteEnviar` y el lote continúa.
 - Rechazar o cancelar la acción anula su fila. La persona sigue con su salario anterior y la escala muestra el caso;
-  «Generar acciones» puede crearle una nueva.
-- Bitácora después del commit, con ids y número de escala, nunca montos.
+  «Generar acciones» puede crearle una nueva. Cancelar una acción `PendienteEnviar` exige `planilla.calcular`. Una
+  acción salarial que quedó `FirmadaPendienteAplicar` sin salida legal la puede cancelar quien tiene `planilla.calcular`
+  (sin excepción para el administrador), con motivo obligatorio; su fila se anula y libera a la persona.
+- Bitácora después del commit, con ids y número de escala, nunca montos. Si la bitácora de una generación falla, las
+  acciones generadas se informan igual (no se oculta la generación); solo se pierde el aviso.
 
 ## 8. API, permisos y pantallas
 
@@ -212,8 +240,12 @@ Sin permisos nuevos.
 | `GET /planillas/escalas/{id}/acciones` — avance, lista por persona con su resultado y montos, y las no generadas con su motivo | `planilla.ver` |
 | `POST /planillas/escalas/{id}/acciones/generar` | `planilla.calcular` |
 | `POST /acciones-personal/enviar` — lote de ids en `PendienteEnviar` | `planilla.calcular` (hoy proponer una acción no exige permiso propio) |
-| `POST /acciones-personal/aprobar-lote` — solo clases nuevas, un step-up | ser aprobador del paso actual de cada una |
-| `GET /acciones-personal/{id}` — suma el bloque de salario (anterior, nuevo, esquema) | el bloque solo con `planilla.ver` o siendo aprobador de la cadena |
+| `POST /acciones-personal/aprobar-lote` — solo clases nuevas, un step-up | ser aprobador del paso actual de cada una (sin excepción para el administrador) |
+| `GET /acciones-personal/{id}` — suma el bloque de salario (anterior, nuevo, esquema) | la acción salarial la ven también quienes tienen `planilla.calcular`; el bloque de montos solo con `planilla.ver` (sin excepción para el administrador) o siendo aprobador de la cadena; el enlace y el código de firma de RÚBRICA solo los recibe un aprobador de la cadena |
+| `POST /acciones-personal/{id}/cancelar` — `PendienteEnviar`, o salarial `FirmadaPendienteAplicar` con motivo | `planilla.calcular` |
+
+La pestaña de la escala cuenta cada fila en un solo balde: **generadas = pendientes de enviar + en firma + pendientes de
+aplicar + aplicadas**; las anuladas se muestran aparte y **no** cuentan como generadas.
 
 Pantallas (Angular 22, signals):
 
@@ -221,7 +253,14 @@ Pantallas (Angular 22, signals):
 - **Índice de acciones:** filtro «Pendientes de enviar», selección múltiple y «Enviar a firmar»; columna «Escala».
 - **Bandeja de aprobación:** selección múltiple para las clases nuevas.
 - **Resolución en PDF:** dos plantillas nuevas (aumento y actualización de información). Llevan el salario anterior
-  y el nuevo, porque son el documento legal; se archivan como documento confidencial del expediente.
+  y el nuevo, porque son el documento legal; se generan al enviar a firmar con RÚBRICA (con la cadena por clave no hay
+  PDF) y, firmadas, se archivan en el expediente como documento confidencial de tipo
+  `resolucion-accion-salarial-firmada`. Ese tipo tiene su propia regla de visibilidad, que reemplaza a la de
+  confidencialidad: en el expediente la ve quien tiene `planilla.ver` (sin excepción para el administrador y con el
+  módulo de planillas activo) o es firmante (aprobador de la cadena) de su acción; `discapacidad.ver` no hace falta ni
+  alcanza. **La persona destinataria ve su propia resolución en su autoservicio una vez que la acción está `Aprobada`**
+  (decisión del usuario, 30 de diciembre de 2026); antes no, y el resto de lo confidencial sigue sin salir por
+  autoservicio.
 
 ## 9. Lo que cambia para el motor (Inc 35)
 
@@ -273,11 +312,14 @@ Además:
 2. **Pluses en el traslado** (mi propuesta, pendiente de su aval): para decidir se suman todos los componentes de la
    persona; al trasladar se cierran los que su concepto no permite con salario global
    (`ConceptoVersion.PermiteSalarioGlobal = false`); los compatibles siguen.
+3. **La persona ve su propia resolución salarial una vez aprobada** (decisión del usuario). Ver §8.
+4. **Los puntos de carrera se valoran con el valor del punto vigente en la fecha de aplicación de la escala**
+   (decisión del usuario). Ver §7.2.
 
 ## 12. Lo que queda al constructor
 
 - Cómo se identifica al proponente entre la generación y el envío.
 - La forma exacta de leer la carrera vigente desde las novedades aprobadas.
-- El orden de bloqueos al aplicar (persona → fila de salario reconocido → componentes → perfil), siguiendo
-  `ReglaSalarioGlobal.BloquearPersonaAsync`.
+- El orden de bloqueos al aplicar. Resuelto en la construcción: acción → persona → fila de salario reconocido →
+  componentes → perfil (§7.4), con el candado por persona de `ReglaSalarioGlobal.BloquearPersonaAsync`.
 - El tamaño de lote al generar y al enviar.

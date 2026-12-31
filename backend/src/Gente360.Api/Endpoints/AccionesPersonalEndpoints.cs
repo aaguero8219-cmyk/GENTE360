@@ -59,7 +59,8 @@ public static class AccionesPersonalEndpoints
 
     /// <summary>
     /// Resultado por accion de la aprobacion en lote (Inc 38). <c>Codigo</c>: aprobada | no_encontrada | clase_no_admitida |
-    /// no_es_aprobador | estado_invalido | misma_persona. <c>Estado</c>: el de la accion despues (null si no se encontro).
+    /// no_es_aprobador | estado_invalido | misma_persona | error (falla inesperada de esa accion; el lote sigue). <c>Estado</c>: el
+    /// de la accion despues (null si no se encontro o no se pudo leer).
     /// </summary>
     public sealed record LoteItem(long Id, string Codigo, string? Estado);
     public sealed record ResultadoLote(IReadOnlyList<LoteItem> Resultados);
