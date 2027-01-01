@@ -57,10 +57,12 @@ public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial
             .Join(db.Pluses.AsNoTracking().Where(p => p.InstitucionId == inst), c => c.PlusId, p => p.Id,
                 (c, p) => new { c.Id, c.PersonaId, p.Codigo, p.ConceptoId })
             .ToListAsync(ct);
-        // Inc 38 (revision I-4): traslados a Global aplicados y no acotados; se avisan si la persona ya no esta en esa categoria.
+        // Inc 38 (revision I-4): traslados a Global aplicados; se avisan si su Global sigue rigiendo y la persona ya no esta en
+        // esa categoria. No se filtra por restituido_desde: una fila marcada puede no haber acotado el Global (conflicto al
+        // restituir) y el aviso de abajo solo salta si ese Global es el perfil vigente.
         var traslados = await db.SalariosReconocidos.AsNoTracking()
             .Where(r => r.InstitucionId == inst && personas.Contains(r.PersonaId) && r.Resultado == ResultadoAumento.AumentoConTraslado
-                && r.AplicadoEn != null && r.AnuladoEn == null && r.RestituidoDesde == null && r.PerfilGlobalId != null)
+                && r.AplicadoEn != null && r.AnuladoEn == null && r.PerfilGlobalId != null)
             .Select(r => new { r.AccionId, r.PersonaId, r.CategoriaSalarialId, r.PerfilGlobalId })
             .ToListAsync(ct);
         var conceptos = componentes.Where(c => c.ConceptoId != null).Select(c => c.ConceptoId!.Value).Distinct().ToList();
