@@ -57,6 +57,12 @@ public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial
             .Join(db.Pluses.AsNoTracking().Where(p => p.InstitucionId == inst), c => c.PlusId, p => p.Id,
                 (c, p) => new { c.Id, c.PersonaId, p.Codigo, p.ConceptoId })
             .ToListAsync(ct);
+        // Inc 38 (revision I-4): traslados a Global aplicados y no acotados; se avisan si la persona ya no esta en esa categoria.
+        var traslados = await db.SalariosReconocidos.AsNoTracking()
+            .Where(r => r.InstitucionId == inst && personas.Contains(r.PersonaId) && r.Resultado == ResultadoAumento.AumentoConTraslado
+                && r.AplicadoEn != null && r.AnuladoEn == null && r.RestituidoDesde == null && r.PerfilGlobalId != null)
+            .Select(r => new { r.AccionId, r.PersonaId, r.CategoriaSalarialId, r.PerfilGlobalId })
+            .ToListAsync(ct);
         var conceptos = componentes.Where(c => c.ConceptoId != null).Select(c => c.ConceptoId!.Value).Distinct().ToList();
         var versiones = conceptos.Count == 0
             ? []
@@ -112,6 +118,13 @@ public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial
             }
 
             // Por persona.
+            // Revision I-4 (decision abierta del usuario, §11 ter): el Global vigente nacio de un traslado de una categoria en la que
+            // la persona ya no esta (cambio en o antes de rige, o reingreso en otra categoria). Se calcula igual; RH lo regulariza.
+            foreach (var t in traslados.Where(t => t.PersonaId == grupo.Key && t.PerfilGlobalId == perfil?.Id
+                         && !grupo.Any(n => n.CategoriaSalarialId == t.CategoriaSalarialId)).OrderBy(t => t.AccionId))
+                Dato("traslado_global_otra_categoria", SeveridadDato.Alerta,
+                    "El salario global vigente de la persona proviene de un traslado en una categor\u00eda salarial en la que ya no est\u00e1; rev\u00edselo.",
+                    Texto(t.AccionId));
             if (perfil is null)
                 Dato("sin_perfil_pago", SeveridadDato.Bloquea, "La persona no tiene un esquema salarial aprobado que rija a la fecha.", Texto(grupo.Key));
 

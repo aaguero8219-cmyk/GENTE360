@@ -208,20 +208,34 @@ no se genera la acción y se informa `compuesto_incalculable`.
     pluses y perfil abiertos (si no, choca al aplicar), las continuaciones también quedan abiertas.
     - El estado final es el mismo en los dos órdenes: si el cambio de categoría ya estaba registrado, lo acota la propia
       aplicación del traslado; si el traslado ya estaba aplicado, lo acota el movimiento de cambio de categoría al aplicarse,
-      en su misma transacción. El vínculo se guarda en la fila de `salario_reconocido` (`perfil_anterior_id`,
+      en su misma transacción, sea una acción de personal o un **alta directa de nombramiento** contigua a uno cerrado
+      (`NombramientoRepositorio.CrearAsync`, mismo orden de bloqueo: plaza → nombramiento → persona → salario → insumos).
+      Cada traslado se acota en **su** fin derivado (no en la fecha del movimiento que dispara el barrido), así que cualquier
+      movimiento posterior repara un cambio de categoría que haya entrado sin barrido. El vínculo se guarda en la fila de `salario_reconocido` (`perfil_anterior_id`,
       `perfil_global_id`, `componentes_cerrados`) y `restituido_desde` se fija una sola vez (idempotente: un segundo
       cambio de categoría no vuelve a acotar).
-    - **Conflicto al restituir:** si desde fin ya hay algo aprobado que se traslapa (otro perfil, o un reconocimiento del
-      mismo plus registrado a mano), no se pisa: se conserva lo existente, no se crea esa continuación y queda constancia en
-      la bitácora (ids y código `perfil_traslapado`, `perfil_global_modificado` o `componente_traslapado`, sin montos). El
-      movimiento o la acción no fallan por eso.
+    - **Orden de la restitución:** primero se acota el Global. Si el Global sigue rigiendo en fin (Recursos Humanos lo
+      cerró a mano en una fecha posterior, o la base rechazó el cierre), **no se restituye ningún plus** (un plus que no
+      admite el salario global no convive con un Global vigente; sería pago doble) ni el perfil anterior.
+    - **Conflicto al restituir:** nada registrado se pisa. Cada continuación que no procede no se crea y queda en la
+      bitácora con ids y un código, sin montos: `perfil_global_modificado` (el Global ya no estaba abierto),
+      `componente_choca_con_global` (un Global sigue rigiendo en fin), `componente_traslapado` / `perfil_traslapado` (ya
+      hay algo aprobado que se traslapa desde fin; el del perfil es defensivo), `componente_origen_invalido` /
+      `perfil_origen_invalido` (la fila del vínculo ya no es la que cerró el traslado) y `resolutor_es_la_persona` (quien
+      resolvió la fila original hoy está ligado a la persona: el trigger `impedir_resolver_propio` la rechazaría; se contiene
+      en un SAVEPOINT). El movimiento o la acción **nunca fallan** por la restitución; lo que queda en conflicto lo
+      regulariza Recursos Humanos por las rutas manuales (con su doble control).
     - Solo acota un **cambio de categoría** (un nombramiento de otra categoría que empieza en fin); un cese, un hueco o un
       nombramiento con fin fijo no lo acotan. Sin cambio de categoría posterior el traslado sigue abierto como siempre.
   - Si la persona no tenía nombramiento vigente el día de `rige_desde` (cese en o antes de esa fecha), la acción tampoco se
     aplica: queda `FirmadaPendienteAplicar` con el motivo propio `SinVigenteEnRigeAlAplicar`.
   - **Cambio con fecha igual o anterior a `rige_desde`:** la persona nunca estuvo en esa categoría en la fecha del
     aumento: la acción se anula sola al aplicarse el movimiento (salvo la que está `EnFirma`: su paquete de RÚBRICA sigue
-    en curso, y al aplicarse detecta el cambio de categoría y se anula), como antes.
+    en curso, y al aplicarse detecta el cambio de categoría y se anula), como antes. **Si el traslado a Global ya estaba
+    aplicado, no se toca** (decisión abierta, §11 ter, punto 4): queda la bitácora `accion_personal_traslado_sin_tramo`
+    (ids, código `cambio_categoria_en_o_antes_de_rige`) y el reporte de datos faltantes avisa
+    `traslado_global_otra_categoria` (Alerta, sin montos) mientras el Global de ese traslado rija y la persona no esté en
+    esa categoría (también cubre el reingreso en otra categoría tras un hueco).
   - Mientras la acción de la categoría vieja siga pendiente, la escala siguiente no le genera acción a la persona
     (`accion_anterior_pendiente`), aunque ya esté en otra categoría: no se inventa salario.
 - Cada acción nace en `PendienteEnviar`. Se envía **un solo aviso por generación** (tipo nuevo
@@ -371,6 +385,12 @@ Además:
    constancia. Ver §6.2 y §7.3.
 3. **Límite conocido:** la categoría de cada tramo se lee de la plaza actual; si una plaza se reclasifica en sitio
    (`CategoriaSalarialId` cambia sin nuevo nombramiento), no hay fin de permanencia derivable y no hay tramo ganado.
+4. **Decisión abierta — traslado a Global ya aplicado y cambio de categoría con fecha igual o anterior a `rige_desde`.**
+   No se puede «acotar a cero» (el Global no admite `vigente_hasta = vigente_desde`). Hoy no se cambia el resultado: el
+   Global y el cierre de pluses siguen, con constancia en bitácora y aviso en el reporte de datos faltantes (§7.3).
+   Opciones para el usuario: (a) restituir desde `rige` y cerrar el Global lo antes que permita la base; (b) mantener
+   constancia y aviso para que Recursos Humanos regularice (lo vigente); (c) aceptarlo por escrito. Lo mismo para el
+   reingreso en otra categoría tras un hueco (no acota por diseño; solo aviso).
 
 ## 12. Lo que queda al constructor
 
