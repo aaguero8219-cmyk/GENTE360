@@ -41,7 +41,7 @@ public sealed class CatalogoTiposNotificacionTests
     [Fact]
     public void Todos_cubre_los_cuarenta_y_nueve_tipos_sin_duplicados_y_con_destino()
     {
-        Assert.Equal(49, CatalogoTiposNotificacion.Todos.Count);
+        Assert.Equal(50, CatalogoTiposNotificacion.Todos.Count);
         Assert.Equal(CatalogoTiposNotificacion.Todos.Count, CatalogoTiposNotificacion.Todos.Select(t => t.Tipo).Distinct().Count());
         Assert.All(CatalogoTiposNotificacion.Todos, t =>
         {
@@ -137,6 +137,16 @@ public sealed class CatalogoTiposNotificacionTests
         Assert.NotNull(e);
         Assert.Equal(SeveridadNotificacion.Aviso, e!.Severidad);
         Assert.Equal(new ReglaDestino.RolConPermiso("planilla", "calcular"), Assert.Single(e.Destinos));
+        Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
+    }
+
+    [Fact]
+    public void Salario_revertido_va_a_quien_ve_planilla()
+    {
+        var e = CatalogoTiposNotificacion.Para("accion_personal_salario_revertido");
+        Assert.NotNull(e);
+        Assert.Equal(SeveridadNotificacion.Aviso, e!.Severidad);
+        Assert.Equal(new ReglaDestino.RolConPermiso("planilla", "ver"), Assert.Single(e.Destinos));
         Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
     }
 

@@ -38,7 +38,10 @@
               <tr><th scope="row">Salario anterior</th><td>{{ colones(sa.montoAnterior) }}</td></tr>
               <tr><th scope="row">Salario nuevo</th><td>{{ colones(sa.montoNuevo) }}</td></tr>
               <tr><th scope="row">Rige desde</th><td class="mono">{{ fecha(sa.rigeDesde) }}</td></tr>
-              @if (sa.aplicadoEn) { <tr><th scope="row">Aplicado</th><td class="mono">{{ sa.aplicadoEn.slice(0, 10) }}</td></tr> }
+              @if (sa.aplicadoEn && sa.anuladoEn) {
+                <tr><th scope="row">Revertido</th><td class="mono">{{ sa.anuladoEn.slice(0, 10) }}</td></tr>
+                @if (sa.motivoAnulacion) { <tr><th scope="row">Motivo de la reversi&oacute;n</th><td>{{ sa.motivoAnulacion }}</td></tr> }
+              } @else if (sa.aplicadoEn) { <tr><th scope="row">Aplicado</th><td class="mono">{{ sa.aplicadoEn.slice(0, 10) }}</td></tr> }
             </tbody>
           </table>
         </div>

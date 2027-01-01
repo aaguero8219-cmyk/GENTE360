@@ -43,7 +43,8 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     perfil_global_id = table.Column<long>(type: "bigint", nullable: true),
                     componentes_cerrados = table.Column<long[]>(type: "bigint[]", nullable: true),
                     restituido_desde = table.Column<DateOnly>(type: "date", nullable: true),
-                    motivo_anulacion = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true)
+                    motivo_anulacion = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
+                    nombramiento_aplicado_id = table.Column<long>(type: "bigint", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -108,7 +109,8 @@ ALTER TABLE planilla.salario_reconocido
   ADD CONSTRAINT ck_salario_reconocido_cierre CHECK (
     (aplicado_por IS NULL OR aplicado_en IS NOT NULL)
     AND (motivo_anulacion IS NULL OR (anulado_en IS NOT NULL AND btrim(motivo_anulacion) <> ''))
-    AND (aplicado_en IS NULL OR anulado_en IS NULL OR motivo_anulacion IS NOT NULL)),
+    AND (aplicado_en IS NULL OR anulado_en IS NULL OR motivo_anulacion IS NOT NULL)
+    AND (nombramiento_aplicado_id IS NULL OR aplicado_en IS NOT NULL)),
   ADD CONSTRAINT fk_salario_reconocido_perfil_anterior FOREIGN KEY (perfil_anterior_id, institucion_id) REFERENCES planilla.perfil_pago (id, institucion_id),
   ADD CONSTRAINT fk_salario_reconocido_perfil_global FOREIGN KEY (perfil_global_id, institucion_id) REFERENCES planilla.perfil_pago (id, institucion_id),
   ADD CONSTRAINT ck_salario_reconocido_vinculo_traslado CHECK (
@@ -128,8 +130,8 @@ CREATE FUNCTION planilla.proteger_salario_reconocido() RETURNS trigger LANGUAGE 
 BEGIN
   IF OLD.aplicado_en IS NULL AND OLD.anulado_en IS NULL THEN
     IF NEW.aplicado_en IS NOT NULL AND NEW.anulado_en IS NULL
-       AND (to_jsonb(NEW) - '{aplicado_en,aplicado_por,perfil_anterior_id,perfil_global_id,componentes_cerrados,restituido_desde}'::text[])
-         = (to_jsonb(OLD) - '{aplicado_en,aplicado_por,perfil_anterior_id,perfil_global_id,componentes_cerrados,restituido_desde}'::text[]) THEN
+       AND (to_jsonb(NEW) - '{aplicado_en,aplicado_por,nombramiento_aplicado_id,perfil_anterior_id,perfil_global_id,componentes_cerrados,restituido_desde}'::text[])
+         = (to_jsonb(OLD) - '{aplicado_en,aplicado_por,nombramiento_aplicado_id,perfil_anterior_id,perfil_global_id,componentes_cerrados,restituido_desde}'::text[]) THEN
       RETURN NEW;
     END IF;
     IF NEW.anulado_en IS NOT NULL AND NEW.aplicado_en IS NULL

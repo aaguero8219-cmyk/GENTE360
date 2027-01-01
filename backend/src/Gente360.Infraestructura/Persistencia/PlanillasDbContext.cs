@@ -445,6 +445,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.PersonaId).HasColumnName("persona_id").IsRequired();
             e.Property(x => x.CategoriaSalarialId).HasColumnName("categoria_salarial_id").IsRequired();
             e.Property(x => x.NombramientoId).HasColumnName("nombramiento_id").IsRequired();
+            e.Property(x => x.NombramientoAplicadoId).HasColumnName("nombramiento_aplicado_id");
             e.Property(x => x.EscalaId).HasColumnName("escala_id").IsRequired();
             e.Property(x => x.Resultado).HasColumnName("resultado").HasConversion<string>().HasMaxLength(20).IsRequired();
             e.Property(x => x.EsquemaAnterior).HasColumnName("esquema_anterior").HasConversion<string>().HasMaxLength(20).IsRequired();

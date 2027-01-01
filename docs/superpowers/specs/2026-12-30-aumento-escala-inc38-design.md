@@ -106,6 +106,7 @@ sin DELETE, declarada en `NoFugaTests`.
 | `aplicado_en`, `aplicado_por` | nulos hasta que la acción se aplica; **solo entonces la fila cuenta** |
 | `anulado_en` | si la acción se rechaza o cancela, o si la fila aplicada se revierte (§7.3) |
 | `motivo_anulacion` | solo al anular una fila **ya aplicada** (reversión, §7.3): obligatorio en ese caso, sin montos; una vez |
+| `nombramiento_aplicado_id` | el nombramiento vigente en `rige_desde` con el que la fila se aplicó; se fija al aplicar, una vez (la reversión lo compara, §7.3) |
 | `perfil_anterior_id`, `perfil_global_id`, `componentes_cerrados` | solo en `AumentoConTraslado` aplicado: el perfil Compuesto que cerró, el Global que abrió y los pluses que cerró (vínculo para acotarlo, §7.3) |
 | `restituido_desde` | fin del tramo ganado desde el que el traslado se acotó; se fija una sola vez |
 
@@ -116,7 +117,10 @@ Una fila aplicada no se edita ni se borra (trigger, como `valor_plus_puesto`), s
 `ck_perfil_pago_estado`; columnas `anulado_en`, `anulado_por`, `motivo_anulacion` (`ck_perfil_pago_anulacion`: las tres
 nulas salvo en `Anulado`, donde `anulado_en` y el motivo son obligatorios). El trigger `tr_perfil_pago_aprobado` pasa a
 `planilla.proteger_perfil_pago()`: igual que `proteger_aprobado`, más la transición `Aprobado → Anulado` una sola vez con
-todas las demás columnas intactas; nunca se inserta `Anulado` y un `Anulado` no admite ningún cambio. Sin DELETE, sin FORCE
+todas las demás columnas intactas, **y solo si** es un Global abierto referido como `perfil_global_id` por una fila de
+`salario_reconocido` de la misma institución y persona, `AumentoConTraslado`, con el mismo `rige_desde`, aplicada **y ya
+anulada** (la reversión anula primero la fila y después el Global; sin SECURITY DEFINER: la consulta cruzada ve solo la
+institución de la sesión); nunca se inserta `Anulado` y un `Anulado` no admite ningún cambio. Sin DELETE, sin FORCE
 RLS, política y GRANT intactos. El `Down()` restaura exactamente lo anterior y falla claro si hay perfiles anulados.
 **Un perfil de pago aprobado solo se anula por reversión de traslado**: ninguna ruta manual ni API lo hace (resolver exige
 `Propuesto`); todo lector de perfiles vigentes filtra `Aprobado`, y la consulta de la persona muestra el anulado con su
@@ -244,13 +248,23 @@ no se genera la acción y se informa `compuesto_incalculable`.
   - **Cambio con fecha igual o anterior a `rige_desde`:** la persona nunca estuvo en esa categoría en la fecha del
     aumento: la acción se anula sola al aplicarse el movimiento (salvo la que está `EnFirma`: su paquete de RÚBRICA sigue
     en curso, y al aplicarse detecta el cambio de categoría y se anula), como antes. **Si la acción ya estaba aplicada, se revierte** (decisión del usuario del 1 de enero de 2027, §11 ter,
-    punto 4), en los mismos dos puntos de disparo (movimiento de acción de personal y alta directa de nombramiento), en la
+    punto 4) **solo si el nombramiento vigente en `rige_desde` es otro que aquel con el que la fila se aplicó
+    (`nombramiento_aplicado_id`) y su categoría difiere de la de la fila**. Si es el mismo nombramiento y su plaza hoy dice
+    otra categoría, la plaza se reclasificó en sitio (reclasificación o cambio de presupuesto): no hubo cambio de categoría
+    de la persona y no se revierte ni se acota; queda una sola vez la bitácora `accion_personal_salario_no_revertido`
+    (código `categoria_de_plaza_cambiada`, solo ids). La reversión ocurre en los mismos dos puntos de disparo (movimiento de acción de personal y alta directa de nombramiento), en la
     misma transacción y con el mismo orden de candados: la fila de salario se anula con `motivo_anulacion` (sin montos) y
     la acción **sigue Aprobada**; si era un traslado a Global, su Global pasa a `Anulado` (con motivo, sin montos; no rige
     en ninguna fecha) y desde `rige_desde` vuelven a regir el perfil anterior y los pluses cerrados con filas de
     continuación (mismas reglas de conflicto que el acote: no pisar, SAVEPOINT ante `impedir_resolver_propio`, nada se
     restituye si otro Global sigue rigiendo). Bitácora `accion_personal_salario_revertido` (ids, resultado, código
-    `cambio_categoria_en_o_antes_de_rige`, Global anulado, continuaciones y conflictos). El resultado completo es el mismo
+    `cambio_categoria_en_o_antes_de_rige`, nombramiento en rige y su inicio, fecha del movimiento que disparó el barrido,
+    Global anulado, continuaciones y conflictos), que además genera el aviso `accion_personal_salario_revertido` (sin
+    montos) a quien tiene `planilla.ver`; el detalle de la acción y la pestaña de la escala la muestran «Revertido» con su
+    motivo. **Si la reversión queda en conflicto** (Global cerrado a mano, resolutor ligado a la persona, traslapes), la
+    fila queda anulada igual y no se reintenta: lo que no se pudo anular o restituir lo regulariza Recursos Humanos por las
+    rutas manuales (con su doble control), guiado por la bitácora y por el aviso de datos faltantes, que sigue mientras el
+    Global rija. El resultado completo es el mismo
     que en el orden inverso. Es idempotente y, por derivarse del nombramiento vigente en `rige_desde`, un movimiento
     posterior repara un cambio que entró sin barrido. El reporte de datos faltantes avisa `traslado_global_otra_categoria`
     (Alerta, sin montos) mientras el Global de ese traslado siga siendo el perfil vigente y la persona no esté en esa
@@ -404,7 +418,12 @@ Además:
    [`rige_desde`, fin); desde fin, continuación del perfil anterior y de los pluses cerrados; conflictos sin pisar y con
    constancia. Ver §6.2 y §7.3.
 3. **Límite conocido:** la categoría de cada tramo se lee de la plaza actual; si una plaza se reclasifica en sitio
-   (`CategoriaSalarialId` cambia sin nuevo nombramiento), no hay fin de permanencia derivable y no hay tramo ganado.
+   (`CategoriaSalarialId` cambia sin nuevo nombramiento), no hay fin de permanencia derivable y no hay tramo ganado. Desde
+   la revisión de b98ca35 (C-1): la reclasificación en sitio del nombramiento con que se aplicó la fila no revierte ni
+   acota (solo constancia). Sigue abierto: (a) si la plaza reclasificada es la de un nombramiento **posterior** de la
+   persona, el acote puede verla como cambio de categoría (o dejar de verlo) porque no hay historial de categorías por
+   plaza; (b) un traslado dentro de la categoría con fecha ≤ rige entre la generación y la aplicación, seguido de la
+   reclasificación de esa segunda plaza, revertiría.
 4. **Decisión cerrada (1 de enero de 2027) — acción ya aplicada y cambio de categoría con fecha igual o anterior a
    `rige_desde`: se revierte.** No se puede «acotar a cero» (el Global no admite `vigente_hasta = vigente_desde`), así que
    el usuario autorizó la opción mínima con migración (`Inc38PerfilPagoAnulado`): el Global del traslado pasa a `Anulado`
@@ -412,6 +431,10 @@ Además:
    salario se anula con motivo propio; la acción queda Aprobada. Regla nueva: **un perfil de pago aprobado solo se anula
    por reversión de traslado**. Un aumento simple (o `SinCambio`/`Congelado`) ya aplicado también queda anulado con
    motivo. El reingreso en otra categoría tras un hueco sigue sin revertirse (solo aviso). Ver §6.2 y §7.3.
+5. **Límites de la reversión (revisión de b98ca35, M-3):** (a) un traslado ya acotado (`restituido_desde` fijado) no es
+   candidato: un cambio retroactivo posterior con fecha ≤ rige no lo revierte; (b) X → Y → X entrado retroactivamente:
+   el traslado de la escala 1 se revierte, pero una fila aplicada de la escala 2 con esquema nuevo Global para la segunda
+   estadía en X sigue viva con un perfil Compuesto. Ambos quedan para regularización manual por Recursos Humanos.
 
 ## 12. Lo que queda al constructor
 

@@ -47,6 +47,9 @@ ALTER TABLE planilla.perfil_pago
             // Reemplaza, SOLO en perfil_pago, la proteccion generica proteger_aprobado (que sigue igual para las demas tablas):
             // lo mismo que aquella (aprobado inmutable salvo cerrar su vigencia una vez) y ademas Aprobado -> Anulado una sola vez,
             // sin tocar ninguna otra columna; nunca se inserta Anulado ni se anula desde otro estado; Anulado es definitivo.
+            // Revision M-1: solo se anula el Global ABIERTO de un traslado cuya fila de salario_reconocido (misma institucion,
+            // persona y rige) ya esta aplicada y anulada: la reversion anula primero la fila y despues el Global. No es SECURITY
+            // DEFINER: la consulta cruzada ve solo las filas de la institucion de la sesion (RLS).
             migrationBuilder.Sql(@"
 CREATE FUNCTION planilla.proteger_perfil_pago() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -60,12 +63,16 @@ BEGIN
     RAISE EXCEPTION 'perfil_pago: un perfil anulado es definitivo y no se modifica' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.estado = 'Anulado' THEN
-    IF OLD.estado = 'Aprobado'
+    IF OLD.estado = 'Aprobado' AND OLD.esquema = 'Global' AND OLD.vigente_hasta IS NULL
+       AND EXISTS (SELECT 1 FROM planilla.salario_reconocido r
+                   WHERE r.perfil_global_id = OLD.id AND r.institucion_id = OLD.institucion_id AND r.persona_id = OLD.persona_id
+                     AND r.resultado = 'AumentoConTraslado' AND r.rige_desde = OLD.vigente_desde
+                     AND r.aplicado_en IS NOT NULL AND r.anulado_en IS NOT NULL)
        AND (to_jsonb(NEW) - '{estado,anulado_en,anulado_por,motivo_anulacion}'::text[])
          = (to_jsonb(OLD) - '{estado,anulado_en,anulado_por,motivo_anulacion}'::text[]) THEN
       RETURN NEW;
     END IF;
-    RAISE EXCEPTION 'perfil_pago: solo un perfil aprobado se anula, sin cambiar nada mas' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'perfil_pago: solo se anula el perfil global abierto de un traslado revertido, sin cambiar nada mas' USING ERRCODE = 'check_violation';
   END IF;
   IF OLD.estado <> 'Aprobado' THEN RETURN NEW; END IF;
   IF OLD.vigente_hasta IS NULL AND NEW.vigente_hasta IS NOT NULL

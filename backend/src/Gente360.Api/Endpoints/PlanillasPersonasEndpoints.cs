@@ -96,7 +96,8 @@ public static class PlanillasPersonasEndpoints
     }
 
     private static IQueryable<T> Vivos<T>(DbSet<T> tabla, long inst, IReadOnlyCollection<long> personas) where T : InsumoPropuesto =>
-        // Anulado (solo perfil_pago, reversion de un traslado) no cuenta: nunca rigio.
+        // Anulado solo existe en perfil_pago (reversion de un traslado; nunca rigio). En cuentas y creditos el filtro no tiene efecto:
+        // sus CHECK de estado no admiten Anulado.
         tabla.AsNoTracking().Where(x => x.InstitucionId == inst && personas.Contains(x.PersonaId)
             && x.Estado != EstadoPropuesta.Rechazado && x.Estado != EstadoPropuesta.Anulado);
 

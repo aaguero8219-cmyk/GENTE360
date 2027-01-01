@@ -111,6 +111,8 @@ export interface FirmaAccion { codigo: string | null; estado: string; urlFirma: 
 export interface SalarioAccion {
   escalaNumero: number; resultado: string; esquemaAnterior: string; esquemaNuevo: string; montoAnterior: string; montoNuevo: string;
   rigeDesde: string; aplicadoEn: string | null;
+  /** Con aplicadoEn: el aumento se revirtio (cambio de categoria en o antes de rige). Opcionales por compatibilidad. */
+  anuladoEn?: string | null; motivoAnulacion?: string | null;
 }
 export interface DetalleAccion { solicitud: SolicitudAccion; cadena: PasoCadena[]; firma?: FirmaAccion | null; salario?: SalarioAccion | null }
 export interface ItemBandejaAccion {

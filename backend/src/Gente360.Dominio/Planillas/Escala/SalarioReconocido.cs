@@ -18,6 +18,12 @@ public class SalarioReconocido
     public long PersonaId { get; set; }
     public long CategoriaSalarialId { get; set; }
     public long NombramientoId { get; set; }
+
+    /// <summary>
+    /// El nombramiento vigente en rige_desde con el que la fila SE APLICO (se fija al aplicar, una vez). La reversion solo procede
+    /// si el nombramiento vigente en rige es OTRO y de otra categoria: una plaza reclasificada en sitio no revierte (revision C-1).
+    /// </summary>
+    public long? NombramientoAplicadoId { get; set; }
     public long EscalaId { get; set; }
     public ResultadoAumento Resultado { get; set; }
     public EsquemaSalarial EsquemaAnterior { get; set; }

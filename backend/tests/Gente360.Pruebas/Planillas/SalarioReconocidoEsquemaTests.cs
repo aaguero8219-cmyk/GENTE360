@@ -249,6 +249,19 @@ public class SalarioReconocidoEsquemaTests(PostgresFixture pg) : IClassFixture<P
         Assert.Equal("23514", (await Falla(cn, "UPDATE planilla.salario_reconocido SET motivo_anulacion = 'M' WHERE id = @id", ("id", id2))).SqlState);
     }
 
+    [Fact]
+    public async Task nombramiento_aplicado_solo_al_aplicar_y_una_vez()
+    {
+        // Revision C-1: el nombramiento con el que la fila se aplico se fija al aplicar y no cambia despues.
+        var s = await Sembrar();
+        await using var cn = await App(s.M.Inst);
+        var id = await Insertar(cn, s, Aumento);
+        Assert.Equal("23514", (await Falla(cn, "UPDATE planilla.salario_reconocido SET nombramiento_aplicado_id = 7 WHERE id = @id", ("id", id))).SqlState);
+        await Escalar(cn, "UPDATE planilla.salario_reconocido SET aplicado_en = now(), nombramiento_aplicado_id = 7 WHERE id = @id", ("id", id));
+        Assert.Equal("23514", (await Falla(cn, "UPDATE planilla.salario_reconocido SET nombramiento_aplicado_id = 8 WHERE id = @id", ("id", id))).SqlState);
+        Assert.Equal(7L, await Escalar(cn, "SELECT nombramiento_aplicado_id FROM planilla.salario_reconocido WHERE id = @id", ("id", id)));
+    }
+
     // ---------------------------------------------------------------- perfil_pago Anulado (Inc38PerfilPagoAnulado)
 
     private async Task<(Semilla S, long Otro)> PerfilBase()
@@ -266,11 +279,60 @@ public class SalarioReconocidoEsquemaTests(PostgresFixture pg) : IClassFixture<P
 
     private const string Anular = "UPDATE planilla.perfil_pago SET estado = 'Anulado', anulado_en = now(), anulado_por = @u, motivo_anulacion = 'Reversion' WHERE id = @id";
 
+    private static readonly Fila Traslado = new("AumentoConTraslado", "Compuesto", "Global", 800000m, 1050000m, 1020000m, 1060000m, 1050000m);
+
+    /// <summary>
+    /// Fila de salario de un traslado (rige 2027-01-01) aplicada con el Global dado (y un Compuesto anterior) y, si se pide, ya
+    /// revertida (anulada con motivo): la BD solo deja anular el Global de un traslado revertido (revision M-1).
+    /// </summary>
+    private async Task<long> FilaTraslado(Semilla s, long resuelve, long global, bool revertida = true)
+    {
+        var anterior = (long)(await Admin(@"INSERT INTO planilla.perfil_pago
+            (institucion_id, persona_id, esquema, respaldo, vigente_desde, vigente_hasta, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+            VALUES (@i, @p, 'Compuesto', 'R', '2020-01-01', '2027-01-01', 'Aprobado', @u, now(), @r, now()) RETURNING id",
+            ("i", s.M.Inst), ("p", s.Persona), ("u", s.M.Usuario), ("r", resuelve)))!;
+        await using var cn = await App(s.M.Inst);
+        var id = await Insertar(cn, s, Traslado);
+        await Escalar(cn, @"UPDATE planilla.salario_reconocido SET aplicado_en = now(), perfil_anterior_id = @a, perfil_global_id = @g,
+            componentes_cerrados = '{}'::bigint[] WHERE id = @id", ("a", anterior), ("g", global), ("id", id));
+        if (revertida)
+            await Escalar(cn, "UPDATE planilla.salario_reconocido SET anulado_en = now(), motivo_anulacion = 'M' WHERE id = @id", ("id", id));
+        return anterior;
+    }
+
+    [Fact]
+    public async Task perfil_solo_se_anula_si_es_el_global_abierto_de_un_traslado_revertido()
+    {
+        // Revision M-1: el rol de la aplicacion no puede anular cualquier perfil aprobado por SQL directo.
+        var (s, otro) = await PerfilBase();
+        var global = await Perfil(s, otro, "Aprobado", "2027-01-01");
+        await using (var cn0 = await App(s.M.Inst)) // Sin fila de traslado: no.
+            Assert.Equal("23514", (await Falla(cn0, Anular, ("u", s.M.Usuario), ("id", global))).SqlState);
+        // Con la fila aplicada pero NO revertida: no.
+        var anterior = await FilaTraslado(s, otro, global, revertida: false);
+        await using var cn = await App(s.M.Inst);
+        Assert.Equal("23514", (await Falla(cn, Anular, ("u", s.M.Usuario), ("id", global))).SqlState);
+        // El perfil anterior (Compuesto, cerrado) nunca.
+        Assert.Equal("23514", (await Falla(cn, Anular, ("u", s.M.Usuario), ("id", anterior))).SqlState);
+        // Revertida la fila: el Global abierto si.
+        await Escalar(cn, "UPDATE planilla.salario_reconocido SET anulado_en = now(), motivo_anulacion = 'M' WHERE perfil_global_id = @g", ("g", global));
+        await Escalar(cn, Anular, ("u", s.M.Usuario), ("id", global));
+
+        // Un Global de traslado revertido pero ya cerrado a mano: no.
+        await cn.CloseAsync();
+        var (s2, otro2) = await PerfilBase();
+        var cerrado = await Perfil(s2, otro2, "Aprobado", "2027-01-01", "2027-06-01");
+        await FilaTraslado(s2, otro2, cerrado);
+        await using var cn2 = await App(s2.M.Inst);
+        Assert.Equal("23514", (await Falla(cn2, Anular, ("u", s2.M.Usuario), ("id", cerrado))).SqlState);
+    }
+
     [Fact]
     public async Task perfil_aprobado_se_anula_una_sola_vez_y_queda_definitivo()
     {
         var (s, otro) = await PerfilBase();
         var id = await Perfil(s, otro, "Aprobado", "2027-01-01");
+        await FilaTraslado(s, otro, id);
         await using var cn = await App(s.M.Inst);
         await Escalar(cn, Anular, ("u", s.M.Usuario), ("id", id));
         Assert.Equal("Anulado", await Escalar(cn, "SELECT estado FROM planilla.perfil_pago WHERE id = @id", ("id", id)));
@@ -290,6 +352,7 @@ public class SalarioReconocidoEsquemaTests(PostgresFixture pg) : IClassFixture<P
     {
         var (s, otro) = await PerfilBase();
         var aprobado = await Perfil(s, otro, "Aprobado", "2027-01-01");
+        await FilaTraslado(s, otro, aprobado);
         var propuesto = await Perfil(s, otro, "Propuesto", "2027-06-01");
         await using var cn = await App(s.M.Inst);
         Assert.Equal("23514", (await Falla(cn, Anular, ("u", s.M.Usuario), ("id", propuesto))).SqlState);
@@ -311,6 +374,7 @@ public class SalarioReconocidoEsquemaTests(PostgresFixture pg) : IClassFixture<P
     {
         var (s, otro) = await PerfilBase();
         var aprobado = await Perfil(s, otro, "Aprobado", "2027-01-01");
+        await FilaTraslado(s, otro, aprobado);
         await using var cn = await App(s.M.Inst);
         var sinMotivo = await Falla(cn, "UPDATE planilla.perfil_pago SET estado = 'Anulado', anulado_en = now() WHERE id = @id", ("id", aprobado));
         Assert.Equal(("23514", "ck_perfil_pago_anulacion"), (sinMotivo.SqlState, sinMotivo.ConstraintName));
@@ -328,6 +392,7 @@ public class SalarioReconocidoEsquemaTests(PostgresFixture pg) : IClassFixture<P
         var (a, otroA) = await PerfilBase();
         var (b, _) = await PerfilBase();
         var id = await Perfil(a, otroA, "Aprobado", "2027-01-01");
+        await FilaTraslado(a, otroA, id);
         await using (var cnA = await App(a.M.Inst))
             await Escalar(cnA, Anular, ("u", a.M.Usuario), ("id", id));
         await using (var cnB = await App(b.M.Inst))
@@ -374,7 +439,10 @@ public class SalarioReconocidoEsquemaTests(PostgresFixture pg) : IClassFixture<P
         var perfil = (long)(await Escalar(cn, @"INSERT INTO planilla.perfil_pago
             (institucion_id, persona_id, esquema, respaldo, vigente_desde, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
             VALUES (@i, @p, 'Global', 'R', '2027-01-01', 'Aprobado', 1, now(), 2, now()) RETURNING id", ("i", inst), ("p", persona)))!;
+        // Superusuario de un contenedor desechable: sin triggers (replica) para no sembrar la accion y su fila de salario.
+        await Escalar(cn, "SET session_replication_role = replica");
         await Escalar(cn, "UPDATE planilla.perfil_pago SET estado = 'Anulado', anulado_en = now(), motivo_anulacion = 'R' WHERE id = @id", ("id", perfil));
+        await Escalar(cn, "SET session_replication_role = origin");
 
         const string Previa = "20270101034140_Inc38SalarioReconocido";
         var ex = await Assert.ThrowsAnyAsync<Exception>(() => migrador.MigrateAsync(Previa));

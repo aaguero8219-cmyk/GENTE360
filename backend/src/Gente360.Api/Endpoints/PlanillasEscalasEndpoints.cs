@@ -48,7 +48,8 @@ public static class PlanillasEscalasEndpoints
     public sealed record AvanceAccionesDto(int Generadas, int PendientesEnviar, int EnFirma, int PendientesAplicar, int Aplicadas, int Anuladas);
     public sealed record AccionEscalaDto(long AccionId, long PersonaId, string Persona, long NombramientoId, string Clase, string Resultado,
         string EstadoAccion, string EsquemaAnterior, string EsquemaNuevo, string MontoAnterior, string MontoNuevo, string? CompuestoAnterior,
-        string? CompuestoProyectado, string? MontoGlobalCategoria, DateOnly RigeDesde, DateTimeOffset? AplicadoEn, DateTimeOffset? AnuladoEn, string? Motivo);
+        string? CompuestoProyectado, string? MontoGlobalCategoria, DateOnly RigeDesde, DateTimeOffset? AplicadoEn, DateTimeOffset? AnuladoEn, string? Motivo,
+        string? MotivoAnulacion = null);
     public sealed record NoGeneradaDto(long PersonaId, string Persona, long NombramientoId, string Motivo, string Mensaje);
     public sealed record AccionesEscalaDto(long EscalaId, int Numero, bool Generable, AvanceAccionesDto Avance,
         IReadOnlyList<AccionEscalaDto> Acciones, IReadOnlyList<NoGeneradaDto> NoGeneradas);
@@ -440,7 +441,7 @@ public static class PlanillasEscalasEndpoints
                 s is not null && clases.TryGetValue(s.TipoAccionPersonalId, out var clase) ? clase.ToString() : "",
                 f.Resultado.ToString(), s?.Estado.ToString() ?? "", f.EsquemaAnterior.ToString(), f.EsquemaNuevo.ToString(),
                 Dinero(f.MontoAnterior), Dinero(f.MontoNuevo), DineroONulo(f.CompuestoAnterior), DineroONulo(f.CompuestoProyectado),
-                DineroONulo(f.MontoGlobalCategoria), f.RigeDesde, f.AplicadoEn, f.AnuladoEn, s?.MotivoRechazo));
+                DineroONulo(f.MontoGlobalCategoria), f.RigeDesde, f.AplicadoEn, f.AnuladoEn, s?.MotivoRechazo, f.MotivoAnulacion));
         }
 
         var noGeneradas = evaluadas.Where(e => e.Motivo is not null)

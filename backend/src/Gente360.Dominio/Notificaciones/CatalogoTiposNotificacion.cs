@@ -92,6 +92,9 @@ public static class CatalogoTiposNotificacion
         // Inc 38: acciones de personal de aumento por escala generadas y pendientes de enviar a firmar; a quien calcula planilla.
         // Numero de escala y cantidad, nunca montos.
         new("acciones_pendientes_enviar_firmar", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "calcular")], SoloCorreo),
+        // Inc 38 (revision I-1): un aumento por escala ya aplicado se revirtio (cambio de categoria en o antes de rige). A quien ve
+        // planilla; sin montos ni nombres.
+        new("accion_personal_salario_revertido", SeveridadNotificacion.Aviso, [new ReglaDestino.RolConPermiso("planilla", "ver")], SoloCorreo),
         // Inc 33.2: dos dias antes del corte de novedades de un periodo abierto con pendientes (novedades propuestas o con error,
         // esquemas, pluses, cuentas o creditos por revisar). A quien calcula y a quien revisa planilla; periodo, fechas y conteos, nunca montos.
         new("planilla_corte_proximo", SeveridadNotificacion.Aviso,

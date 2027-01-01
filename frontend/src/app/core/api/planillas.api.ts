@@ -171,6 +171,8 @@ export interface AccionEscala {
   esquemaAnterior: string; esquemaNuevo: string; montoAnterior: string; montoNuevo: string; compuestoAnterior: string | null;
   compuestoProyectado: string | null; montoGlobalCategoria: string | null; rigeDesde: string; aplicadoEn: string | null;
   anuladoEn: string | null; motivo: string | null;
+  /** Motivo propio de la fila anulada (reversion de un aumento ya aplicado); opcional por compatibilidad. */
+  motivoAnulacion?: string | null;
 }
 /** Persona a la que no se le genero la accion de la escala, con su motivo (sin montos). */
 export interface NoGeneradaEscala { personaId: number; persona: string; nombramientoId: number; motivo: string; mensaje: string }
