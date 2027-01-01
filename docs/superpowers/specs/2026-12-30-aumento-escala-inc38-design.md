@@ -252,7 +252,9 @@ no se genera la acción y se informa `compuesto_incalculable`.
     (`nombramiento_aplicado_id`) y su categoría difiere de la de la fila**. Si es el mismo nombramiento y su plaza hoy dice
     otra categoría, la plaza se reclasificó en sitio (reclasificación o cambio de presupuesto): no hubo cambio de categoría
     de la persona y no se revierte ni se acota; queda una sola vez la bitácora `accion_personal_salario_no_revertido`
-    (código `categoria_de_plaza_cambiada`, solo ids). La reversión ocurre en los mismos dos puntos de disparo (movimiento de acción de personal y alta directa de nombramiento), en la
+    (código `categoria_de_plaza_cambiada`, solo ids). Tampoco se revierte ni se acota cuando la categoría no se puede
+    establecer (plaza sin clasificar, o reclasificada o con cambio de presupuesto después de crearse el nombramiento):
+    ver §11 ter, punto 3. La reversión ocurre en los mismos dos puntos de disparo (movimiento de acción de personal y alta directa de nombramiento), en la
     misma transacción y con el mismo orden de candados: la fila de salario se anula con `motivo_anulacion` (sin montos) y
     la acción **sigue Aprobada**; si era un traslado a Global, su Global pasa a `Anulado` (con motivo, sin montos; no rige
     en ninguna fecha) y desde `rige_desde` vuelven a regir el perfil anterior y los pluses cerrados con filas de
@@ -417,13 +419,26 @@ Además:
    diciembre de 2026, opción a; reemplaza la falla cerrada provisional). Perfil Global y cierre de pluses solo en
    [`rige_desde`, fin); desde fin, continuación del perfil anterior y de los pluses cerrados; conflictos sin pisar y con
    constancia. Ver §6.2 y §7.3.
-3. **Límite conocido:** la categoría de cada tramo se lee de la plaza actual; si una plaza se reclasifica en sitio
-   (`CategoriaSalarialId` cambia sin nuevo nombramiento), no hay fin de permanencia derivable y no hay tramo ganado. Desde
-   la revisión de b98ca35 (C-1): la reclasificación en sitio del nombramiento con que se aplicó la fila no revierte ni
-   acota (solo constancia). Sigue abierto: (a) si la plaza reclasificada es la de un nombramiento **posterior** de la
-   persona, el acote puede verla como cambio de categoría (o dejar de verlo) porque no hay historial de categorías por
-   plaza; (b) un traslado dentro de la categoría con fecha ≤ rige entre la generación y la aplicación, seguido de la
-   reclasificación de esa segunda plaza, revertiría.
+3. **Categoría que no se puede establecer: ni se anula ni se acota** (N-1). La categoría de cada tramo se lee de la plaza
+   actual, y la plaza puede editarse en sitio. La de un nombramiento es confiable si la plaza tiene categoría y no hay en
+   `movimiento_plaza` una `Reclasificacion` o un `CambioPresupuesto` registrado (`fecha_creacion`) después de crearse el
+   nombramiento. Cuenta cualquiera de esos movimientos, aunque no cambie la categoría. Anular es irreversible, así que la
+   duda se resuelve sin escribir: la fila y el Global quedan como están, con una bitácora por acción y código (ids, sin
+   montos), y Recursos Humanos lo regulariza a mano. En un traslado, el aviso `traslado_global_otra_categoria` sigue
+   mientras el Global rija y la persona no esté en esa categoría.
+   - `accion_personal_salario_no_revertido`: `categoria_no_determinada` (el nombramiento en rige no tiene plaza o su plaza
+     no tiene categoría) o `categoria_de_plaza_cambiada` (su plaza cambió después de crearse, o es el mismo nombramiento
+     con que se aplicó la fila).
+   - `accion_personal_traslado_no_acotado` (en el barrido y al aplicar): `categoria_sucesora_no_determinada` o
+     `categoria_de_plaza_sucesora_cambiada` (nombramiento que empieza en fin), o `categoria_de_plaza_cambiada` (el de rige,
+     si no es aquel con el que se aplicó la fila; a ese no se le cuestiona, porque la aplicación ya comprobó su categoría).
+
+   Residuales: (a) una fila omitida no se reintenta con otro criterio: mientras la duda exista, un cambio de categoría real
+   posterior tampoco la acota; (b) si la plaza editada es la de un nombramiento **intermedio** de la permanencia (ni el de
+   rige ni el sucesor), el fin derivado puede no ser el real; (c) si la plaza reclasificada en sitio queda en la misma
+   categoría de la fila, la permanencia parece continuar y no se revierte ni acota; (d) una edición de la plaza por SQL
+   directo no deja `movimiento_plaza` y no se detecta; (e) el orden se decide por hora de registro: un cambio de plaza que
+   se registra a la vez que el nombramiento, y se confirma después, puede no detectarse.
 4. **Decisión cerrada (1 de enero de 2027) — acción ya aplicada y cambio de categoría con fecha igual o anterior a
    `rige_desde`: se revierte.** No se puede «acotar a cero» (el Global no admite `vigente_hasta = vigente_desde`), así que
    el usuario autorizó la opción mínima con migración (`Inc38PerfilPagoAnulado`): el Global del traslado pasa a `Anulado`

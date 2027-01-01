@@ -5,6 +5,7 @@ using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
+using Gente360.Dominio.Plazas;
 using Gente360.Infraestructura.Planillas.AumentoEscala;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Dominio.Comun;
@@ -853,11 +854,222 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
             ResultadoAumento.Aumento, EsquemaSalarial.Compuesto, EsquemaSalarial.Compuesto, SemillaAumentoEscala.BaseD1, SemillaAumentoEscala.BaseD2,
             SemillaAumentoEscala.A2.AddDays(60)));
         await s.Aplicar(m, filaD);
-        var t = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Traslado, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2.AddDays(90));
-        await Json(await Aprobar(m, m.Jefa.UsuarioId, t), HttpStatusCode.OK);
+        // Traslado dentro de D antes de su rige (en rige queda OTRO nombramiento); esa plaza se reclasifica despues en sitio. La
+        // categoria en rige ya no se puede establecer: el movimiento siguiente no la anula.
+        var plazaY = await s.Plaza(m, m.CategoriaD);
+        await Mover(m, m.P1.Id, plazaY, SemillaAumentoEscala.A2.AddDays(50));
+        Assert.Null(await Valor("SELECT anulado_en FROM planilla.salario_reconocido WHERE id = @id", ("id", filaD)));
+        await CambiarCategoriaPlaza(s, m, plazaY, m.CategoriaC);
+        await Mover(m, m.P1.Id, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2.AddDays(90));
 
         Assert.Null(await Valor("SELECT anulado_en FROM planilla.salario_reconocido WHERE id = @id", ("id", filaD)));
+        Assert.Null(await Constancia(otra, "accion_personal_salario_revertido"));
+        Assert.Contains("\"codigo\":\"categoria_de_plaza_cambiada\"", await Constancia(otra, "accion_personal_salario_no_revertido"));
         Assert.Equal(1, (await Constancia(id, "accion_personal_salario_revertido"))!.Split('|').Length);
+    }
+
+    // ----- Re-revision N-1: la categoria en rige (o la del sucesor) no se puede establecer => ni se anula ni se acota -----
+
+    /// <summary>Traslado de la persona a la plaza dada, por accion de personal aprobada (con barrido).</summary>
+    private async Task Mover(SemillaAumentoEscala.Mundo m, long persona, long plaza, DateOnly fecha)
+    {
+        var t = await AccionMovimiento(m, persona, ClaseMovimiento.Traslado, plaza, fecha);
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, t), HttpStatusCode.OK);
+        Assert.Equal("Aprobada", await Estado(t));
+    }
+
+    /// <summary>Cambia en sitio la categoria de la plaza por la ruta real (deja su movimiento_plaza).</summary>
+    private static async Task CambiarCategoriaPlaza(SemillaAumentoEscala s, SemillaAumentoEscala.Mundo m, long plaza, long categoria,
+        bool reclasificar = false) =>
+        Assert.Equal(ResultadoPlaza.Ok, await s.EnAlcance<IPlazaRepositorio, ResultadoPlaza>(m.Inst, r => reclasificar
+            // La reclasificacion exige vacante a su fecha: se registra hoy con fecha anterior a la ocupacion.
+            ? r.ReclasificarAsync(m.Inst, m.Admin, plaza, "Profesional", "Completa", Condicion.Propiedad, "Estudio", SemillaAumentoEscala.Ingreso,
+                new ClasificacionPlaza(null, null, categoria, null, null, null, null, null))
+            : r.CambiarPresupuestoAsync(m.Inst, m.Admin, plaza, null, null, null, "Presupuesto", SemillaAumentoEscala.A2,
+                new ClasificacionPlaza(null, null, categoria, null, null, null, null, null))));
+
+    /// <summary>La fila sigue aplicada, sin anular ni acotar, y solo hay una constancia, con el codigo dado y sin montos.</summary>
+    private async Task SinTocar(long accion, string bitacora, string codigo)
+    {
+        Assert.NotNull(await Fila(accion, "aplicado_en"));
+        Assert.Null(await Fila(accion, "anulado_en"));
+        Assert.Null(await Fila(accion, "restituido_desde"));
+        Assert.Null(await Constancia(accion, "accion_personal_salario_revertido"));
+        Assert.Null(await Constancia(accion));
+        var constancia = await Constancia(accion, bitacora);
+        Assert.NotNull(constancia);
+        Assert.Single(constancia.Split('|'));
+        Assert.Contains("\"codigo\":\"" + codigo + "\"", constancia);
+        Assert.DoesNotContain("monto", constancia, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("1050000", constancia);
+        Assert.DoesNotContain("200000", constancia);
+    }
+
+    /// <summary>El Global del traslado de P2 sigue abierto y aprobado, sin continuaciones.</summary>
+    private async Task GlobalIntacto(SemillaAumentoEscala.Mundo m)
+    {
+        Assert.Equal(1L, await Cuenta("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p AND esquema = 'Global' AND estado = 'Aprobado' AND vigente_hasta IS NULL",
+            ("p", m.P2.Id)));
+        Assert.Equal(2L, await Cuenta("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
+        Assert.Equal(0L, await Cuenta("SELECT count(*) FROM planilla.componente_persona WHERE persona_id = @p AND vigente_desde >= @a",
+            ("p", m.P2.Id), ("a", SemillaAumentoEscala.A2)));
+    }
+
+    [Fact]
+    public async Task reversion_no_procede_si_la_plaza_en_rige_no_tiene_categoria()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        await AprobarTodas(m, [acc[m.P1.Id], acc[m.P2.Id]]);
+        foreach (var p in new[] { m.P1.Id, m.P2.Id })
+        {
+            await Mover(m, p, await s.Plaza(m, null), SemillaAumentoEscala.A2.AddDays(-10));
+            await SinTocar(acc[p], "accion_personal_salario_no_revertido", "categoria_no_determinada");
+            // Idempotente: otro movimiento no repite la constancia.
+            await Mover(m, p, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2.AddDays(40));
+            await SinTocar(acc[p], "accion_personal_salario_no_revertido", "categoria_no_determinada");
+        }
+        await GlobalIntacto(m);
+        Assert.Equal(acc[m.P2.Id].ToString(), Assert.Single(await Avisos(s, m, m.P2.Id)).Referencia);
+    }
+
+    [Fact]
+    public async Task reversion_no_procede_si_la_plaza_en_rige_cambio_despues_del_nombramiento()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        await AprobarTodas(m, [acc[m.P1.Id], acc[m.P2.Id]]);
+        foreach (var (p, reclasificar) in new[] { (m.P1.Id, true), (m.P2.Id, false) })
+        {
+            // Aplicada con N1; traslado retroactivo DENTRO de la categoria (N2, plaza Y) y luego Y cambia en sitio.
+            var plazaY = await s.Plaza(m, m.CategoriaC);
+            await Mover(m, p, plazaY, SemillaAumentoEscala.A2.AddDays(-10));
+            await CambiarCategoriaPlaza(s, m, plazaY, m.CategoriaD, reclasificar);
+            foreach (var dias in new[] { 30, 60 })
+            {
+                await Mover(m, p, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2.AddDays(dias));
+                await SinTocar(acc[p], "accion_personal_salario_no_revertido", "categoria_de_plaza_cambiada");
+            }
+        }
+        await GlobalIntacto(m);
+        Assert.Equal(acc[m.P2.Id].ToString(), Assert.Single(await Avisos(s, m, m.P2.Id)).Referencia);
+    }
+
+    [Fact]
+    public async Task cambio_de_la_plaza_anterior_al_nombramiento_no_impide_la_reversion()
+    {
+        // Control: la plaza se reclasifico ANTES de nombrar a la persona; su categoria si es la del nombramiento.
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var id = (await GenerarYEnviar(s, m))[m.P2.Id];
+        await AprobarTodas(m, [id]);
+        var plaza = await s.Plaza(m, m.CategoriaC);
+        await CambiarCategoriaPlaza(s, m, plaza, m.CategoriaD);
+        await Mover(m, m.P2.Id, plaza, SemillaAumentoEscala.A2.AddDays(-10));
+        var nuevo = (long)(await Valor("SELECT max(id) FROM nombramiento WHERE persona_id = @p", ("p", m.P2.Id)))!;
+        await TrasladoRevertido(s, m, id, nuevo);
+    }
+
+    [Fact]
+    public async Task acote_no_procede_si_la_plaza_sucesora_no_tiene_categoria_en_los_dos_ordenes()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var fin = SemillaAumentoEscala.A2.AddDays(30);
+        foreach (var movimientoPrimero in new[] { false, true })
+        {
+            var m = await s.Crear();
+            var id = (await GenerarYEnviar(s, m))[m.P2.Id];
+            if (!movimientoPrimero) await AprobarTodas(m, [id]);
+            await Mover(m, m.P2.Id, await s.Plaza(m, null), fin);
+            if (movimientoPrimero) await AprobarTodas(m, [id]);
+            await SinTocar(id, "accion_personal_traslado_no_acotado", "categoria_sucesora_no_determinada");
+            await Mover(m, m.P2.Id, await s.Plaza(m, m.CategoriaD), fin.AddDays(30));
+            await SinTocar(id, "accion_personal_traslado_no_acotado", "categoria_sucesora_no_determinada");
+            await GlobalIntacto(m);
+        }
+    }
+
+    [Fact]
+    public async Task acote_no_procede_si_la_plaza_sucesora_cambio_despues_del_nombramiento_en_los_dos_ordenes()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var fin = SemillaAumentoEscala.A2.AddDays(30);
+        foreach (var movimientoPrimero in new[] { false, true })
+        {
+            var m = await s.Crear();
+            var id = (await GenerarYEnviar(s, m))[m.P2.Id];
+            if (!movimientoPrimero) await AprobarTodas(m, [id]);
+            // Traslado dentro de la categoria a la plaza Y, que despues cambia en sitio.
+            var plazaY = await s.Plaza(m, m.CategoriaC);
+            await Mover(m, m.P2.Id, plazaY, fin);
+            await CambiarCategoriaPlaza(s, m, plazaY, m.CategoriaD);
+            if (movimientoPrimero) await AprobarTodas(m, [id]);
+            foreach (var dias in new[] { 30, 60 })
+            {
+                await Mover(m, m.P2.Id, await s.Plaza(m, m.CategoriaD), fin.AddDays(dias));
+                await SinTocar(id, "accion_personal_traslado_no_acotado", "categoria_de_plaza_sucesora_cambiada");
+            }
+            await GlobalIntacto(m);
+        }
+    }
+
+    [Fact]
+    public async Task acote_no_procede_si_la_plaza_en_rige_cambio_a_la_categoria_de_la_fila()
+    {
+        // En rige queda otro nombramiento cuya plaza hoy dice la categoria de la fila solo porque se edito en sitio (era D).
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var id = (await GenerarYEnviar(s, m))[m.P2.Id];
+        await AprobarTodas(m, [id]);
+        var plazaY = await s.Plaza(m, m.CategoriaD);
+        await s.Trasladar(m, m.P2.Id, m.P2.NombramientoId, plazaY, SemillaAumentoEscala.A2.AddDays(-10));
+        await CambiarCategoriaPlaza(s, m, plazaY, m.CategoriaC);
+        foreach (var dias in new[] { 30, 60 })
+        {
+            await Mover(m, m.P2.Id, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2.AddDays(dias));
+            await SinTocar(id, "accion_personal_traslado_no_acotado", "categoria_de_plaza_cambiada");
+        }
+        await GlobalIntacto(m);
+    }
+
+    [Fact]
+    public async Task presupuesto_de_la_plaza_con_que_se_aplico_no_impide_el_acote()
+    {
+        // La aplicacion ya comprobo la categoria de ese nombramiento: un cambio de presupuesto sin cambio de categoria no lo pone en duda.
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var id = (await GenerarYEnviar(s, m))[m.P2.Id];
+        await AprobarTodas(m, [id]);
+        await CambiarCategoriaPlaza(s, m, m.P2.PlazaId!.Value, m.CategoriaC);
+        var fin = SemillaAumentoEscala.A2.AddDays(30);
+        await Mover(m, m.P2.Id, await s.Plaza(m, m.CategoriaD), fin);
+        var nuevo = (long)(await Valor("SELECT max(id) FROM nombramiento WHERE persona_id = @p", ("p", m.P2.Id)))!;
+        await TrasladoAcotado(s, m, id, 0, fin, nuevoNombramiento: nuevo);
+    }
+
+    [Fact]
+    public async Task sin_cambio_aplicado_con_ascenso_en_o_antes_de_rige_se_anula_sin_tocar_perfiles_ni_pluses()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var accion = await s.Accion(m, m.P1.Id, ClaseMovimiento.ActualizacionInformacion, estado: EstadoSolicitudAccion.Aprobada);
+        var fila = await s.Reconocido(m, new SemillaAumentoEscala.FilaReconocida(accion, m.P1.Id, m.P1.NombramientoId, m.CategoriaC, m.Escala2,
+            ResultadoAumento.SinCambio, EsquemaSalarial.Compuesto, EsquemaSalarial.Compuesto, SemillaAumentoEscala.BaseC1, SemillaAumentoEscala.BaseC1,
+            SemillaAumentoEscala.A2));
+        await s.Aplicar(m, fila);
+        const string Huella = @"SELECT (SELECT string_agg(id || ':' || estado || ':' || coalesce(vigente_hasta::text, '-'), ',' ORDER BY id) FROM planilla.perfil_pago WHERE persona_id = @p)
+            || '/' || (SELECT string_agg(id || ':' || estado || ':' || coalesce(vigente_hasta::text, '-'), ',' ORDER BY id) FROM planilla.componente_persona WHERE persona_id = @p)";
+        var antes = await Valor(Huella, ("p", m.P1.Id));
+        Assert.NotNull(antes);
+        await Mover(m, m.P1.Id, await s.Plaza(m, m.CategoriaD), SemillaAumentoEscala.A2);
+
+        Assert.Equal("Aprobada", await Estado(accion));
+        Assert.NotNull(await Fila(accion, "anulado_en"));
+        Assert.Equal(AplicacionSalarioReconocido.MotivoReversion, await Fila(accion, "motivo_anulacion"));
+        Assert.Contains("\"resultado\":\"SinCambio\"", await Constancia(accion, "accion_personal_salario_revertido"));
+        Assert.Equal(antes, await Valor(Huella, ("p", m.P1.Id)));
     }
 
     [Fact]

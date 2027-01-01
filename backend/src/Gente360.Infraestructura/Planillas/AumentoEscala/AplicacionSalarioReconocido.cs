@@ -7,6 +7,7 @@ using Gente360.Dominio.Planillas.Conceptos;
 using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Parametros;
+using Gente360.Dominio.Plazas;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
@@ -96,10 +97,17 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
         if (enRige.Categoria != fila.CategoriaSalarialId) return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
         // Decision del usuario (2026-12-31, opcion a): el traslado a Global se ACOTA al tramo ganado. Si la persona ya cambio de
         // categoria despues de rige (orden 1: el ascenso se registro antes de aplicar el traslado), el traslado se escribe igual y,
-        // en esta misma transaccion, se acota a [rige, fin) con la restitucion desde fin (AcotarTrasladoAsync).
-        DateOnly? finTramo = fila.Resultado == ResultadoAumento.AumentoConTraslado
-            ? FinPorCambioCategoria(await TramosAsync(general, inst, sol.PersonaId, ct), enRige.Id, fila.CategoriaSalarialId)
-            : null;
+        // en esta misma transaccion, se acota a [rige, fin) con la restitucion desde fin (AcotarTrasladoAsync). Si la categoria del
+        // nombramiento sucesor no se puede establecer (N-1), se aplica sin acotar y queda constancia.
+        DateOnly? finTramo = null;
+        (string Codigo, long NombramientoId)? sinAcotar = null;
+        if (fila.Resultado == ResultadoAumento.AumentoConTraslado)
+        {
+            var tramos = await TramosAsync(general, inst, sol.PersonaId, ct);
+            finTramo = FinPorCambioCategoria(tramos, enRige.Id, fila.CategoriaSalarialId);
+            if (finTramo is { } f && (sinAcotar = await MotivoNoAcotarAsync(general, inst, tramos, fila, enRige.Id, enRige.Id, f, ct)) is not null)
+                finTramo = null;
+        }
 
         var ahora = DateTimeOffset.UtcNow;
         var cerrados = new List<long>();
@@ -197,6 +205,8 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             WHERE id = {fila.Id} AND institucion_id = {inst} AND accion_id = {sol.Id} AND aplicado_en IS NULL AND anulado_en IS NULL", ct);
         if (marcadas == 0) return ResultadoResolucionAccion.EstadoInvalido;
         if (acotado is not null) RegistrarAcotamiento(general, inst, sol.Id, fila.Id, finTramo!.Value, acotado, "aplicacion", usuarioId);
+        if (sinAcotar is { } omitido)
+            await RegistrarOmisionAsync(general, inst, fila, "accion_personal_traslado_no_acotado", omitido.Codigo, omitido.NombramientoId, usuarioId, ct);
 
         // (8) bitacora: solo ids y codigos, nunca montos.
         Registrar(general, inst, sol.Id, "accion_personal_salario_aplicado", usuarioId, new
@@ -311,6 +321,31 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             : null;
 
     /// <summary>
+    /// La plaza del nombramiento tuvo una reclasificacion o un cambio de presupuesto registrado despues de crearse el nombramiento:
+    /// la categoria que hoy dice la plaza puede no ser la que tenia la persona (re-revision N-1). Cuenta cualquiera de esos
+    /// movimientos, aunque no haya cambiado la categoria: la duda siempre se resuelve a favor de no anular ni acotar.
+    /// </summary>
+    private static Task<bool> PlazaCambiadaDespuesAsync(Gente360DbContext general, long inst, long nombramientoId, CancellationToken ct) =>
+        general.Nombramientos.AsNoTracking().AnyAsync(n => n.InstitucionId == inst && n.Id == nombramientoId
+            && general.MovimientosPlaza.Any(m => m.InstitucionId == inst && m.PlazaId == n.PlazaId
+                && (m.Tipo == TipoMovimientoPlaza.Reclasificacion || m.Tipo == TipoMovimientoPlaza.CambioPresupuesto)
+                && m.FechaCreacion >= n.FechaCreacion), ct);
+
+    /// <summary>
+    /// Por que no se puede acotar en <paramref name="fin"/> (codigo y nombramiento dudoso), o null si se puede: la categoria del
+    /// nombramiento en rige o la del sucesor no se puede establecer. El nombramiento con que se aplico la fila no se cuestiona: la
+    /// aplicacion ya comprobo que su categoria era la de la fila.
+    /// </summary>
+    private static async Task<(string Codigo, long NombramientoId)?> MotivoNoAcotarAsync(Gente360DbContext general, long inst,
+        IReadOnlyList<TramoNombramiento> tramos, SalarioReconocido fila, long enRigeId, long aplicadoCon, DateOnly fin, CancellationToken ct)
+    {
+        if (enRigeId != aplicadoCon && await PlazaCambiadaDespuesAsync(general, inst, enRigeId, ct)) return ("categoria_de_plaza_cambiada", enRigeId);
+        var sucesor = tramos.Where(t => t.Desde == fin && t.CategoriaSalarialId != fila.CategoriaSalarialId).MaxBy(t => t.Id)!;
+        if (sucesor.CategoriaSalarialId is null) return ("categoria_sucesora_no_determinada", sucesor.Id);
+        return await PlazaCambiadaDespuesAsync(general, inst, sucesor.Id, ct) ? ("categoria_de_plaza_sucesora_cambiada", sucesor.Id) : null;
+    }
+
+    /// <summary>
     /// Barrido del orden 2 (tras un movimiento de accion de personal o un alta directa de nombramiento, con la persona bloqueada).
     /// Para cada fila APLICADA y viva de la persona:
     /// - Si el nombramiento vigente en su rige_desde es OTRO que aquel con el que la fila se aplico y es de OTRA categoria (cambio
@@ -321,6 +356,9 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
     ///   Una fila sin efecto en perfiles (Aumento, SinCambio, Congelado) solo se anula: no toca perfiles ni pluses.
     /// - Si es el MISMO nombramiento pero su plaza hoy dice otra categoria, la plaza se reclasifico en sitio (revision C-1): no hubo
     ///   cambio de categoria de la persona; no se revierte ni se acota, solo queda constancia (una vez por fila).
+    /// - Si la categoria en rige no se puede establecer (re-revision N-1: plaza sin clasificar, nombramiento sin plaza, o plaza
+    ///   reclasificada o con cambio de presupuesto registrado despues de crearse el nombramiento), no se revierte: anular es
+    ///   irreversible. Lo mismo vale para acotar, mirando ademas el nombramiento sucesor. Queda constancia, una vez por codigo.
     /// - Si es un traslado cuya permanencia termino despues por un cambio de categoria, se acota en SU fin derivado
     ///   (FinPorCambioCategoria), no en la fecha del movimiento: asi el resultado es el de la regla, igual al del orden 1, y un
     ///   movimiento posterior repara un cambio que entro sin barrido.
@@ -345,18 +383,16 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             var enRige = tramos.Where(t => t.Desde <= fila.RigeDesde && (t.Hasta is null || t.Hasta > fila.RigeDesde))
                 .OrderByDescending(t => t.Desde).ThenByDescending(t => t.Id).FirstOrDefault();
             var aplicadoCon = fila.NombramientoAplicadoId ?? fila.NombramientoId;
-            if (enRige is not null && enRige.CategoriaSalarialId != fila.CategoriaSalarialId && enRige.Id == aplicadoCon)
-            {
-                if (!await general.Bitacora.AsNoTracking().AnyAsync(b => b.InstitucionId == inst && b.Entidad == Entidad
-                        && b.EntidadId == fila.AccionId.ToString(CultureInfo.InvariantCulture) && b.Accion == "accion_personal_salario_no_revertido", ct))
-                    Registrar(general, inst, fila.AccionId, "accion_personal_salario_no_revertido", usuarioId, new
-                    {
-                        salarioReconocidoId = fila.Id, nombramientoEnRigeId = enRige.Id, codigo = "categoria_de_plaza_cambiada",
-                    });
-                continue;
-            }
             if (enRige is not null && enRige.CategoriaSalarialId != fila.CategoriaSalarialId)
             {
+                var duda = enRige.CategoriaSalarialId is null ? "categoria_no_determinada"
+                    : enRige.Id == aplicadoCon || await PlazaCambiadaDespuesAsync(general, inst, enRige.Id, ct) ? "categoria_de_plaza_cambiada"
+                    : null;
+                if (duda is not null)
+                {
+                    await RegistrarOmisionAsync(general, inst, fila, "accion_personal_salario_no_revertido", duda, enRige.Id, usuarioId, ct);
+                    continue;
+                }
                 var ahora = DateTimeOffset.UtcNow;
                 await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET anulado_en = {ahora},
                         motivo_anulacion = {MotivoReversion}
@@ -376,6 +412,11 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
                 continue;
             }
             if (!traslado || enRige is null || FinPorCambioCategoria(tramos, enRige.Id, fila.CategoriaSalarialId) is not { } fin) continue;
+            if (await MotivoNoAcotarAsync(general, inst, tramos, fila, enRige.Id, aplicadoCon, fin, ct) is { } omitido)
+            {
+                await RegistrarOmisionAsync(general, inst, fila, "accion_personal_traslado_no_acotado", omitido.Codigo, omitido.NombramientoId, usuarioId, ct);
+                continue;
+            }
 
             var acotado = await AcotarTrasladoAsync(planillas, inst, personaId, fila.AccionId, fila.RigeDesde, fila.PerfilAnteriorId!.Value,
                 fila.PerfilGlobalId!.Value, fila.ComponentesCerrados ?? [], fin, false, usuarioId, ct);
@@ -533,6 +574,20 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             salarioReconocidoId, desde = fin.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), origen,
             perfilContinuacionId = a.PerfilContinuacionId, componentesRestituidos = a.ComponentesRestituidos, conflictos = a.Conflictos,
         });
+
+    /// <summary>
+    /// Constancia de que una fila aplicada no se revirtio o no se acoto (ids y codigo, sin montos): una sola vez por accion, tipo de
+    /// constancia y codigo, aunque el barrido se repita.
+    /// </summary>
+    private static async Task RegistrarOmisionAsync(Gente360DbContext general, long inst, SalarioReconocido fila, string accion, string codigo,
+        long nombramientoId, long? usuarioId, CancellationToken ct)
+    {
+        var entidadId = fila.AccionId.ToString(CultureInfo.InvariantCulture);
+        var marca = "\"codigo\":\"" + codigo + "\"";
+        if (await general.Bitacora.AsNoTracking().AnyAsync(b => b.InstitucionId == inst && b.Entidad == Entidad && b.EntidadId == entidadId
+                && b.Accion == accion && b.ValorNuevo != null && b.ValorNuevo.Contains(marca), ct)) return;
+        Registrar(general, inst, fila.AccionId, accion, usuarioId, new { salarioReconocidoId = fila.Id, nombramientoId, codigo });
+    }
 
     /// <summary>
     /// Usuario del último firmante: el paso de mayor orden; dentro de él, el aprobado con <c>ResueltoPor</c> (cadena por clave). Si
