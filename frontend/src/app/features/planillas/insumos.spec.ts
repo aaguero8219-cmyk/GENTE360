@@ -121,6 +121,20 @@ describe('Insumos de planilla', () => {
     expect(el.querySelector('[role="status"]')?.textContent).toContain('Otra persona debe aprobarlo');
   });
 
+  it('personas_muestra_el_perfil_anulado_con_su_motivo_y_permite_proponer_otro', async () => {
+    const lista = `${base}/personas?q=&pagina=1`;
+    const { f, el } = await abrir(PersonasPlanillaComponent, lista, { total: 1, pagina: 1, personas: [fila] });
+    pulsar(el, 'Ver');
+    http.expectOne(`${base}/personas/5`).flush({ ...detalle, perfiles: [{ id: 3, esquema: 'Global', respaldo: 'R', vigenteDesde: '2027-07-01', vigenteHasta: null,
+      estado: 'Anulado', propuestoPor: 9, propuestoEn: '2027-07-01T10:00:00Z', motivoRechazo: null, motivoAnulacion: 'Reversi\u00f3n del traslado (AP-7)' }] });
+    await esperar(f);
+    http.expectOne(`${base}/personas/5/componentes`).flush([]);
+    await esperar(f);
+    expect(el.textContent).toContain('Anulado, no rige');
+    expect(el.textContent).toContain('Reversi\u00f3n del traslado (AP-7)');
+    expect(el.querySelector('#pp-esquema')).not.toBeNull();
+  });
+
   const plusListo = { id: 9, codigo: 'PLUS-A', descripcion: 'Dedicaci\u00f3n', tipo: 'Cantidad', activo: true, columnas: [], concepto: null, estadoPago: 'Listo' };
   const componente = { id: 21, plusId: 9, codigoPlus: 'PLUS-A', tipoPlus: 'Cantidad', cantidad: '2.00', monto: null, respaldo: 'Oficio 5', vigenteDesde: '2027-01-01',
     vigenteHasta: null as string | null, estado: 'Aprobado', propuestoPor: 9, propuestoEn: '2026-12-29T10:00:00.123456Z', motivoRechazo: null };

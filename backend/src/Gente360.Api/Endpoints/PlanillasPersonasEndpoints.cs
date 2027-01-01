@@ -96,7 +96,9 @@ public static class PlanillasPersonasEndpoints
     }
 
     private static IQueryable<T> Vivos<T>(DbSet<T> tabla, long inst, IReadOnlyCollection<long> personas) where T : InsumoPropuesto =>
-        tabla.AsNoTracking().Where(x => x.InstitucionId == inst && personas.Contains(x.PersonaId) && x.Estado != EstadoPropuesta.Rechazado);
+        // Anulado (solo perfil_pago, reversion de un traslado) no cuenta: nunca rigio.
+        tabla.AsNoTracking().Where(x => x.InstitucionId == inst && personas.Contains(x.PersonaId)
+            && x.Estado != EstadoPropuesta.Rechazado && x.Estado != EstadoPropuesta.Anulado);
 
     private static async Task<IResult> ObtenerAsync(long id, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general, IReloj dia, CancellationToken ct)
     {

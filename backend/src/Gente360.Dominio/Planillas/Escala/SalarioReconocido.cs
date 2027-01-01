@@ -48,4 +48,10 @@ public class SalarioReconocido
     /// anterior y los pluses cerrados (filas de continuación). Null = el traslado sigue abierto. Se fija una sola vez.
     /// </summary>
     public DateOnly? RestituidoDesde { get; set; }
+
+    /// <summary>
+    /// Motivo (sin montos) con que se anuló una fila ya aplicada: la persona cambió de categoría en o antes de rige y el aumento se
+    /// revirtió (decisión del usuario del 1 de enero de 2027). Null en las demás filas (la anulación sin aplicar no lo exige).
+    /// </summary>
+    public string? MotivoAnulacion { get; set; }
 }

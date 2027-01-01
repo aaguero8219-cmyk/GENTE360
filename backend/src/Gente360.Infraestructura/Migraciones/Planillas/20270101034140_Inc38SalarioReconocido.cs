@@ -42,7 +42,8 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     perfil_anterior_id = table.Column<long>(type: "bigint", nullable: true),
                     perfil_global_id = table.Column<long>(type: "bigint", nullable: true),
                     componentes_cerrados = table.Column<long[]>(type: "bigint[]", nullable: true),
-                    restituido_desde = table.Column<DateOnly>(type: "date", nullable: true)
+                    restituido_desde = table.Column<DateOnly>(type: "date", nullable: true),
+                    motivo_anulacion = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true)
                 },
                 constraints: table =>
                 {
@@ -105,7 +106,9 @@ ALTER TABLE planilla.salario_reconocido
     resultado NOT IN ('AumentoConTraslado', 'Congelado')
     OR (compuesto_anterior IS NOT NULL AND compuesto_proyectado IS NOT NULL AND monto_global_categoria IS NOT NULL)),
   ADD CONSTRAINT ck_salario_reconocido_cierre CHECK (
-    (aplicado_en IS NULL OR anulado_en IS NULL) AND (aplicado_por IS NULL OR aplicado_en IS NOT NULL)),
+    (aplicado_por IS NULL OR aplicado_en IS NOT NULL)
+    AND (motivo_anulacion IS NULL OR (anulado_en IS NOT NULL AND btrim(motivo_anulacion) <> ''))
+    AND (aplicado_en IS NULL OR anulado_en IS NULL OR motivo_anulacion IS NOT NULL)),
   ADD CONSTRAINT fk_salario_reconocido_perfil_anterior FOREIGN KEY (perfil_anterior_id, institucion_id) REFERENCES planilla.perfil_pago (id, institucion_id),
   ADD CONSTRAINT fk_salario_reconocido_perfil_global FOREIGN KEY (perfil_global_id, institucion_id) REFERENCES planilla.perfil_pago (id, institucion_id),
   ADD CONSTRAINT ck_salario_reconocido_vinculo_traslado CHECK (
@@ -117,8 +120,9 @@ ALTER TABLE planilla.salario_reconocido
             // Una fila viva (sin aplicar ni anular) solo admite, una vez: (a) aplicarse (aplicado_en y opcionalmente aplicado_por) o
             // (b) anularse (anulado_en), sin tocar ninguna otra columna. Al aplicarse, el traslado a Global fija ademas su vinculo
             // (perfiles y pluses cerrados) y, si ya se acota al tramo ganado, restituido_desde. Aplicada, solo admite UNA vez fijar
-            // restituido_desde (el cambio de categoria posterior acota el traslado; decision del usuario del 31-12-2026). Anulada,
-            // no admite ningun UPDATE.
+            // restituido_desde (el cambio de categoria posterior acota el traslado; decision del usuario del 31-12-2026) o, UNA vez,
+            // anularse con motivo (reversion: la persona cambio de categoria en o antes de rige; decision del usuario del
+            // 01-01-2027). Anulada, no admite ningun UPDATE.
             migrationBuilder.Sql(@"
 CREATE FUNCTION planilla.proteger_salario_reconocido() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -129,12 +133,16 @@ BEGIN
       RETURN NEW;
     END IF;
     IF NEW.anulado_en IS NOT NULL AND NEW.aplicado_en IS NULL
-       AND (to_jsonb(NEW) - 'anulado_en') = (to_jsonb(OLD) - 'anulado_en') THEN
+       AND (to_jsonb(NEW) - '{anulado_en,motivo_anulacion}'::text[]) = (to_jsonb(OLD) - '{anulado_en,motivo_anulacion}'::text[]) THEN
       RETURN NEW;
     END IF;
   END IF;
-  IF OLD.aplicado_en IS NOT NULL AND OLD.restituido_desde IS NULL AND NEW.restituido_desde IS NOT NULL
+  IF OLD.aplicado_en IS NOT NULL AND OLD.anulado_en IS NULL AND OLD.restituido_desde IS NULL AND NEW.restituido_desde IS NOT NULL
      AND (to_jsonb(NEW) - 'restituido_desde') = (to_jsonb(OLD) - 'restituido_desde') THEN
+    RETURN NEW;
+  END IF;
+  IF OLD.aplicado_en IS NOT NULL AND OLD.anulado_en IS NULL AND NEW.anulado_en IS NOT NULL AND NEW.motivo_anulacion IS NOT NULL
+     AND (to_jsonb(NEW) - '{anulado_en,motivo_anulacion}'::text[]) = (to_jsonb(OLD) - '{anulado_en,motivo_anulacion}'::text[]) THEN
     RETURN NEW;
   END IF;
   RAISE EXCEPTION 'salario_reconocido: una fila solo admite aplicarse o anularse una vez' USING ERRCODE = 'check_violation';

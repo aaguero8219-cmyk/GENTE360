@@ -529,6 +529,11 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("monto_nuevo");
 
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("motivo_anulacion");
+
                     b.Property<long>("NombramientoId")
                         .HasColumnType("bigint")
                         .HasColumnName("nombramiento_id");

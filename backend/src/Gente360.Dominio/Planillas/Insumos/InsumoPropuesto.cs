@@ -52,6 +52,10 @@ public enum EsquemaSalarial
 public class PerfilPago : InsumoPropuesto
 {
     public EsquemaSalarial Esquema { get; set; }
+    /// <summary>Solo en <see cref="EstadoPropuesta.Anulado"/>: cuándo, quién (null = proceso) y por qué (sin montos).</summary>
+    public DateTimeOffset? AnuladoEn { get; set; }
+    public long? AnuladoPor { get; set; }
+    public string? MotivoAnulacion { get; set; }
 }
 
 /// <summary>

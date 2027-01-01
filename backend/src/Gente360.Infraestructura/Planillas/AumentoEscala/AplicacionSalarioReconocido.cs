@@ -53,6 +53,13 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
     /// <summary>Motivo con que se cancela la acción salarial cuando la persona cambió de categoría.</summary>
     public const string MotivoCambioCategoria = "La persona cambi\u00f3 de categor\u00eda salarial; la acci\u00f3n se anul\u00f3.";
 
+    /// <summary>
+    /// Motivo (sin montos) de la fila ya aplicada que se anula al revertirse: la persona no estaba en esa categoria en la fecha de
+    /// rige (cambio de categoria en o antes de rige; decision del usuario del 1 de enero de 2027). La accion sigue Aprobada.
+    /// </summary>
+    public const string MotivoReversion =
+        "La persona no estaba en esta categor\u00eda salarial en la fecha de rige (cambio de categor\u00eda en o antes de esa fecha); el aumento se revirti\u00f3.";
+
     private const string Entidad = "solicitudaccionpersonal";
 
     public async Task<ResultadoResolucionAccion> AplicarAsync(Gente360DbContext general, long inst, SolicitudAccionPersonal sol, long? usuarioId,
@@ -176,7 +183,7 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             perfilAnteriorId = perfil.Id;
             // Los rechazos de la BD por el resolutor se registran como conflicto dentro de la rutina (SAVEPOINT), no tumban la accion.
             if (finTramo is { } fin)
-                acotado = await AcotarTrasladoAsync(planillas, inst, sol.PersonaId, sol.Id, rige, perfil.Id, global.Id, [.. cerrados], fin, ct);
+                acotado = await AcotarTrasladoAsync(planillas, inst, sol.PersonaId, sol.Id, rige, perfil.Id, global.Id, [.. cerrados], fin, false, usuarioId, ct);
         }
 
         // (6) la fila pasa a aplicada (condicional: sigue viva y sin aplicar).
@@ -303,11 +310,16 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             : null;
 
     /// <summary>
-    /// Barrido del orden 2. Cada traslado aplicado y aun sin acotar se acota en SU fin derivado (FinPorCambioCategoria), no en la
-    /// fecha del movimiento que dispara el barrido: asi el resultado es siempre el de la regla, igual al del orden 1, y cualquier
-    /// movimiento posterior repara un cambio de categoria que entro sin barrido. Si el movimiento tiene fecha en o antes de rige y
-    /// deja a la persona en otra categoria ese dia, el traslado NO se toca (decision abierta del usuario, §11 ter): queda
-    /// constancia en la bitacora y aviso en el reporte de datos faltantes.
+    /// Barrido del orden 2 (tras un movimiento de accion de personal o un alta directa de nombramiento, con la persona bloqueada).
+    /// Para cada fila APLICADA y viva de la persona:
+    /// - Si el nombramiento vigente en su rige_desde es de OTRA categoria (cambio de categoria en o antes de rige: la persona nunca
+    ///   estuvo en esa categoria en la fecha del aumento), la fila se REVIERTE (decision del usuario del 1 de enero de 2027): se
+    ///   anula con motivo propio y, si es un traslado a Global, su Global se anula y desde rige vuelven a regir el perfil anterior y
+    ///   los pluses cerrados (RevertirTraslado). La accion de personal sigue Aprobada; el motivo queda en la fila y en bitacora.
+    /// - Si es un traslado cuya permanencia termino despues por un cambio de categoria, se acota en SU fin derivado
+    ///   (FinPorCambioCategoria), no en la fecha del movimiento: asi el resultado es el de la regla, igual al del orden 1, y un
+    ///   movimiento posterior repara un cambio que entro sin barrido.
+    /// Un cese o un hueco (sin nombramiento en rige, o reingreso en otra categoria tras el hueco) no revierte ni acota: solo aviso.
     /// </summary>
     private static async Task AcotarTrasladosAplicadosAsync(Gente360DbContext general, PlanillasDbContext planillas, long inst, long personaId,
         DateOnly fechaCambio, long? usuarioId, CancellationToken ct)
@@ -315,8 +327,8 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
         // Ya se tiene la persona: las filas de salario van despues (orden global accion -> persona -> salario -> componentes/perfil).
         var candidatas = await planillas.SalariosReconocidos
             .FromSqlInterpolated($@"SELECT * FROM planilla.salario_reconocido
-                WHERE institucion_id = {inst} AND persona_id = {personaId} AND resultado = 'AumentoConTraslado'
-                  AND aplicado_en IS NOT NULL AND anulado_en IS NULL AND restituido_desde IS NULL AND perfil_global_id IS NOT NULL
+                WHERE institucion_id = {inst} AND persona_id = {personaId} AND aplicado_en IS NOT NULL AND anulado_en IS NULL
+                  AND (resultado <> 'AumentoConTraslado' OR (restituido_desde IS NULL AND perfil_global_id IS NOT NULL))
                 ORDER BY id FOR UPDATE")
             .AsNoTracking().ToListAsync(ct);
         if (candidatas.Count == 0) return;
@@ -324,23 +336,32 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
         var tramos = await TramosAsync(general, inst, personaId, ct);
         foreach (var fila in candidatas)
         {
+            var traslado = fila.Resultado == ResultadoAumento.AumentoConTraslado;
             var enRige = tramos.Where(t => t.Desde <= fila.RigeDesde && (t.Hasta is null || t.Hasta > fila.RigeDesde))
                 .OrderByDescending(t => t.Desde).ThenByDescending(t => t.Id).FirstOrDefault();
             if (enRige is not null && enRige.CategoriaSalarialId != fila.CategoriaSalarialId)
             {
-                // Revision I-4: cambio de categoria en o antes de rige con el traslado ya aplicado. Solo constancia (ids).
-                if (fechaCambio <= fila.RigeDesde)
-                    Registrar(general, inst, fila.AccionId, "accion_personal_traslado_sin_tramo", usuarioId, new
-                    {
-                        salarioReconocidoId = fila.Id, nombramientoEnRigeId = enRige.Id,
-                        fechaCambio = fechaCambio.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), codigo = "cambio_categoria_en_o_antes_de_rige",
-                    });
+                var revertido = traslado
+                    ? await AcotarTrasladoAsync(planillas, inst, personaId, fila.AccionId, fila.RigeDesde, fila.PerfilAnteriorId!.Value,
+                        fila.PerfilGlobalId!.Value, fila.ComponentesCerrados ?? [], fila.RigeDesde, true, usuarioId, ct)
+                    : null;
+                var ahora = DateTimeOffset.UtcNow;
+                await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET anulado_en = {ahora},
+                        motivo_anulacion = {MotivoReversion}
+                    WHERE id = {fila.Id} AND institucion_id = {inst} AND aplicado_en IS NOT NULL AND anulado_en IS NULL", ct);
+                Registrar(general, inst, fila.AccionId, "accion_personal_salario_revertido", usuarioId, new
+                {
+                    salarioReconocidoId = fila.Id, resultado = fila.Resultado.ToString(), nombramientoEnRigeId = enRige.Id,
+                    fechaCambio = fechaCambio.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), codigo = "cambio_categoria_en_o_antes_de_rige",
+                    perfilGlobalId = traslado ? fila.PerfilGlobalId : null, perfilContinuacionId = revertido?.PerfilContinuacionId,
+                    componentesRestituidos = revertido?.ComponentesRestituidos, conflictos = revertido?.Conflictos,
+                });
                 continue;
             }
-            if (enRige is null || FinPorCambioCategoria(tramos, enRige.Id, fila.CategoriaSalarialId) is not { } fin) continue;
+            if (!traslado || enRige is null || FinPorCambioCategoria(tramos, enRige.Id, fila.CategoriaSalarialId) is not { } fin) continue;
 
             var acotado = await AcotarTrasladoAsync(planillas, inst, personaId, fila.AccionId, fila.RigeDesde, fila.PerfilAnteriorId!.Value,
-                fila.PerfilGlobalId!.Value, fila.ComponentesCerrados ?? [], fin, ct);
+                fila.PerfilGlobalId!.Value, fila.ComponentesCerrados ?? [], fin, false, usuarioId, ct);
             await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET restituido_desde = {fin}
                 WHERE id = {fila.Id} AND institucion_id = {inst} AND restituido_desde IS NULL", ct);
             RegistrarAcotamiento(general, inst, fila.AccionId, fila.Id, fin, acotado, "cambio_categoria", usuarioId);
@@ -359,8 +380,14 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
     /// (el resolutor original hoy es la persona) se contiene en un SAVEPOINT y se registra como resolutor_es_la_persona: nunca
     /// tumba la accion ni el movimiento (revision I-2). Requiere la persona bloqueada; toma componentes y perfil FOR UPDATE por id.
     /// </summary>
+    /// <remarks>
+    /// Con <paramref name="revertir"/> (fin = rige, la persona no estaba en la categoria en la fecha de rige): en vez de cerrar el
+    /// Global en fin, lo ANULA (estado Anulado, una sola vez, con motivo sin montos; trigger proteger_perfil_pago), de modo que no
+    /// rige en ninguna fecha, y las continuaciones del perfil anterior y de los pluses rigen desde rige sin hueco ni traslape. Un
+    /// perfil de pago aprobado solo se anula por esta via. Mismas reglas de conflicto que el acote.
+    /// </remarks>
     private static async Task<Acotamiento> AcotarTrasladoAsync(PlanillasDbContext planillas, long inst, long personaId, long accionId,
-        DateOnly rige, long perfilAnteriorId, long perfilGlobalId, long[] cerrados, DateOnly fin, CancellationToken ct)
+        DateOnly rige, long perfilAnteriorId, long perfilGlobalId, long[] cerrados, DateOnly fin, bool revertir, long? usuarioId, CancellationToken ct)
     {
         var ordenados = cerrados.Distinct().Order().ToArray();
         await planillas.Database.ExecuteSqlInterpolatedAsync($@"SELECT id FROM planilla.componente_persona
@@ -372,10 +399,17 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
         var restituidos = new List<object>();
         var conflictos = new List<object>();
 
-        // (1) El Global primero.
-        var acotados = await ProtegidoAsync(planillas, () => planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.perfil_pago SET vigente_hasta = {fin}
-            WHERE id = {perfilGlobalId} AND institucion_id = {inst} AND persona_id = {personaId} AND estado = 'Aprobado'
-              AND vigente_desde < {fin} AND vigente_hasta IS NULL", ct), ct);
+        // (1) El Global primero: se acota en fin o, al revertir, se anula (solo si sigue como lo dejo el traslado: abierto).
+        var ahora = DateTimeOffset.UtcNow;
+        var motivoGlobal = MotivoAnulacionGlobal(accionId);
+        var acotados = await ProtegidoAsync(planillas, () => revertir
+            ? planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.perfil_pago SET estado = 'Anulado', anulado_en = {ahora},
+                    anulado_por = {usuarioId}, motivo_anulacion = {motivoGlobal}
+                WHERE id = {perfilGlobalId} AND institucion_id = {inst} AND persona_id = {personaId} AND estado = 'Aprobado'
+                  AND vigente_desde = {rige} AND vigente_hasta IS NULL", ct)
+            : planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.perfil_pago SET vigente_hasta = {fin}
+                WHERE id = {perfilGlobalId} AND institucion_id = {inst} AND persona_id = {personaId} AND estado = 'Aprobado'
+                  AND vigente_desde < {fin} AND vigente_hasta IS NULL", ct), ct);
         if (acotados is null) conflictos.Add(new { perfilId = perfilGlobalId, codigo = "resolutor_es_la_persona" });
         else if (acotados == 0) conflictos.Add(new { perfilId = perfilGlobalId, codigo = "perfil_global_modificado" });
         // Con el Global ya acotado (o cerrado antes de fin): sigue rigiendo en fin algun perfil Global aprobado de la persona
@@ -464,6 +498,10 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             return null;
         }
     }
+
+    private static string MotivoAnulacionGlobal(long accionId) =>
+        "Reversi\u00f3n del traslado a salario global de la acci\u00f3n de personal AP-" + accionId.ToString(CultureInfo.InvariantCulture)
+        + ": la persona no estaba en esa categor\u00eda salarial en la fecha de rige.";
 
     private static string Respaldo(long origen, long accionId, DateOnly fin) =>
         "Continuaci\u00f3n del registro " + origen.ToString(CultureInfo.InvariantCulture) + " desde "
