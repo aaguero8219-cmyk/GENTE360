@@ -76,8 +76,17 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
                 n.Id,
                 Categoria = general.Plazas.Where(p => p.InstitucionId == inst && p.Id == n.PlazaId).Select(p => p.CategoriaSalarialId).FirstOrDefault(),
             }).FirstOrDefaultAsync(ct);
-        if (enRige is null) return ResultadoResolucionAccion.SinVigenteAlAplicar;
+        if (enRige is null) return ResultadoResolucionAccion.SinVigenteEnRigeAlAplicar;
         if (enRige.Categoria != fila.CategoriaSalarialId) return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
+        // Revision tramo ganado (I-1), PROVISIONAL hasta que el usuario decida: el traslado a Global no conoce el fin del tramo
+        // (cerraria pluses de la persona y abriria un perfil Global que se arrastraria a la categoria nueva). Si la persona ya
+        // cambio de categoria despues de rige, falla cerrado SIN escribir: queda FirmadaPendienteAplicar con su motivo propio y
+        // se resuelve con la cancelacion manual existente. Aumento, SinCambio y Congelado conservan el tramo.
+        if (fila.Resultado == ResultadoAumento.AumentoConTraslado && await general.Nombramientos.AsNoTracking()
+                .AnyAsync(n => n.InstitucionId == inst && n.PersonaId == sol.PersonaId && n.VigenciaDesde > rigeFila
+                    && general.Plazas.Where(p => p.InstitucionId == inst && p.Id == n.PlazaId).Select(p => p.CategoriaSalarialId).FirstOrDefault()
+                        != fila.CategoriaSalarialId, ct))
+            return ResultadoResolucionAccion.TrasladoConCambioCategoriaAlAplicar;
 
         var ahora = DateTimeOffset.UtcNow;
         var cerrados = new List<long>();
@@ -207,8 +216,9 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
         // Revision T9, ronda 2 (orden de bloqueo sin ciclos): aqui ya se tiene la PERSONA, y el orden global es accion -> persona.
         // Esperar la fila de otra accion invertiria el orden (la aplicacion salarial de esa accion la tiene y espera a la persona):
         // se toman SIN esperar (FOR UPDATE SKIP LOCKED, por id) y solo se cancelan las obtenidas. Una saltada es la que alguien
-        // resuelve en este momento: si es su aplicacion, al obtener la persona lee el nombramiento nuevo (ya confirmado) y se
-        // cancela sola (CategoriaCambiadaAlAplicar); si es otra resolucion, la aplicacion posterior lo detecta igual.
+        // resuelve en este momento: si es su aplicacion, al obtener la persona lee el nombramiento ya confirmado y decide por el
+        // vigente en rige_desde: con el cambio en o antes de rige se cancela sola (CategoriaCambiadaAlAplicar); con el cambio
+        // posterior no es candidata a este barrido (tramo ganado). Si es otra resolucion, la aplicacion posterior decide igual.
         var accionIds = filas.Select(f => f.AccionId).Distinct().OrderBy(x => x).ToArray();
         var obtenidas = (await general.SolicitudesAccionPersonal
                 .FromSqlInterpolated($@"SELECT * FROM solicitud_accion_personal
@@ -219,7 +229,7 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
         foreach (var f in filas)
         {
             if (!obtenidas.TryGetValue(f.AccionId, out var estado)) continue; // bloqueada por otra sesion: no se toca
-            // EnFirma: el paquete de RUBRICA sigue en curso; la aplicacion lo detectara (CategoriaCambiadaAlAplicar).
+            // EnFirma: el paquete de RUBRICA sigue en curso; al aplicarse vera el cambio en o antes de rige (CategoriaCambiadaAlAplicar).
             var cancelada = vivas.Contains(estado) && await general.SolicitudesAccionPersonal
                 .Where(s => s.InstitucionId == inst && s.Id == f.AccionId && vivas.Contains(s.Estado))
                 .ExecuteUpdateAsync(s => s

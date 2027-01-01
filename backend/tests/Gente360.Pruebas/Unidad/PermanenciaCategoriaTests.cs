@@ -108,6 +108,37 @@ public sealed class PermanenciaCategoriaTests
     }
 
     [Fact]
+    public void fin_de_id_ausente_o_sin_categoria_es_null()
+    {
+        var tramos = new[] { new TramoNombramiento(1, Ingreso, Corte, null), new TramoNombramiento(2, Corte, null, 10) };
+        Assert.Null(PermanenciaCategoria.Fin(tramos, 99));
+        Assert.Null(PermanenciaCategoria.Fin(tramos, 1));
+    }
+
+    [Fact]
+    public void fin_del_ultimo_nombramiento_con_hasta_y_sin_sucesor_es_su_hasta()
+    {
+        var tramos = new[] { new TramoNombramiento(1, Ingreso, Corte, 10) };
+        Assert.Equal(Corte, PermanenciaCategoria.Fin(tramos, 1));
+    }
+
+    [Fact]
+    public void fin_con_salida_y_regreso_a_la_categoria_corta_cada_permanencia()
+    {
+        // X -> Y -> X: la primera permanencia en X termina al pasar a Y; la de Y al volver; la del regreso sigue abierta.
+        var tramos = new[]
+        {
+            new TramoNombramiento(1, Ingreso, Corte, 10),
+            new TramoNombramiento(2, Corte, Corte.AddDays(30), 20),
+            new TramoNombramiento(3, Corte.AddDays(30), null, 10),
+        };
+        Assert.Equal(Corte, PermanenciaCategoria.Fin(tramos, 1));
+        Assert.Equal(Corte.AddDays(30), PermanenciaCategoria.Fin(tramos, 2));
+        Assert.Null(PermanenciaCategoria.Fin(tramos, 3));
+        Assert.Equal(Corte.AddDays(30), PermanenciaCategoria.Inicio(tramos, 3));
+    }
+
+    [Fact]
     public void fin_con_un_dia_de_hueco_es_el_hasta_del_nombramiento()
     {
         var tramos = new[] { new TramoNombramiento(1, Ingreso, Corte, 10), new TramoNombramiento(2, Corte.AddDays(1), null, 10) };

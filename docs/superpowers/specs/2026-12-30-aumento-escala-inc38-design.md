@@ -195,6 +195,14 @@ no se genera la acción y se informa `compuesto_incalculable`.
     su fila cuenta en ese tramo (§7.1). Desde la fecha del cambio rige lo que dé la categoría nueva. Una fila ya aplicada
     tampoco se anula. Al aplicar se revisa la categoría del nombramiento **vigente en `rige_desde`**, no la de hoy; vale
     también si la persona luego vuelve a la categoría (X → Y → X): la fila cuenta solo en su permanencia original.
+  - **Excepción provisional — `AumentoConTraslado`:** el traslado a salario global (cierre de pluses de la persona y perfil
+    Global abierto) no sabe acotarse al tramo y se arrastraría a la categoría nueva. Mientras el usuario no decida, si la
+    persona tiene un nombramiento de otra categoría con inicio posterior a `rige_desde`, la aplicación **no escribe nada**:
+    la acción queda `FirmadaPendienteAplicar` con su motivo propio (`TrasladoConCambioCategoriaAlAplicar`, sin montos) y su
+    salida es la cancelación manual existente (`planilla.calcular`, con motivo). Sin cambio de categoría posterior (o con
+    movimientos dentro de la misma categoría) el traslado se aplica como siempre. Ver §11 ter.
+  - Si la persona no tenía nombramiento vigente el día de `rige_desde` (cese en o antes de esa fecha), la acción tampoco se
+    aplica: queda `FirmadaPendienteAplicar` con el motivo propio `SinVigenteEnRigeAlAplicar`.
   - **Cambio con fecha igual o anterior a `rige_desde`:** la persona nunca estuvo en esa categoría en la fecha del
     aumento: la acción se anula sola al aplicarse el movimiento (salvo la que está `EnFirma`: su paquete de RÚBRICA sigue
     en curso, y al aplicarse detecta el cambio de categoría y se anula), como antes.
@@ -341,6 +349,13 @@ Además:
    cambio]; desde el cambio rige la categoría nueva. Un cambio con fecha igual o anterior a `rige_desde` sigue anulando la
    acción. Mecanismo: sin cambio de esquema; el fin del tramo se deriva al leer, del historial de nombramientos (fin de la
    permanencia en la categoría). Ver §7.1, §7.3 y §9.
+2. **Pendiente de decisión del usuario — traslado a Global con cambio de categoría posterior.** Hoy, de forma provisional,
+   falla cerrado (§7.3): no se cierran pluses ni se abre el perfil Global, y la acción queda `FirmadaPendienteAplicar`.
+   Opciones a decidir: (a) acotar el traslado al tramo ganado: perfil Global y cierre de los pluses incompatibles solo en
+   [`rige_desde`, fin), reabriendo desde el fin el esquema y los pluses que correspondan (requiere la regla de negocio para
+   los pluses cerrados); o (b) dejarlo sin aplicar (la persona no conserva el tramo del traslado y la acción se cancela).
+3. **Límite conocido:** la categoría de cada tramo se lee de la plaza actual; si una plaza se reclasifica en sitio
+   (`CategoriaSalarialId` cambia sin nuevo nombramiento), no hay fin de permanencia derivable y no hay tramo ganado.
 
 ## 12. Lo que queda al constructor
 

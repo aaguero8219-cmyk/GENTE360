@@ -96,6 +96,18 @@ public class SalarioReconocidoLectorTests(PostgresFixture pg) : IClassFixture<Po
     }
 
     [Fact]
+    public async Task cese_despues_de_rige_corta_la_base_en_el_fin_del_nombramiento()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var f = await s.AumentoC(m, m.P1);
+        await s.Aplicar(m, f.Fila);
+        await s.Cerrar(m, m.P1.NombramientoId, A2.AddDays(30));
+        Assert.Equal(BaseC2, (await Base(s, m.Inst, m.P1.NombramientoId, A2.AddDays(29)))!.Monto);
+        Assert.Null(await Base(s, m.Inst, m.P1.NombramientoId, A2.AddDays(30)));
+    }
+
+    [Fact]
     public async Task quien_vuelve_a_la_categoria_ignora_la_fila_de_su_primera_permanencia()
     {
         await using var s = new SemillaAumentoEscala(pg);

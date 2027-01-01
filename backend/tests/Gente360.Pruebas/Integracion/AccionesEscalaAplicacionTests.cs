@@ -356,6 +356,78 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
     }
 
     [Fact]
+    public async Task ascenso_al_dia_siguiente_de_rige_conserva_un_tramo_de_un_dia()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var escalaP1 = acc[m.P1.Id];
+        var cambio = SemillaAumentoEscala.A2.AddDays(1);
+
+        var ascenso = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), cambio);
+        var r = await Json(await Aprobar(m, m.Jefa.UsuarioId, ascenso), HttpStatusCode.OK);
+        var nuevoNomb = r.GetProperty("solicitud").GetProperty("nombramientoResultanteId").GetInt64();
+        Assert.Equal("EnAprobacion", await Estado(escalaP1));
+        Assert.Null(await Fila(escalaP1, "anulado_en"));
+
+        await AprobarTodas(m, [escalaP1]);
+        Assert.Equal("Aprobada", await Estado(escalaP1));
+        Assert.NotNull(await Fila(escalaP1, "aplicado_en"));
+        // Tramo de un dia: [A2, A2+1).
+        Assert.Equal(SemillaAumentoEscala.BaseC2, (await Base(s, m, m.P1.NombramientoId, SemillaAumentoEscala.A2))!.Monto);
+        Assert.Null(await Base(s, m, m.P1.NombramientoId, cambio));
+        Assert.Null(await Base(s, m, nuevoNomb, SemillaAumentoEscala.A2));
+        Assert.Equal(SemillaAumentoEscala.BaseD2, (await Base(s, m, nuevoNomb, cambio))!.Monto);
+    }
+
+    [Fact]
+    public async Task traslado_a_global_con_ascenso_posterior_a_rige_queda_pendiente_sin_tocar_perfil_ni_pluses()
+    {
+        // Revision I-1 (provisional hasta la decision del usuario): el traslado no se acota al tramo; falla cerrado.
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P2.Id];
+        var cambio = SemillaAumentoEscala.A2.AddDays(30);
+        var ascenso = await AccionMovimiento(m, m.P2.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), cambio);
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, ascenso), HttpStatusCode.OK);
+        Assert.Equal("EnAprobacion", await Estado(id));
+
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, id), HttpStatusCode.OK);
+        var r = await Json(await Aprobar(m, m.Rh.UsuarioId, id), HttpStatusCode.OK);
+        Assert.Equal("FirmadaPendienteAplicar", r.GetProperty("solicitud").GetProperty("estado").GetString());
+        Assert.Equal(Gente360.Infraestructura.AccionesPersonal.SolicitudAccionPersonalRepositorio.MotivoTrasladoConCambioCategoria,
+            r.GetProperty("solicitud").GetProperty("motivoRechazo").GetString());
+        Assert.Equal(1L, await Valor(@"SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_pendiente_aplicar'
+            AND valor_nuevo LIKE '%TrasladoConCambioCategoriaAlAplicar%'", ("id", id.ToString())));
+        Assert.Null(await Fila(id, "aplicado_en"));
+        Assert.Null(await Fila(id, "anulado_en"));
+        // Nada escrito: un solo perfil (el Compuesto, abierto) y ningun plus cerrado.
+        Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
+        Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
+        Assert.Equal(0L, await Valor("SELECT count(*) FROM planilla.componente_persona WHERE persona_id = @p AND vigente_hasta IS NOT NULL", ("p", m.P2.Id)));
+
+        // Reintentar con Aplicar da el mismo conflicto (409) y no escribe; la salida es la cancelacion manual existente.
+        Assert.Equal(HttpStatusCode.Conflict, (await m.D.Cliente(m.Admin, m.Inst).PostAsync($"/acciones-personal/{id}/aplicar", null)).StatusCode);
+        Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
+        Assert.Equal(HttpStatusCode.NoContent, (await m.D.Cliente(m.Calc, m.Inst).PostAsJsonAsync($"/acciones-personal/{id}/cancelar",
+            new { motivo = "Ascenso posterior a la escala" })).StatusCode);
+        Assert.Equal("Cancelada", await Estado(id));
+        Assert.NotNull(await Fila(id, "anulado_en"));
+
+        // Control: el mismo traslado con un movimiento posterior DENTRO de la categoria se aplica igual que siempre.
+        var m2 = await s.Crear();
+        var acc2 = await GenerarYEnviar(s, m2);
+        var id2 = acc2[m2.P2.Id];
+        var dentro = await AccionMovimiento(m2, m2.P2.Id, ClaseMovimiento.Traslado, await s.Plaza(m2, m2.CategoriaC), cambio);
+        await Json(await Aprobar(m2, m2.Jefa.UsuarioId, dentro), HttpStatusCode.OK);
+        await AprobarTodas(m2, [id2]);
+        Assert.Equal("Aprobada", await Estado(id2));
+        Assert.NotNull(await Fila(id2, "aplicado_en"));
+        Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p AND esquema = 'Global'", ("p", m2.P2.Id)));
+    }
+
+    [Fact]
     public async Task ascenso_anterior_a_rige_cancela_la_accion_pendiente_como_antes()
     {
         await using var s = new SemillaAumentoEscala(pg);
@@ -1151,6 +1223,18 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         Assert.Null(await Base(s, m, m.P1.NombramientoId, rige.AddDays(30)));
         var regreso = (long)(await Valor("SELECT id FROM nombramiento WHERE persona_id = @p AND vigencia_desde = @d", ("p", m.P1.Id), ("d", rige.AddDays(60))))!;
         Assert.Equal(OrigenSalarioReconocido.EscalaDePartida, (await Base(s, m, regreso, rige.AddDays(70)))!.Origen);
+
+        // Revision M-2: sin nombramiento el dia de rige (cese diez dias antes): queda pendiente con su motivo propio, sin escribir.
+        var cesada = await s.Accion(m, m.P4.Id, estado: EstadoSolicitudAccion.FirmadaPendienteAplicar);
+        await s.Reconocido(m, new SemillaAumentoEscala.FilaReconocida(cesada, m.P4.Id, m.P4.NombramientoId, m.CategoriaC, m.Escala2,
+            ResultadoAumento.Aumento, EsquemaSalarial.Global, EsquemaSalarial.Global, SemillaAumentoEscala.GlobalC1, SemillaAumentoEscala.GlobalC2, rige));
+        await s.Cerrar(m, m.P4.NombramientoId, rige.AddDays(-10));
+        Assert.Equal(ResultadoResolucionAccion.SinVigenteEnRigeAlAplicar, await Reaplicar(cesada));
+        Assert.Equal("FirmadaPendienteAplicar", await Estado(cesada));
+        Assert.Equal(Gente360.Infraestructura.AccionesPersonal.SolicitudAccionPersonalRepositorio.MotivoSinVigenteEnRige,
+            await Valor("SELECT motivo_rechazo FROM solicitud_accion_personal WHERE id = @id", ("id", cesada)));
+        Assert.Null(await Fila(cesada, "aplicado_en"));
+        Assert.Null(await Fila(cesada, "anulado_en"));
 
         Assert.Equal(ResultadoResolucionAccion.CategoriaCambiadaAlAplicar, await Reaplicar(antes));
         Assert.Equal("Cancelada", await Estado(antes));

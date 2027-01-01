@@ -355,7 +355,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             };
         }
 
-        // Inc 38: si la persona cambio de categoria, sus acciones de escala vivas de otra categoria se cancelan y sus filas se anulan.
+        // Inc 38: si la persona cambio de categoria, sus acciones de escala vivas de otra categoria que rigen en la fecha efectiva o
+        // despues se cancelan y sus filas se anulan; las que rigen antes conservan el tramo ganado (decision 2026-12-31).
         if (salarial is not null)
             await salarial.CancelarPorCambioCategoriaAsync(db, inst, sol.PersonaId, plaza.CategoriaSalarialId, sol.FechaEfectiva, usuarioId, ct);
 
@@ -682,7 +683,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             }
         }
         db.ChangeTracker.Clear(); // descarta el nombramiento nuevo que AplicarAsync llego a trackear
-        // Inc 38: la persona cambio de categoria salarial -> la accion de escala ya no aplica: se cancela y su fila se anula
+        // Inc 38: la persona ya no estaba en la categoria de la fila el dia de rige_desde (cambio en o antes de rige) -> la accion
+        // de escala ya no aplica: se cancela y su fila se anula
         // (en una tx limpia). El llamador no la deja FirmadaPendienteAplicar porque ya no esta en el estado esperado.
         if (resultado == ResultadoResolucionAccion.CategoriaCambiadaAlAplicar)
             await CancelarPorCategoriaAsync(inst, id, usuarioId, documentoFirmadoId, estadoEsperado, ct);
@@ -733,6 +735,14 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>Motivo (sin montos) del traslado a Global que no se aplica porque la persona cambió de categoría después de rige.</summary>
+    public const string MotivoTrasladoConCambioCategoria =
+        "La persona cambi\u00f3 de categor\u00eda despu\u00e9s de la fecha de rige: el traslado a salario global no se aplica hasta que se defina c\u00f3mo acotarlo al tramo ganado. Si no procede, cancele la acci\u00f3n con su motivo.";
+
+    /// <summary>Motivo de la acción salarial cuya persona no tenía nombramiento vigente el día en que rige el aumento.</summary>
+    public const string MotivoSinVigenteEnRige =
+        "La persona no ten\u00eda nombramiento vigente el d\u00eda en que rige el aumento. Si no procede, cancele la acci\u00f3n con su motivo.";
+
     private static string MotivoConflicto(ResultadoResolucionAccion r) => r switch
     {
         ResultadoResolucionAccion.SinVigenteAlAplicar => "No hay nombramiento vigente a la fecha efectiva.",
@@ -750,6 +760,8 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             "El traslado a salario global choca con los pluses o el perfil de pago de la persona: un plus incompatible o el perfil empieza en la fecha de rige o despu\u00e9s, ya tiene fin, o el perfil no es Compuesto.",
         ResultadoResolucionAccion.MismaPersonaAlAplicar =>
             "Quien envi\u00f3 la acci\u00f3n y quien la firm\u00f3 deben ser personas distintas, y ninguno puede ser la persona destinataria.",
+        ResultadoResolucionAccion.TrasladoConCambioCategoriaAlAplicar => MotivoTrasladoConCambioCategoria,
+        ResultadoResolucionAccion.SinVigenteEnRigeAlAplicar => MotivoSinVigenteEnRige,
         ResultadoResolucionAccion.ErrorInternoAlAplicar =>
             "No se pudo aplicar la acci\u00f3n por un error interno del sistema. Reintente con Aplicar; si persiste, avise a soporte.",
         _ => "No se pudo aplicar el nombramiento.",
