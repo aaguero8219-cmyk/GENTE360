@@ -6,8 +6,14 @@ import { ProponerAccionComponent } from './proponer';
 import { BandejaAccionesComponent } from './bandeja';
 import { SeguimientoAccionesComponent } from './seguimiento';
 import { environment } from '@env/environment';
+import { StepUpService } from '@shared/step-up/step-up.service';
+import { SesionStore } from '@core/auth/sesion.store';
 
 const api = environment.apiBase;
+const jwtSeg = (payload: object): string => {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `${b64({ alg: 'none' })}.${b64(payload)}.x`;
+};
 const tick = async (f: { whenStable(): Promise<unknown> }) => { await new Promise(r => setTimeout(r)); await f.whenStable(); };
 const el = (f: { nativeElement: unknown }) => f.nativeElement as HTMLElement;
 
@@ -144,9 +150,9 @@ describe('BandejaAcciones', () => {
   beforeEach(() => { http = setup(); });
   afterEach(() => http.verify());
 
-  const item = (id: number) => ({
-    id, personaId: 5, personaNombre: 'Ana Mora', unidadId: 3, tipoAccionPersonalId: 7, tipoAccionNombre: 'Traslado',
-    nivelActual: 1, fechaEfectiva: '2027-01-15', fechaCreacion: '2026-11-30T10:00:00Z',
+  const item = (id: number, clase = 'Traslado', personaNombre = 'Ana Mora') => ({
+    id, personaId: 5, personaNombre, unidadId: 3, tipoAccionPersonalId: 7, tipoAccionNombre: 'Traslado',
+    nivelActual: 1, fechaEfectiva: '2027-01-15', fechaCreacion: '2026-11-30T10:00:00Z', clase,
   });
   async function abrir(items = [item(1)]) {
     const f = TestBed.createComponent(BandejaAccionesComponent);
@@ -201,6 +207,75 @@ describe('BandejaAcciones', () => {
     post.flush({});
     await recargar(f);
   });
+
+  it('Bandeja_aprueba_en_lote_solo_clases_salariales', async () => {
+    const stepUp = vi.spyOn(TestBed.inject(StepUpService), 'post');
+    const f = await abrir([item(21, 'AumentoEscala', 'Ana Mora'), item(22, 'ActualizacionInformacion', 'Luis Rojas'), item(23, 'Traslado', 'Eva Solano')]);
+    const casillas = el(f).querySelectorAll<HTMLInputElement>('input[name="sel-lote"]');
+    expect(casillas.length).toBe(2);
+    const lote = el(f).querySelector<HTMLButtonElement>('button[name="aprobar-lote"]')!;
+    expect(lote.disabled).toBe(true);
+    casillas[0].click();
+    casillas[1].click();
+    await tick(f);
+    f.detectChanges();
+    expect(lote.disabled).toBe(false);
+    lote.click();
+    const post = http.expectOne(`${api}/acciones-personal/aprobar-lote`);
+    expect(post.request.method).toBe('POST');
+    expect(post.request.body).toEqual({ ids: [21, 22] });
+    expect(stepUp).toHaveBeenCalledTimes(1);
+    post.flush({ resultados: [{ id: 21, codigo: 'aprobada', estado: 'EnAprobacion' }, { id: 22, codigo: 'misma_persona', estado: 'EnAprobacion' }] });
+    await recargar(f);
+    f.detectChanges();
+    const texto = el(f).textContent!;
+    expect(texto).toContain('Se aprob\u00f3 1 acci\u00f3n.');
+    expect(texto).toContain('Luis Rojas');
+    expect(texto).toContain('Separaci\u00f3n de deberes');
+    expect(texto).not.toContain('misma_persona');
+  });
+
+  it('Bandeja_lote_cancelada_por_categoria_se_explica_y_no_cuenta_como_aprobada', async () => {
+    const f = await abrir([item(21, 'AumentoEscala', 'Ana Mora')]);
+    el(f).querySelector<HTMLInputElement>('input[name="sel-lote"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="aprobar-lote"]')!.click();
+    http.expectOne(`${api}/acciones-personal/aprobar-lote`).flush({ resultados: [{ id: 21, codigo: 'cancelada_por_categoria', estado: 'Cancelada' }] });
+    await recargar(f);
+    f.detectChanges();
+    const texto = el(f).textContent!;
+    expect(texto).toContain('Se aprobaron 0 acciones.');
+    expect(texto).toContain('cambi\u00f3 de categor\u00eda');
+    expect(texto).not.toContain('cancelada_por_categoria');
+  });
+
+  it('Bandeja_lote_con_error_del_servidor_muestra_el_aviso_y_no_se_queda_ocupada', async () => {
+    const f = await abrir([item(21, 'AumentoEscala')]);
+    el(f).querySelector<HTMLInputElement>('input[name="sel-lote"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    const lote = el(f).querySelector<HTMLButtonElement>('button[name="aprobar-lote"]')!;
+    lote.click();
+    http.expectOne(`${api}/acciones-personal/aprobar-lote`).flush({}, { status: 500, statusText: 'Error' });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('[role="alert"]')).not.toBeNull();
+    expect(lote.disabled).toBe(false);
+  });
+
+  it('Bandeja_lote_con_codigo_desconocido_usa_un_mensaje_generico', async () => {
+    const f = await abrir([item(21, 'AumentoEscala')]);
+    el(f).querySelector<HTMLInputElement>('input[name="sel-lote"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="aprobar-lote"]')!.click();
+    http.expectOne(`${api}/acciones-personal/aprobar-lote`).flush({ resultados: [{ id: 21, codigo: 'otro_codigo', estado: null }] });
+    await recargar(f);
+    f.detectChanges();
+    expect(el(f).textContent).toContain('No se pudo aprobar esta acci\u00f3n.');
+    expect(el(f).textContent).not.toContain('otro_codigo');
+  });
 });
 
 describe('SeguimientoAcciones', () => {
@@ -224,7 +299,8 @@ describe('SeguimientoAcciones', () => {
 
   it('Muestra_estado_y_nivel_y_cancelar_solo_en_aprobacion', async () => {
     const f = await abrir();
-    expect(el(f).textContent).toContain('EnAprobacion');
+    expect(el(f).textContent).toContain('En aprobaci\u00f3n');
+    expect(el(f).textContent).not.toContain('EnAprobacion');
     expect(el(f).textContent).toContain('Aprobada');
     expect(el(f).querySelectorAll('button[name="cancelar"]').length).toBe(1);
   });
@@ -368,5 +444,216 @@ describe('SeguimientoAcciones con firma (Inc 14)', () => {
     expect(el(f).querySelector('button[name="firmar"]')).toBeNull();
     expect(el(f).querySelector('button[name="aplicar"]')).toBeNull();
     expect(el(f).querySelectorAll('button[name="cancelar"]').length).toBe(1);
+  });
+});
+
+describe('SeguimientoAcciones de escala (Inc 38)', () => {
+  let http: HttpTestingController;
+  beforeEach(() => { localStorage.clear(); http = setup(); });
+  afterEach(() => { http.verify(); localStorage.clear(); });
+
+  const sol = (id: number, estado: string, mas = {}) => ({
+    id, personaId: 5, tipoAccionPersonalId: 7, puesto: 'Profesional 2', clase: 'P2', especialidad: null, unidadId: null, jornada: 'TC',
+    condicion: 'Propiedad', fechaEfectiva: '2027-01-01', numeroAccionPersonal: null, justificacion: null, estado, nivelActual: 0,
+    solicitadoPor: 9, fechaCreacion: '2026-12-30T10:00:00Z', fechaResolucion: null, motivoRechazo: null, nombramientoResultanteId: null,
+    claseMovimiento: null, escalaNumero: null, ...mas,
+  });
+  const deEscala = (id: number, estado = 'PendienteEnviar') => sol(id, estado, { claseMovimiento: 'AumentoEscala', escalaNumero: 2 });
+
+  async function abrir(permisos: string[], lista: unknown[] = []) {
+    TestBed.inject(SesionStore).entrar(jwtSeg({ sub: '9', institucion_id: '1', role: 'th', permisos }));
+    const f = TestBed.createComponent(SeguimientoAccionesComponent);
+    await f.whenStable();
+    http.expectOne(`${api}/acciones-personal`).flush(lista);
+    await tick(f);
+    f.detectChanges();
+    return f;
+  }
+
+  it('Seguimiento_pendientes_de_enviar_y_enviar_a_firmar', async () => {
+    const f = await abrir(['planilla.ver', 'planilla.calcular']);
+    escribir(f, 'seg-filtro', 'PendienteEnviar');
+    http.expectOne(`${api}/acciones-personal?estado=PendienteEnviar`).flush([deEscala(11), deEscala(12), deEscala(13)]);
+    await tick(f);
+    f.detectChanges();
+    const casillas = el(f).querySelectorAll<HTMLInputElement>('input[name="sel-envio"]');
+    expect(casillas.length).toBe(3);
+    casillas[0].click();
+    casillas[1].click();
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="enviar-firma"]')!.click();
+    const post = http.expectOne(`${api}/acciones-personal/enviar`);
+    expect(post.request.method).toBe('POST');
+    expect(post.request.body).toEqual({ ids: [11, 12] });
+    post.flush({
+      enviadas: [{ id: 11, estado: 'EnAprobacion' }],
+      noEnviadas: [{ id: 12, codigo: 'remitente_en_cadena', mensaje: 'Quien env\u00eda la acci\u00f3n est\u00e1 en la cadena de aprobaci\u00f3n y no puede firmarla.' }],
+    });
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal?estado=PendienteEnviar`).flush([deEscala(12), deEscala(13)]);
+    await tick(f);
+    f.detectChanges();
+    const texto = el(f).textContent!;
+    expect(texto).toContain('Se envi\u00f3 1 acci\u00f3n a firmar.');
+    expect(texto).toContain('est\u00e1 en la cadena de aprobaci\u00f3n y no puede firmarla');
+    expect(texto).not.toContain('remitente_en_cadena');
+  });
+
+  it('Seguimiento_seleccionar_todas_envia_en_tramos_de_200_y_junta_los_resultados', async () => {
+    const lista = Array.from({ length: 450 }, (_, i) => deEscala(i + 1));
+    const f = await abrir(['planilla.calcular'], lista);
+    const maestra = el(f).querySelector<HTMLInputElement>('input[name="sel-todas"]')!;
+    maestra.click();
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelectorAll<HTMLInputElement>('input[name="sel-envio"]:checked').length).toBe(450);
+    expect(el(f).querySelector('[data-id="aviso-lotes"]')).not.toBeNull();
+    el(f).querySelector<HTMLButtonElement>('button[name="enviar-firma"]')!.click();
+    const p1 = http.expectOne(`${api}/acciones-personal/enviar`);
+    expect(p1.request.body.ids.length).toBe(200);
+    expect(p1.request.body.ids[0]).toBe(1);
+    p1.flush({ enviadas: p1.request.body.ids.map((id: number) => ({ id, estado: 'EnAprobacion' })), noEnviadas: [] });
+    await tick(f);
+    const p2 = http.expectOne(`${api}/acciones-personal/enviar`);
+    expect(p2.request.body.ids.length).toBe(200);
+    expect(p2.request.body.ids[0]).toBe(201);
+    p2.flush({ enviadas: p2.request.body.ids.map((id: number) => ({ id, estado: 'EnAprobacion' })), noEnviadas: [] });
+    await tick(f);
+    const p3 = http.expectOne(`${api}/acciones-personal/enviar`);
+    expect(p3.request.body.ids.length).toBe(50);
+    p3.flush({ enviadas: [], noEnviadas: [{ id: 401, codigo: 'sin_cedula', mensaje: '' }] });
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([]);
+    await tick(f);
+    f.detectChanges();
+    const texto = el(f).textContent!;
+    expect(texto).toContain('Se enviaron 400 acciones a firmar.');
+    expect(texto).toContain('sin c\u00e9dula registrada');
+    expect(texto).not.toContain('sin_cedula');
+  });
+
+  it('Seguimiento_enviar_con_error_403_muestra_el_aviso_y_permite_reintentar', async () => {
+    const f = await abrir(['planilla.calcular'], [deEscala(11)]);
+    el(f).querySelector<HTMLInputElement>('input[name="sel-envio"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="enviar-firma"]')!.click();
+    http.expectOne(`${api}/acciones-personal/enviar`).flush({}, { status: 403, statusText: 'Forbidden' });
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([deEscala(11)]);
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('[role="alert"]')).not.toBeNull();
+    const btn = el(f).querySelector<HTMLButtonElement>('button[name="enviar-firma"]')!;
+    expect(btn.disabled).toBe(true); // la recarga limpio la seleccion
+    el(f).querySelector<HTMLInputElement>('input[name="sel-envio"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    expect(btn.disabled).toBe(false);
+    btn.click();
+    http.expectOne(`${api}/acciones-personal/enviar`).flush({ enviadas: [{ id: 11, estado: 'EnAprobacion' }], noEnviadas: [] });
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([]);
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).textContent).toContain('Se envi\u00f3 1 acci\u00f3n a firmar.');
+  });
+
+  it('Seguimiento_una_respuesta_vieja_no_pisa_a_la_nueva', async () => {
+    const f = await abrir(['planilla.calcular'], [deEscala(1, 'EnAprobacion')]);
+    escribir(f, 'seg-filtro', 'PendienteEnviar');
+    const lenta = http.expectOne(`${api}/acciones-personal?estado=PendienteEnviar`);
+    escribir(f, 'seg-filtro', '');
+    const nueva = http.expectOne(`${api}/acciones-personal`);
+    nueva.flush([sol(2, 'Aprobada')]);
+    await tick(f);
+    lenta.flush([deEscala(99)]);
+    await tick(f);
+    f.detectChanges();
+    const filas = el(f).querySelectorAll('#tabla-seguimiento tbody tr');
+    expect(filas.length).toBe(1);
+    expect(filas[0].textContent).toContain('2');
+    expect(el(f).querySelector('input[name="sel-envio"]')).toBeNull();
+  });
+
+  it('Seguimiento_no_enviada_sin_mensaje_usa_el_texto_del_codigo', async () => {
+    const f = await abrir(['planilla.calcular'], [deEscala(11)]);
+    el(f).querySelector<HTMLInputElement>('input[name="sel-envio"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="enviar-firma"]')!.click();
+    http.expectOne(`${api}/acciones-personal/enviar`).flush({ enviadas: [], noEnviadas: [{ id: 11, codigo: 'rubrica_error', mensaje: '' }] });
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([deEscala(11)]);
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).textContent).toContain('R\u00daBRICA no pudo crear el paquete de firma');
+    expect(el(f).textContent).not.toContain('rubrica_error');
+  });
+
+  it('Seguimiento_sin_planilla_calcular_no_ofrece_el_filtro', async () => {
+    const f = await abrir(['planilla.ver'], [deEscala(11)]);
+    expect(el(f).querySelector('#seg-filtro')).toBeNull();
+    expect(el(f).querySelector('input[name="sel-envio"]')).toBeNull();
+    expect(el(f).querySelector('button[name="enviar-firma"]')).toBeNull();
+    expect(el(f).textContent).toContain('Pendiente de enviar');
+  });
+
+  it('Seguimiento_muestra_la_columna_escala_y_el_bloque_salario_solo_si_llega', async () => {
+    const f = await abrir(['planilla.ver'], [deEscala(1, 'EnAprobacion'), sol(2, 'Aprobada')]);
+    const tabla = el(f).querySelector('#tabla-seguimiento')!;
+    expect(tabla.querySelector('thead')!.textContent).toContain('Escala');
+    const filas = tabla.querySelectorAll('tbody tr');
+    expect(filas[0].querySelector('[data-col="escala"]')!.textContent!.trim()).toBe('2');
+    expect(filas[1].querySelector('[data-col="escala"]')!.textContent!.trim()).toBe('\u2014');
+    expect(tabla.textContent).not.toContain('\u20a1');
+
+    el(f).querySelectorAll<HTMLButtonElement>('button[name="ver"]')[0].click();
+    http.expectOne(`${api}/acciones-personal/1`).flush({
+      solicitud: deEscala(1, 'EnAprobacion'), cadena: [], firma: null,
+      salario: { escalaNumero: 2, resultado: 'AumentoConTraslado', esquemaAnterior: 'Compuesto', esquemaNuevo: 'Global',
+        montoAnterior: '1000000.00', montoNuevo: '1050000.00', rigeDesde: '2027-01-01', aplicadoEn: null },
+    });
+    await tick(f);
+    f.detectChanges();
+    const bloque = el(f).querySelector('#bloque-salario')!.textContent!;
+    expect(bloque).toContain('\u20a11 000 000,00');
+    expect(bloque).toContain('\u20a11 050 000,00');
+    expect(bloque).toContain('Aumento con traslado a salario global');
+    expect(bloque).toContain('01/01/2027');
+    expect(bloque).not.toContain('2027-01-01');
+
+    el(f).querySelector<HTMLButtonElement>('button[name="cerrar-detalle"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelectorAll<HTMLButtonElement>('button[name="ver"]')[0].click();
+    http.expectOne(`${api}/acciones-personal/1`).flush({ solicitud: deEscala(1, 'EnAprobacion'), cadena: [], firma: null, salario: null });
+    await tick(f);
+    f.detectChanges();
+    expect(el(f).querySelector('#bloque-salario')).toBeNull();
+    expect(el(f).textContent).toContain('Cadena de aprobaci');
+  });
+
+  it('Seguimiento_cancelar_pendiente_de_aplicar_salarial_exige_motivo', async () => {
+    const f = await abrir(['planilla.calcular'], [deEscala(1, 'FirmadaPendienteAplicar')]);
+    el(f).querySelector<HTMLButtonElement>('button[name="ver"]')!.click();
+    http.expectOne(`${api}/acciones-personal/1`).flush({ solicitud: deEscala(1, 'FirmadaPendienteAplicar'), cadena: [], firma: null, salario: null });
+    await tick(f);
+    f.detectChanges();
+    el(f).querySelector<HTMLButtonElement>('button[name="cancelar-pendiente"]')!.click();
+    await tick(f);
+    f.detectChanges();
+    const ta = el(f).querySelector<HTMLTextAreaElement>('textarea')!;
+    ta.value = 'La persona renunci\u00f3';
+    ta.dispatchEvent(new Event('input'));
+    await f.whenStable();
+    el(f).querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+    const post = http.expectOne(`${api}/acciones-personal/1/cancelar`);
+    expect(post.request.body).toEqual({ motivo: 'La persona renunci\u00f3' });
+    post.flush(null);
+    await tick(f);
+    http.expectOne(`${api}/acciones-personal`).flush([]);
+    await tick(f);
   });
 });

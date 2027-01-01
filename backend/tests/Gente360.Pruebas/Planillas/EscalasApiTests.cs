@@ -1,7 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Gente360.Dominio.Planillas.Escala;
+using Gente360.Dominio.Planillas.Insumos;
+using Gente360.Infraestructura.Persistencia;
 using Gente360.Pruebas.Integracion;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -226,6 +231,146 @@ public class EscalasApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
         await Json(await m.Arma.PutAsJsonAsync($"/planillas/escalas/{id}/lineas/{Linea(sinGlobal)}", new { montoBase = 100m, montoGlobal = 900m }), HttpStatusCode.OK);
         await Json(await Enviar(m.Arma, id), HttpStatusCode.OK);
         Assert.Contains("escala_salarial_linea_ajustada", await Acciones(m.Inst, id));
+    }
+
+    private static JsonElement Linea(JsonElement detalle, long cat) =>
+        detalle.GetProperty("lineas").EnumerateArray().Single(l => l.GetProperty("categoriaSalarialId").GetInt64() == cat);
+
+    [Fact]
+    public async Task Ajustar_linea_compuesta_admite_global_opcional()
+    {
+        var m = await Armar("esc-gopc");
+        var (cat, _) = await Cat(m.Inst, "BaseMasPluses", 800000m);
+        var id = await Crear(m.Arma, "2027-01-01");
+        var detalle = await Json(await m.Arma.GetAsync($"/planillas/escalas/{id}"), HttpStatusCode.OK);
+        var linea = Linea(detalle, cat).GetProperty("id").GetInt64();
+        var url = $"/planillas/escalas/{id}/lineas/{linea}";
+
+        var sin = await Json(await m.Arma.PutAsJsonAsync(url, new { montoBase = 840000m, montoGlobal = (decimal?)null }), HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, Linea(sin, cat).GetProperty("montoGlobal").ValueKind);
+
+        var cero = await Json(await m.Arma.PutAsJsonAsync(url, new { montoBase = 840000m, montoGlobal = 0m }), HttpStatusCode.BadRequest);
+        Assert.True(cero.GetProperty("errors").TryGetProperty("montoGlobal", out _));
+
+        var con = await Json(await m.Arma.PutAsJsonAsync(url, new { montoBase = 840000m, montoGlobal = 1100000m }), HttpStatusCode.OK);
+        Assert.Equal(1100000m, Linea(con, cat).GetProperty("montoGlobal").GetDecimal());
+    }
+
+    private async Task<(long Cat, string Codigo)> CompuestaConPersona(Mundo m, string codigoInst)
+    {
+        var e = new SemillaInsumos.Entorno(m.D, m.Inst, codigoInst, 0, 0, 0, m.Arma);
+        var p = await new SemillaInsumos(pg).Persona(e, new SemillaInsumos.Opciones(ConPerfil: false, ConCuenta: false));
+        var codigo = (string)(await Admin("SELECT codigo_categoria FROM categoria_salarial WHERE id = @i", ("i", p.CategoriaId!.Value)))!;
+        return (p.CategoriaId!.Value, codigo);
+    }
+
+    [Fact]
+    public async Task Enviar_con_salario_global_exige_global_en_categorias_con_personas()
+    {
+        var m = await Armar("esc-gexig");
+        var (conPersona, codigo) = await CompuestaConPersona(m, "esc-gexig");
+        var (_, codSin) = await Cat(m.Inst, "BaseMasPluses", 100m);
+
+        var id = await Crear(m.Arma, "2027-03-01", Cuerpo("2027-03-01", global: true));
+        var r = await Json(await Enviar(m.Arma, id), HttpStatusCode.Conflict);
+        Assert.Equal("categorias_sin_monto_global", r.GetProperty("codigo").GetString());
+        var msg = r.GetProperty("mensaje").GetString()!;
+        Assert.Contains(codigo, msg);
+        Assert.DoesNotContain(codSin, msg);
+
+        var detalle = await Json(await m.Arma.GetAsync($"/planillas/escalas/{id}"), HttpStatusCode.OK);
+        var linea = Linea(detalle, conPersona);
+        await Json(await m.Arma.PutAsJsonAsync($"/planillas/escalas/{id}/lineas/{linea.GetProperty("id").GetInt64()}",
+            new { montoBase = linea.GetProperty("montoBase").GetDecimal(), montoGlobal = 900000m }), HttpStatusCode.OK);
+        await Json(await Enviar(m.Arma, id), HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Aprobar_repite_la_validacion_del_global()
+    {
+        var m = await Armar("esc-gaprob");
+        var (cat, codigo) = await Cat(m.Inst, "BaseMasPluses", 100m);
+        var id = await Crear(m.Arma, "2027-03-01", Cuerpo("2027-03-01", global: true));
+        await Json(await Enviar(m.Arma, id), HttpStatusCode.OK);
+
+        // Se nombra a una persona en esa categoria despues de enviar.
+        var e = new SemillaInsumos.Entorno(m.D, m.Inst, "esc-gaprob", 0, 0, 0, m.Arma);
+        var p = await new SemillaInsumos(pg).Persona(e, new SemillaInsumos.Opciones(ConPerfil: false, ConCuenta: false));
+        await Admin("UPDATE plaza SET categoria_salarial_id = @c WHERE id = @p", ("c", cat), ("p", p.PlazaId!.Value));
+
+        var r = await Json(await Aprobar(m.Revisa, id), HttpStatusCode.Conflict);
+        Assert.Equal("categorias_sin_monto_global", r.GetProperty("codigo").GetString());
+        Assert.Contains(codigo, r.GetProperty("mensaje").GetString()!);
+        Assert.Equal("PorAprobar", (await Json(await m.Arma.GetAsync($"/planillas/escalas/{id}"), HttpStatusCode.OK)).GetProperty("estado").GetString());
+    }
+
+    [Fact]
+    public async Task Lineas_escala_devuelve_los_dos_montos()
+    {
+        var m = await Armar("esc-lineas");
+        var (cat, _) = await Cat(m.Inst, "BaseMasPluses", 800000m, 1000000m);
+        var escala = await SembrarAprobada(m, 2, "2027-02-01", cat, 840000m);
+        await using (var cn = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await cn.OpenAsync();
+            await using (var c0 = new NpgsqlCommand("SET session_replication_role = replica", cn)) await c0.ExecuteNonQueryAsync();
+            await using var up = new NpgsqlCommand("UPDATE planilla.escala_salarial_linea SET monto_global = 1050000 WHERE escala_id = @e", cn);
+            up.Parameters.AddWithValue("e", escala);
+            await up.ExecuteNonQueryAsync();
+        }
+
+        await using var app = new FabricaApi(pg.CadenaApp);
+        using var scope = app.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ContextoInstitucionPeticion>().Establecer(m.Inst);
+        var lineas = scope.ServiceProvider.GetRequiredService<ILineasEscala>();
+        var v = await lineas.VigenteAsync(m.Inst, cat, new DateOnly(2027, 6, 1), default);
+        Assert.NotNull(v);
+        Assert.Equal((840000m, 1050000m, 2), (v.MontoBase, v.MontoGlobal, v.EscalaNumero));
+        Assert.Equal(escala, v.EscalaId);
+        Assert.Equal(1050000m, (await lineas.DeEscalaAsync(m.Inst, escala, cat, default))!.MontoGlobal);
+        Assert.Null(await lineas.VigenteAsync(m.Inst, cat, new DateOnly(2027, 1, 1), default));
+        Assert.Equal(new DateOnly(2027, 2, 1), await lineas.PrimeraAplicacionAsync(m.Inst, default));
+        var monto = await scope.ServiceProvider.GetRequiredService<IEscalaSalarial>().MontoAprobadoAsync(m.Inst, cat, new DateOnly(2027, 6, 1), default);
+        Assert.Equal(840000m, monto!.Monto);
+    }
+
+    /// <summary>
+    /// Fuente de insumos que, cuando EnviarAsync la consulta (despues de leer la escala sin bloqueo y antes de abrir la transaccion
+    /// con FOR UPDATE), cambia la fecha de aplicacion de la escala: reproduce sin esperas una edicion concurrente.
+    /// </summary>
+    private sealed class FuenteQueEditaLaEscala(string cadenaAdmin, long escalaId) : IFuenteInsumos
+    {
+        public async Task<IReadOnlyList<NombramientoInsumo>> NombramientosVigentesAsync(long inst, DateOnly fecha, CancellationToken ct)
+        {
+            await using var cn = new NpgsqlConnection(cadenaAdmin);
+            await cn.OpenAsync(ct);
+            await using var up = new NpgsqlCommand(
+                "UPDATE planilla.escala_salarial SET fecha_aplicacion = fecha_aplicacion + 1 WHERE id = @e", cn);
+            up.Parameters.AddWithValue("e", escalaId);
+            await up.ExecuteNonQueryAsync(ct);
+            return [];
+        }
+    }
+
+    [Fact]
+    public async Task Enviar_con_la_escala_editada_en_medio_responde_escala_modificada()
+    {
+        var m = await Armar("esc-modif");
+        var id = await Crear(m.Arma, "2027-03-01", Cuerpo("2027-03-01", global: true));
+        var arma = await m.D.UsuarioPlanilla(m.Inst, $"arma2@esc-modif-{Guid.NewGuid():N}.test", "ver", "configurar");
+
+        await using var f = new FabricaApi(pg.CadenaApp);
+        await using var conEdicion = f.WithWebHostBuilder(b => b.ConfigureTestServices(sv =>
+            sv.AddScoped<IFuenteInsumos>(_ => new FuenteQueEditaLaEscala(pg.CadenaAdmin, id))));
+        var c = conEdicion.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Usuario", arma.ToString());
+        c.DefaultRequestHeaders.Add("X-Institucion", m.Inst.ToString());
+
+        Assert.Equal("escala_modificada", await Codigo(await Enviar(c, id), HttpStatusCode.Conflict));
+        var detalle = await Json(await m.Arma.GetAsync($"/planillas/escalas/{id}"), HttpStatusCode.OK);
+        Assert.Equal("Borrador", detalle.GetProperty("estado").GetString());
+        Assert.Equal("2027-03-02", detalle.GetProperty("fechaAplicacion").GetString());
+        Assert.DoesNotContain("escala_salarial_enviada", await Acciones(m.Inst, id));
     }
 
     [Fact]

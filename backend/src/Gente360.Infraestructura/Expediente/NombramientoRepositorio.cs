@@ -9,7 +9,8 @@ using Npgsql;
 
 namespace Gente360.Infraestructura.Expediente;
 
-public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevisionPorMovimiento? revisionCarrera = null) : INombramientoRepositorio
+public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevisionPorMovimiento? revisionCarrera = null,
+    Planillas.AumentoEscala.IAplicacionSalarioReconocido? salarial = null) : INombramientoRepositorio
 {
     public Task<Nombramiento?> VigenteEnAsync(long institucionId, long personaId, DateOnly fecha, CancellationToken ct = default) =>
         db.Nombramientos.AsNoTracking().FirstOrDefaultAsync(n => n.InstitucionId == institucionId && n.PersonaId == personaId
@@ -56,6 +57,11 @@ public sealed class NombramientoRepositorio(Gente360DbContext db, Carrera.IRevis
 
             db.Nombramientos.Add(datos);
             await db.SaveChangesAsync(ct); // las restricciones de exclusion rechazan el solape (persona) y la doble ocupacion (plaza) aqui
+            // Inc 38 (§7.3, revision I-3): un alta contigua en otra categoria es un cambio de categoria aunque no venga de una accion
+            // de personal: acota los traslados a Global ya aplicados de la persona, en esta misma transaccion. Orden de bloqueo igual
+            // al de la accion de personal: plaza (ReglaSustitucion) -> nombramiento -> candado de la persona -> salario -> insumos.
+            if (salarial is not null)
+                await salarial.AcotarPorCambioCategoriaAsync(db, institucionId, datos.PersonaId, datos.VigenciaDesde, usuarioId, ct);
             var hasta = datos.VigenciaHasta is { } h ? $"\"{h:yyyy-MM-dd}\"" : "null";
             db.Bitacora.Add(new Bitacora
             {

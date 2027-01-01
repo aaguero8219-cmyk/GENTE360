@@ -60,6 +60,17 @@ export function montoValido(monto: string): boolean {
   return MONTO.test((monto ?? '').trim());
 }
 
+/**
+ * Monto que la API manda como texto ("1050000.00") a colones con separador de miles y coma decimal, sin pasar por number
+ * (mismo formato que `colones` del detalle de la escala). Vacio o nulo como raya; un texto que no es monto se muestra tal cual.
+ */
+export function colonesTexto(monto: string | null | undefined): string {
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec((monto ?? '').trim());
+  if (!monto || !m) return monto || '\u2014';
+  const ent = (m[2].replace(/^0+(?=\d)/, '')).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `${m[1]}\u20a1${ent},${(m[3] ?? '').padEnd(2, '0')}`;
+}
+
 /** YYYY-MM-DD a DD/MM/YYYY, sin pasar por Date (evita el corrimiento de zona horaria). */
 export function fechaCr(iso: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');

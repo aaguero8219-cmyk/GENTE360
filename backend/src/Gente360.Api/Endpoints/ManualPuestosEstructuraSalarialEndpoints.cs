@@ -90,17 +90,9 @@ public static class ManualPuestosEstructuraSalarialEndpoints
 
     /// <summary>
     /// planilla.ver (reservado: la autorización de BD exige designación y confirmación, sin bypass de administración) Y el
-    /// módulo planillas activo en la institución. Mismo patrón que VeMotivoAsync.
+    /// módulo planillas activo en la institución. Delega en <see cref="PlanillaReservada"/>.
     /// </summary>
-    internal static async Task<bool> VeMontosAsync(HttpContext http, CancellationToken ct)
-    {
-        var actor = await ActorHelper.CargarAsync(http, ct);
-        if (actor is not { InstitucionId: { } inst }) return false;
-        if (!http.RequestServices.GetRequiredService<IAutorizacion>().Puede(actor, RecursosReservados.Planilla, "ver")) return false;
-        var json = await http.RequestServices.GetRequiredService<Gente360DbContext>().Instituciones.AsNoTracking()
-            .Where(i => i.Id == inst).Select(i => i.ModulosJson).FirstOrDefaultAsync(ct);
-        return ModulosInstitucion.Activo(json ?? "[]", ModulosInstitucion.Planillas);
-    }
+    internal static Task<bool> VeMontosAsync(HttpContext http, CancellationToken ct) => PlanillaReservada.PuedeAsync(http, "ver", ct);
 
     private static string? Dinero(decimal? m) => m?.ToString("0.00", CultureInfo.InvariantCulture);
 

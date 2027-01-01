@@ -25,3 +25,19 @@ public sealed class CierreResolucionAccion(ISolicitudAccionPersonalRepositorio r
     public async Task CerrarNoCompletadaAsync(long inst, SolicitudFirma s, CancellationToken ct = default) =>
         await repo.CerrarFirmaNoCompletadaAsync(inst, s.EntidadId, ct);
 }
+
+/// <summary>
+/// Cierre de la RESOLUCION SALARIAL de una accion de escala (Inc 38). Delega igual que <see cref="CierreResolucionAccion"/>:
+/// el repositorio detecta la clase salarial y aplica el salario reconocido (y el traslado a Global) en una sola transaccion, sin
+/// usuario (<c>aplicado_por</c> nulo); un conflicto (incluido un ultimo firmante sin usuario) deja <c>FirmadaPendienteAplicar</c>.
+/// </summary>
+public sealed class CierreResolucionAccionSalarial(ISolicitudAccionPersonalRepositorio repo) : ICierreFirma
+{
+    public TipoFirma Tipo => TipoFirma.ResolucionAccionSalarial;
+
+    public async Task CerrarCompletadaAsync(long inst, SolicitudFirma s, long documentoFirmadoId, CancellationToken ct = default) =>
+        await repo.CerrarFirmaCompletadaAsync(inst, s.EntidadId, documentoFirmadoId, ct);
+
+    public async Task CerrarNoCompletadaAsync(long inst, SolicitudFirma s, CancellationToken ct = default) =>
+        await repo.CerrarFirmaNoCompletadaAsync(inst, s.EntidadId, ct);
+}

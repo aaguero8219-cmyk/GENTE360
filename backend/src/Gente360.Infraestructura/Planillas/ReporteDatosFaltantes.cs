@@ -1,10 +1,12 @@
 using System.Globalization;
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Planillas.Conceptos;
+using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Novedades;
 using Gente360.Dominio.Planillas.Parametros;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Planillas.AumentoEscala;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Infraestructura.Planillas;
@@ -18,7 +20,8 @@ namespace Gente360.Infraestructura.Planillas;
 /// Los mensajes nunca llevan montos ni datos del dependiente (T7): la referencia de un credito es su id.
 /// Orden de lectura: Gente 360 primero (insumos y dependientes), planilla despues; una consulta por tabla, sin transacciones.
 /// </summary>
-public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial escala, Gente360DbContext gente, PlanillasDbContext db)
+public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial escala, Gente360DbContext gente, PlanillasDbContext db,
+    IGeneradorAccionesEscala? aumentos = null)
     : IReporteDatosFaltantes
 {
     public async Task<IReadOnlyList<DatoFaltante>> GenerarAsync(long inst, DateOnly fecha, CancellationToken ct)
@@ -53,6 +56,14 @@ public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial
                 && c.VigenteDesde <= fecha && (c.VigenteHasta == null || c.VigenteHasta > fecha))
             .Join(db.Pluses.AsNoTracking().Where(p => p.InstitucionId == inst), c => c.PlusId, p => p.Id,
                 (c, p) => new { c.Id, c.PersonaId, p.Codigo, p.ConceptoId })
+            .ToListAsync(ct);
+        // Inc 38 (revision I-4): traslados a Global aplicados; se avisan si su Global sigue rigiendo y la persona ya no esta en
+        // esa categoria. No se filtra por restituido_desde: una fila marcada puede no haber acotado el Global (conflicto al
+        // restituir) y el aviso de abajo solo salta si ese Global es el perfil vigente.
+        var traslados = await db.SalariosReconocidos.AsNoTracking()
+            .Where(r => r.InstitucionId == inst && personas.Contains(r.PersonaId) && r.Resultado == ResultadoAumento.AumentoConTraslado
+                && r.AplicadoEn != null && r.AnuladoEn == null && r.PerfilGlobalId != null)
+            .Select(r => new { r.AccionId, r.PersonaId, r.CategoriaSalarialId, r.PerfilGlobalId })
             .ToListAsync(ct);
         var conceptos = componentes.Where(c => c.ConceptoId != null).Select(c => c.ConceptoId!.Value).Distinct().ToList();
         var versiones = conceptos.Count == 0
@@ -109,6 +120,13 @@ public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial
             }
 
             // Por persona.
+            // Revision I-4 (decision abierta del usuario, §11 ter): el Global vigente nacio de un traslado de una categoria en la que
+            // la persona ya no esta (cambio en o antes de rige, o reingreso en otra categoria). Se calcula igual; RH lo regulariza.
+            foreach (var t in traslados.Where(t => t.PersonaId == grupo.Key && t.PerfilGlobalId == perfil?.Id
+                         && !grupo.Any(n => n.CategoriaSalarialId == t.CategoriaSalarialId)).OrderBy(t => t.AccionId))
+                Dato("traslado_global_otra_categoria", SeveridadDato.Alerta,
+                    "El salario global vigente de la persona proviene de un traslado en una categor\u00eda salarial en la que ya no est\u00e1; rev\u00edselo.",
+                    Texto(t.AccionId));
             if (perfil is null)
                 Dato("sin_perfil_pago", SeveridadDato.Bloquea, "La persona no tiene un esquema salarial aprobado que rija a la fecha.", Texto(grupo.Key));
 
@@ -162,7 +180,31 @@ public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial
             foreach (var x in propias.Where(x => x.Estado == EstadoNovedad.Error).OrderBy(x => x.Id))
                 Dato("novedad_con_error", SeveridadDato.Bloquea, "Hay una novedad sincronizada con error; corrija el origen y vuelva a sincronizar.", Texto(x.Id));
         }
+
+        if (aumentos is not null) await SinAccionDeEscalaAsync(inst, fecha, insumos, salida, ct);
         return salida;
+    }
+
+    /// <summary>
+    /// Inc 38 (§7.3): con la escala aprobada vigente a la fecha que no sea la inicial, cada nombramiento vigente (a la fecha y en la
+    /// fecha de aplicación) sin acción de personal de esa escala es una Alerta: se calcula con el salario reconocido anterior.
+    /// </summary>
+    private async Task SinAccionDeEscalaAsync(long inst, DateOnly fecha, IReadOnlyList<NombramientoInsumo> insumos, List<DatoFaltante> salida,
+        CancellationToken ct)
+    {
+        var vigente = await db.EscalasSalariales.AsNoTracking()
+            .Where(e => e.InstitucionId == inst && e.Estado == EstadoEscala.Aprobada && e.FechaAplicacion != null && e.FechaAplicacion <= fecha)
+            .OrderByDescending(e => e.FechaAplicacion)
+            .Select(e => new { e.Id, e.Numero, e.EscalaBaseId })
+            .FirstOrDefaultAsync(ct);
+        if (vigente is not { EscalaBaseId: not null }) return;
+        var porNombramiento = insumos.ToDictionary(n => n.NombramientoId);
+        foreach (var (personaId, nombramientoId) in await aumentos!.SinAccionAsync(inst, vigente.Id, ct))
+        {
+            if (!porNombramiento.TryGetValue(nombramientoId, out var n)) continue;
+            salida.Add(new DatoFaltante("sin_accion_de_escala", SeveridadDato.Alerta, personaId, n.Nombre,
+                $"La persona no tiene acci\u00f3n de personal de la escala n\u00famero {vigente.Numero}.", Texto(nombramientoId)));
+        }
     }
 
     /// <summary>Esquema que sugiere la categoria de la plaza (mismo criterio que EsquemaSugerido del detalle de la persona).</summary>

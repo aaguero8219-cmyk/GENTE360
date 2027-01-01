@@ -194,6 +194,33 @@ public class GeneradorEventosTests(PostgresFixture pg) : IClassFixture<PostgresF
     }
 
     [Fact]
+    public async Task Acciones_de_escala_generadas_avisan_a_quien_calcula_sin_montos()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-acc-esc");
+        var calcula = await d.UsuarioPlanilla(inst, "calc@ge-acc-esc.test", "ver", "calcular");
+        var revisa = await d.UsuarioPlanilla(inst, "revisa@ge-acc-esc.test", "ver", "revisar");
+        await using (var db = d.Admin())
+        {
+            db.Bitacora.Add(new Bitacora
+            {
+                InstitucionId = inst, UsuarioId = revisa, Accion = "escala_acciones_generadas", Entidad = "escala_salarial",
+                EntidadId = "9", ValorAnterior = "{\"escalaId\":9,\"numero\":2,\"cantidad\":4}", Fecha = Ahora,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(1, await Generar(inst));
+        var n = Assert.Single(await Notificaciones(d, inst));
+        Assert.Equal(calcula, n.UsuarioId);
+        Assert.Equal("acciones_pendientes_enviar_firmar", n.Tipo);
+        Assert.Equal(SeveridadNotificacion.Aviso, n.Severidad);
+        Assert.Equal("Acciones de personal pendientes de enviar a firmar", n.Titulo);
+        Assert.Equal("Se generaron 4 acciones de personal de la escala n\u00famero 2; est\u00e1n pendientes de enviar a firmar.", n.Cuerpo);
+        Assert.Equal("/acciones-personal/seguimiento", n.Ruta);
+    }
+
+    [Fact]
     public async Task Segunda_corrida_no_duplica_nada()
     {
         var d = new DatosTenant(pg);

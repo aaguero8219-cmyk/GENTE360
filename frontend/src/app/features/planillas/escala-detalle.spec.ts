@@ -78,6 +78,46 @@ describe('Detalle de escala salarial', () => {
     expect(el.querySelector('#tabla-pro')!.textContent).toContain('ajustada');
   });
 
+  it('en_borrador_el_global_de_una_compuesta_es_editable_y_se_envia', async () => {
+    const { f, el } = await abrir(escala('Borrador'), ['planilla.configurar']);
+    llenar(el, 'ln-1-base', '840000');
+    llenar(el, 'ln-1-global', '1050000');
+    await esperar(f);
+    (el.querySelector('#ln-1-guardar') as HTMLButtonElement).click();
+    const r = http.expectOne(`${url}/lineas/1`);
+    expect(r.request.body).toEqual({ montoBase: 840000, montoGlobal: 1050000 });
+    r.flush(escala('Borrador', { lineas: [linea(1, 'PRO-1', true, { montoBase: 840000, montoGlobal: 1050000, ajustadaAMano: true })] }));
+    await esperar(f);
+    llenar(el, 'ln-1-global', '');
+    await esperar(f);
+    (el.querySelector('#ln-1-guardar') as HTMLButtonElement).click();
+    const r2 = http.expectOne(`${url}/lineas/1`);
+    expect(r2.request.body).toEqual({ montoBase: 840000, montoGlobal: null });
+    r2.flush(escala('Borrador'));
+    await esperar(f);
+  });
+
+  it('la_pestana_de_acciones_solo_en_aprobada', async () => {
+    const borrador = await abrir(escala('Borrador'), ['planilla.configurar', 'planilla.ver']);
+    const tabs = (el: HTMLElement) => [...el.querySelectorAll('[role="tablist"] [role="tab"]')].map((t) => t.textContent!.trim());
+    expect(tabs(borrador.el)).toEqual(['Categor\u00edas']);
+    borrador.f.destroy();
+
+    const { f, el } = await abrir(escala('Aprobada'), ['planilla.ver']);
+    expect(tabs(el)).toEqual(['Categor\u00edas', 'Acciones de personal']);
+    expect(el.querySelector('#tabla-pro')).not.toBeNull();
+    pulsar(el, 'Acciones de personal');
+    await esperar(f);
+    http.expectOne(`${url}/acciones`).flush({
+      escalaId: 4, numero: 2, generable: false,
+      avance: { generadas: 0, pendientesEnviar: 0, enFirma: 0, pendientesAplicar: 0, aplicadas: 0, anuladas: 0 },
+      acciones: [], noGeneradas: [],
+    });
+    await esperar(f);
+    expect(el.querySelector('g360-escala-acciones')).not.toBeNull();
+    expect(el.querySelector('#tabla-pro')).toBeNull();
+  });
+
   it('fuera_de_borrador_o_sin_configurar_las_lineas_no_se_editan', async () => {
     const a = await abrir(escala('PorAprobar'), ['planilla.configurar']);
     expect(a.el.querySelector('#ln-1-base')).toBeNull();
