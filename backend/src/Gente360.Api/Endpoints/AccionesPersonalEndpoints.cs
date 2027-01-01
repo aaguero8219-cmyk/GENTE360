@@ -871,8 +871,6 @@ public static class AccionesPersonalEndpoints
                 "No se pudo aplicar la acci\u00f3n: el traslado a salario global choca con los pluses o el perfil de pago de la persona." }),
             ResultadoResolucionAccion.MismaPersonaAlAplicar => Results.Conflict(new { error =
                 "No se pudo aplicar la acci\u00f3n: quien la envi\u00f3 y quien la firm\u00f3 deben ser personas distintas, y ninguno puede ser la persona destinataria." }),
-            ResultadoResolucionAccion.TrasladoConCambioCategoriaAlAplicar => Results.Conflict(new { error =
-                "No se pudo aplicar la acci\u00f3n: la persona cambi\u00f3 de categor\u00eda despu\u00e9s de la fecha de rige y el traslado a salario global queda pendiente de definici\u00f3n." }),
             ResultadoResolucionAccion.SinVigenteEnRigeAlAplicar => Results.Conflict(new { error =
                 "No se pudo aplicar la acci\u00f3n: la persona no ten\u00eda nombramiento vigente el d\u00eda en que rige el aumento." }),
             ResultadoResolucionAccion.ErrorInternoAlAplicar => Results.Conflict(new { error =

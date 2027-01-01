@@ -457,6 +457,10 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.AplicadoEn).HasColumnName("aplicado_en");
             e.Property(x => x.AplicadoPor).HasColumnName("aplicado_por");
             e.Property(x => x.AnuladoEn).HasColumnName("anulado_en");
+            e.Property(x => x.PerfilAnteriorId).HasColumnName("perfil_anterior_id");
+            e.Property(x => x.PerfilGlobalId).HasColumnName("perfil_global_id");
+            e.Property(x => x.ComponentesCerrados).HasColumnName("componentes_cerrados").HasColumnType("bigint[]");
+            e.Property(x => x.RestituidoDesde).HasColumnName("restituido_desde");
             e.HasIndex(x => x.AccionId).HasDatabaseName("ux_salario_reconocido_accion").IsUnique();
             e.HasIndex(x => new { x.InstitucionId, x.EscalaId, x.PersonaId, x.CategoriaSalarialId })
                 .HasDatabaseName("ux_salario_reconocido_escala_persona").IsUnique().HasFilter("anulado_en IS NULL");

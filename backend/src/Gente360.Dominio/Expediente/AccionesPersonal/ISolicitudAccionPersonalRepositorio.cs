@@ -7,9 +7,8 @@ public enum ResultadoResolucionAccion { Resuelta, NoEncontrada, EstadoInvalido, 
     SustitutoNoInterinoAlAplicar, PlazaConSustitutoAlAplicar, SustitutoTraslapadoAlAplicar, SustitutoExcedeAusenciaAlAplicar,
     SalarioReconocidoNoEncontradoAlAplicar, CategoriaCambiadaAlAplicar, TrasladoGlobalConflictoAlAplicar, MismaPersonaAlAplicar,
     ErrorInternoAlAplicar,
-    // Inc 38, tramo ganado (2026-12-31): traslado a Global con cambio de categoria posterior a rige (pendiente de decision del
-    // usuario) y persona sin nombramiento vigente en rige_desde.
-    TrasladoConCambioCategoriaAlAplicar, SinVigenteEnRigeAlAplicar }
+    // Inc 38, tramo ganado (2026-12-31): persona sin nombramiento vigente en rige_desde.
+    SinVigenteEnRigeAlAplicar }
 
 /// <summary>Solicitud con su cadena de aprobacion.</summary>
 public record SolicitudAccionDetalle(SolicitudAccionPersonal Solicitud, IReadOnlyList<AprobacionAccion> Cadena);

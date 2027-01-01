@@ -380,41 +380,145 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         Assert.Equal(SemillaAumentoEscala.BaseD2, (await Base(s, m, nuevoNomb, cambio))!.Monto);
     }
 
-    [Fact]
-    public async Task traslado_a_global_con_ascenso_posterior_a_rige_queda_pendiente_sin_tocar_perfil_ni_pluses()
+    // ----- Decision del usuario (2026-12-31, opcion a): el traslado a Global se ACOTA al tramo ganado -----
+
+    /// <summary>
+    /// Estado final exigido, igual en los dos ordenes: perfil Global solo en [A2, fin); desde fin, continuacion del perfil
+    /// Compuesto anterior (mismos datos y resolutores) y de los pluses que cerro el traslado; la fila marca restituido_desde.
+    /// </summary>
+    private async Task TrasladoAcotado(SemillaAumentoEscala s, SemillaAumentoEscala.Mundo m, long accion, long ascenso, DateOnly fin,
+        bool conflictoPlus = false)
     {
-        // Revision I-1 (provisional hasta la decision del usuario): el traslado no se acota al tramo; falla cerrado.
+        var p = m.P2.Id;
+        var perfiles = new List<(string Esquema, DateOnly Desde, DateOnly? Hasta, long Propone, long? Resuelve)>();
+        await using (var cn = new NpgsqlConnection(pg.CadenaAdmin))
+        {
+            await cn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(@"SELECT esquema, vigente_desde, vigente_hasta, propuesto_por, resuelto_por
+                FROM planilla.perfil_pago WHERE persona_id = @p AND estado = 'Aprobado' ORDER BY vigente_desde", cn);
+            cmd.Parameters.AddWithValue("p", p);
+            await using var rd = await cmd.ExecuteReaderAsync();
+            while (await rd.ReadAsync())
+                perfiles.Add((rd.GetString(0), rd.GetFieldValue<DateOnly>(1), rd.IsDBNull(2) ? null : rd.GetFieldValue<DateOnly>(2), rd.GetInt64(3),
+                    rd.IsDBNull(4) ? null : rd.GetInt64(4)));
+        }
+        Assert.Equal(3, perfiles.Count);
+        Assert.Equal(("Compuesto", (DateOnly?)SemillaAumentoEscala.A2), (perfiles[0].Esquema, perfiles[0].Hasta));
+        Assert.Equal(("Global", SemillaAumentoEscala.A2, (DateOnly?)fin), (perfiles[1].Esquema, perfiles[1].Desde, perfiles[1].Hasta));
+        Assert.Equal(("Compuesto", fin, (DateOnly?)null), (perfiles[2].Esquema, perfiles[2].Desde, perfiles[2].Hasta));
+        Assert.Equal((perfiles[0].Propone, perfiles[0].Resuelve), (perfiles[2].Propone, perfiles[2].Resuelve));
+
+        var c200 = m.P2.Componentes.Single(c => c.Monto == SemillaAumentoEscala.PlusPersona2SinGlobal);
+        var c20 = m.P2.Componentes.Single(c => c.Monto == SemillaAumentoEscala.PlusPersona2ConGlobal);
+        Assert.Equal(SemillaAumentoEscala.A2,
+            await Valor("SELECT vigente_hasta FROM planilla.componente_persona WHERE id = @id", ("id", c200.Id)) is DateOnly h ? h : default);
+        Assert.Equal(conflictoPlus ? 0L : 1L, await Valor(@"SELECT count(*) FROM planilla.componente_persona c JOIN planilla.componente_persona o ON o.id = @o
+            WHERE c.persona_id = @p AND c.plus_id = o.plus_id AND c.vigente_desde = @f AND c.vigente_hasta IS NULL AND c.estado = 'Aprobado'
+              AND c.cantidad = o.cantidad AND c.monto = o.monto AND c.propuesto_por = o.propuesto_por AND c.resuelto_por = o.resuelto_por",
+            ("o", c200.Id), ("p", p), ("f", fin)));
+        // El compatible nunca se cerro: sigue abierto y sin continuacion.
+        Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.componente_persona WHERE id = @id", ("id", c20.Id)));
+        Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.componente_persona WHERE persona_id = @p AND plus_id = @pl",
+            ("p", p), ("pl", c20.PlusId)));
+
+        Assert.Equal(fin, await Fila(accion, "restituido_desde") is DateOnly r ? r : default);
+        Assert.Equal(1L, await Valor("SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_traslado_acotado'",
+            ("id", accion.ToString())));
+
+        var viejo = m.P2.NombramientoId;
+        var nuevo = (long)(await Valor("SELECT nombramiento_resultante_id FROM solicitud_accion_personal WHERE id = @id", ("id", ascenso)))!;
+        var dentro = await Base(s, m, viejo, SemillaAumentoEscala.A2);
+        Assert.Equal((SemillaAumentoEscala.GlobalC2, EsquemaSalarial.Global), (dentro!.Monto, dentro.Esquema));
+        Assert.Equal(SemillaAumentoEscala.GlobalC2, (await Base(s, m, viejo, fin.AddDays(-1)))!.Monto);
+        Assert.Null(await Base(s, m, viejo, fin));
+        var fuera = await Base(s, m, nuevo, fin);
+        Assert.Equal((SemillaAumentoEscala.BaseD2, EsquemaSalarial.Compuesto), (fuera!.Monto, fuera.Esquema));
+    }
+
+    [Fact]
+    public async Task traslado_aplicado_despues_de_un_ascenso_posterior_se_acota_al_tramo()
+    {
+        // Orden 1: el ascenso ya esta registrado cuando se aplica el traslado.
         await using var s = new SemillaAumentoEscala(pg);
         var m = await s.Crear();
         var acc = await GenerarYEnviar(s, m);
         var id = acc[m.P2.Id];
-        var cambio = SemillaAumentoEscala.A2.AddDays(30);
-        var ascenso = await AccionMovimiento(m, m.P2.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), cambio);
+        var fin = SemillaAumentoEscala.A2.AddDays(30);
+        var ascenso = await AccionMovimiento(m, m.P2.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), fin);
         await Json(await Aprobar(m, m.Jefa.UsuarioId, ascenso), HttpStatusCode.OK);
         Assert.Equal("EnAprobacion", await Estado(id));
 
-        await Json(await Aprobar(m, m.Jefa.UsuarioId, id), HttpStatusCode.OK);
-        var r = await Json(await Aprobar(m, m.Rh.UsuarioId, id), HttpStatusCode.OK);
-        Assert.Equal("FirmadaPendienteAplicar", r.GetProperty("solicitud").GetProperty("estado").GetString());
-        Assert.Equal(Gente360.Infraestructura.AccionesPersonal.SolicitudAccionPersonalRepositorio.MotivoTrasladoConCambioCategoria,
-            r.GetProperty("solicitud").GetProperty("motivoRechazo").GetString());
-        Assert.Equal(1L, await Valor(@"SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_pendiente_aplicar'
-            AND valor_nuevo LIKE '%TrasladoConCambioCategoriaAlAplicar%'", ("id", id.ToString())));
-        Assert.Null(await Fila(id, "aplicado_en"));
-        Assert.Null(await Fila(id, "anulado_en"));
-        // Nada escrito: un solo perfil (el Compuesto, abierto) y ningun plus cerrado.
-        Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
-        Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
-        Assert.Equal(0L, await Valor("SELECT count(*) FROM planilla.componente_persona WHERE persona_id = @p AND vigente_hasta IS NOT NULL", ("p", m.P2.Id)));
+        await AprobarTodas(m, [id]);
+        Assert.Equal("Aprobada", await Estado(id));
+        await TrasladoAcotado(s, m, id, ascenso, fin);
 
-        // Reintentar con Aplicar da el mismo conflicto (409) y no escribe; la salida es la cancelacion manual existente.
-        Assert.Equal(HttpStatusCode.Conflict, (await m.D.Cliente(m.Admin, m.Inst).PostAsync($"/acciones-personal/{id}/aplicar", null)).StatusCode);
-        Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p", ("p", m.P2.Id)));
-        Assert.Equal(HttpStatusCode.NoContent, (await m.D.Cliente(m.Calc, m.Inst).PostAsJsonAsync($"/acciones-personal/{id}/cancelar",
-            new { motivo = "Ascenso posterior a la escala" })).StatusCode);
-        Assert.Equal("Cancelada", await Estado(id));
-        Assert.NotNull(await Fila(id, "anulado_en"));
+        // Re-aplicar no escribe de nuevo.
+        var otra = await s.EnAlcance<ISolicitudAccionPersonalRepositorio, ResultadoResolucionAccion>(m.Inst,
+            r => r.ReaplicarNombramientoAsync(m.Inst, id, m.Admin, CancellationToken.None));
+        Assert.NotEqual(ResultadoResolucionAccion.Resuelta, otra);
+        await TrasladoAcotado(s, m, id, ascenso, fin);
+    }
 
+    [Fact]
+    public async Task ascenso_posterior_a_un_traslado_aplicado_lo_acota_al_tramo()
+    {
+        // Orden 2: el traslado ya esta aplicado (Global abierto) y luego se aplica el ascenso.
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P2.Id];
+        await AprobarTodas(m, [id]);
+        Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.perfil_pago WHERE persona_id = @p AND esquema = 'Global'", ("p", m.P2.Id)));
+        var fin = SemillaAumentoEscala.A2.AddDays(30);
+        var ascenso = await AccionMovimiento(m, m.P2.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), fin);
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, ascenso), HttpStatusCode.OK);
+        Assert.Equal("Aprobada", await Estado(ascenso));
+        await TrasladoAcotado(s, m, id, ascenso, fin);
+
+        // Idempotente: un segundo cambio de categoria no vuelve a acotar ni a restituir.
+        var otro = await AccionMovimiento(m, m.P2.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaC), fin.AddDays(30));
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, otro), HttpStatusCode.OK);
+        Assert.Equal("Aprobada", await Estado(otro));
+        await TrasladoAcotado(s, m, id, ascenso, fin);
+    }
+
+    [Fact]
+    public async Task conflicto_al_restituir_no_pisa_lo_registrado_y_deja_constancia()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var acc = await GenerarYEnviar(s, m);
+        var id = acc[m.P2.Id];
+        await AprobarTodas(m, [id]);
+        var fin = SemillaAumentoEscala.A2.AddDays(30);
+        // Registrado a mano despues del traslado: el mismo plus cerrado, aprobado desde fin+10 (se traslapa con la continuacion).
+        var c200 = m.P2.Componentes.Single(c => c.Monto == SemillaAumentoEscala.PlusPersona2SinGlobal);
+        var manual = await s.Insumos.Escalar<long>(@"INSERT INTO planilla.componente_persona (institucion_id, persona_id, plus_id, cantidad, monto, respaldo,
+                vigente_desde, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+            VALUES (@i, @p, @pl, 1, 7000, 'Acuerdo', @d, 'Aprobado', @u, now(), @r, now()) RETURNING id",
+            ("i", m.Inst), ("p", m.P2.Id), ("pl", c200.PlusId), ("d", fin.AddDays(10)), ("u", m.Calc), ("r", m.Rev));
+
+        var ascenso = await AccionMovimiento(m, m.P2.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), fin);
+        await Json(await Aprobar(m, m.Jefa.UsuarioId, ascenso), HttpStatusCode.OK);
+        Assert.Equal("Aprobada", await Estado(ascenso));
+
+        // El perfil se acota y se restituye; el plus en conflicto no: lo registrado queda intacto y hay constancia con ids.
+        await TrasladoAcotado(s, m, id, ascenso, fin, conflictoPlus: true);
+        Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.componente_persona WHERE id = @id", ("id", manual)));
+        Assert.Equal(fin.AddDays(10), await Valor("SELECT vigente_desde FROM planilla.componente_persona WHERE id = @id", ("id", manual)) is DateOnly d ? d : default);
+        var constancia = (string?)await Valor(@"SELECT valor_nuevo FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_traslado_acotado'",
+            ("id", id.ToString()));
+        Assert.Contains(c200.Id.ToString(), constancia);
+        Assert.Contains("componente_traslapado", constancia);
+        Assert.DoesNotContain("7000", constancia);
+        Assert.DoesNotContain("200000", constancia);
+    }
+
+    [Fact]
+    public async Task traslado_a_global_sin_cambio_de_categoria_sigue_abierto()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var cambio = SemillaAumentoEscala.A2.AddDays(30);
         // Control: el mismo traslado con un movimiento posterior DENTRO de la categoria se aplica igual que siempre.
         var m2 = await s.Crear();
         var acc2 = await GenerarYEnviar(s, m2);
@@ -425,6 +529,9 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
         Assert.Equal("Aprobada", await Estado(id2));
         Assert.NotNull(await Fila(id2, "aplicado_en"));
         Assert.Equal(1L, await Valor("SELECT count(*) FROM planilla.perfil_pago WHERE persona_id = @p AND esquema = 'Global'", ("p", m2.P2.Id)));
+        Assert.Null(await Valor("SELECT vigente_hasta FROM planilla.perfil_pago WHERE persona_id = @p AND esquema = 'Global'", ("p", m2.P2.Id)));
+        Assert.Null(await Fila(id2, "restituido_desde"));
+        Assert.Equal(0L, await Valor("SELECT count(*) FROM planilla.componente_persona WHERE persona_id = @p AND vigente_desde > @d", ("p", m2.P2.Id), ("d", SemillaAumentoEscala.A2)));
     }
 
     [Fact]
@@ -849,20 +956,24 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    public async Task ascenso_y_aplicacion_de_escala_concurrentes_no_se_bloquean_mutuamente(bool ascensoPrimero, bool ascensoPosterior)
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public async Task ascenso_y_aplicacion_de_escala_concurrentes_no_se_bloquean_mutuamente(bool ascensoPrimero, bool ascensoPosterior, bool traslado)
     {
         await using var s = new SemillaAumentoEscala(pg);
         var m = await s.Crear();
         var acc = await GenerarYEnviar(s, m);
-        var b = acc[m.P1.Id];
+        // traslado: la persona 2 (AumentoConTraslado); en los dos ordenes el traslado queda acotado al tramo (orden 1 u orden 2).
+        var persona = traslado ? m.P2 : m.P1;
+        var b = acc[persona.Id];
         await Json(await Aprobar(m, m.Jefa.UsuarioId, b), HttpStatusCode.OK);
         // ascensoPosterior: el ascenso rige DESPUES de rige_desde (decision 2026-12-31: el aumento se conserva en cualquier orden).
         var fechaAscenso = ascensoPosterior ? SemillaAumentoEscala.A2.AddDays(30) : SemillaAumentoEscala.A2;
-        var a = await AccionMovimiento(m, m.P1.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), fechaAscenso);
+        var a = await AccionMovimiento(m, persona.Id, ClaseMovimiento.Ascenso, await s.Plaza(m, m.CategoriaD), fechaAscenso);
 
         // Pool amplio: con el del fixture (MaxPoolSize=1) las dos peticiones se serializarian en el pool.
         await using var f = new FabricaApi(new NpgsqlConnectionStringBuilder(pg.CadenaApp) { MaxPoolSize = 30 }.ConnectionString);
@@ -881,7 +992,7 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
                 "SELECT pg_advisory_xact_lock(hashtextextended('planilla.salario_global:' || @i::text || ':' || @p::text, 0))", bloqueo, tx))
             {
                 cmd.Parameters.AddWithValue("i", m.Inst);
-                cmd.Parameters.AddWithValue("p", m.P1.Id);
+                cmd.Parameters.AddWithValue("p", persona.Id);
                 await cmd.ExecuteNonQueryAsync();
             }
             var t1 = ascensoPrimero ? Ascenso() : Escala();
@@ -904,6 +1015,7 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
             // Tramo ganado: en los dos ordenes la escala se aplica y su fila no se anula.
             Assert.Equal("Aprobada", estadoB);
             Assert.True(aplicada && !anulada);
+            if (traslado) await TrasladoAcotado(s, m, b, a, fechaAscenso);
         }
         else if (ascensoPrimero)
         {
@@ -921,7 +1033,7 @@ public class AccionesEscalaAplicacionTests(PostgresFixture pg) : IClassFixture<P
             Assert.True(aplicada && !anulada);
         }
         Assert.Equal(0L, await Valor(@"SELECT count(*) FROM planilla.salario_reconocido
-            WHERE persona_id = @p AND aplicado_en IS NULL AND anulado_en IS NULL", ("p", m.P1.Id)));
+            WHERE persona_id = @p AND aplicado_en IS NULL AND anulado_en IS NULL", ("p", persona.Id)));
         // Ninguna quedo pendiente de aplicar por un error de base (I-3 convierte un 40P01 de la escala en ese aviso).
         Assert.Equal(0L, await Valor("SELECT count(*) FROM bitacora WHERE entidad_id = @id AND accion = 'accion_personal_pendiente_aplicar'",
             ("id", b.ToString())));

@@ -188,6 +188,37 @@ public class SalarioReconocidoEsquemaTests(PostgresFixture pg) : IClassFixture<P
     }
 
     [Fact]
+    public async Task vinculo_del_traslado_solo_al_aplicar_y_restituido_desde_una_vez()
+    {
+        // Decision del usuario (2026-12-31): el traslado guarda sus perfiles y pluses cerrados al aplicarse, y el acotamiento al
+        // tramo ganado marca restituido_desde una sola vez (posterior a rige_desde).
+        var s = await Sembrar();
+        var d = new DatosTenant(pg);
+        var otro = await d.Usuario(s.M.Inst, $"p{Guid.NewGuid():N}@sr.test", true);
+        async Task<long> Perfil(string esquema, string desde, string? hasta) => (long)(await Admin(@"INSERT INTO planilla.perfil_pago
+            (institucion_id, persona_id, esquema, respaldo, vigente_desde, vigente_hasta, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+            VALUES (@i, @p, @e, 'R', @d::date, @h::date, 'Aprobado', @u, now(), @r, now()) RETURNING id",
+            ("i", s.M.Inst), ("p", s.Persona), ("e", esquema), ("d", desde), ("h", hasta), ("u", s.M.Usuario), ("r", otro)))!;
+        var anterior = await Perfil("Compuesto", "2020-01-01", "2027-01-01");
+        var global = await Perfil("Global", "2027-01-01", null);
+        await using var cn = await App(s.M.Inst);
+        const string Aplicar = @"UPDATE planilla.salario_reconocido SET aplicado_en = now(), perfil_anterior_id = @a, perfil_global_id = @g,
+            componentes_cerrados = '{}'::bigint[] WHERE id = @id";
+
+        // Un Aumento no lleva vinculo de traslado.
+        var aumento = await Insertar(cn, s, Aumento);
+        Assert.Equal("23514", (await Falla(cn, Aplicar, ("a", anterior), ("g", global), ("id", aumento))).SqlState);
+
+        var s2 = await Sembrar(s.M);
+        var traslado = await Insertar(cn, s2, new Fila("AumentoConTraslado", "Compuesto", "Global", 800000m, 1050000m, 1020000m, 1060000m, 1050000m));
+        await Escalar(cn, Aplicar, ("a", anterior), ("g", global), ("id", traslado));
+        Assert.Equal("23514", (await Falla(cn, "UPDATE planilla.salario_reconocido SET restituido_desde = '2027-01-01' WHERE id = @id", ("id", traslado))).SqlState);
+        Assert.Equal("23514", (await Falla(cn, "UPDATE planilla.salario_reconocido SET perfil_global_id = NULL WHERE id = @id", ("id", traslado))).SqlState);
+        await Escalar(cn, "UPDATE planilla.salario_reconocido SET restituido_desde = '2027-02-01' WHERE id = @id", ("id", traslado));
+        Assert.Equal("23514", (await Falla(cn, "UPDATE planilla.salario_reconocido SET restituido_desde = '2027-03-01' WHERE id = @id", ("id", traslado))).SqlState);
+    }
+
+    [Fact]
     public async Task rls_aisla_y_rechaza_escritura_cruzada()
     {
         var a = await Sembrar();

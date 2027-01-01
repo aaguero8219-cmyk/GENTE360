@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gente360.Infraestructura.Migraciones.Planillas
 {
     [DbContext(typeof(PlanillasDbContext))]
-    [Migration("20261230182318_Inc38SalarioReconocido")]
+    [Migration("20270101034140_Inc38SalarioReconocido")]
     partial class Inc38SalarioReconocido
     {
         /// <inheritdoc />
@@ -477,6 +477,10 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("bigint")
                         .HasColumnName("categoria_salarial_id");
 
+                    b.PrimitiveCollection<long[]>("ComponentesCerrados")
+                        .HasColumnType("bigint[]")
+                        .HasColumnName("componentes_cerrados");
+
                     b.Property<decimal?>("CompuestoAnterior")
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("compuesto_anterior");
@@ -529,9 +533,21 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("bigint")
                         .HasColumnName("nombramiento_id");
 
+                    b.Property<long?>("PerfilAnteriorId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("perfil_anterior_id");
+
+                    b.Property<long?>("PerfilGlobalId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("perfil_global_id");
+
                     b.Property<long>("PersonaId")
                         .HasColumnType("bigint")
                         .HasColumnName("persona_id");
+
+                    b.Property<DateOnly?>("RestituidoDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("restituido_desde");
 
                     b.Property<string>("Resultado")
                         .IsRequired()

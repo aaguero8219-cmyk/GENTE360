@@ -33,4 +33,19 @@ public class SalarioReconocido
     public DateTimeOffset? AplicadoEn { get; set; }
     public long? AplicadoPor { get; set; }
     public DateTimeOffset? AnuladoEn { get; set; }
+
+    // Vinculo del traslado a salario global (solo AumentoConTraslado aplicado; decision del usuario del 31-12-2026: el traslado
+    // se acota al tramo ganado si la persona cambia de categoria despues de rige). Se fijan al aplicar, junto con aplicado_en.
+
+    /// <summary>Perfil de pago (Compuesto) que el traslado cerró en <c>rige_desde</c>.</summary>
+    public long? PerfilAnteriorId { get; set; }
+    /// <summary>Perfil de pago Global que abrió el traslado.</summary>
+    public long? PerfilGlobalId { get; set; }
+    /// <summary>Componentes (pluses) que el traslado cerró en <c>rige_desde</c>; vacío si no cerró ninguno.</summary>
+    public long[]? ComponentesCerrados { get; set; }
+    /// <summary>
+    /// Fecha (fin del tramo ganado) desde la que el traslado se acotó: el perfil Global termina ahí y desde ahí siguen el perfil
+    /// anterior y los pluses cerrados (filas de continuación). Null = el traslado sigue abierto. Se fija una sola vez.
+    /// </summary>
+    public DateOnly? RestituidoDesde { get; set; }
 }

@@ -78,19 +78,17 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             }).FirstOrDefaultAsync(ct);
         if (enRige is null) return ResultadoResolucionAccion.SinVigenteEnRigeAlAplicar;
         if (enRige.Categoria != fila.CategoriaSalarialId) return ResultadoResolucionAccion.CategoriaCambiadaAlAplicar;
-        // Revision tramo ganado (I-1), PROVISIONAL hasta que el usuario decida: el traslado a Global no conoce el fin del tramo
-        // (cerraria pluses de la persona y abriria un perfil Global que se arrastraria a la categoria nueva). Si la persona ya
-        // cambio de categoria despues de rige, falla cerrado SIN escribir: queda FirmadaPendienteAplicar con su motivo propio y
-        // se resuelve con la cancelacion manual existente. Aumento, SinCambio y Congelado conservan el tramo.
-        if (fila.Resultado == ResultadoAumento.AumentoConTraslado && await general.Nombramientos.AsNoTracking()
-                .AnyAsync(n => n.InstitucionId == inst && n.PersonaId == sol.PersonaId && n.VigenciaDesde > rigeFila
-                    && general.Plazas.Where(p => p.InstitucionId == inst && p.Id == n.PlazaId).Select(p => p.CategoriaSalarialId).FirstOrDefault()
-                        != fila.CategoriaSalarialId, ct))
-            return ResultadoResolucionAccion.TrasladoConCambioCategoriaAlAplicar;
+        // Decision del usuario (2026-12-31, opcion a): el traslado a Global se ACOTA al tramo ganado. Si la persona ya cambio de
+        // categoria despues de rige (orden 1: el ascenso se registro antes de aplicar el traslado), el traslado se escribe igual y,
+        // en esta misma transaccion, se acota a [rige, fin) con la restitucion desde fin (AcotarTrasladoAsync).
+        DateOnly? finTramo = fila.Resultado == ResultadoAumento.AumentoConTraslado
+            ? FinPorCambioCategoria(await TramosAsync(general, inst, sol.PersonaId, ct), enRige.Id, fila.CategoriaSalarialId)
+            : null;
 
         var ahora = DateTimeOffset.UtcNow;
         var cerrados = new List<long>();
-        long? perfilId = null;
+        long? perfilId = null, perfilAnteriorId = null;
+        Acotamiento? acotado = null;
         if (fila.Resultado == ResultadoAumento.AumentoConTraslado)
         {
             // (5) proponente = quien envio; resuelve = el ultimo firmante (clave: su usuario; RUBRICA: el usuario de su persona).
@@ -166,13 +164,31 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
                 return EsMismaPersona(pgex) ? ResultadoResolucionAccion.MismaPersonaAlAplicar : ResultadoResolucionAccion.TrasladoGlobalConflictoAlAplicar;
             }
             perfilId = global.Id;
+            perfilAnteriorId = perfil.Id;
+            if (finTramo is { } fin)
+            {
+                try
+                {
+                    acotado = await AcotarTrasladoAsync(planillas, inst, sol.PersonaId, sol.Id, rige, perfil.Id, global.Id, [.. cerrados], fin, ct);
+                }
+                catch (PostgresException pgex) when (pgex.SqlState is PostgresErrorCodes.CheckViolation or PostgresErrorCodes.ExclusionViolation)
+                {
+                    // La BD rechazo una continuacion (p. ej. quien resolvio la fila original ya es la persona): el llamador revierte.
+                    return EsMismaPersona(pgex) ? ResultadoResolucionAccion.MismaPersonaAlAplicar : ResultadoResolucionAccion.TrasladoGlobalConflictoAlAplicar;
+                }
+            }
         }
 
         // (6) la fila pasa a aplicada (condicional: sigue viva y sin aplicar).
+        // En el traslado fija tambien su vinculo (perfiles y pluses cerrados) y, si ya se acoto, restituido_desde.
         var aplicadoEn = ahora;
-        var marcadas = await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET aplicado_en = {aplicadoEn}, aplicado_por = {usuarioId}
+        long[]? vinculoCerrados = perfilId is null ? null : [.. cerrados];
+        DateOnly? restituidoDesde = acotado is null ? null : finTramo;
+        var marcadas = await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET aplicado_en = {aplicadoEn}, aplicado_por = {usuarioId},
+                perfil_anterior_id = {perfilAnteriorId}, perfil_global_id = {perfilId}, componentes_cerrados = {vinculoCerrados}, restituido_desde = {restituidoDesde}
             WHERE id = {fila.Id} AND institucion_id = {inst} AND accion_id = {sol.Id} AND aplicado_en IS NULL AND anulado_en IS NULL", ct);
         if (marcadas == 0) return ResultadoResolucionAccion.EstadoInvalido;
+        if (acotado is not null) RegistrarAcotamiento(general, inst, sol.Id, fila.Id, finTramo!.Value, acotado, "aplicacion", usuarioId);
 
         // (8) bitacora: solo ids y codigos, nunca montos.
         Registrar(general, inst, sol.Id, "accion_personal_salario_aplicado", usuarioId, new
@@ -203,8 +219,16 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
             .Where(r => r.InstitucionId == inst && r.PersonaId == personaId && r.AplicadoEn == null && r.AnuladoEn == null
                 && (categoriaNueva == null || r.CategoriaSalarialId != categoriaNueva) && r.RigeDesde >= fechaCambio)
             .Select(r => new { r.Id, r.AccionId }).ToListAsync(ct);
-        if (filas.Count == 0) return;
+        if (filas.Count > 0) await CancelarFilasAsync(general, planillas, inst, filas.Select(f => (f.Id, f.AccionId)).ToList(), usuarioId, ct);
 
+        // Orden 2 (decision del usuario, 2026-12-31, opcion a): traslados a Global YA aplicados de la categoria que la persona deja
+        // con este movimiento (cambio posterior a rige): se acotan al tramo ganado [rige, fechaCambio) en esta misma transaccion.
+        await AcotarTrasladosAplicadosAsync(general, planillas, inst, personaId, categoriaNueva, fechaCambio, usuarioId, ct);
+    }
+
+    private static async Task CancelarFilasAsync(Gente360DbContext general, PlanillasDbContext planillas, long inst,
+        List<(long Id, long AccionId)> filas, long? usuarioId, CancellationToken ct)
+    {
         var vivas = new[]
         {
             EstadoSolicitudAccion.PendienteEnviar, EstadoSolicitudAccion.Solicitada, EstadoSolicitudAccion.EnAprobacion,
@@ -248,6 +272,135 @@ public sealed class AplicacionSalarioReconocido : IAplicacionSalarioReconocido
                 });
         }
     }
+
+    /// <summary>Resultado de acotar un traslado (solo ids y codigos, nunca montos).</summary>
+    private sealed record Acotamiento(long? PerfilContinuacionId, List<object> ComponentesRestituidos, List<object> Conflictos);
+
+    /// <summary>Nombramientos de la persona con la categoria de su plaza (misma fuente que el lector).</summary>
+    private static Task<List<TramoNombramiento>> TramosAsync(Gente360DbContext general, long inst, long personaId, CancellationToken ct) =>
+        (from n in general.Nombramientos.AsNoTracking()
+         where n.InstitucionId == inst && n.PersonaId == personaId
+         select new TramoNombramiento(n.Id, n.VigenciaDesde, n.VigenciaHasta,
+             general.Plazas.Where(p => p.InstitucionId == inst && p.Id == n.PlazaId).Select(p => p.CategoriaSalarialId).FirstOrDefault()))
+        .ToListAsync(ct);
+
+    /// <summary>
+    /// Fin del tramo ganado por CAMBIO DE CATEGORIA: el fin de la permanencia del nombramiento vigente en rige, solo si ahi empieza
+    /// un nombramiento de otra categoria (un cese, un hueco o un fin fijo sin sucesor no acotan el traslado). Null si no hay cambio.
+    /// </summary>
+    private static DateOnly? FinPorCambioCategoria(IReadOnlyList<TramoNombramiento> tramos, long nombramientoEnRige, long categoria) =>
+        PermanenciaCategoria.Fin(tramos, nombramientoEnRige) is { } fin
+        && tramos.Any(t => t.Desde == fin && t.CategoriaSalarialId != categoria)
+            ? fin
+            : null;
+
+    private static async Task AcotarTrasladosAplicadosAsync(Gente360DbContext general, PlanillasDbContext planillas, long inst, long personaId,
+        long? categoriaNueva, DateOnly fechaCambio, long? usuarioId, CancellationToken ct)
+    {
+        // Ya se tiene la persona: las filas de salario van despues (orden global accion -> persona -> salario -> componentes/perfil).
+        var candidatas = (await planillas.SalariosReconocidos
+                .FromSqlInterpolated($@"SELECT * FROM planilla.salario_reconocido
+                    WHERE institucion_id = {inst} AND persona_id = {personaId} AND resultado = 'AumentoConTraslado'
+                      AND aplicado_en IS NOT NULL AND anulado_en IS NULL AND restituido_desde IS NULL AND perfil_global_id IS NOT NULL
+                      AND rige_desde < {fechaCambio} ORDER BY id FOR UPDATE")
+                .AsNoTracking().ToListAsync(ct))
+            .Where(r => categoriaNueva is null || r.CategoriaSalarialId != categoriaNueva).ToList();
+        if (candidatas.Count == 0) return;
+
+        var tramos = await TramosAsync(general, inst, personaId, ct);
+        foreach (var fila in candidatas)
+        {
+            // Solo el traslado cuya permanencia (la vigente en su rige) termina EXACTAMENTE con este movimiento.
+            var enRige = tramos.Where(t => t.Desde <= fila.RigeDesde && (t.Hasta is null || t.Hasta > fila.RigeDesde))
+                .OrderByDescending(t => t.Desde).ThenByDescending(t => t.Id).FirstOrDefault();
+            if (enRige is null || enRige.CategoriaSalarialId != fila.CategoriaSalarialId
+                || FinPorCambioCategoria(tramos, enRige.Id, fila.CategoriaSalarialId) != fechaCambio)
+                continue;
+
+            var acotado = await AcotarTrasladoAsync(planillas, inst, personaId, fila.AccionId, fila.RigeDesde, fila.PerfilAnteriorId!.Value,
+                fila.PerfilGlobalId!.Value, fila.ComponentesCerrados ?? [], fechaCambio, ct);
+            await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.salario_reconocido SET restituido_desde = {fechaCambio}
+                WHERE id = {fila.Id} AND institucion_id = {inst} AND restituido_desde IS NULL", ct);
+            RegistrarAcotamiento(general, inst, fila.AccionId, fila.Id, fechaCambio, acotado, "cambio_categoria", usuarioId);
+        }
+    }
+
+    /// <summary>
+    /// Acota un traslado a Global al tramo ganado [rige, fin): cierra en fin el perfil Global del traslado y, desde fin, restituye lo
+    /// que la persona tenia antes del traslado con filas de CONTINUACION (mismos valores que la fila cerrada). Las continuaciones
+    /// nacen Aprobadas SOLO porque copian una fila ya aprobada, con su mismo proponente y su mismo resolutor (no se salta la
+    /// segregacion de la aprobacion de componentes); no se inventa pago ni se agrega nada para la categoria nueva. El traslado solo
+    /// cierra pluses y perfil abiertos (si no, choca al aplicar), asi que cada continuacion tambien queda abierta. Si desde fin ya
+    /// hay algo aprobado que se traslapa (registrado a mano), NO se pisa: se conserva y el conflicto queda en la bitacora (ids y
+    /// codigo). Requiere la persona bloqueada; toma componentes y perfil FOR UPDATE por id (orden global).
+    /// </summary>
+    private static async Task<Acotamiento> AcotarTrasladoAsync(PlanillasDbContext planillas, long inst, long personaId, long accionId,
+        DateOnly rige, long perfilAnteriorId, long perfilGlobalId, long[] cerrados, DateOnly fin, CancellationToken ct)
+    {
+        var ordenados = cerrados.Distinct().Order().ToArray();
+        await planillas.Database.ExecuteSqlInterpolatedAsync($@"SELECT id FROM planilla.componente_persona
+            WHERE institucion_id = {inst} AND persona_id = {personaId} AND id = ANY({ordenados}) ORDER BY id FOR UPDATE", ct);
+        long[] perfilesIds = [.. new[] { perfilAnteriorId, perfilGlobalId }.Order()];
+        await planillas.Database.ExecuteSqlInterpolatedAsync($@"SELECT id FROM planilla.perfil_pago
+            WHERE institucion_id = {inst} AND persona_id = {personaId} AND id = ANY({perfilesIds}) ORDER BY id FOR UPDATE", ct);
+
+        var restituidos = new List<object>();
+        var conflictos = new List<object>();
+        foreach (var origen in ordenados)
+        {
+            var respaldo = Respaldo(origen, accionId, fin);
+            var nuevo = (await planillas.Database.SqlQuery<long>($@"INSERT INTO planilla.componente_persona (institucion_id, persona_id, plus_id, cantidad,
+                    monto, respaldo, vigente_desde, vigente_hasta, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+                SELECT c.institucion_id, c.persona_id, c.plus_id, c.cantidad, c.monto, {respaldo}, {fin}, NULL, 'Aprobado',
+                       c.propuesto_por, c.propuesto_en, c.resuelto_por, c.resuelto_en
+                FROM planilla.componente_persona c
+                WHERE c.id = {origen} AND c.institucion_id = {inst} AND c.persona_id = {personaId} AND c.estado = 'Aprobado' AND c.vigente_hasta = {rige}
+                  AND NOT EXISTS (SELECT 1 FROM planilla.componente_persona o
+                      WHERE o.institucion_id = {inst} AND o.persona_id = {personaId} AND o.plus_id = c.plus_id AND o.estado = 'Aprobado'
+                        AND (o.vigente_hasta IS NULL OR o.vigente_hasta > {fin}))
+                RETURNING id AS ""Value""").ToListAsync(ct)).FirstOrDefault();
+            if (nuevo != 0) restituidos.Add(new { origen, continuacion = nuevo });
+            else conflictos.Add(new { componenteId = origen, codigo = "componente_traslapado" });
+        }
+
+        long? perfilContinuacion = null;
+        var acotados = await planillas.Database.ExecuteSqlInterpolatedAsync($@"UPDATE planilla.perfil_pago SET vigente_hasta = {fin}
+            WHERE id = {perfilGlobalId} AND institucion_id = {inst} AND persona_id = {personaId} AND estado = 'Aprobado'
+              AND vigente_desde < {fin} AND vigente_hasta IS NULL", ct);
+        if (acotados == 0)
+            conflictos.Add(new { perfilId = perfilGlobalId, codigo = "perfil_global_modificado" });
+        else
+        {
+            var respaldo = Respaldo(perfilAnteriorId, accionId, fin);
+            var nuevo = (await planillas.Database.SqlQuery<long>($@"INSERT INTO planilla.perfil_pago (institucion_id, persona_id, esquema, respaldo,
+                    vigente_desde, vigente_hasta, estado, propuesto_por, propuesto_en, resuelto_por, resuelto_en)
+                SELECT a.institucion_id, a.persona_id, a.esquema, {respaldo}, {fin}, NULL, 'Aprobado', a.propuesto_por, a.propuesto_en,
+                       a.resuelto_por, a.resuelto_en
+                FROM planilla.perfil_pago a
+                WHERE a.id = {perfilAnteriorId} AND a.institucion_id = {inst} AND a.persona_id = {personaId} AND a.estado = 'Aprobado'
+                  AND a.vigente_hasta = {rige}
+                  AND NOT EXISTS (SELECT 1 FROM planilla.perfil_pago o
+                      WHERE o.institucion_id = {inst} AND o.persona_id = {personaId} AND o.estado = 'Aprobado'
+                        AND (o.vigente_hasta IS NULL OR o.vigente_hasta > {fin}))
+                RETURNING id AS ""Value""").ToListAsync(ct)).FirstOrDefault();
+            if (nuevo != 0) perfilContinuacion = nuevo;
+            else conflictos.Add(new { perfilId = perfilAnteriorId, codigo = "perfil_traslapado" });
+        }
+        return new Acotamiento(perfilContinuacion, restituidos, conflictos);
+    }
+
+    private static string Respaldo(long origen, long accionId, DateOnly fin) =>
+        "Continuaci\u00f3n del registro " + origen.ToString(CultureInfo.InvariantCulture) + " desde "
+        + fin.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " (tramo ganado, acci\u00f3n de personal AP-"
+        + accionId.ToString(CultureInfo.InvariantCulture) + ")";
+
+    private static void RegistrarAcotamiento(Gente360DbContext general, long inst, long accionId, long salarioReconocidoId, DateOnly fin,
+        Acotamiento a, string origen, long? usuarioId) =>
+        Registrar(general, inst, accionId, "accion_personal_traslado_acotado", usuarioId, new
+        {
+            salarioReconocidoId, desde = fin.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), origen,
+            perfilContinuacionId = a.PerfilContinuacionId, componentesRestituidos = a.ComponentesRestituidos, conflictos = a.Conflictos,
+        });
 
     /// <summary>
     /// Usuario del último firmante: el paso de mayor orden; dentro de él, el aprobado con <c>ResueltoPor</c> (cadena por clave). Si

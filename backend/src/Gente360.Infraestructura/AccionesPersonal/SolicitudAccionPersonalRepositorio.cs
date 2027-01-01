@@ -735,10 +735,6 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
         await tx.CommitAsync(ct);
     }
 
-    /// <summary>Motivo (sin montos) del traslado a Global que no se aplica porque la persona cambió de categoría después de rige.</summary>
-    public const string MotivoTrasladoConCambioCategoria =
-        "La persona cambi\u00f3 de categor\u00eda despu\u00e9s de la fecha de rige: el traslado a salario global no se aplica hasta que se defina c\u00f3mo acotarlo al tramo ganado. Si no procede, cancele la acci\u00f3n con su motivo.";
-
     /// <summary>Motivo de la acción salarial cuya persona no tenía nombramiento vigente el día en que rige el aumento.</summary>
     public const string MotivoSinVigenteEnRige =
         "La persona no ten\u00eda nombramiento vigente el d\u00eda en que rige el aumento. Si no procede, cancele la acci\u00f3n con su motivo.";
@@ -760,7 +756,6 @@ public sealed class SolicitudAccionPersonalRepositorio(Gente360DbContext db, Car
             "El traslado a salario global choca con los pluses o el perfil de pago de la persona: un plus incompatible o el perfil empieza en la fecha de rige o despu\u00e9s, ya tiene fin, o el perfil no es Compuesto.",
         ResultadoResolucionAccion.MismaPersonaAlAplicar =>
             "Quien envi\u00f3 la acci\u00f3n y quien la firm\u00f3 deben ser personas distintas, y ninguno puede ser la persona destinataria.",
-        ResultadoResolucionAccion.TrasladoConCambioCategoriaAlAplicar => MotivoTrasladoConCambioCategoria,
         ResultadoResolucionAccion.SinVigenteEnRigeAlAplicar => MotivoSinVigenteEnRige,
         ResultadoResolucionAccion.ErrorInternoAlAplicar =>
             "No se pudo aplicar la acci\u00f3n por un error interno del sistema. Reintente con Aplicar; si persiste, avise a soporte.",
