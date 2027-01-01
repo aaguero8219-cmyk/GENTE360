@@ -130,8 +130,8 @@ cada rebaja del lote completa: persona e identificación, concepto, forma, monto
 bandeja «Por revisar» sigue sin montos; la fila de una rebaja suelta enlaza a las rebajas de la persona.
 
 **Cierre de una rebaja.** Lo hace quien tiene `planilla.calcular`, pero nunca sobre su propio salario (`403 datos_propios`), y una
-pensión alimentaria o un embargo no se cierra con una fecha anterior a hoy (`400 cierre_retroactivo`). El cierre todavía no tiene doble
-control (propuesta + aprobación de otra persona); ver la sección 7.
+pensión alimentaria o un embargo no se cierra con una fecha anterior a hoy (`400 cierre_retroactivo`). Por decisión del usuario (31-dic-2026) el
+cierre lo hace una sola persona: no requiere aprobación de otra.
 
 **Estados de la corrida.** `Pendiente` → `EnProceso` → `Terminada`. Una terminada puede quedar `Sustituida` (por una nueva) o
 `Anulada`. Tras 3 intentos fallidos pasa a `Fallida` con `codigo_error`, y libera el periodo para solicitar otra.
@@ -147,9 +147,6 @@ volver a calcular el periodo antes de seguir.
   (lease): con más de una instancia activa, una corrida detenida a medias no se recupera de forma segura. Operar con una instancia
   hasta que exista el lease.
 - No hay endpoint para listar lotes de rebajos.
-- **Cierre de pensiones y embargos sin doble control.** La spec asigna `cerrar` a `planilla.calcular`: un analista puede cerrar a
-  futuro el embargo de un tercero sin una segunda persona (solo se impide el cierre sobre el propio salario y el retroactivo). El
-  cierre como propuesta con aprobación de otra persona queda pendiente para un incremento posterior.
 - **Nombramientos simultáneos.** El salario base y los componentes se pagan por nombramiento (se suman); la carrera profesional se paga
   una vez por persona con jornada = mín(1, suma de jornadas vigentes). Dos nombramientos distintos seguidos con igual base se
   redondean por separado: puede haber 0,01 de diferencia contra el monto mensual.
