@@ -1,6 +1,7 @@
 using System.Globalization;
 using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Expediente.Antiguedad;
+using Gente360.Dominio.Expediente.Anualidades;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Incapacidades;
 using Gente360.Dominio.Permisos;
@@ -153,12 +154,15 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
             .Select(p => new
             {
                 p.Id, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, p.SegundoApellido,
-                p.UnidadId, p.FechaBaseAntiguedad, p.ProgramaVacacionesId,
+                p.UnidadId, p.FechaBaseAntiguedad, p.FechaIngreso, p.ProgramaVacacionesId,
             })
             .ToListAsync(ct);
         var programas = (await new ProgramaVacacionesRepositorio(db).ListarAsync(inst, ct)).ToDictionary(p => p.Id);
         var periodos = (await db.PeriodosNoComputables.AsNoTracking().Where(x => x.InstitucionId == inst).ToListAsync(ct))
             .GroupBy(x => x.PersonaId).ToDictionary(g => g.Key, g => g.ToList());
+        var reconocido = (await db.ReconocimientosAnualidad.AsNoTracking()
+                .Where(x => x.InstitucionId == inst && x.Origen == OrigenAnualidad.OtraInstitucion && x.Estado == EstadoAnualidad.Aprobado).ToListAsync(ct))
+            .ToLookup(x => x.PersonaId);
         var reservado = await db.SolicitudesVacaciones.AsNoTracking()
             .Where(s => s.InstitucionId == inst && (s.Estado == EstadoSolicitud.Solicitada || s.Estado == EstadoSolicitud.Aprobada))
             .GroupBy(s => s.PersonaId)
@@ -181,7 +185,8 @@ public sealed class ReportesConsulta(Gente360DbContext db) : IReportesConsulta
             if (p.ProgramaVacacionesId is not { } progId || !programas.TryGetValue(progId, out var prog))
                 return new FilaVac(p.Id, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, nombre, p.UnidadId, "(sin programa)", 0m, res, 0m, cons);
             var ant = CalculadoraAntiguedad.Calcular(p.FechaBaseAntiguedad, corte, periodos.TryGetValue(p.Id, out var l) ? l : []);
-            var dev = CalculadoraDevengo.Devengado(prog.Tramos, ant);
+            var dev = MaterializadorPeriodos.Materializar(p.FechaBaseAntiguedad, prog.Tramos, ant,
+                TiempoReconocido.Meses(p.FechaBaseAntiguedad, p.FechaIngreso, reconocido[p.Id])).Sum(x => x.Devengado);
             return new FilaVac(p.Id, p.NumeroIdentificacion, p.Nombre, p.PrimerApellido, nombre, p.UnidadId, prog.Nombre, dev, res, dev - res, cons);
         }).ToList();
         return (filas, unidades);

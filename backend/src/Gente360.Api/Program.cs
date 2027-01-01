@@ -214,6 +214,7 @@ builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.IGenerad
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IReportesConsulta, Gente360.Infraestructura.Reportes.ReportesConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IHistorialMovimientosConsulta, Gente360.Infraestructura.Reportes.HistorialMovimientosConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorHistorialMovimientos, Gente360.Infraestructura.Reportes.GeneradorHistorialMovimientos>();
+builder.Services.AddScoped<Gente360.Api.Endpoints.AnualidadesPlanilla>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.Anualidades.IReconocimientoAnualidadRepositorio, Gente360.Infraestructura.Expediente.ReconocimientoAnualidadRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IExpedienteHistoricoConsulta, Gente360.Infraestructura.Reportes.ExpedienteHistoricoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoXls, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoXls>();

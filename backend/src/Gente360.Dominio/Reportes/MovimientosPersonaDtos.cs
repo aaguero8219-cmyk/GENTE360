@@ -37,6 +37,7 @@ public static class TextoMovimiento
     public static string Estado(string e) => e switch
     {
         "EnAprobacion" => "En aprobaci\u00f3n",
+        "PendienteEnviar" => "Pendiente de enviar a firma",
         "EnFirma" => "En firma",
         "FirmadaPendienteAplicar" => "Firmada, pendiente de aplicar",
         "EnRevision" => "En revisi\u00f3n",

@@ -308,6 +308,51 @@ public class ComponentePersonaTests(PostgresFixture pg) : IClassFixture<Postgres
         await Json(await Aprobar(m.Revisa, b), HttpStatusCode.NoContent);
     }
 
+    // ---------------------------------------------------------------- anualidades del expediente (Inc 40)
+
+    private static object Anualidad(int primero, int cantidad, string rige) => new { origen = "Institucion", primerAnio = primero, cantidad, rige, resolucion = "TH-" + primero };
+
+    private static async Task<string> RegistrarYAprobar(Mundo m, HttpClient registra, HttpClient aprueba, object a)
+    {
+        var id = (await Json(await registra.PostAsJsonAsync($"/personas/{m.Persona}/anualidades", a), HttpStatusCode.Created)).GetProperty("id").GetInt64();
+        return (await Json(await aprueba.PostAsJsonAsync($"/personas/{m.Persona}/anualidades/{id}/aprobar", new { }))).GetProperty("situacion").GetString()!;
+    }
+
+    private static async Task<string> Situacion(Mundo m, HttpClient c) =>
+        (await Json(await c.GetAsync($"/personas/{m.Persona}/anualidades/pago"))).GetProperty("situacion").GetString()!;
+
+    [Fact]
+    public async Task Anualidad_aprobada_llega_a_planilla_y_el_nuevo_total_sustituye_al_anterior()
+    {
+        var m = await Armar("cp-anual");
+        var th = m.D.Cliente(await m.D.UsuarioPoblacion(m.Inst, "th@cp-anual.test", null, ("expediente", "ver"), ("personas", "ver.todas"), ("anualidades", "gestionar")), m.Inst);
+        var ap = m.D.Cliente(await m.D.UsuarioPoblacion(m.Inst, "ap@cp-anual.test", null, ("expediente", "ver"), ("personas", "ver.todas"), ("anualidades", "aprobar")), m.Inst);
+
+        // Sin plus de anios configurado: se aprueba igual y queda dicho por que no se paga.
+        Assert.Equal("SinPlus", await RegistrarYAprobar(m, th, ap, Anualidad(1, 2, "2022-01-01")));
+        var plus = await PlusListo(m);
+        Assert.Equal("PorEnviar", await Situacion(m, th));
+        Assert.Equal(HttpStatusCode.Forbidden, (await th.PostAsync($"/personas/{m.Persona}/anualidades/pago", null)).StatusCode);
+        Assert.Equal("PorRevisar", (await Json(await ap.PostAsync($"/personas/{m.Persona}/anualidades/pago", null))).GetProperty("situacion").GetString());
+        await Json(await ap.PostAsync($"/personas/{m.Persona}/anualidades/pago", null)); // repetir no duplica
+        var a = Assert.Single(await Listar(m.Ver, m.Persona));
+        Assert.Equal((plus.Id, "2.00", (string?)null, new DateOnly(2022, 1, 1), "Propuesto"), (a.PlusId, a.Cantidad, a.Monto, a.VigenteDesde, a.Estado));
+        await Json(await Aprobar(m.Revisa, a), HttpStatusCode.NoContent);
+        Assert.Equal("AlDia", await Situacion(m, ap));
+
+        // Un anio mas: el nuevo total entra al aprobarse y cierra el anterior el mismo dia.
+        Assert.Equal("PorRevisar", await RegistrarYAprobar(m, th, ap, Anualidad(3, 1, "2023-02-01")));
+        var b = (await Listar(m.Ver, m.Persona)).Single(x => x.Estado == "Propuesto");
+        await Json(await Aprobar(m.Revisa, b), HttpStatusCode.NoContent);
+        var lista = await Listar(m.Ver, m.Persona);
+        Assert.Equal(new DateOnly(2023, 2, 1), lista.Single(x => x.Id == a.Id).VigenteHasta);
+        Assert.Equal(("3.00", (DateOnly?)null), (lista.Single(x => x.Id == b.Id).Cantidad, lista.Single(x => x.Id == b.Id).VigenteHasta));
+
+        // Dos pluses de anios: no se adivina cual paga.
+        await PlusListo(m);
+        Assert.Equal("VariosPluses", await RegistrarYAprobar(m, th, ap, Anualidad(4, 1, "2024-02-01")));
+    }
+
     [Fact]
     public async Task Nadie_resuelve_su_propio_plus_tampoco_en_la_bd()
     {

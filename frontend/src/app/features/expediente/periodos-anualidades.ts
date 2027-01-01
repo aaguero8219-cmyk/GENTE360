@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { mensajeAccion } from '@core/api/errores-api';
 import { DocumentoMeta, ExpedienteApi } from '@core/api/expediente.api';
-import { AnualidadAlta, Periodos, PeriodosApi, RegistroAnualidad, fechaCorta } from '@core/api/periodos.api';
+import { AnualidadAlta, PagoAnualidades, Periodos, PeriodosApi, RegistroAnualidad, fechaCorta } from '@core/api/periodos.api';
 import { MotivoFormComponent } from '@features/atestados/motivo-form';
 import { VacacionesVigentesComponent } from './vacaciones-vigentes';
 
@@ -18,6 +18,19 @@ const ESTADOS: Record<string, { texto: string; clase: string }> = {
   Aprobado: { texto: 'Reconocido', clase: 'b-ok' },
   Rechazado: { texto: 'Rechazado', clase: 'b-er' },
   Anulado: { texto: 'Anulado', clase: 'b-gris' },
+};
+/** Texto de cada situacion del pago; null = no hay nada que decir. */
+const PAGOS: Record<string, { texto: string; clase: string } | null> = {
+  ModuloInactivo: null,
+  SinAnualidades: null,
+  AlDia: { texto: 'El total de anualidades aprobadas ya se paga por planilla.', clase: 'n-ok' },
+  PorRevisar: { texto: 'El total est\u00e1 en planillas, en \u00abPor revisar\u00bb. Se paga cuando otra persona lo apruebe all\u00ed.', clase: 'n-in' },
+  PorEnviar: { texto: 'El total de anualidades aprobadas a\u00fan no se ha enviado a planillas.', clase: 'n-av' },
+  PropuestaDistinta: { texto: 'Planillas tiene pendiente una propuesta con otro total. Debe resolverse antes de enviar el nuevo.', clase: 'n-av' },
+  PorCerrar: { texto: 'La persona ya no tiene anualidades aprobadas y planillas las sigue pagando: debe cerrarse el plus en planillas.', clase: 'n-er' },
+  SalarioGlobal: { texto: 'No se env\u00eda a planillas: la persona tiene salario global, que no admite anualidades.', clase: 'n-in' },
+  SinPlus: { texto: 'No se puede pagar todav\u00eda: falta en planillas un plus de tipo A\u00f1os con su concepto de pago.', clase: 'n-av' },
+  VariosPluses: { texto: 'No se env\u00eda a planillas: hay m\u00e1s de un plus de tipo A\u00f1os activo y debe quedar solo uno.', clase: 'n-av' },
 };
 const ALTA = { origen: 'OtraInstitucion', entidad: '', primerAnio: '', desde: '', hasta: '', cantidad: '', rige: '', resolucion: '', documentoId: '', observacion: '' };
 type CampoAlta = keyof typeof ALTA;
@@ -44,6 +57,8 @@ export class PeriodosAnualidadesComponent {
   protected readonly errorAccion = signal('');
   protected readonly enviando = signal(false);
   protected readonly vista = signal<'actuales' | 'reconocidos'>('actuales');
+  protected readonly pago = signal<PagoAnualidades | null>(null);
+  protected readonly textoPago = computed(() => { const p = this.pago(); return p ? PAGOS[p.situacion] ?? null : null; });
   protected readonly alta = signal<typeof ALTA | null>(null);
   protected readonly documentos = signal<DocumentoMeta[]>([]);
   protected readonly motivo = signal<{ id: number; accion: 'rechazar' | 'anular' } | null>(null);
@@ -53,13 +68,14 @@ export class PeriodosAnualidadesComponent {
   protected readonly situacion = (s: string) => SITUACIONES[s] ?? { texto: s, clase: 'b-gris' };
   protected readonly estado = (s: string) => ESTADOS[s] ?? { texto: s, clase: 'b-gris' };
   protected readonly puedeGestionar = computed(() => this.persona() !== null && this.auth.tienePermiso('anualidades.gestionar'));
+  protected readonly puedeAprobar = computed(() => this.persona() !== null && this.auth.tienePermiso('anualidades.aprobar'));
   protected readonly propios = computed(() => this.registros('Institucion'));
   protected readonly externos = computed(() => this.registros('OtraInstitucion'));
 
   constructor() {
     effect(() => {
       const id = this.persona();
-      untracked(() => { this.datos.set(null); this.alta.set(null); this.motivo.set(null); this.aviso.set(''); void this.cargar(id); });
+      untracked(() => { this.datos.set(null); this.pago.set(null); this.alta.set(null); this.motivo.set(null); this.aviso.set(''); void this.cargar(id); });
     });
   }
 
@@ -72,6 +88,11 @@ export class PeriodosAnualidadesComponent {
     try {
       const d = await this.api.periodos(id);
       if (id === this.persona()) this.datos.set(d);
+      if (id !== null && !this.compacto() && (this.puedeGestionar() || this.puedeAprobar())) {
+        // Si planillas no responde, los periodos se ven igual.
+        const p = await this.api.pago(id).catch(() => null);
+        if (id === this.persona()) this.pago.set(p);
+      }
     } catch (e) {
       if (id === this.persona()) this.error.set(mensajeAccion(e, 'consultar los per\u00edodos y anualidades'));
     }
@@ -105,6 +126,10 @@ export class PeriodosAnualidadesComponent {
 
   protected aprobar(r: RegistroAnualidad): Promise<void> {
     return this.accion(() => this.api.resolver(this.persona()!, r.id, 'aprobar'), 'Anualidades reconocidas.', 'aprobar anualidades');
+  }
+
+  protected enviarPago(): Promise<void> {
+    return this.accion(() => this.api.enviarPago(this.persona()!), 'Enviado a planillas para su revisi\u00f3n.', 'enviar anualidades a planillas');
   }
 
   protected confirmarMotivo(texto: string): Promise<void> {

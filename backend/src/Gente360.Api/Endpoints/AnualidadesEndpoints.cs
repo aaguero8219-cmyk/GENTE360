@@ -102,6 +102,22 @@ public static class AnualidadesEndpoints
             };
         }).RequireAuthorization();
 
+        // Situacion en planilla y reintento del envio: solo quien gestiona o aprueba anualidades.
+        app.MapGet("/personas/{id:long}/anualidades/pago", async (long id, HttpContext http, ContextoInstitucionPeticion ctx, AnualidadesPlanilla pago, CancellationToken ct) =>
+        {
+            var (_, error) = await AccesoAsync(id, Recurso, "gestionar", http, ctx, ct);
+            if (error is not null) (_, error) = await AccesoAsync(id, Recurso, "aprobar", http, ctx, ct);
+            return error ?? Results.Ok(await pago.ConsultarAsync(ctx.InstitucionId!.Value, id, ct));
+        }).RequireAuthorization();
+
+        app.MapPost("/personas/{id:long}/anualidades/pago", async (long id, HttpContext http, ContextoInstitucionPeticion ctx, AnualidadesPlanilla pago, CancellationToken ct) =>
+        {
+            var (actor, error) = await AccesoAsync(id, Recurso, "aprobar", http, ctx, ct);
+            if (error is not null) return error;
+            if (actor!.PersonaId == id) return Results.Conflict(new { error = "No puede enviar a planilla sus propias anualidades." });
+            return Results.Ok(await pago.EnviarAsync(ctx.InstitucionId!.Value, id, actor.Id, ct));
+        }).RequireAuthorization();
+
         MapResolver(app, "aprobar", EstadoAnualidad.Aprobado, "aprobar");
         MapResolver(app, "rechazar", EstadoAnualidad.Rechazado, "aprobar");
         MapResolver(app, "anular", EstadoAnualidad.Anulado, "gestionar");
@@ -120,12 +136,29 @@ public static class AnualidadesEndpoints
             if (nuevo != EstadoAnualidad.Aprobado && motivo.Length is 0 or > 1000) return Invalido("motivo", "El motivo es obligatorio (hasta 1000 caracteres).");
             return await repo.ResolverAsync(inst, rid, nuevo, actor.Id, motivo.Length == 0 ? null : motivo, ct) switch
             {
-                ResultadoAnualidad.Ok => Results.NoContent(),
+                ResultadoAnualidad.Ok => Results.Ok(await PagarAsync(http, inst, id, nuevo, r.Estado, actor.Id, ct)),
                 ResultadoAnualidad.MismaPersona => Results.Conflict(new { error = "Quien registr\u00f3 las anualidades no puede resolverlas: debe hacerlo otra persona." }),
                 ResultadoAnualidad.EstadoInvalido => Results.Conflict(new { error = "El registro ya fue resuelto." }),
                 _ => Results.NotFound(),
             };
         }).RequireAuthorization();
+
+    /// <summary>
+    /// La decision sobre la anualidad ya quedo guardada: si planilla no responde, no se deshace; la situacion queda "por enviar" y
+    /// se reintenta desde el expediente. Rechazar o anular algo que nunca se aprobo no toca planilla.
+    /// </summary>
+    private static async Task<PagoAnualidades?> PagarAsync(HttpContext http, long inst, long personaId, EstadoAnualidad nuevo, EstadoAnualidad anterior,
+        long actor, CancellationToken ct)
+    {
+        if (nuevo != EstadoAnualidad.Aprobado && anterior != EstadoAnualidad.Aprobado) return null;
+        try { return await http.RequestServices.GetRequiredService<AnualidadesPlanilla>().EnviarAsync(inst, personaId, actor, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Anualidades")
+                .LogError(ex, "No se pudo proponer en planilla las anualidades de la persona {Persona}", personaId);
+            return null;
+        }
+    }
 
     /// <summary>403 sin permiso; 404 si la persona no existe, es de otra institucion o esta fuera del alcance del actor.</summary>
     private static async Task<(Usuario? Actor, IResult? Error)> AccesoAsync(long id, string recurso, string accion, HttpContext http,

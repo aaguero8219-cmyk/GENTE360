@@ -23,6 +23,9 @@ export interface Periodos {
   reconocidasOtras: number;
   registros: RegistroAnualidad[];
 }
+export type SituacionPago = 'ModuloInactivo' | 'SinPlus' | 'VariosPluses' | 'SinAnualidades' | 'AlDia' | 'PorRevisar' | 'PropuestaDistinta' | 'SalarioGlobal' | 'PorEnviar' | 'PorCerrar';
+/** Como estan en planilla las anualidades aprobadas de la persona. */
+export interface PagoAnualidades { situacion: SituacionPago; aprobadas: number; enPlanilla: number | null; desde: string | null }
 export interface AnualidadAlta {
   origen: 'Institucion' | 'OtraInstitucion'; entidad?: string; primerAnio?: number; desde?: string; hasta?: string;
   cantidad: number; rige: string; resolucion: string; documentoId?: number; observacion?: string;
@@ -44,7 +47,9 @@ export class PeriodosApi {
 
   periodos(persona: number | null): Promise<Periodos> { return this.api.get(this.base(persona) + '/periodos'); }
   registrar(persona: number, a: AnualidadAlta): Promise<{ id: number }> { return this.api.post(`/personas/${persona}/anualidades`, a); }
-  resolver(persona: number, id: number, accion: 'aprobar' | 'rechazar' | 'anular', motivo?: string): Promise<void> {
+  pago(persona: number): Promise<PagoAnualidades> { return this.api.get(`/personas/${persona}/anualidades/pago`); }
+  enviarPago(persona: number): Promise<PagoAnualidades> { return this.api.post(`/personas/${persona}/anualidades/pago`, {}); }
+  resolver(persona: number, id: number, accion: 'aprobar' | 'rechazar' | 'anular', motivo?: string): Promise<unknown> {
     return this.api.post(`/personas/${persona}/anualidades/${id}/${accion}`, { motivo });
   }
 
