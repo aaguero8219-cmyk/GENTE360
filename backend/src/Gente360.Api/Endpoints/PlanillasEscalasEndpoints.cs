@@ -3,10 +3,13 @@ using System.Text.Json;
 using Gente360.Api.Seguridad;
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Comun;
+using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Planillas.Escala;
+using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Planillas.AumentoEscala;
 using Gente360.Infraestructura.Planillas.Escala;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -41,6 +44,20 @@ public static class PlanillasEscalasEndpoints
 
     public sealed record MontoVigenteDto(long CategoriaSalarialId, string Codigo, decimal Monto, string Tipo, int EscalaNumero);
 
+    // Inc 38: acciones de personal de la escala (montos como texto "0.00").
+    public sealed record AvanceAccionesDto(int Generadas, int PendientesEnviar, int EnFirma, int PendientesAplicar, int Aplicadas, int Anuladas);
+    public sealed record AccionEscalaDto(long AccionId, long PersonaId, string Persona, long NombramientoId, string Clase, string Resultado,
+        string EstadoAccion, string EsquemaAnterior, string EsquemaNuevo, string MontoAnterior, string MontoNuevo, string? CompuestoAnterior,
+        string? CompuestoProyectado, string? MontoGlobalCategoria, DateOnly RigeDesde, DateTimeOffset? AplicadoEn, DateTimeOffset? AnuladoEn, string? Motivo);
+    public sealed record NoGeneradaDto(long PersonaId, string Persona, long NombramientoId, string Motivo, string Mensaje);
+    public sealed record AccionesEscalaDto(long EscalaId, int Numero, bool Generable, AvanceAccionesDto Avance,
+        IReadOnlyList<AccionEscalaDto> Acciones, IReadOnlyList<NoGeneradaDto> NoGeneradas);
+    /// <summary>
+    /// Resultado de "Generar acciones". <c>Fallidas</c>/<c>PersonasFallidas</c>: personas cuya accion rechazo la base al generarla
+    /// (motivo <c>error_al_generar</c>; ya cuentan dentro de <c>NoGeneradas</c>). Sin montos.
+    /// </summary>
+    public sealed record GeneracionDto(int Generadas, int YaExistian, int NoGeneradas, int Fallidas, IReadOnlyList<NoGeneradaDto> PersonasFallidas);
+
     public static void MapPlanillasEscalas(this RouteGroupBuilder planillas)
     {
         var ver = planillas.MapGroup("").RequiereConfigurarORevisar();
@@ -58,6 +75,11 @@ public static class PlanillasEscalasEndpoints
         var revisar = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "revisar");
         revisar.MapPost("/escalas/{id:long}/aprobar", AprobarAsync);
         revisar.MapPost("/escalas/{id:long}/rechazar", RechazarAsync);
+
+        // Inc 38: la pestana de acciones solo exige planilla.ver (el del grupo /planillas); generar, planilla.calcular.
+        planillas.MapGet("/escalas/{id:long}/acciones", AccionesAsync);
+        var calcular = planillas.MapGroup("").RequierePermiso(RecursosReservados.Planilla, "calcular");
+        calcular.MapPost("/escalas/{id:long}/acciones/generar", GenerarAccionesAsync);
     }
 
     /// <summary>Filtro: planilla.configurar O planilla.revisar (ninguno de los dos da 403). No ensancha a planilla.ver.</summary>
@@ -170,6 +192,8 @@ public static class PlanillasEscalasEndpoints
         if (cuerpo.MontoBase is not > 0) errores["montoBase"] = ["El monto base es obligatorio y debe ser mayor que cero."];
         if (tipo == TipoCategoriaSalarial.Global && cuerpo.MontoGlobal is not > 0)
             errores["montoGlobal"] = ["El monto global es obligatorio y debe ser mayor que cero en una categor\u00eda global."];
+        else if (tipo == TipoCategoriaSalarial.BaseMasPluses && cuerpo.MontoGlobal is not null and not > 0)
+            errores["montoGlobal"] = ["El monto global, si se indica, debe ser mayor que cero."];
         if (errores.Count > 0) return Results.ValidationProblem(errores);
 
         long categoriaId;
@@ -183,7 +207,7 @@ public static class PlanillasEscalasEndpoints
                 .FirstOrDefaultAsync(l => l.Id == lineaId && l.EscalaId == id && l.InstitucionId == inst && l.RetiradaEn == null, ct);
             if (linea is null) return Results.NotFound();
             linea.MontoBase = Redondear(cuerpo.MontoBase!.Value);
-            linea.MontoGlobal = linea.Tipo == TipoCategoriaSalarial.Global ? Redondear(cuerpo.MontoGlobal!.Value) : null;
+            linea.MontoGlobal = cuerpo.MontoGlobal is { } mg ? Redondear(mg) : null;
             linea.AjustadaAMano = true;
             categoriaId = linea.CategoriaSalarialId;
             await db.SaveChangesAsync(ct);
@@ -199,12 +223,14 @@ public static class PlanillasEscalasEndpoints
     // ---------------------------------------------------------------- ciclo
 
     private static async Task<IResult> EnviarAsync(long id, IContextoInstitucion ctx, IContextoUsuario usuario, PlanillasDbContext db,
-        Gente360DbContext general, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
+        Gente360DbContext general, IFuenteInsumos insumos, IBitacoraServicio bitacora, TimeProvider reloj, CancellationToken ct)
     {
         if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
-        if (!await db.EscalasSalariales.AsNoTracking().AnyAsync(e => e.Id == id && e.InstitucionId == inst, ct)) return Results.NotFound();
+        var previa = await db.EscalasSalariales.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id && e.InstitucionId == inst, ct);
+        if (previa is null) return Results.NotFound();
         var codigos = await CodigosAsync(general, inst, ct);
+        var conPersonas = await CategoriasConPersonasAsync(insumos, inst, previa, ct);
 
         EscalaSalarial escala;
         try
@@ -217,7 +243,9 @@ public static class PlanillasEscalasEndpoints
                 return Conflicto("escala_no_borrador", "Solo se puede enviar una escala que est\u00e9 en borrador.");
             if (escala.FechaAplicacion is null)
                 return Conflicto("fecha_requerida", "Indique la fecha de aplicaci\u00f3n antes de enviar la escala.");
-            if (await Validar(db, escala, inst, codigos, ct) is { } error) return error;
+            if (escala.FechaAplicacion != previa.FechaAplicacion || escala.AplicaSalarioGlobal != previa.AplicaSalarioGlobal)
+                return Conflicto("escala_modificada", "La escala cambi\u00f3 mientras se enviaba; vuelva a intentarlo.");
+            if (await Validar(db, escala, inst, codigos, conPersonas, ct) is { } error) return error;
 
             escala.Estado = EstadoEscala.PorAprobar;
             escala.EnviadaPor = actor;
@@ -232,23 +260,26 @@ public static class PlanillasEscalasEndpoints
     }
 
     private static Task<IResult> AprobarAsync(long id, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
-        IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia, CopiadorEscalaCatalogo copiador,
-        ILoggerFactory logs, CancellationToken ct) =>
-        ResolverAsync(true, id, null, http, ctx, db, general, stepUp, bitacora, reloj, dia, copiador, logs, ct);
+        IFuenteInsumos insumos, IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia, CopiadorEscalaCatalogo copiador,
+        IGeneradorAccionesEscala generador, ILoggerFactory logs, CancellationToken ct) =>
+        ResolverAsync(true, id, null, http, ctx, db, general, insumos, stepUp, bitacora, reloj, dia, copiador, generador, logs, ct);
 
     private static Task<IResult> RechazarAsync(long id, MotivoRechazo? cuerpo, HttpContext http, IContextoInstitucion ctx, PlanillasDbContext db,
-        Gente360DbContext general, IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia,
-        CopiadorEscalaCatalogo copiador, ILoggerFactory logs, CancellationToken ct) =>
-        ResolverAsync(false, id, cuerpo, http, ctx, db, general, stepUp, bitacora, reloj, dia, copiador, logs, ct);
+        Gente360DbContext general, IFuenteInsumos insumos, IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia,
+        CopiadorEscalaCatalogo copiador, IGeneradorAccionesEscala generador, ILoggerFactory logs, CancellationToken ct) =>
+        ResolverAsync(false, id, cuerpo, http, ctx, db, general, insumos, stepUp, bitacora, reloj, dia, copiador, generador, logs, ct);
 
     /// <summary>
     /// Aprobar o rechazar: elegibilidad (404, 409, 403 misma_persona) -> motivo (rechazo) -> step-up -> transaccion con la fila
     /// bloqueada FOR UPDATE donde se REPITE la elegibilidad y, al aprobar, la fecha estrictamente posterior y los montos. Tras el commit:
-    /// bitacora y, si se aprobo, copia al catalogo (su fallo solo se registra: la aprobacion se mantiene y el worker reintenta).
+    /// bitacora y, si se aprobo, copia al catalogo (su fallo solo se registra: la aprobacion se mantiene y el worker reintenta) y,
+    /// si no es la escala inicial, genera las acciones de personal (Inc 38, §7.3; su fallo solo se registra: la aprobacion se
+    /// mantiene y la pantalla ofrece «Generar acciones»).
     /// </summary>
     private static async Task<IResult> ResolverAsync(bool aprobar, long id, MotivoRechazo? cuerpo, HttpContext http, IContextoInstitucion ctx,
-        PlanillasDbContext db, Gente360DbContext general, IVerificadorStepUp stepUp, IBitacoraServicio bitacora, TimeProvider reloj, IReloj dia,
-        CopiadorEscalaCatalogo copiador, ILoggerFactory logs, CancellationToken ct)
+        PlanillasDbContext db, Gente360DbContext general, IFuenteInsumos insumos, IVerificadorStepUp stepUp, IBitacoraServicio bitacora,
+        TimeProvider reloj, IReloj dia, CopiadorEscalaCatalogo copiador, IGeneradorAccionesEscala generador, ILoggerFactory logs,
+        CancellationToken ct)
     {
         if (await ActorHelper.CargarAsync(http, ct) is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var inst = ctx.InstitucionId!.Value;
@@ -261,6 +292,7 @@ public static class PlanillasEscalasEndpoints
         if (await stepUp.VerificarAsync(http, actor, inst, Entidad, id, ct) is { } errStepUp) return errStepUp;
 
         var codigos = aprobar ? await CodigosAsync(general, inst, ct) : [];
+        var conPersonas = aprobar ? await CategoriasConPersonasAsync(insumos, inst, previa!, ct) : new HashSet<long>();
         EscalaSalarial escala;
         try
         {
@@ -270,7 +302,7 @@ public static class PlanillasEscalasEndpoints
             escala = bloqueada!;
             if (aprobar)
             {
-                if (await Validar(db, escala, inst, codigos, ct) is { } error) return error;
+                if (await Validar(db, escala, inst, codigos, conPersonas, ct) is { } error) return error;
                 escala.Estado = EstadoEscala.Aprobada;
             }
             else
@@ -293,6 +325,21 @@ public static class PlanillasEscalasEndpoints
             {
                 logs.CreateLogger("PlanillasEscalas").LogError(ex,
                     "La escala {Escala} se aprob\u00f3 pero no se pudo copiar al cat\u00e1logo; el proceso diario lo reintenta.", id);
+            }
+            if (escala.EscalaBaseId is not null)
+            {
+                ResultadoGeneracion? r = null;
+                try { r = await generador.GenerarAsync(inst, id, actor.Id, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logs.CreateLogger("PlanillasEscalas").LogError(ex,
+                        "La escala {Escala} se aprob\u00f3 pero no se pudieron generar sus acciones de personal; se generan con \u00abGenerar acciones\u00bb.", id);
+                }
+                if (r is not null)
+                {
+                    AvisarFallidas(logs, escala.Id, r, automatica: true);
+                    await RegistrarGeneradasSinFallarAsync(bitacora, logs, escala.Id, escala.Numero, r, ct);
+                }
             }
         }
         return Results.Ok(await DetalleAsync(id, inst, db, general, ct));
@@ -326,6 +373,161 @@ public static class PlanillasEscalasEndpoints
         return Results.Ok(await DetalleAsync(id, inst, db, general, ct));
     }
 
+    // ---------------------------------------------------------------- acciones de personal (Inc 38)
+
+    /// <summary>
+    /// Pestana de acciones de la escala: avance, una fila por accion generada (con sus montos) y las no generadas con su motivo
+    /// (sin montos). Solo lectura, sin bitacora. Lee Gente 360 y planillas por separado, sin transacciones.
+    /// </summary>
+    private static async Task<IResult> AccionesAsync(long id, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general,
+        IGeneradorAccionesEscala generador, CancellationToken ct)
+    {
+        var inst = ctx.InstitucionId!.Value;
+        var escala = await db.EscalasSalariales.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id && e.InstitucionId == inst, ct);
+        if (escala is null) return Results.NotFound();
+        var filas = await db.SalariosReconocidos.AsNoTracking()
+            .Where(r => r.InstitucionId == inst && r.EscalaId == id).ToListAsync(ct);
+        var generable = escala is { Estado: EstadoEscala.Aprobada, EscalaBaseId: not null };
+        IReadOnlyList<EvaluacionNombramiento> evaluadas = [];
+        if (generable)
+        {
+            try { evaluadas = await generador.EvaluarAsync(inst, id, ct); }
+            catch (EscalaNoGenerableException) { evaluadas = []; }
+        }
+
+        var accionIds = filas.Select(f => f.AccionId).ToList();
+        var solicitudes = accionIds.Count == 0
+            ? []
+            : await general.SolicitudesAccionPersonal.AsNoTracking()
+                .Where(s => s.InstitucionId == inst && accionIds.Contains(s.Id))
+                .Select(s => new { s.Id, s.Estado, s.MotivoRechazo, s.TipoAccionPersonalId })
+                .ToListAsync(ct);
+        var porAccion = solicitudes.ToDictionary(s => s.Id);
+        var tipoIds = solicitudes.Select(s => s.TipoAccionPersonalId).Distinct().ToList();
+        var clases = tipoIds.Count == 0
+            ? []
+            : await general.TiposAccionPersonal.AsNoTracking()
+                .Where(t => t.InstitucionId == inst && tipoIds.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id, t => t.Clase, ct);
+        var personaIds = filas.Select(f => f.PersonaId).Distinct().ToList();
+        var nombres = personaIds.Count == 0
+            ? []
+            : (await general.Personas.AsNoTracking()
+                    .Where(p => p.InstitucionId == inst && personaIds.Contains(p.Id))
+                    .Select(p => new { p.Id, p.Nombre, p.PrimerApellido, p.SegundoApellido })
+                    .ToListAsync(ct))
+                .ToDictionary(p => p.Id, p => string.Join(' ', new[] { p.Nombre, p.PrimerApellido, p.SegundoApellido }
+                    .Where(x => !string.IsNullOrWhiteSpace(x))));
+
+        // Avance: cada fila cae en exactamente un balde. Generadas = PendientesEnviar + EnFirma + PendientesAplicar + Aplicadas (las
+        // anuladas no cuentan como generadas). Rechazar o cancelar la accion anula su fila en la misma transaccion; una fila viva cuya
+        // accion ya termino (Rechazada, Cancelada) o no se encuentra es un dato inesperado y se cuenta como anulada, no se pierde.
+        int pendientesEnviar = 0, enFirma = 0, pendientesAplicar = 0, aplicadas = 0, anuladas = 0;
+        var acciones = new List<AccionEscalaDto>(filas.Count);
+        foreach (var f in filas)
+        {
+            var s = porAccion.GetValueOrDefault(f.AccionId);
+            if (f.AnuladoEn is not null) anuladas++;
+            else if (f.AplicadoEn is not null) aplicadas++;
+            else switch (s?.Estado)
+            {
+                case EstadoSolicitudAccion.PendienteEnviar: pendientesEnviar++; break;
+                case EstadoSolicitudAccion.Solicitada or EstadoSolicitudAccion.EnAprobacion or EstadoSolicitudAccion.EnFirma: enFirma++; break;
+                case EstadoSolicitudAccion.FirmadaPendienteAplicar or EstadoSolicitudAccion.Aprobada: pendientesAplicar++; break;
+                default: anuladas++; break; // Rechazada, Cancelada o sin accion
+            }
+            acciones.Add(new AccionEscalaDto(f.AccionId, f.PersonaId, nombres.GetValueOrDefault(f.PersonaId, ""), f.NombramientoId,
+                s is not null && clases.TryGetValue(s.TipoAccionPersonalId, out var clase) ? clase.ToString() : "",
+                f.Resultado.ToString(), s?.Estado.ToString() ?? "", f.EsquemaAnterior.ToString(), f.EsquemaNuevo.ToString(),
+                Dinero(f.MontoAnterior), Dinero(f.MontoNuevo), DineroONulo(f.CompuestoAnterior), DineroONulo(f.CompuestoProyectado),
+                DineroONulo(f.MontoGlobalCategoria), f.RigeDesde, f.AplicadoEn, f.AnuladoEn, s?.MotivoRechazo));
+        }
+
+        var noGeneradas = evaluadas.Where(e => e.Motivo is not null)
+            .Select(e => new NoGeneradaDto(e.PersonaId, e.Persona, e.NombramientoId, MotivosNoGenerada.Codigo(e.Motivo!.Value),
+                MotivosNoGenerada.Mensaje(e.Motivo.Value)))
+            .ToList();
+        return Results.Ok(new AccionesEscalaDto(escala.Id, escala.Numero, generable,
+            new AvanceAccionesDto(pendientesEnviar + enFirma + pendientesAplicar + aplicadas, pendientesEnviar, enFirma, pendientesAplicar,
+                aplicadas, anuladas),
+            [.. acciones.OrderBy(a => a.Persona, StringComparer.Ordinal).ThenBy(a => a.NombramientoId).ThenBy(a => a.AccionId)],
+            noGeneradas));
+    }
+
+    /// <summary>«Generar acciones» (planilla.calcular): crea solo las que faltan. Escala inicial o no aprobada: 409 { codigo, mensaje }.</summary>
+    private static async Task<IResult> GenerarAccionesAsync(long id, IContextoInstitucion ctx, IContextoUsuario usuario, PlanillasDbContext db,
+        IGeneradorAccionesEscala generador, IBitacoraServicio bitacora, ILoggerFactory logs, CancellationToken ct)
+    {
+        if (usuario.UsuarioId is not { } actor) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var inst = ctx.InstitucionId!.Value;
+        var escala = await db.EscalasSalariales.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id && e.InstitucionId == inst, ct);
+        if (escala is null) return Results.NotFound();
+
+        ResultadoGeneracion r;
+        try { r = await generador.GenerarAsync(inst, id, actor, ct); }
+        catch (EscalaNoGenerableException ex) { return Conflicto(ex.Codigo, ex.Message); }
+
+        AvisarFallidas(logs, escala.Id, r, automatica: false);
+        await RegistrarGeneradasSinFallarAsync(bitacora, logs, escala.Id, escala.Numero, r, ct);
+        var fallidas = Fallidas(r)
+            .Select(e => new NoGeneradaDto(e.PersonaId, e.Persona, e.NombramientoId, MotivosNoGenerada.Codigo(MotivoNoGenerada.ErrorAlGenerar),
+                MotivosNoGenerada.Mensaje(MotivoNoGenerada.ErrorAlGenerar)))
+            .ToList();
+        return Results.Ok(new GeneracionDto(r.Generadas, r.YaExistian, r.NoGeneradas.Count, fallidas.Count, fallidas));
+    }
+
+    /// <summary>Las no generadas porque la base rechazo su accion al generarla (se revirtio solo la suya).</summary>
+    private static List<EvaluacionNombramiento> Fallidas(ResultadoGeneracion r) =>
+        [.. r.NoGeneradas.Where(e => e.Motivo == MotivoNoGenerada.ErrorAlGenerar)];
+
+    /// <summary>
+    /// Bitacora (y con ella el aviso) de una generacion YA confirmada: si falla, se registra en el log (solo ids) y la respuesta sigue
+    /// siendo la normal, para no convertir en 500 una generacion que si ocurrio.
+    /// </summary>
+    private static async Task RegistrarGeneradasSinFallarAsync(IBitacoraServicio bitacora, ILoggerFactory logs, long escalaId, int numero,
+        ResultadoGeneracion r, CancellationToken ct)
+    {
+        try { await RegistrarGeneradasAsync(bitacora, escalaId, numero, r, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logs.CreateLogger("PlanillasEscalas").LogError(ex,
+                "Se generaron {Cantidad} acciones de la escala {Escala} pero no se pudo registrar la bit\u00e1cora (sin aviso).", r.Generadas, escalaId);
+        }
+    }
+
+    /// <summary>
+    /// Bitacora de una generacion, sin montos. Con acciones nuevas: <c>escala_acciones_generadas</c> (alimenta el aviso
+    /// acciones_pendientes_enviar_firmar) con la cantidad y las fallidas. Sin nuevas pero con fallidas: <c>escala_acciones_con_error</c>
+    /// (no dispara aviso de pendientes). Las fallidas van solo con ids de persona y nombramiento.
+    /// </summary>
+    private static async Task RegistrarGeneradasAsync(IBitacoraServicio bitacora, long escalaId, int numero, ResultadoGeneracion r, CancellationToken ct)
+    {
+        var fallidas = Fallidas(r);
+        var personasFallidas = fallidas.Select(e => new { personaId = e.PersonaId, nombramientoId = e.NombramientoId }).ToList();
+        if (r.Generadas > 0)
+            await bitacora.Registrar("escala_acciones_generadas", Entidad, Id(escalaId),
+                JsonSerializer.Serialize(new { escalaId, numero, cantidad = r.Generadas, fallidas = fallidas.Count, personasFallidas }), ct);
+        else if (fallidas.Count > 0)
+            await bitacora.Registrar("escala_acciones_con_error", Entidad, Id(escalaId),
+                JsonSerializer.Serialize(new { escalaId, numero, fallidas = fallidas.Count, personasFallidas }), ct);
+    }
+
+    /// <summary>Aviso en el log (solo ids y conteo) de las personas que la base rechazo al generar; nunca se descarta en silencio.</summary>
+    private static void AvisarFallidas(ILoggerFactory logs, long escalaId, ResultadoGeneracion r, bool automatica)
+    {
+        var fallidas = Fallidas(r);
+        if (fallidas.Count == 0) return;
+        logs.CreateLogger("PlanillasEscalas").LogWarning(
+            "En la generacion {Origen} de la escala {Escala} no se pudieron generar {Fallidas} acciones de personal (error_al_generar); " +
+            "personas {Personas}. Se reintentan con \u00abGenerar acciones\u00bb.",
+            automatica ? "automatica al aprobar" : "manual", escalaId, fallidas.Count,
+            string.Join(",", fallidas.Select(e => e.PersonaId.ToString(CultureInfo.InvariantCulture))));
+    }
+
+    private static string Dinero(decimal m) => m.ToString("0.00", CultureInfo.InvariantCulture);
+
+    private static string? DineroONulo(decimal? m) => m is { } v ? Dinero(v) : null;
+
     // ---------------------------------------------------------------- reglas y apoyo
 
     /// <summary>404 si no existe en esta institucion, 409 si ya no esta por aprobar, 403 misma_persona si resuelve quien armo o envio.</summary>
@@ -341,7 +543,8 @@ public static class PlanillasEscalasEndpoints
     }
 
     /// <summary>Montos obligatorios en las lineas vigentes de la escala (no retiradas) y fecha estrictamente posterior a toda aprobada.</summary>
-    private static async Task<IResult?> Validar(PlanillasDbContext db, EscalaSalarial escala, long inst, Dictionary<long, string> codigos, CancellationToken ct)
+    private static async Task<IResult?> Validar(PlanillasDbContext db, EscalaSalarial escala, long inst, Dictionary<long, string> codigos,
+        IReadOnlySet<long> categoriasConPersonas, CancellationToken ct)
     {
         var lineas = await db.LineasEscalaSalarial.AsNoTracking()
             .Where(l => l.InstitucionId == inst && l.EscalaId == escala.Id && l.RetiradaEn == null).ToListAsync(ct);
@@ -354,12 +557,31 @@ public static class PlanillasEscalasEndpoints
         if (faltan.Count > 0)
             return Conflicto("linea_sin_monto", "Faltan montos en las categor\u00edas: " + string.Join(", ", faltan) + ". Corr\u00edjalos antes de continuar.");
 
+        if (escala.AplicaSalarioGlobal)
+        {
+            var sinGlobal = lineas
+                .Where(l => l.Tipo == TipoCategoriaSalarial.BaseMasPluses && l.MontoGlobal is not > 0 && categoriasConPersonas.Contains(l.CategoriaSalarialId))
+                .Select(l => codigos.GetValueOrDefault(l.CategoriaSalarialId, "#" + l.CategoriaSalarialId))
+                .Order(StringComparer.Ordinal).ToList();
+            if (sinGlobal.Count > 0)
+                return Conflicto("categorias_sin_monto_global", "Faltan montos globales en las categor\u00edas: " + string.Join(", ", sinGlobal)
+                    + ". La escala aplica al salario global y esas categor\u00edas tienen personas nombradas; indique el monto global antes de continuar.");
+        }
+
         var ultima = await db.EscalasSalariales.AsNoTracking()
             .Where(e => e.InstitucionId == inst && e.Estado == EstadoEscala.Aprobada && e.Id != escala.Id)
             .MaxAsync(e => e.FechaAplicacion, ct);
         if (ultima is { } u && escala.FechaAplicacion is { } f && f <= u)
             return Conflicto("fecha_no_posterior", $"La fecha de aplicaci\u00f3n debe ser posterior a la de la \u00faltima escala aprobada ({u:dd/MM/yyyy}).");
         return null;
+    }
+
+    /// <summary>Categorias con al menos una persona nombrada a la fecha de aplicacion (se lee antes de abrir la transaccion de planilla).</summary>
+    private static async Task<IReadOnlySet<long>> CategoriasConPersonasAsync(IFuenteInsumos insumos, long inst, EscalaSalarial escala, CancellationToken ct)
+    {
+        if (!escala.AplicaSalarioGlobal || escala.FechaAplicacion is not { } fecha) return new HashSet<long>();
+        return (await insumos.NombramientosVigentesAsync(inst, fecha, ct))
+            .Where(n => n.CategoriaSalarialId != null).Select(n => n.CategoriaSalarialId!.Value).ToHashSet();
     }
 
     private static IResult? Negativos(ArmadoEscala d) =>

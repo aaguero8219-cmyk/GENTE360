@@ -984,6 +984,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             // Documento de la resolucion firmada (Inc 14). long? simple, sin FK (espeja documento_firmado_id de solicitud_firma):
             // evita el calce de clave compuesta con documento y su RLS; la integridad la garantiza el cierre del callback.
             e.Property(x => x.ResolucionDocumentoId).HasColumnName("resolucion_documento_id");
+            // Inc 38: numero de la escala que genero la accion (CHECK escala_numero > 0 por SQL en Inc38AccionEscala).
+            e.Property(x => x.EscalaNumero).HasColumnName("escala_numero");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasOne<Persona>().WithMany()

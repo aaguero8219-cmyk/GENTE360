@@ -9,12 +9,39 @@
   <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div>
 }
 
+@if (resumenEnvio(); as r) {
+  <div class="nota" [class.n-ok]="!r.noEnviadas.length" [class.n-wa]="r.noEnviadas.length" role="status" style="margin-bottom:14px">
+    <div>{{ textoEnviadas(r.enviadas) }}</div>
+    @if (r.noEnviadas.length) {
+      <div style="margin-top:6px">No se enviaron:</div>
+      <ul style="margin:4px 0 0 18px">
+        @for (x of r.noEnviadas; track x.id) { <li>Acci&oacute;n {{ x.id }}: {{ x.texto }}</li> }
+      </ul>
+    }
+  </div>
+}
+
 @if (detalle(); as d) {
   <div class="card" style="margin-bottom:16px">
     <div class="card-pad">
-      <div class="form-sec" style="margin-top:0">Cadena de aprobación · acción {{ d.solicitud.id }} ({{ d.solicitud.estado }})</div>
+      <div class="form-sec" style="margin-top:0">Cadena de aprobaci&oacute;n &middot; acci&oacute;n {{ d.solicitud.id }} ({{ estado(d.solicitud.estado) }})</div>
       @if (d.solicitud.motivoRechazo) {
         <div class="nota n-er" style="margin-bottom:10px">Motivo de rechazo: {{ d.solicitud.motivoRechazo }}</div>
+      }
+      @if (d.salario; as sa) {
+        <div id="bloque-salario" style="margin-bottom:12px">
+          <div class="form-sec">Salario &middot; escala n.&ordm; {{ sa.escalaNumero }}</div>
+          <table class="tbl" aria-label="Salario de la acci&oacute;n">
+            <tbody>
+              <tr><th scope="row">Resultado</th><td>{{ resultado(sa.resultado) }}</td></tr>
+              <tr><th scope="row">Esquema</th><td>{{ sa.esquemaAnterior }} &rarr; {{ sa.esquemaNuevo }}</td></tr>
+              <tr><th scope="row">Salario anterior</th><td>{{ colones(sa.montoAnterior) }}</td></tr>
+              <tr><th scope="row">Salario nuevo</th><td>{{ colones(sa.montoNuevo) }}</td></tr>
+              <tr><th scope="row">Rige desde</th><td class="mono">{{ fecha(sa.rigeDesde) }}</td></tr>
+              @if (sa.aplicadoEn) { <tr><th scope="row">Aplicado</th><td class="mono">{{ sa.aplicadoEn.slice(0, 10) }}</td></tr> }
+            </tbody>
+          </table>
+        </div>
       }
       <table class="tbl">
         <thead><tr><th>Nivel</th><th>Aprobador (persona)</th><th>Estado</th><th>Fecha</th></tr></thead>
@@ -43,7 +70,11 @@
       }
       @if (d.solicitud.estado === 'FirmadaPendienteAplicar') {
         <div class="nota n-wa" style="margin-top:12px">
-          Firmada, pero no se pudo aplicar el nombramiento. Resuelva el conflicto y presione «Aplicar».
+          @if (salarial(d.solicitud)) {
+            Firmada, pero no se pudo aplicar el salario. Resuelva el conflicto y presione &laquo;Aplicar&raquo;, o cancele la acci&oacute;n con un motivo si no tiene salida.
+          } @else {
+            Firmada, pero no se pudo aplicar el nombramiento. Resuelva el conflicto y presione &laquo;Aplicar&raquo;.
+          }
           @if (d.solicitud.motivoRechazo) { <div>Motivo: {{ d.solicitud.motivoRechazo }}</div> }
         </div>
       }
@@ -51,6 +82,12 @@
         <div style="margin-top:12px">
           <g360-motivo-form titulo="Rechazar acción" etiquetaAccion="Rechazar" [enviando]="enviando()" [error]="error()"
             (confirmado)="confirmarRechazo($event)" (cancelado)="rechazando.set(false)" />
+        </div>
+      }
+      @if (cancelandoPendiente()) {
+        <div style="margin-top:12px">
+          <g360-motivo-form titulo="Cancelar acci&oacute;n pendiente de aplicar" etiquetaAccion="Cancelar acci&oacute;n" [enviando]="enviando()" [error]="error()"
+            (confirmado)="confirmarCancelacionPendiente($event)" (cancelado)="cancelandoPendiente.set(false)" />
         </div>
       }
       <div class="row" style="gap:10px;margin-top:12px">
@@ -61,6 +98,9 @@
         @if (d.solicitud.estado === 'FirmadaPendienteAplicar') {
           <button type="button" class="btn" name="aplicar" [disabled]="enviando()" (click)="aplicar()"><span>Aplicar</span></button>
         }
+        @if (cancelablePendiente(d.solicitud) && !cancelandoPendiente()) {
+          <button type="button" class="btn btn-sec" name="cancelar-pendiente" [disabled]="enviando()" (click)="abrirCancelacionPendiente()"><span>Cancelar acci&oacute;n</span></button>
+        }
         @if ((d.solicitud.estado === 'EnFirma' || d.solicitud.estado === 'FirmadaPendienteAplicar') && !rechazando()) {
           <button type="button" class="btn btn-sec" name="rechazar" [disabled]="enviando()" (click)="abrirRechazo()"><span>Rechazar</span></button>
         }
@@ -70,29 +110,59 @@
   </div>
 }
 
+@if (puedeCalcular()) {
+  <div class="row" style="gap:10px;margin-bottom:12px;align-items:flex-end">
+    <div class="campo" style="margin:0">
+      <label for="seg-filtro">Mostrar</label>
+      <select id="seg-filtro" name="seg-filtro" class="inp" [ngModel]="filtro()" (ngModelChange)="cambiarFiltro($event)">
+        <option value="">Mis acciones</option>
+        <option value="PendienteEnviar">Pendientes de enviar</option>
+      </select>
+    </div>
+    <button type="button" class="btn" name="enviar-firma" [disabled]="!haySeleccion() || enviando()" (click)="enviarAFirmar()"><span>Enviar a firmar</span></button>
+  </div>
+  @if (avisoLotes()) {
+    <div class="muted" data-id="aviso-lotes" style="margin-bottom:12px">Se enviar&aacute;n en varios lotes de {{ tope }} acciones como m&aacute;ximo.</div>
+  }
+}
+
 <div class="card">
-  <table class="tbl">
-    <thead><tr><th>N.º</th><th>Persona (ID)</th><th>Puesto destino</th><th>Fecha efectiva</th><th>Estado</th><th>Nivel</th><th>Acciones</th></tr></thead>
+  <table class="tbl" id="tabla-seguimiento">
+    <thead><tr>@if (puedeCalcular()) { <th>
+      @if (seleccionables().length) {
+        <input type="checkbox" name="sel-todas" aria-label="Seleccionar todas las acciones pendientes de enviar"
+               [checked]="todasMarcadas()" (change)="alternarTodas($any($event.target).checked)">
+      }
+    </th> }<th>N.&ordm;</th><th>Persona (ID)</th><th>Puesto destino</th><th>Escala</th><th>Fecha efectiva</th><th>Estado</th><th>Nivel</th><th>Acciones</th></tr></thead>
     <tbody>
       @for (s of items(); track s.id) {
         <tr>
+          @if (puedeCalcular()) {
+            <td>
+              @if (seleccionable(s)) {
+                <input type="checkbox" name="sel-envio" [attr.aria-label]="etiquetaSel(s.id)"
+                       [checked]="seleccion().has(s.id)" (change)="alternar(s.id, $any($event.target).checked)">
+              }
+            </td>
+          }
           <td>{{ s.id }}</td>
           <td>{{ s.personaId }}</td>
           <td>{{ s.puesto }}</td>
+          <td data-col="escala">@if (s.escalaNumero != null) { {{ s.escalaNumero }} } @else { &mdash; }</td>
           <td class="mono">{{ s.fechaEfectiva }}</td>
-          <td>{{ s.estado }}</td>
+          <td>{{ estado(s.estado) }}</td>
           <td>{{ s.estado === 'EnAprobacion' || s.estado === 'EnFirma' ? s.nivelActual : '—' }}</td>
           <td>
             <span class="row" style="gap:6px">
               <button type="button" class="btn btn-sec" name="ver" (click)="ver(s)"><span>Ver cadena</span></button>
-              @if (s.estado === 'EnAprobacion') {
+              @if (cancelable(s)) {
                 <button type="button" class="btn btn-sec" name="cancelar" [disabled]="enviando()" (click)="cancelar(s)"><span>Cancelar</span></button>
               }
             </span>
           </td>
         </tr>
       } @empty {
-        <tr><td colspan="7" class="muted">{{ cargando() ? 'Cargando…' : 'No hay acciones propuestas.' }}</td></tr>
+        <tr><td [attr.colspan]="puedeCalcular() ? 9 : 8" class="muted">{{ cargando() ? 'Cargando…' : 'No hay acciones propuestas.' }}</td></tr>
       }
     </tbody>
   </table>

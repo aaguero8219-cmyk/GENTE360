@@ -8,6 +8,7 @@ import { Autorizacion } from '@core/auth/autorizacion';
 import { SesionStore } from '@core/auth/sesion.store';
 import { ShellService } from '@shared/layout/shell.service';
 import { esPropia, fechaCr, mensajePlanillas } from './cifras';
+import { EscalaAccionesComponent } from './escala-acciones';
 import { EscalaFormComponent } from './escala-form';
 import { claseEscala, textoEscala } from './escalas';
 
@@ -28,7 +29,7 @@ interface Edicion { base: string; global: string }
 @Component({
   selector: 'g360-escala-detalle',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, EscalaFormComponent],
+  imports: [FormsModule, RouterLink, EscalaFormComponent, EscalaAccionesComponent],
   templateUrl: './escala-detalle.html',
 })
 export class EscalaDetalleComponent implements OnInit {
@@ -49,6 +50,8 @@ export class EscalaDetalleComponent implements OnInit {
   protected readonly motivo = signal('');
   protected readonly errorMotivo = signal('');
   protected readonly ediciones = signal<Record<number, Edicion>>({});
+  /** Pestana visible; "Acciones de personal" solo existe con la escala Aprobada (Inc 38). */
+  protected readonly pestana = signal<'categorias' | 'acciones'>('categorias');
 
   protected readonly profesionales = computed(() => (this.escala()?.lineas ?? []).filter((l) => l.profesional));
   /** Referencia estable derivada del detalle (un objeto nuevo por cada deteccion de cambios daria NG0100). */
@@ -142,7 +145,7 @@ export class EscalaDetalleComponent implements OnInit {
     const x = this.edicion(l);
     const num = (s: string) => (s.trim() === '' ? null : Number(s.trim().replace(',', '.')));
     return this.ejecutar('corregir la escala salarial',
-      () => this.api.ajustarLinea(e.id, l.id, { montoBase: num(x.base), montoGlobal: l.tipo === 'Global' ? num(x.global) : null }),
+      () => this.api.ajustarLinea(e.id, l.id, { montoBase: num(x.base), montoGlobal: num(x.global) }),
       `Categor\u00eda ${l.codigo} ajustada.`);
   }
 

@@ -67,7 +67,7 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
                 {
                     InstitucionId = inst, EscalaId = escala.Id, CategoriaSalarialId = c.Id, Profesional = c.Profesional, Tipo = c.Tipo,
                     MontoBaseAnterior = lb is not null ? lb.MontoBase : c.SalarioBase,
-                    MontoGlobalAnterior = c.Tipo == TipoCategoriaSalarial.Global ? (lb is not null ? lb.MontoGlobal : c.MontoGlobal) : null,
+                    MontoGlobalAnterior = lb?.MontoGlobal ?? c.MontoGlobal,
                 };
                 Recalcular(linea, escala);
                 planillas.LineasEscalaSalarial.Add(linea);
@@ -112,7 +112,6 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
                     l.AjustadaAMano = false;
                     l.Profesional = cat.Profesional;
                     l.Tipo = cat.Tipo;
-                    if (cat.Tipo != TipoCategoriaSalarial.Global) l.MontoGlobalAnterior = null;
                 }
                 if (!l.AjustadaAMano) Recalcular(l, e);
             }
@@ -131,7 +130,7 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
                     {
                         InstitucionId = e.InstitucionId, EscalaId = e.Id, CategoriaSalarialId = c.Id, Profesional = c.Profesional, Tipo = c.Tipo,
                         MontoBaseAnterior = lb is not null ? lb.MontoBase : c.SalarioBase,
-                        MontoGlobalAnterior = c.Tipo == TipoCategoriaSalarial.Global ? (lb is not null ? lb.MontoGlobal : c.MontoGlobal) : null,
+                        MontoGlobalAnterior = lb?.MontoGlobal ?? c.MontoGlobal,
                     };
                     Recalcular(linea, e);
                     planillas.LineasEscalaSalarial.Add(linea);
@@ -184,7 +183,7 @@ public class ArmadorEscalaSalarial(Gente360DbContext general, PlanillasDbContext
         var tipo = l.Profesional ? e.TipoAumentoProfesional : e.TipoAumentoNoProfesional;
         var valor = l.Profesional ? e.ValorAumentoProfesional : e.ValorAumentoNoProfesional;
         l.MontoBase = l.MontoBaseAnterior is null ? null : AplicarAumento(l.MontoBaseAnterior.Value, tipo, valor);
-        l.MontoGlobal = l.Tipo == TipoCategoriaSalarial.Global && l.MontoGlobalAnterior is not null
+        l.MontoGlobal = l.MontoGlobalAnterior is not null
             ? AplicarAumento(l.MontoGlobalAnterior.Value, tipo, valor) : null;
     }
 }

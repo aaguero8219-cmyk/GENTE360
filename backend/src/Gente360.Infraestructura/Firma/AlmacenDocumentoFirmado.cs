@@ -26,7 +26,8 @@ public sealed class AlmacenDocumentoFirmado(
             HuellaSha256 = huella,
             ReferenciaObjeto = referencia,
             TamanoBytes = pdf.LongLength,
-            Confidencialidad = NivelConfidencialidad.Normal,
+            // Inc 38: la resolucion salarial lleva montos -> confidencial (la compuerta de documentos la restringe).
+            Confidencialidad = tipo == TipoFirma.ResolucionAccionSalarial ? NivelConfidencialidad.Confidencial : NivelConfidencialidad.Normal,
         };
         // Actor = sistema (UsuarioId nulo): el callback de RUBRICA no trae JWT. AgregarAsync audita documento_carga.
         var resultado = await documentos.AgregarAsync(inst, null, documento, ct);
