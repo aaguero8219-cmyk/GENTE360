@@ -836,6 +836,15 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("monto_nuevo");
 
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("motivo_anulacion");
+
+                    b.Property<long?>("NombramientoAplicadoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nombramiento_aplicado_id");
+
                     b.Property<long>("NombramientoId")
                         .HasColumnType("bigint")
                         .HasColumnName("nombramiento_id");
@@ -1148,6 +1157,14 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
 
+                    b.Property<DateTimeOffset?>("AnuladoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("anulado_en");
+
+                    b.Property<long?>("AnuladoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("anulado_por");
+
                     b.Property<string>("Esquema")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -1163,6 +1180,11 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     b.Property<long>("InstitucionId")
                         .HasColumnType("bigint")
                         .HasColumnName("institucion_id");
+
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("motivo_anulacion");
 
                     b.Property<string>("MotivoRechazo")
                         .HasMaxLength(500)

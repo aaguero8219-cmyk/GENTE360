@@ -27,7 +27,7 @@
               <td>{{ x.esquema }}</td>
               <td>desde {{ fecha(x.vigenteDesde) }}{{ x.vigenteHasta ? ' hasta antes del ' + fecha(x.vigenteHasta) : '' }}</td>
               <td>{{ x.respaldo }}</td>
-              <td><span [class]="'badge ' + clase(x.estado)">{{ estado(x.estado) }}</span>@if (x.motivoRechazo) { <div class="muted" style="font-size:12px">{{ x.motivoRechazo }}</div> }</td>
+              <td><span [class]="'badge ' + clase(x.estado)">{{ estado(x.estado) }}</span>@if (x.motivoRechazo) { <div class="muted" style="font-size:12px">{{ x.motivoRechazo }}</div> }@if (x.motivoAnulacion) { <div class="muted" style="font-size:12px">{{ x.motivoAnulacion }}</div> }</td>
             </tr>
           } @empty { <tr><td colspan="4" class="muted">Sin esquema registrado.</td></tr> }
         </tbody>

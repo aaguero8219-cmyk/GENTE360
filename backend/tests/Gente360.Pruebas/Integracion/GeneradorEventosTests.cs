@@ -221,6 +221,33 @@ public class GeneradorEventosTests(PostgresFixture pg) : IClassFixture<PostgresF
     }
 
     [Fact]
+    public async Task Salario_revertido_avisa_a_quien_ve_planilla_sin_montos()
+    {
+        var d = new DatosTenant(pg);
+        var inst = await d.Institucion("ge-sal-rev");
+        var ve = await d.UsuarioPlanilla(inst, "ve@ge-sal-rev.test", "ver");
+        var actor = await d.UsuarioPlanilla(inst, "actor@ge-sal-rev.test", "calcular");
+        await using (var db = d.Admin())
+        {
+            db.Bitacora.Add(new Bitacora
+            {
+                InstitucionId = inst, UsuarioId = actor, Accion = "accion_personal_salario_revertido", Entidad = "solicitudaccionpersonal",
+                EntidadId = "41", ValorNuevo = "{\"salarioReconocidoId\":5,\"codigo\":\"cambio_categoria_en_o_antes_de_rige\"}", Fecha = Ahora,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(1, await Generar(inst));
+        var n = Assert.Single(await Notificaciones(d, inst));
+        Assert.Equal(ve, n.UsuarioId);
+        Assert.Equal("accion_personal_salario_revertido", n.Tipo);
+        Assert.Equal(SeveridadNotificacion.Aviso, n.Severidad);
+        Assert.Equal("Aumento por escala revertido", n.Titulo);
+        Assert.DoesNotMatch("[0-9]", n.Cuerpo);
+        Assert.Equal("/acciones-personal/41", n.Ruta);
+    }
+
+    [Fact]
     public async Task Segunda_corrida_no_duplica_nada()
     {
         var d = new DatosTenant(pg);

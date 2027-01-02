@@ -1,7 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { colonesTexto, decimalAPorcentaje, esPropia, mensajePlanillas, montoValido, porcentajeADecimal } from './cifras';
+import { claseEstado, colonesTexto, decimalAPorcentaje, esPropia, mensajePlanillas, montoValido, porcentajeADecimal, textoEstado } from './cifras';
 
 describe('Cifras de planilla (texto exacto, sin aritmetica de punto flotante)', () => {
+  it('reconoce_el_estado_anulado_de_un_perfil_de_pago', () => {
+    expect(textoEstado('Anulado')).toBe('Anulado, no rige');
+    expect(claseEstado('Anulado')).toBe('b-gris');
+    expect(textoEstado('Aprobado')).toBe('Aprobado');
+    expect(claseEstado('Propuesto')).toBe('b-av');
+  });
+
   it('convierte_porcentaje_a_decimal_como_texto', () => {
     expect(porcentajeADecimal('4.33')).toBe('0.0433');
     expect(porcentajeADecimal('10')).toBe('0.1');

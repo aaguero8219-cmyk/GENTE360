@@ -23,7 +23,7 @@ public static class PlanillasInsumosComun
     public const int MaxRespaldo = 300;
 
     public sealed record PerfilDto(long Id, string Esquema, string Respaldo, DateOnly VigenteDesde, DateOnly? VigenteHasta, string Estado,
-        long PropuestoPor, DateTimeOffset PropuestoEn, string? MotivoRechazo);
+        long PropuestoPor, DateTimeOffset PropuestoEn, string? MotivoRechazo, string? MotivoAnulacion = null);
 
     public sealed record CuentaDto(long Id, string Ultimos4, string Respaldo, DateOnly VigenteDesde, DateOnly? VigenteHasta, string Estado,
         DateTimeOffset PropuestoEn, string? MotivoRechazo);
@@ -33,7 +33,7 @@ public static class PlanillasInsumosComun
         string Estado, DateTimeOffset PropuestoEn, string? MotivoRechazo);
 
     public static PerfilDto Mapear(PerfilPago x) => new(x.Id, x.Esquema.ToString(), x.Respaldo, x.VigenteDesde, x.VigenteHasta,
-        x.Estado.ToString(), x.PropuestoPor, x.PropuestoEn, x.MotivoRechazo);
+        x.Estado.ToString(), x.PropuestoPor, x.PropuestoEn, x.MotivoRechazo, x.MotivoAnulacion);
 
     public static CuentaDto Mapear(CuentaPago x) => new(x.Id, x.Ultimos4, x.Respaldo, x.VigenteDesde, x.VigenteHasta,
         x.Estado.ToString(), x.PropuestoEn, x.MotivoRechazo);

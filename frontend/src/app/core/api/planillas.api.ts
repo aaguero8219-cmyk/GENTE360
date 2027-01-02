@@ -4,7 +4,8 @@ import { StepUpService } from '@shared/step-up/step-up.service';
 
 /** Las cifras viajan SIEMPRE como texto con punto decimal (la API rechaza numeros JSON): nunca pasan por double. */
 export type TipoParametro = 'Tasa' | 'Monto' | 'Tramos';
-export type EstadoPropuesta = 'Propuesto' | 'Aprobado' | 'Rechazado';
+/** 'Anulado' solo aplica a perfiles de pago: un perfil aprobado solo se anula al revertirse un traslado a salario global. */
+export type EstadoPropuesta = 'Propuesto' | 'Aprobado' | 'Rechazado' | 'Anulado';
 export interface Tramo { desde: string; hasta: string | null; tasa: string }
 export interface ValorParametro { tasa?: string; monto?: string; tramos?: Tramo[] }
 
@@ -104,7 +105,7 @@ export interface GeneracionPeriodos { anio: number; inicio: string | null; diasP
 
 export type EsquemaSalarial = 'Compuesto' | 'Global';
 interface Insumo { id: number; respaldo: string; vigenteDesde: string; vigenteHasta: string | null; estado: EstadoPropuesta; propuestoEn: string; motivoRechazo: string | null }
-export interface PerfilPago extends Insumo { esquema: EsquemaSalarial; propuestoPor: number }
+export interface PerfilPago extends Insumo { esquema: EsquemaSalarial; propuestoPor: number; motivoAnulacion?: string | null }
 export interface CuentaPago extends Insumo { ultimos4: string }
 export type TipoCredito = 'Hijo' | 'Conyuge';
 export interface CreditoFiscal extends Insumo { tipo: TipoCredito; dependiente: string | null }
@@ -173,6 +174,8 @@ export interface AccionEscala {
   esquemaAnterior: string; esquemaNuevo: string; montoAnterior: string; montoNuevo: string; compuestoAnterior: string | null;
   compuestoProyectado: string | null; montoGlobalCategoria: string | null; rigeDesde: string; aplicadoEn: string | null;
   anuladoEn: string | null; motivo: string | null;
+  /** Motivo propio de la fila anulada (reversion de un aumento ya aplicado); opcional por compatibilidad. */
+  motivoAnulacion?: string | null;
 }
 /** Persona a la que no se le genero la accion de la escala, con su motivo (sin montos). */
 export interface NoGeneradaEscala { personaId: number; persona: string; nombramientoId: number; motivo: string; mensaje: string }

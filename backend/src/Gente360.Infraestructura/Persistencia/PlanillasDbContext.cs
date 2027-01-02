@@ -317,6 +317,9 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
         {
             Insumo(e, "perfil_pago");
             e.Property(x => x.Esquema).HasColumnName("esquema").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.AnuladoEn).HasColumnName("anulado_en");
+            e.Property(x => x.AnuladoPor).HasColumnName("anulado_por");
+            e.Property(x => x.MotivoAnulacion).HasColumnName("motivo_anulacion").HasMaxLength(300);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId }).HasDatabaseName("ux_perfil_pago_una_propuesta").IsUnique().HasFilter("estado = 'Propuesto'");
         });
 
@@ -597,6 +600,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.PersonaId).HasColumnName("persona_id").IsRequired();
             e.Property(x => x.CategoriaSalarialId).HasColumnName("categoria_salarial_id").IsRequired();
             e.Property(x => x.NombramientoId).HasColumnName("nombramiento_id").IsRequired();
+            e.Property(x => x.NombramientoAplicadoId).HasColumnName("nombramiento_aplicado_id");
             e.Property(x => x.EscalaId).HasColumnName("escala_id").IsRequired();
             e.Property(x => x.Resultado).HasColumnName("resultado").HasConversion<string>().HasMaxLength(20).IsRequired();
             e.Property(x => x.EsquemaAnterior).HasColumnName("esquema_anterior").HasConversion<string>().HasMaxLength(20).IsRequired();
@@ -616,6 +620,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.PerfilGlobalId).HasColumnName("perfil_global_id");
             e.Property(x => x.ComponentesCerrados).HasColumnName("componentes_cerrados").HasColumnType("bigint[]");
             e.Property(x => x.RestituidoDesde).HasColumnName("restituido_desde");
+            e.Property(x => x.MotivoAnulacion).HasColumnName("motivo_anulacion").HasMaxLength(300);
             e.HasIndex(x => x.AccionId).HasDatabaseName("ux_salario_reconocido_accion").IsUnique();
             e.HasIndex(x => new { x.InstitucionId, x.EscalaId, x.PersonaId, x.CategoriaSalarialId })
                 .HasDatabaseName("ux_salario_reconocido_escala_persona").IsUnique().HasFilter("anulado_en IS NULL");

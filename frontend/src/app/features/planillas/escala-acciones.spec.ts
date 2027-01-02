@@ -68,6 +68,17 @@ describe('Acciones de personal de la escala', () => {
     expect(no).toContain('La persona no tiene perfil de pago vigente.');
   });
 
+  it('una_accion_aprobada_con_el_aumento_revertido_se_ve_revertida_con_su_motivo', async () => {
+    const { f, el } = await abrir(['planilla.ver']);
+    http.expectOne(url).flush(datos({ acciones: [accion(1, 'Ana Mora', { estadoAccion: 'Aprobada', aplicadoEn: '2027-01-02T10:00:00Z',
+      anuladoEn: '2027-02-01T10:00:00Z', motivoAnulacion: 'La persona no estaba en esta categor\u00eda salarial en la fecha de rige.' })] }));
+    await esperar(f);
+    const tabla = el.querySelector('#tabla-acciones-escala')!.textContent!;
+    expect(tabla).toContain('revertida');
+    expect(tabla).not.toContain('anulada');
+    expect(tabla).toContain('La persona no estaba en esta categor\u00eda salarial en la fecha de rige.');
+  });
+
   it('generar_exige_planilla_calcular_y_recarga', async () => {
     const solo = await abrir(['planilla.ver']);
     http.expectOne(url).flush(datos());

@@ -41,9 +41,12 @@ public static class AccionesPersonalEndpoints
     public sealed record AvancePaqueteDto(string EstadoPaquete, IReadOnlyList<DocFirmaDto> Documentos);
     public sealed record FirmaDto(string? Codigo, string Estado, string? UrlFirma, AvancePaqueteDto? Avance);
 
-    /// <summary>Bloque de salario de una accion salarial (Inc 38): montos como texto "0.00". Solo con planilla.ver o siendo aprobador.</summary>
+    /// <summary>
+    /// Bloque de salario de una accion salarial (Inc 38): montos como texto "0.00". Solo con planilla.ver o siendo aprobador.
+    /// <c>AnuladoEn</c>/<c>MotivoAnulacion</c>: con AplicadoEn, el aumento se revirtio (cambio de categoria en o antes de rige).
+    /// </summary>
     public sealed record SalarioAccionDto(int EscalaNumero, string Resultado, string EsquemaAnterior, string EsquemaNuevo, string MontoAnterior,
-        string MontoNuevo, DateOnly RigeDesde, DateTimeOffset? AplicadoEn);
+        string MontoNuevo, DateOnly RigeDesde, DateTimeOffset? AplicadoEn, DateTimeOffset? AnuladoEn = null, string? MotivoAnulacion = null);
 
     /// <summary>
     /// Detalle con el bloque de firma (Inc 14); <c>Firma</c> es null cuando no hay paquete (flujo viejo o sin firma).
@@ -908,10 +911,11 @@ public static class AccionesPersonalEndpoints
             join e in planillas.EscalasSalariales.AsNoTracking() on r.EscalaId equals e.Id
             where r.InstitucionId == inst && e.InstitucionId == inst && r.AccionId == accionId
             orderby r.Id descending
-            select new { e.Numero, r.Resultado, r.EsquemaAnterior, r.EsquemaNuevo, r.MontoAnterior, r.MontoNuevo, r.RigeDesde, r.AplicadoEn })
+            select new { e.Numero, r.Resultado, r.EsquemaAnterior, r.EsquemaNuevo, r.MontoAnterior, r.MontoNuevo, r.RigeDesde, r.AplicadoEn, r.AnuladoEn, r.MotivoAnulacion })
             .FirstOrDefaultAsync(ct);
         return fila is null ? null : new SalarioAccionDto(fila.Numero, fila.Resultado.ToString(), fila.EsquemaAnterior.ToString(),
-            fila.EsquemaNuevo.ToString(), Dinero(fila.MontoAnterior), Dinero(fila.MontoNuevo), fila.RigeDesde, fila.AplicadoEn);
+            fila.EsquemaNuevo.ToString(), Dinero(fila.MontoAnterior), Dinero(fila.MontoNuevo), fila.RigeDesde, fila.AplicadoEn,
+            fila.AnuladoEn, fila.MotivoAnulacion);
     }
 
     private static string Dinero(decimal m) => m.ToString("0.00", CultureInfo.InvariantCulture);

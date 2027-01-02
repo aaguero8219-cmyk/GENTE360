@@ -59,10 +59,12 @@ public sealed class ReporteDatosFaltantes(IFuenteInsumos fuente, IEscalaSalarial
             .ToListAsync(ct);
         // Inc 38 (revision I-4): traslados a Global aplicados; se avisan si su Global sigue rigiendo y la persona ya no esta en
         // esa categoria. No se filtra por restituido_desde: una fila marcada puede no haber acotado el Global (conflicto al
-        // restituir) y el aviso de abajo solo salta si ese Global es el perfil vigente.
+        // restituir) y el aviso de abajo solo salta si ese Global es el perfil vigente. Tampoco por anulado_en: una reversion
+        // (cambio de categoria en o antes de rige) anula la fila aunque no haya podido anular su Global (conflicto); si lo anulo,
+        // el Global ya no es el perfil vigente y el aviso se calla solo.
         var traslados = await db.SalariosReconocidos.AsNoTracking()
             .Where(r => r.InstitucionId == inst && personas.Contains(r.PersonaId) && r.Resultado == ResultadoAumento.AumentoConTraslado
-                && r.AplicadoEn != null && r.AnuladoEn == null && r.PerfilGlobalId != null)
+                && r.AplicadoEn != null && r.PerfilGlobalId != null)
             .Select(r => new { r.AccionId, r.PersonaId, r.CategoriaSalarialId, r.PerfilGlobalId })
             .ToListAsync(ct);
         var conceptos = componentes.Where(c => c.ConceptoId != null).Select(c => c.ConceptoId!.Value).Distinct().ToList();

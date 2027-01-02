@@ -98,7 +98,10 @@ public static class PlanillasPersonasEndpoints
     }
 
     private static IQueryable<T> Vivos<T>(DbSet<T> tabla, long inst, IReadOnlyCollection<long> personas) where T : InsumoPropuesto =>
-        tabla.AsNoTracking().Where(x => x.InstitucionId == inst && personas.Contains(x.PersonaId) && x.Estado != EstadoPropuesta.Rechazado);
+        // Anulado solo existe en perfil_pago (reversion de un traslado; nunca rigio). En cuentas y creditos el filtro no tiene efecto:
+        // sus CHECK de estado no admiten Anulado.
+        tabla.AsNoTracking().Where(x => x.InstitucionId == inst && personas.Contains(x.PersonaId)
+            && x.Estado != EstadoPropuesta.Rechazado && x.Estado != EstadoPropuesta.Anulado);
 
     private static async Task<IResult> ObtenerAsync(long id, IContextoInstitucion ctx, PlanillasDbContext db, Gente360DbContext general, IReloj dia, CancellationToken ct)
     {

@@ -18,6 +18,12 @@ public class SalarioReconocido
     public long PersonaId { get; set; }
     public long CategoriaSalarialId { get; set; }
     public long NombramientoId { get; set; }
+
+    /// <summary>
+    /// El nombramiento vigente en rige_desde con el que la fila SE APLICO (se fija al aplicar, una vez). La reversion solo procede
+    /// si el nombramiento vigente en rige es OTRO y de otra categoria: una plaza reclasificada en sitio no revierte (revision C-1).
+    /// </summary>
+    public long? NombramientoAplicadoId { get; set; }
     public long EscalaId { get; set; }
     public ResultadoAumento Resultado { get; set; }
     public EsquemaSalarial EsquemaAnterior { get; set; }
@@ -48,4 +54,10 @@ public class SalarioReconocido
     /// anterior y los pluses cerrados (filas de continuación). Null = el traslado sigue abierto. Se fija una sola vez.
     /// </summary>
     public DateOnly? RestituidoDesde { get; set; }
+
+    /// <summary>
+    /// Motivo (sin montos) con que se anuló una fila ya aplicada: la persona cambió de categoría en o antes de rige y el aumento se
+    /// revirtió (decisión del usuario del 1 de enero de 2027). Null en las demás filas (la anulación sin aplicar no lo exige).
+    /// </summary>
+    public string? MotivoAnulacion { get; set; }
 }

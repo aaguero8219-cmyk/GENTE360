@@ -635,6 +635,24 @@ describe('SeguimientoAcciones de escala (Inc 38)', () => {
     expect(el(f).textContent).toContain('Cadena de aprobaci');
   });
 
+  it('Seguimiento_muestra_revertido_y_su_motivo_en_vez_de_aplicado', async () => {
+    const f = await abrir(['planilla.ver'], [deEscala(1, 'Aprobada')]);
+    el(f).querySelectorAll<HTMLButtonElement>('button[name="ver"]')[0].click();
+    http.expectOne(`${api}/acciones-personal/1`).flush({
+      solicitud: deEscala(1, 'Aprobada'), cadena: [], firma: null,
+      salario: { escalaNumero: 2, resultado: 'Aumento', esquemaAnterior: 'Compuesto', esquemaNuevo: 'Compuesto',
+        montoAnterior: '800000.00', montoNuevo: '840000.00', rigeDesde: '2027-07-01', aplicadoEn: '2027-07-02T10:00:00Z',
+        anuladoEn: '2027-08-01T10:00:00Z', motivoAnulacion: 'El aumento se revirti\u00f3.' },
+    });
+    await tick(f);
+    f.detectChanges();
+    const bloque = el(f).querySelector('#bloque-salario')!.textContent!;
+    expect(bloque).toContain('Revertido');
+    expect(bloque).toContain('2027-08-01');
+    expect(bloque).toContain('El aumento se revirti\u00f3.');
+    expect(bloque).not.toContain('Aplicado');
+  });
+
   it('Seguimiento_cancelar_pendiente_de_aplicar_salarial_exige_motivo', async () => {
     const f = await abrir(['planilla.calcular'], [deEscala(1, 'FirmadaPendienteAplicar')]);
     el(f).querySelector<HTMLButtonElement>('button[name="ver"]')!.click();

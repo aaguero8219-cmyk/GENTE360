@@ -118,12 +118,12 @@ export function textoValor(tipo: string, valor: { tasa?: string; monto?: string;
 
 /** Estado de una propuesta en texto (no solo color). */
 export function textoEstado(estado: string): string {
-  return estado === 'Propuesto' ? 'Propuesto, por aprobar' : estado;
+  return estado === 'Propuesto' ? 'Propuesto, por aprobar' : estado === 'Anulado' ? 'Anulado, no rige' : estado;
 }
 
 /** Clase visual del estado (acompana al texto, nunca lo reemplaza). */
 export function claseEstado(estado: string): string {
-  return estado === 'Aprobado' ? 'b-ok' : estado === 'Rechazado' ? 'b-gris' : 'b-av';
+  return estado === 'Aprobado' ? 'b-ok' : estado === 'Rechazado' || estado === 'Anulado' ? 'b-gris' : 'b-av';
 }
 
 /** Monto (texto con punto decimal) para mostrar: miles separados por espacio fino y coma decimal. Solo opera sobre la cadena: no calcula. */

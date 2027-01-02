@@ -49,12 +49,12 @@
             <td>{{ a.persona }}</td>
             <td>{{ clase(a.clase) }}</td>
             <td>{{ resultado(a.resultado) }}</td>
-            <td>{{ estado(a.estadoAccion) }} @if (a.anuladoEn) { <span class="badge b-av">anulada</span> }</td>
+            <td>{{ estado(a.estadoAccion) }} @if (a.anuladoEn && a.aplicadoEn) { <span class="badge b-av">revertida</span> } @else if (a.anuladoEn) { <span class="badge b-av">anulada</span> }</td>
             <td>{{ a.esquemaAnterior }} &rarr; {{ a.esquemaNuevo }}</td>
             <td>{{ colones(a.montoAnterior) }}</td>
             <td>{{ colones(a.montoNuevo) }}</td>
             <td class="mono">{{ fecha(a.rigeDesde) }}</td>
-            <td>{{ a.motivo || '' }}</td>
+            <td>{{ a.motivoAnulacion || a.motivo || '' }}</td>
           </tr>
         } @empty {
           <tr><td colspan="9" class="muted">Esta escala no tiene acciones de personal.</td></tr>

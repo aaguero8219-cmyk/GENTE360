@@ -88,6 +88,8 @@ public sealed class GeneradorEventos(
         ["escala_salarial_enviada"] = ["planilla_escala_por_aprobar"],
         // Inc 38: acciones de aumento por escala generadas (ValorAnterior = JSON { escalaId, numero, cantidad }).
         ["escala_acciones_generadas"] = ["acciones_pendientes_enviar_firmar"],
+        // Inc 38 (revision I-1): aumento ya aplicado que se revirtio (entidad solicitudaccionpersonal; sin montos).
+        ["accion_personal_salario_revertido"] = ["accion_personal_salario_revertido"],
     };
 
     public async Task<int> GenerarEventosAsync(long inst, DateTimeOffset ahora, CancellationToken ct = default)
@@ -390,6 +392,10 @@ public sealed class GeneradorEventos(
         "firma_no_completada" => entidad == "solicitudaccionpersonal"
             ? ("Firma no completada", "La firma digital de la acci\u00f3n de personal no se complet\u00f3.", $"/acciones-personal/{entidadId}")
             : ("Firma no completada", "La firma digital de la constancia no se complet\u00f3.", "/constancias/oficiales/bandeja"),
+        "accion_personal_salario_revertido" => (
+            "Aumento por escala revertido",
+            "Se revirti\u00f3 el aumento por escala de una acci\u00f3n de personal: la persona no estaba en esa categor\u00eda salarial en la fecha de rige. Revise el detalle.",
+            $"/acciones-personal/{entidadId}"),
         "accion_personal_pendiente_aplicar" => (
             "Acci\u00f3n firmada pendiente de aplicar",
             "Una acci\u00f3n de personal se firm\u00f3 pero el nombramiento no se pudo aplicar; requiere revisi\u00f3n.",
