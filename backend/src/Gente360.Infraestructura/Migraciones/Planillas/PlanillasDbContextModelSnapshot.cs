@@ -340,6 +340,9 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
 
                     b.HasAlternateKey("Id", "InstitucionId");
 
+                    b.HasIndex("PeriodoId", "InstitucionId")
+                        .HasDatabaseName("ix_corrida_periodo");
+
                     b.HasIndex(new[] { "InstitucionId", "PeriodoId" }, "ux_corrida_en_curso_periodo")
                         .IsUnique()
                         .HasFilter("estado IN ('Pendiente','EnProceso')");
@@ -347,9 +350,6 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                     b.HasIndex(new[] { "InstitucionId", "PeriodoId" }, "ux_corrida_terminada_periodo")
                         .IsUnique()
                         .HasFilter("estado = 'Terminada'");
-
-                    b.HasIndex("PeriodoId", "InstitucionId")
-                        .HasDatabaseName("ix_corrida_periodo");
 
                     b.ToTable("corrida", "planilla");
                 });
