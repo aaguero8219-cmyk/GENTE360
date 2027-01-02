@@ -3,8 +3,10 @@ using Gente360.Api.Seguridad;
 using Gente360.Dominio.Comun;
 using Gente360.Dominio.Documentos;
 using Gente360.Dominio.Expediente;
+using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Expediente.Antiguedad;
 using Gente360.Infraestructura.Persistencia;
+using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Api.Endpoints;
 
@@ -63,14 +65,14 @@ public static class MiExpedienteEndpoints
             return Results.Ok(MiPersona(x));
         });
 
-        // El conteo de documentos es solo de los normales, coherente con /me/documentos (RH sigue viendo el total).
+        // El conteo de documentos es el mismo de /me/documentos (RH sigue viendo el total).
         g.MapGet("/expediente", async (HttpContext http, ContextoInstitucionPeticion ctx, IExpedienteConsulta consulta, IDocumentoRepositorio repo, CancellationToken ct) =>
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
             if (await consulta.ObtenerResumenAsync(p.Inst, p.PersonaId, ct) is not { } r) return Results.NotFound();
-            var normales = (await repo.ListarAsync(p.Inst, p.PersonaId, ct: ct)).Count(d => d.Confidencialidad == NivelConfidencialidad.Normal);
-            return Results.Ok(r with { Documentos = normales });
+            var visibles = (await PropiosVisiblesAsync(http, p.Inst, p.PersonaId, await repo.ListarAsync(p.Inst, p.PersonaId, ct: ct), ct)).Count;
+            return Results.Ok(r with { Documentos = visibles });
         });
 
         g.MapGet("/nombramientos", async (HttpContext http, ContextoInstitucionPeticion ctx, INombramientoRepositorio repo, CancellationToken ct) =>
@@ -92,23 +94,23 @@ public static class MiExpedienteEndpoints
                 a.Semanas, a.Dias, a.DiasTotales, a.DiasNoComputables));
         });
 
-        // Solo documentos de confidencialidad normal: lo confidencial/reservado no sale por autoservicio.
+        // Documentos normales y la propia resolucion salarial aprobada (Inc 38); el resto de lo confidencial/reservado no sale por autoservicio.
         g.MapGet("/documentos", async (HttpContext http, ContextoInstitucionPeticion ctx, IDocumentoRepositorio repo, CancellationToken ct) =>
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
             var docs = await repo.ListarAsync(p.Inst, p.PersonaId, ct: ct);
-            return Results.Ok(docs.Where(d => d.Confidencialidad == NivelConfidencialidad.Normal).Select(DocumentosEndpoints.Dto).ToList());
+            return Results.Ok((await PropiosVisiblesAsync(http, p.Inst, p.PersonaId, docs, ct)).Select(DocumentosEndpoints.Dto).ToList());
         });
 
-        // Descarga propia: solo documentos propios de confidencialidad normal; lo demas responde 404 (no revela que existe).
+        // Descarga propia: la misma regla que el listado; lo demas responde 404 (no revela que existe).
         g.MapGet("/documentos/{docId:long}", async (long docId, HttpContext http, ContextoInstitucionPeticion ctx,
             IDocumentoRepositorio repo, IAlmacenObjetos almacen, CancellationToken ct) =>
         {
             var p = await Propia(http, ctx, ct);
             if (p.Error is { } fallo) return fallo;
-            if (await repo.ObtenerAsync(p.Inst, docId, ct) is not { } doc || doc.PersonaId != p.PersonaId
-                || doc.Confidencialidad != NivelConfidencialidad.Normal) return Results.NotFound();
+            if (await repo.ObtenerAsync(p.Inst, docId, ct) is not { } doc
+                || (await PropiosVisiblesAsync(http, p.Inst, p.PersonaId, [doc], ct)).Count == 0) return Results.NotFound();
             return await DocumentosEndpoints.Descargar(doc, almacen, ct);
         });
     }
@@ -154,4 +156,31 @@ public static class MiExpedienteEndpoints
     }
 
     private static Contexto Err(IResult r) => new(0, 0, 0, r);
+
+    /// <summary>
+    /// Documentos propios que salen por autoservicio: los de confidencialidad normal y, por decision del producto (Inc 38), la
+    /// resolucion salarial firmada (tipo <c>resolucion-accion-salarial-firmada</c>) cuya accion es de esta persona y ya esta
+    /// <c>Aprobada</c> (aplicada): es el aviso de su propio salario. Todo otro documento no normal (p. ej. discapacidad) sigue oculto.
+    /// </summary>
+    private static async Task<List<Documento>> PropiosVisiblesAsync(HttpContext http, long inst, long personaId,
+        IReadOnlyList<Documento> docs, CancellationToken ct)
+    {
+        var propios = docs.Where(d => d.PersonaId == personaId).ToList();
+        var noNormales = propios.Where(d => d.Confidencialidad != NivelConfidencialidad.Normal).ToList();
+        var resoluciones = new HashSet<long>();
+        if (noNormales.Count > 0)
+        {
+            var db = http.RequestServices.GetRequiredService<Gente360DbContext>();
+            var tipoId = await db.TiposDocumentales.AsNoTracking()
+                .Where(t => t.InstitucionId == inst && t.Codigo == Infraestructura.Firma.TiposDocumentalesFirma.ResolucionAccionSalarialFirmada)
+                .Select(t => (long?)t.Id).FirstOrDefaultAsync(ct);
+            var candidatas = noNormales.Where(d => tipoId is not null && d.TipoDocumentalId == tipoId).Select(d => d.Id).ToList();
+            if (candidatas.Count > 0)
+                resoluciones = (await db.SolicitudesAccionPersonal.AsNoTracking()
+                    .Where(s => s.InstitucionId == inst && s.PersonaId == personaId && s.Estado == EstadoSolicitudAccion.Aprobada
+                        && s.ResolucionDocumentoId != null && candidatas.Contains(s.ResolucionDocumentoId.Value))
+                    .Select(s => s.ResolucionDocumentoId!.Value).ToListAsync(ct)).ToHashSet();
+        }
+        return propios.Where(d => d.Confidencialidad == NivelConfidencialidad.Normal || resoluciones.Contains(d.Id)).ToList();
+    }
 }

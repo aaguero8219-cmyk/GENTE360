@@ -1,6 +1,6 @@
 <div class="ph">
   <div>
-    <h1>Aprobación de acciones de personal</h1>
+    <h1>Aprobaci&oacute;n de acciones de personal</h1>
     <div class="sub">Acciones pendientes de su nivel &middot; {{ total() }} {{ total() === 1 ? 'pendiente' : 'pendientes' }}</div>
   </div>
 </div>
@@ -11,22 +11,49 @@
 @if (errorAccion() && !rechazando()) {
   <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ errorAccion() }}</div>
 }
+@if (resumenLote(); as r) {
+  <div class="nota" [class.n-ok]="!r.noAprobadas.length" [class.n-wa]="r.noAprobadas.length" role="status" style="margin-bottom:14px">
+    <div>{{ textoAprobadas(r.aprobadas) }}</div>
+    @if (r.pendientesAplicar) {
+      <div>Aprobadas con el salario pendiente de aplicar (las revisa planilla en el seguimiento): {{ r.pendientesAplicar }}.</div>
+    }
+    @if (r.noAprobadas.length) {
+      <div style="margin-top:6px">No se aprobaron:</div>
+      <ul style="margin:4px 0 0 18px">
+        @for (x of r.noAprobadas; track x.id) { <li>{{ x.persona }}: {{ x.texto }}</li> }
+      </ul>
+    }
+  </div>
+}
 
 @for (k of claveMotivo(); track k) {
   @let r = rechazando()!;
   <g360-motivo-form
-    [titulo]="'Rechazar acción de ' + r.personaNombre"
+    [titulo]="'Rechazar acci\u00f3n de ' + r.personaNombre"
     etiquetaAccion="Rechazar"
     [enviando]="enviando()" [error]="errorAccion()"
     (confirmado)="confirmarRechazo($event)" (cancelado)="cerrarRechazo()" />
 }
 
+@if (hayDeLote()) {
+  <div class="row" style="gap:10px;margin-bottom:12px">
+    <button type="button" class="btn" name="aprobar-lote" [disabled]="!haySeleccion() || enviando()" (click)="aprobarSeleccionadas()"><span>Aprobar seleccionadas</span></button>
+    <span class="muted">Solo las acciones de escala salarial se aprueban en lote.</span>
+  </div>
+}
+
 <div class="card">
   <table class="tbl">
-    <thead><tr><th>Persona</th><th>Tipo de acción</th><th>Nivel</th><th>Fecha efectiva</th><th>Propuesta</th><th>Acciones</th></tr></thead>
+    <thead><tr><th aria-label="Seleccionar"></th><th>Persona</th><th>Tipo de acci&oacute;n</th><th>Nivel</th><th>Fecha efectiva</th><th>Propuesta</th><th>Acciones</th></tr></thead>
     <tbody>
       @for (i of items(); track i.id) {
         <tr>
+          <td>
+            @if (deLote(i)) {
+              <input type="checkbox" name="sel-lote" [attr.aria-label]="etiquetaSel('de ' + i.personaNombre)"
+                     [checked]="seleccion().has(i.id)" (change)="alternar(i.id, $any($event.target).checked)">
+            }
+          </td>
           <td>{{ i.personaNombre }}</td>
           <td>{{ i.tipoAccionNombre }}</td>
           <td>{{ i.nivelActual }}</td>
@@ -40,7 +67,7 @@
           </td>
         </tr>
       } @empty {
-        <tr><td colspan="6" class="muted">{{ cargando() ? 'Cargando…' : 'No hay acciones pendientes. Si no es aprobador de ninguna cadena, esta bandeja siempre estará vacía.' }}</td></tr>
+        <tr><td colspan="7" class="muted">{{ cargando() ? 'Cargando\u2026' : 'No hay acciones pendientes. Si no es aprobador de ninguna cadena, esta bandeja siempre estar\u00e1 vac\u00eda.' }}</td></tr>
       }
     </tbody>
   </table>

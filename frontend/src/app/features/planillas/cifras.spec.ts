@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { decimalAPorcentaje, esPropia, mensajePlanillas, montoValido, porcentajeADecimal } from './cifras';
+import { colonesTexto, decimalAPorcentaje, esPropia, mensajePlanillas, montoValido, porcentajeADecimal } from './cifras';
 
 describe('Cifras de planilla (texto exacto, sin aritmetica de punto flotante)', () => {
   it('convierte_porcentaje_a_decimal_como_texto', () => {
@@ -60,6 +60,14 @@ describe('Cifras de planilla (texto exacto, sin aritmetica de punto flotante)', 
     // Sin mensaje (validacion del framework): sigue el texto del API que ya leia mensajeAccion.
     const e400sin = new HttpErrorResponse({ status: 400, error: { errors: { campo: ['Dato requerido.'] } } });
     expect(mensajePlanillas(e400sin, 'x')).toBe('Dato requerido.');
+  });
+
+  it('formatea_montos_de_texto_a_colones_sin_number', () => {
+    expect(colonesTexto('1050000.00')).toBe('\u20a11 050 000,00');
+    expect(colonesTexto('840000.5')).toBe('\u20a1840 000,50');
+    expect(colonesTexto('12345678901234567.89')).toBe('\u20a112 345 678 901 234 567,89');
+    expect(colonesTexto(null)).toBe('\u2014');
+    expect(colonesTexto('')).toBe('\u2014');
   });
 });
 

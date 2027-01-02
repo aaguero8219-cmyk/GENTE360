@@ -235,4 +235,28 @@ public class AccionesPersonalSolicitudTests(PostgresFixture pg) : IClassFixture<
         await using var db = a.D.Admin();
         Assert.Equal(0, await db.SolicitudesAccionPersonal.CountAsync(x => x.InstitucionId == b.Inst));
     }
+
+    [Fact]
+    public async Task Proponer_a_mano_una_clase_de_escala_da_409_y_no_se_lista()
+    {
+        var e = await Preparar("apst-escala");
+        var admin = e.D.Cliente(await e.D.Usuario(e.Inst, "adm5@apst-escala.test", admin: true), e.Inst);
+        var tr = await admin.PostAsJsonAsync("/acciones-personal/config/tipos-accion",
+            new { nombre = "Aumento por escala", codigo = "AES", clase = "AumentoEscala", tipoAprobacionId = e.TipoAprobId });
+        Assert.Equal(HttpStatusCode.Created, tr.StatusCode);
+        var tipo = (await tr.Content.ReadFromJsonAsync<AprobDto>())!.Id;
+
+        var alta = new AccionAlta(e.Sub, tipo, "Profesional", "P1", e.Otra, "Tiempo completo", "Propiedad", Efectiva, "Escala", e.Plaza);
+        var r = await e.ClienteJefe.PostAsJsonAsync("/acciones-personal", alta);
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        var cuerpo = await r.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal("Las acciones de aumento por escala y de actualizaci\u00f3n de informaci\u00f3n se generan desde la escala salarial; no se crean a mano.",
+            cuerpo.GetProperty("error").GetString());
+
+        await using (var db = e.D.Admin())
+            Assert.Equal(0, await db.SolicitudesAccionPersonal.CountAsync(x => x.InstitucionId == e.Inst));
+        var lista = (await e.ClienteJefe.GetFromJsonAsync<List<AprobDto>>("/acciones-personal/tipos-accion"))!;
+        Assert.DoesNotContain(lista, t => t.Id == tipo);
+        Assert.Contains(lista, t => t.Id == e.TipoTraslado);
+    }
 }

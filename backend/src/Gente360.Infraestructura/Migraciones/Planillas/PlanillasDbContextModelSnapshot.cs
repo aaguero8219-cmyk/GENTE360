@@ -669,8 +669,6 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("Id", "InstitucionId");
-
                     b.HasIndex("InstitucionId")
                         .IsUnique()
                         .HasDatabaseName("ux_escala_salarial_abierta")
@@ -755,6 +753,138 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .HasDatabaseName("ux_escala_salarial_linea_categoria");
 
                     b.ToTable("escala_salarial_linea", "planilla");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Escala.SalarioReconocido", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AccionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("accion_id");
+
+                    b.Property<DateTimeOffset?>("AnuladoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("anulado_en");
+
+                    b.Property<DateTimeOffset?>("AplicadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("aplicado_en");
+
+                    b.Property<long?>("AplicadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("aplicado_por");
+
+                    b.Property<long>("CategoriaSalarialId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("categoria_salarial_id");
+
+                    b.PrimitiveCollection<long[]>("ComponentesCerrados")
+                        .HasColumnType("bigint[]")
+                        .HasColumnName("componentes_cerrados");
+
+                    b.Property<decimal?>("CompuestoAnterior")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("compuesto_anterior");
+
+                    b.Property<decimal?>("CompuestoProyectado")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("compuesto_proyectado");
+
+                    b.Property<long>("EscalaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("escala_id");
+
+                    b.Property<string>("EsquemaAnterior")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("esquema_anterior");
+
+                    b.Property<string>("EsquemaNuevo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("esquema_nuevo");
+
+                    b.Property<DateTimeOffset>("GeneradoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("generado_en");
+
+                    b.Property<long>("GeneradoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("generado_por");
+
+                    b.Property<long>("InstitucionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("institucion_id");
+
+                    b.Property<decimal>("MontoAnterior")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("monto_anterior");
+
+                    b.Property<decimal?>("MontoGlobalCategoria")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("monto_global_categoria");
+
+                    b.Property<decimal>("MontoNuevo")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("monto_nuevo");
+
+                    b.Property<long>("NombramientoId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nombramiento_id");
+
+                    b.Property<long?>("PerfilAnteriorId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("perfil_anterior_id");
+
+                    b.Property<long?>("PerfilGlobalId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("perfil_global_id");
+
+                    b.Property<long>("PersonaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("persona_id");
+
+                    b.Property<DateOnly?>("RestituidoDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("restituido_desde");
+
+                    b.Property<string>("Resultado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("resultado");
+
+                    b.Property<DateOnly>("RigeDesde")
+                        .HasColumnType("date")
+                        .HasColumnName("rige_desde");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "InstitucionId");
+
+                    b.HasIndex("AccionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_salario_reconocido_accion");
+
+                    b.HasIndex("EscalaId", "InstitucionId");
+
+                    b.HasIndex("InstitucionId", "EscalaId", "PersonaId", "CategoriaSalarialId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_salario_reconocido_escala_persona")
+                        .HasFilter("anulado_en IS NULL");
+
+                    b.HasIndex("InstitucionId", "PersonaId", "CategoriaSalarialId", "RigeDesde")
+                        .HasDatabaseName("ix_salario_reconocido_persona");
+
+                    b.ToTable("salario_reconocido", "planilla");
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Planillas.Insumos.ComponentePersona", b =>
@@ -1913,6 +2043,17 @@ namespace Gente360.Infraestructura.Migraciones.Planillas
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_concepto_version_concepto");
+                });
+
+            modelBuilder.Entity("Gente360.Dominio.Planillas.Escala.SalarioReconocido", b =>
+                {
+                    b.HasOne("Gente360.Dominio.Planillas.Escala.EscalaSalarial", null)
+                        .WithMany()
+                        .HasForeignKey("EscalaId", "InstitucionId")
+                        .HasPrincipalKey("Id", "InstitucionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_salario_reconocido_escala");
                 });
 
             modelBuilder.Entity("Gente360.Dominio.Planillas.Pluses.ColumnaEstructuraPlus", b =>

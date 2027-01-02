@@ -4,7 +4,11 @@ namespace Gente360.Dominio.Expediente.AccionesPersonal;
 
 public enum ResultadoResolucionAccion { Resuelta, NoEncontrada, EstadoInvalido, NoEsAprobador,
     SinVigenteAlAplicar, RangoVacioAlAplicar, TraslapeAlAplicar, PlazaInvalidaAlAplicar, PlazaOcupadaAlAplicar,
-    SustitutoNoInterinoAlAplicar, PlazaConSustitutoAlAplicar, SustitutoTraslapadoAlAplicar, SustitutoExcedeAusenciaAlAplicar }
+    SustitutoNoInterinoAlAplicar, PlazaConSustitutoAlAplicar, SustitutoTraslapadoAlAplicar, SustitutoExcedeAusenciaAlAplicar,
+    SalarioReconocidoNoEncontradoAlAplicar, CategoriaCambiadaAlAplicar, TrasladoGlobalConflictoAlAplicar, MismaPersonaAlAplicar,
+    ErrorInternoAlAplicar,
+    // Inc 38, tramo ganado (2026-12-31): persona sin nombramiento vigente en rige_desde.
+    SinVigenteEnRigeAlAplicar }
 
 /// <summary>Solicitud con su cadena de aprobacion.</summary>
 public record SolicitudAccionDetalle(SolicitudAccionPersonal Solicitud, IReadOnlyList<AprobacionAccion> Cadena);
@@ -20,9 +24,12 @@ public record FirmanteCadena(int Orden, long PersonaId, string Nombre, string? C
 public record DatosFirmaAccion(string InstitucionNombre, string PersonaDestinoNombre, string? UnidadDestinoNombre,
     IReadOnlyList<FirmanteCadena> Firmantes);
 
-/// <summary>Fila de la bandeja de aprobacion de acciones de personal (proyeccion ligera con nombre de persona y de tipo).</summary>
+/// <summary>
+/// Fila de la bandeja de aprobacion de acciones de personal (proyeccion ligera con nombre de persona y de tipo).
+/// <c>Clase</c> es la clase de movimiento del TIPO de accion (Inc 38: la bandeja distingue las salariales).
+/// </summary>
 public record ItemBandejaAccion(long Id, long PersonaId, string PersonaNombre, long? UnidadId, long TipoAccionPersonalId,
-    string TipoAccionNombre, int NivelActual, DateOnly FechaEfectiva, DateTimeOffset FechaCreacion);
+    string TipoAccionNombre, int NivelActual, DateOnly FechaEfectiva, DateTimeOffset FechaCreacion, ClaseMovimiento Clase);
 
 public interface ISolicitudAccionPersonalRepositorio
 {
@@ -41,7 +48,34 @@ public interface ISolicitudAccionPersonalRepositorio
     // Transaccionales (T4): aprobar avanza la cadena y, en el ultimo paso, aplica el nombramiento atomicamente.
     Task<ResultadoResolucionAccion> AprobarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, CancellationToken ct = default);
     Task<ResultadoResolucionAccion> RechazarAsync(long inst, long id, long? personaAprobadoraId, long usuarioId, string motivo, CancellationToken ct = default);
-    Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default);
+    /// <summary>
+    /// Cancela una solicitud <c>EnAprobacion</c> o <c>PendienteEnviar</c> (Inc 38); en otro estado, EstadoInvalido. Con
+    /// <paramref name="estadoEsperado"/>, solo si sigue en ese estado (el que leyó el endpoint al autorizar). Anula su salario reconocido.
+    /// Una accion de clase SALARIAL en <c>FirmadaPendienteAplicar</c> (conflicto sin salida) tambien se cancela, solo con
+    /// <paramref name="motivo"/> (la autorizacion, planilla.calcular sin bypass, la resuelve el endpoint).
+    /// </summary>
+    Task<ResultadoResolucionAccion> CancelarAsync(long inst, long id, long usuarioId, CancellationToken ct = default,
+        EstadoSolicitudAccion? estadoEsperado = null, string? motivo = null);
+
+    // --- Envio a firmar de las acciones generadas por la escala (Inc 38). ---
+
+    /// <summary>Pasos (orden, aprobador) de la cadena vigente del tipo de accion, en orden; vacio si el tipo no existe o no tiene pasos.</summary>
+    Task<IReadOnlyList<PasoEnvio>> PasosDelTipoAsync(long inst, long tipoAccionId, CancellationToken ct = default);
+
+    /// <summary>
+    /// PendienteEnviar -> EnAprobacion (solicitudFirmaId nulo) o EnFirma; snapshot de pasos; SolicitadoPor = usuarioId; false si ya
+    /// no esta PendienteEnviar. Limpia el motivo de un envio fallido anterior. Una sola transaccion.
+    /// </summary>
+    Task<bool> EnviarAsync(long inst, long id, IReadOnlyList<PasoEnvio> pasos, long usuarioId, long? solicitudFirmaId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Firmantes (nombre y cedula) de los pasos ya resueltos del envio (con suplentes), en su orden; Cedula null si la persona
+    /// no existe o no tiene identificacion. Para el paquete RUBRICA de una accion de escala (Inc 38).
+    /// </summary>
+    Task<IReadOnlyList<FirmanteCadena>> FirmantesAsync(long inst, IReadOnlyList<PasoEnvio> pasos, CancellationToken ct = default);
+
+    /// <summary>Deja en <c>MotivoRechazo</c> por que no se pudo enviar una accion que sigue PendienteEnviar; false si ya no lo esta.</summary>
+    Task<bool> MarcarNoEnviadaAsync(long inst, long id, string motivo, CancellationToken ct = default);
 
     // --- Firma digital por la cadena (Inc 14, 7.2). Solo se usan cuando Rubrica:Habilitado=true. ---
 

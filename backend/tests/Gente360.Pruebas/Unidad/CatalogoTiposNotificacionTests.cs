@@ -39,9 +39,9 @@ public sealed class CatalogoTiposNotificacionTests
         Assert.Null(CatalogoTiposNotificacion.Para("desconocido"));
 
     [Fact]
-    public void Todos_cubre_los_cuarenta_y_ocho_tipos_sin_duplicados_y_con_destino()
+    public void Todos_cubre_los_cuarenta_y_nueve_tipos_sin_duplicados_y_con_destino()
     {
-        Assert.Equal(48, CatalogoTiposNotificacion.Todos.Count);
+        Assert.Equal(49, CatalogoTiposNotificacion.Todos.Count);
         Assert.Equal(CatalogoTiposNotificacion.Todos.Count, CatalogoTiposNotificacion.Todos.Select(t => t.Tipo).Distinct().Count());
         Assert.All(CatalogoTiposNotificacion.Todos, t =>
         {
@@ -127,6 +127,16 @@ public sealed class CatalogoTiposNotificacionTests
         Assert.NotNull(e);
         Assert.Equal(SeveridadNotificacion.Aviso, e!.Severidad);
         Assert.Equal(new ReglaDestino.RolConPermiso("planilla", "revisar"), Assert.Single(e.Destinos));
+        Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
+    }
+
+    [Fact]
+    public void Acciones_pendientes_van_a_quien_calcula_planilla()
+    {
+        var e = CatalogoTiposNotificacion.Para("acciones_pendientes_enviar_firmar");
+        Assert.NotNull(e);
+        Assert.Equal(SeveridadNotificacion.Aviso, e!.Severidad);
+        Assert.Equal(new ReglaDestino.RolConPermiso("planilla", "calcular"), Assert.Single(e.Destinos));
         Assert.Equal(new[] { CanalEntrega.Correo }, e.Canales);
     }
 

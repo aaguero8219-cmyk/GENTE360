@@ -8,6 +8,7 @@ using Gente360.Dominio.Expediente.AccionesPersonal;
 using Gente360.Dominio.Expediente.Actualizaciones;
 using Gente360.Dominio.Expediente.Atestados;
 using Gente360.Dominio.Expediente.Antiguedad;
+using Gente360.Dominio.Expediente.Anualidades;
 using Gente360.Dominio.Expediente.Incapacidades;
 using Gente360.Dominio.Firma;
 using Gente360.Dominio.HorasExtra;
@@ -79,6 +80,7 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
     public DbSet<ExperienciaLaboral> ExperienciasLaborales => Set<ExperienciaLaboral>();
     public DbSet<Idioma> Idiomas => Set<Idioma>();
     public DbSet<PeriodoNoComputable> PeriodosNoComputables => Set<PeriodoNoComputable>();
+    public DbSet<ReconocimientoAnualidad> ReconocimientosAnualidad => Set<ReconocimientoAnualidad>();
     public DbSet<Documento> Documentos => Set<Documento>();
     public DbSet<ProgramaVacaciones> ProgramasVacaciones => Set<ProgramaVacaciones>();
     public DbSet<TramoVacaciones> TramosVacaciones => Set<TramoVacaciones>();
@@ -982,6 +984,8 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             // Documento de la resolucion firmada (Inc 14). long? simple, sin FK (espeja documento_firmado_id de solicitud_firma):
             // evita el calce de clave compuesta con documento y su RLS; la integridad la garantiza el cierre del callback.
             e.Property(x => x.ResolucionDocumentoId).HasColumnName("resolucion_documento_id");
+            // Inc 38: numero de la escala que genero la accion (CHECK escala_numero > 0 por SQL en Inc38AccionEscala).
+            e.Property(x => x.EscalaNumero).HasColumnName("escala_numero");
             e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
             e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
             e.HasOne<Persona>().WithMany()
@@ -2422,6 +2426,54 @@ public class Gente360DbContext(DbContextOptions<Gente360DbContext> options) : Db
             // FK compuesta: la persona debe ser de la MISMA institucion (las FK no respetan RLS).
             e.HasOne<Persona>().WithMany()
                 .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId });
+        });
+
+        mb.Entity<ReconocimientoAnualidad>(e =>
+        {
+            e.ToTable("reconocimiento_anualidad", t =>
+            {
+                t.HasCheckConstraint("ck_reconocimiento_anualidad_estado", "estado IN ('Registrado','Aprobado','Rechazado','Anulado')");
+                t.HasCheckConstraint("ck_reconocimiento_anualidad_cantidad", "cantidad BETWEEN 1 AND 60");
+                t.HasCheckConstraint("ck_reconocimiento_anualidad_origen",
+                    "(origen = 'Institucion' AND primer_anio >= 1 AND entidad IS NULL AND desde IS NULL AND hasta IS NULL) OR "
+                    + "(origen = 'OtraInstitucion' AND primer_anio IS NULL AND entidad IS NOT NULL AND desde IS NOT NULL AND hasta >= desde)");
+                // Separacion de funciones tambien en la base: aprueba o rechaza otra persona que quien registro.
+                t.HasCheckConstraint("ck_reconocimiento_anualidad_resolucion",
+                    "(estado = 'Registrado' AND resuelto_por IS NULL) OR estado = 'Anulado' OR (resuelto_por IS NOT NULL AND resuelto_por <> registrado_por)");
+            });
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id");
+            e.Property(x => x.PersonaId).HasColumnName("persona_id");
+            e.Property(x => x.Origen).HasColumnName("origen").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Entidad).HasColumnName("entidad").HasMaxLength(200);
+            e.Property(x => x.PrimerAnio).HasColumnName("primer_anio");
+            e.Property(x => x.Desde).HasColumnName("desde");
+            e.Property(x => x.Hasta).HasColumnName("hasta");
+            e.Property(x => x.Cantidad).HasColumnName("cantidad");
+            e.Property(x => x.Rige).HasColumnName("rige");
+            e.Property(x => x.Resolucion).HasColumnName("resolucion").HasMaxLength(100);
+            e.Property(x => x.DocumentoId).HasColumnName("documento_id");
+            e.Property(x => x.Observacion).HasColumnName("observacion").HasMaxLength(1000);
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.RegistradoPor).HasColumnName("registrado_por");
+            e.Property(x => x.FechaCreacion).HasColumnName("fecha_creacion");
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.FechaResolucion).HasColumnName("fecha_resolucion");
+            e.Property(x => x.MotivoResolucion).HasColumnName("motivo_resolucion").HasMaxLength(1000);
+            e.Ignore(x => x.Activo);
+            e.Ignore(x => x.UltimoAnio);
+            e.HasOne<Institucion>().WithMany().HasForeignKey(x => x.InstitucionId);
+            // FK compuestas: la persona y el documento deben ser de la MISMA institucion (las FK no respetan RLS).
+            e.HasOne<Persona>().WithMany()
+                .HasForeignKey(x => new { x.PersonaId, x.InstitucionId })
+                .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documento>().WithMany()
+                .HasForeignKey(x => new { x.DocumentoId, x.InstitucionId })
                 .HasPrincipalKey(x => new { x.Id, x.InstitucionId })
                 .OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.InstitucionId, x.PersonaId });

@@ -12,7 +12,9 @@ namespace Gente360.Api.Seguridad;
 /// </summary>
 public interface IVerificadorStepUp
 {
-    Task<IResult?> VerificarAsync(HttpContext http, Usuario actor, long inst, string entidad, long entidadId, CancellationToken ct);
+    /// <param name="ids">Lote (Inc 38): la lista COMPLETA de ids confirmados, que queda en el detalle de la bitacora.</param>
+    Task<IResult?> VerificarAsync(HttpContext http, Usuario actor, long inst, string entidad, long entidadId, CancellationToken ct,
+        IReadOnlyList<long>? ids = null);
 
     /// <summary>
     /// Step-up de una cuenta de PLATAFORMA (sin institucion, sin parametros de step-up propios): clave siempre; TOTP
@@ -27,23 +29,26 @@ public sealed class VerificadorStepUp(IParametrosStepUpRepositorio parametros, I
     public const string CabeceraMetodo = "X-StepUp-Metodo";
     public const string CabeceraCodigo = "X-StepUp-Codigo";
 
-    public async Task<IResult?> VerificarAsync(HttpContext http, Usuario actor, long inst, string entidad, long entidadId, CancellationToken ct)
+    public async Task<IResult?> VerificarAsync(HttpContext http, Usuario actor, long inst, string entidad, long entidadId, CancellationToken ct,
+        IReadOnlyList<long>? ids = null)
     {
         var cfg = await parametros.ObtenerOEfimeroAsync(inst, ct);
-        return await VerificarConAsync(http, actor, entidad, entidadId, totpPermitido: cfg.Modo == ModoStepUp.ClaveOTotp, ct);
+        return await VerificarConAsync(http, actor, entidad, entidadId, totpPermitido: cfg.Modo == ModoStepUp.ClaveOTotp, ct, ids);
     }
 
     public Task<IResult?> VerificarPlataformaAsync(HttpContext http, Usuario actor, string entidad, long entidadId, CancellationToken ct) =>
         VerificarConAsync(http, actor, entidad, entidadId, totpPermitido: true, ct);
 
     private async Task<IResult?> VerificarConAsync(HttpContext http, Usuario actor, string entidad, long entidadId, bool totpPermitido,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyList<long>? ids = null)
     {
         var metodo = http.Request.Headers[CabeceraMetodo].ToString().Trim().ToLowerInvariant();
         var codigo = http.Request.Headers[CabeceraCodigo].ToString();
         var id = entidadId.ToString();
 
-        string Detalle() => JsonSerializer.Serialize(new { metodo, ruta = http.Request.Path.Value });
+        string Detalle() => ids is null
+            ? JsonSerializer.Serialize(new { metodo, ruta = http.Request.Path.Value })
+            : JsonSerializer.Serialize(new { metodo, ruta = http.Request.Path.Value, ids = ids.Order().ToList() });
 
         if (string.IsNullOrWhiteSpace(metodo) || string.IsNullOrWhiteSpace(codigo))
         {

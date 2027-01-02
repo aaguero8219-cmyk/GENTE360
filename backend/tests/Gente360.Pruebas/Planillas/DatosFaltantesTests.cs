@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Gente360.Dominio.Catalogos;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Infraestructura.Persistencia;
+using Gente360.Infraestructura.Planillas.AumentoEscala;
 using Gente360.Pruebas.Integracion;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -271,5 +272,26 @@ public class DatosFaltantesTests(PostgresFixture pg) : IClassFixture<PostgresFix
         // administracion sin el permiso reservado planilla.ver: 403 (no hay bypass)
         var admin = e.D.Cliente(await e.D.Usuario(e.Inst, "adm@df-periodo.test", admin: true), e.Inst);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/planillas/datos-faltantes?fecha=2027-03-25")).StatusCode);
+    }
+
+    [Fact]
+    public async Task persona_sin_accion_de_la_escala_vigente_es_alerta()
+    {
+        await using var s = new SemillaAumentoEscala(pg);
+        var m = await s.Crear();
+        var fecha = SemillaAumentoEscala.A2.AddDays(5);
+
+        var antes = (await s.EnAlcance<IReporteDatosFaltantes, IReadOnlyList<DatoFaltante>>(m.Inst, r => r.GenerarAsync(m.Inst, fecha, default)))
+            .Where(x => x.Codigo == "sin_accion_de_escala").ToList();
+        Assert.Equal(m.Personas.Select(p => p.Id).Order(), antes.Select(x => x.PersonaId!.Value).Order());
+        Assert.All(antes, x => Assert.Equal(SeveridadDato.Alerta, x.Severidad));
+        Assert.All(antes, x => Assert.Equal("La persona no tiene acci\u00f3n de personal de la escala n\u00famero 2.", x.Mensaje));
+        Assert.Equal(m.P1.NombramientoId.ToString(), antes.Single(x => x.PersonaId == m.P1.Id).Referencia);
+
+        var g = await s.EnAlcance<IGeneradorAccionesEscala, ResultadoGeneracion>(m.Inst, x => x.GenerarAsync(m.Inst, m.Escala2, m.Calc, default));
+        Assert.Equal(4, g.Generadas);
+
+        var despues = await s.EnAlcance<IReporteDatosFaltantes, IReadOnlyList<DatoFaltante>>(m.Inst, r => r.GenerarAsync(m.Inst, fecha, default));
+        Assert.DoesNotContain(despues, x => x.Codigo == "sin_accion_de_escala");
     }
 }

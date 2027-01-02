@@ -11,6 +11,7 @@ using Gente360.Dominio.Planillas.Parametros;
 using Gente360.Dominio.Planillas.Pluses;
 using Gente360.Infraestructura.Persistencia;
 using Microsoft.EntityFrameworkCore;
+using TramoNombramiento = Gente360.Dominio.Planillas.Motor.TramoNombramiento;
 
 namespace Gente360.Infraestructura.Planillas.Motor;
 

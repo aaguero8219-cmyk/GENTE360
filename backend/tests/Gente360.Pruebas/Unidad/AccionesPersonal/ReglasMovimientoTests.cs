@@ -108,4 +108,16 @@ public class ReglasMovimientoTests
         var d = Destino(s => s.VigenciaHastaDestino = new DateOnly(2027, 6, 1));
         Assert.True(ReglasMovimiento.Validar(ClaseMovimiento.Prorroga, d, Vigente(Condicion.PlazoFijo)).Ok);
     }
+
+    [Theory]
+    [InlineData(ClaseMovimiento.AumentoEscala, true)]
+    [InlineData(ClaseMovimiento.AumentoEscala, false)]
+    [InlineData(ClaseMovimiento.ActualizacionInformacion, true)]
+    [InlineData(ClaseMovimiento.ActualizacionInformacion, false)]
+    public void clases_salariales_no_se_validan_como_movimiento(ClaseMovimiento clase, bool conVigente)
+    {
+        var (ok, error) = ReglasMovimiento.Validar(clase, Destino(s => s.UnidadId = 11), conVigente ? Vigente() : null);
+        Assert.False(ok);
+        Assert.Equal("Las acciones de aumento por escala y de actualizaci\u00f3n de informaci\u00f3n se generan desde la escala salarial; no se crean a mano.", error);
+    }
 }

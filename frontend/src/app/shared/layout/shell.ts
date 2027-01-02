@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TemaService, Marca, Modo, Radio, Densidad } from '@core/tema/tema.service';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { InstitucionActualService } from '@core/institucion/institucion-actual.service';
@@ -16,6 +17,16 @@ import { StepUpDialogComponent } from '@shared/step-up/step-up-dialog.component'
 interface ItemNav { t: string; i: string; ruta: string; tag?: string; pronto?: boolean; permiso?: string | string[]; carrera?: boolean; solo?: 'institucion' | 'plataforma'; modulo?: string }
 /** modulo: el grupo solo se muestra si la institucion tiene ese modulo activo (hoy solo planillas; la API lo exige igual). */
 interface GrupoNav { g: string; items: ItemNav[]; modulo?: string }
+
+/** Grupos del menu que la persona dejo abiertos en este navegador. */
+const CLAVE_GRUPOS = 'g360.menu.grupos';
+
+function gruposGuardados(): string[] {
+  try {
+    const x: unknown = JSON.parse(localStorage.getItem(CLAVE_GRUPOS) ?? '[]');
+    return Array.isArray(x) ? x.filter((g): g is string => typeof g === 'string') : [];
+  } catch { return []; }
+}
 
 /** Cascaron de las rutas protegidas: sidebar + topbar + pie + panel de tema. */
 @Component({
@@ -45,41 +56,89 @@ export class ShellComponent {
     { v: 'tema-uva', fondo: 'linear-gradient(135deg,#7a3ed6,#b23a94)', titulo: 'Uva' },
   ];
 
+  /** Agrupado por TEMA: lo propio primero, luego lo del equipo y al final su configuracion. */
   protected readonly nav: GrupoNav[] = [
     { g: 'Trabajo', items: [
       { t: 'Inicio', i: 'inicio', ruta: '/inicio' },
+      { t: 'Mi portal', i: 'auto', ruta: '/portal' },
       { t: 'Mi equipo', i: 'personas', ruta: '/mi-equipo', permiso: 'personas.ver' },
       { t: 'Mi bandeja', i: 'flujo', ruta: '/bandeja', pronto: true },
+      { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
+      { t: 'Mis notificaciones', i: 'campana', ruta: '/mis-notificaciones' },
+      { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
     ] },
-    { g: 'Gesti\u00f3n Humana', items: [
+    { g: 'Expediente', items: [
+      { t: 'Mi expediente', i: 'exp', ruta: '/mi-expediente' },
+      { t: 'Mis datos', i: 'exp', ruta: '/mis-datos' },
+      { t: 'Mis constancias', i: 'doc', ruta: '/mis-constancias' },
+      { t: 'Mis constancias oficiales', i: 'doc', ruta: '/mis-constancias-oficiales' },
       { t: 'Personas', i: 'personas', ruta: '/personas' },
-      { t: 'Plazas', i: 'exp', ruta: '/plazas', permiso: 'plazas.ver' },
-      { t: 'Verificaci\u00f3n', i: 'exp', ruta: '/bandeja-atestados', permiso: 'atestados.verificar' },
+      { t: 'Verificaci\u00f3n de atestados', i: 'exp', ruta: '/bandeja-atestados', permiso: 'atestados.verificar' },
+      { t: 'Aprobar datos', i: 'exp', ruta: '/actualizaciones/bandeja', permiso: 'actualizacion.aprobar' },
+      { t: 'Constancias oficiales', i: 'doc', ruta: '/constancias/oficiales', permiso: 'constancias.emitir' },
       { t: 'Expediente 360', i: 'exp', ruta: '/expediente', pronto: true },
       { t: 'Documentos', i: 'doc', ruta: '/documentos', pronto: true },
-      { t: 'Vacaciones', i: 'vac', ruta: '/vacaciones/bandeja' },
+    ] },
+    { g: 'Carrera profesional', items: [
+      { t: 'Mi carrera profesional', i: 'exp', ruta: '/mi-expediente/carrera', carrera: true },
+      { t: 'Solicitar reconocimiento', i: 'exp', ruta: '/mi-expediente/carrera/solicitud', carrera: true },
+      { t: 'Mis solicitudes de carrera', i: 'exp', ruta: '/mi-expediente/carrera/solicitudes', carrera: true },
+      { t: 'Simulador de carrera', i: 'exp', ruta: '/mi-expediente/carrera/simulador', carrera: true },
+      { t: 'Constancia de carrera', i: 'exp', ruta: '/mi-expediente/carrera/constancia', carrera: true },
+      { t: 'Solicitudes de carrera', i: 'exp', ruta: '/carrera/solicitudes', permiso: ['carrera.gestionar', 'carrera.resolver', 'carrera.ver'], carrera: true },
+      { t: 'Recursos de carrera', i: 'exp', ruta: '/carrera/recursos', permiso: 'carrera.resolver', carrera: true },
+      { t: 'Evaluaci\u00f3n anual', i: 'exp', ruta: '/carrera/evaluaciones', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Salario de referencia', i: 'exp', ruta: '/carrera/salario-referencia', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Novedades a planilla', i: 'rep', ruta: '/carrera/novedades', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Reportes de carrera', i: 'rep', ruta: '/carrera/reportes', permiso: 'carrera.gestionar', carrera: true },
+      { t: 'Migraci\u00f3n de carrera', i: 'exp', ruta: '/carrera/migracion', permiso: 'carrera.gestionar', carrera: true },
+      // La configuracion de carrera NO depende del modo: es desde donde se activa el modulo.
+      { t: 'Configuraci\u00f3n de carrera', i: 'param', ruta: '/carrera/configuracion', permiso: 'carrera.configurar' },
+    ] },
+    { g: 'Vacaciones', items: [
+      { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
+      { t: 'Vacaciones del equipo', i: 'vac', ruta: '/vacaciones/bandeja' },
       { t: 'Vacaciones colectivas', i: 'vac', ruta: '/vacaciones/colectivas', permiso: 'vacaciones.colectiva.generar' },
-      { t: 'Aprobar vac. colectivas', i: 'vac', ruta: '/vacaciones/colectivas/aprobacion', permiso: 'vacaciones.colectiva.aprobar' },
-      { t: 'Permisos', i: 'vac', ruta: '/permisos/bandeja' },
-      { t: 'Aprobar datos', i: 'exp', ruta: '/actualizaciones/bandeja', permiso: 'actualizacion.aprobar' },
-      { t: 'Proponer acci\u00f3n', i: 'exp', ruta: '/acciones-personal/proponer' },
-      { t: 'Seguimiento de acciones', i: 'exp', ruta: '/acciones-personal/seguimiento' },
-      { t: 'Aprobar acciones', i: 'exp', ruta: '/acciones-personal/bandeja' },
+      { t: 'Aprobar vacaciones colectivas', i: 'vac', ruta: '/vacaciones/colectivas/aprobacion', permiso: 'vacaciones.colectiva.aprobar' },
+      { t: 'Configuraci\u00f3n de vacaciones', i: 'vac', ruta: '/vacaciones/configuracion', permiso: 'vacaciones.configurar' },
+    ] },
+    { g: 'Permisos e incapacidades', items: [
+      { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
+      { t: 'Mis incapacidades', i: 'vac', ruta: '/mis-incapacidades' },
+      { t: 'Permisos del equipo', i: 'vac', ruta: '/permisos/bandeja' },
+      { t: 'Configuraci\u00f3n de permisos', i: 'vac', ruta: '/permisos/configuracion', permiso: 'permisos.configurar' },
+      { t: 'Configuraci\u00f3n de incapacidades', i: 'vac', ruta: '/incapacidades/configuracion', permiso: 'incapacidades.configurar' },
+    ] },
+    { g: 'Asistencia y horas extra', items: [
+      { t: 'Marcar asistencia', i: 'vac', ruta: '/marcar' },
+      { t: 'Mi asistencia', i: 'vac', ruta: '/mi-asistencia' },
+      { t: 'Mis solicitudes', i: 'vac', ruta: '/mis-solicitudes-asistencia', permiso: 'asistencia.marcar' },
+      { t: 'Asistencia del equipo', i: 'vac', ruta: '/asistencia/equipo', permiso: 'asistencia.ver' },
+      { t: 'Solicitudes del equipo', i: 'vac', ruta: '/asistencia/solicitudes', permiso: 'asistencia.ver' },
       { t: 'Solicitar horas extra', i: 'vac', ruta: '/horas-extra/solicitar' },
       { t: 'Mis solicitudes de horas extra', i: 'vac', ruta: '/horas-extra/mis-solicitudes' },
       { t: 'Aprobar horas extra', i: 'vac', ruta: '/horas-extra/bandeja' },
       { t: 'Reporte de horas extra', i: 'rep', ruta: '/horas-extra/reporte', permiso: 'horas-extra.ver' },
-      { t: 'Constancias oficiales', i: 'doc', ruta: '/constancias/oficiales', permiso: 'constancias.emitir' },
-      { t: 'Asistencia del equipo', i: 'vac', ruta: '/asistencia/equipo', permiso: 'asistencia.ver' },
-      { t: 'Solicitudes del equipo', i: 'vac', ruta: '/asistencia/solicitudes', permiso: 'asistencia.ver' },
-      { t: 'Reportes de carrera', i: 'rep', ruta: '/carrera/reportes', permiso: 'carrera.gestionar', carrera: true },
-      { t: 'Solicitudes de carrera', i: 'exp', ruta: '/carrera/solicitudes', permiso: ['carrera.gestionar', 'carrera.resolver', 'carrera.ver'], carrera: true },
-      { t: 'Novedades a planilla', i: 'rep', ruta: '/carrera/novedades', permiso: 'carrera.gestionar', carrera: true },
-      { t: 'Recursos de carrera', i: 'exp', ruta: '/carrera/recursos', permiso: 'carrera.resolver', carrera: true },
-      { t: 'Evaluaci\u00f3n anual', i: 'exp', ruta: '/carrera/evaluaciones', permiso: 'carrera.gestionar', carrera: true },
-      { t: 'Salario de referencia', i: 'exp', ruta: '/carrera/salario-referencia', permiso: 'carrera.gestionar', carrera: true },
-      { t: 'Migraci\u00f3n de carrera', i: 'exp', ruta: '/carrera/migracion', permiso: 'carrera.gestionar', carrera: true },
-      { t: 'Reportes', i: 'rep', ruta: '/reportes', permiso: 'reportes.ver' },
+      { t: 'Configuraci\u00f3n de horas extra', i: 'vac', ruta: '/horas-extra/configuracion', permiso: 'horas-extra.configurar' },
+      { t: 'Jornadas y sitios', i: 'vac', ruta: '/parametrizacion/jornadas', permiso: 'asistencia.configurar' },
+      { t: 'Jornada de nombramientos', i: 'exp', ruta: '/nombramientos/jornadas', permiso: 'personas.editar' },
+    ] },
+    { g: 'Acciones de personal', items: [
+      { t: 'Proponer acci\u00f3n', i: 'exp', ruta: '/acciones-personal/proponer' },
+      { t: 'Seguimiento de acciones', i: 'exp', ruta: '/acciones-personal/seguimiento' },
+      { t: 'Aprobar acciones', i: 'exp', ruta: '/acciones-personal/bandeja' },
+      { t: 'Cadenas de aprobaci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/aprobacion', permiso: 'acciones-personal.configurar' },
+      { t: 'Tipos de acci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/tipos', permiso: 'acciones-personal.configurar' },
+    ] },
+    { g: 'Puestos y plazas', items: [
+      { t: 'Plazas', i: 'exp', ruta: '/plazas', permiso: 'plazas.ver' },
+      { t: 'Organigrama', i: 'param', ruta: '/organigrama', solo: 'institucion', permiso: 'organigrama.ver' },
+      { t: 'Clasificaci\u00f3n de puestos', i: 'param', ruta: '/clasificacion', permiso: 'catalogos.editar' },
+      { t: 'Manual de puestos', i: 'param', ruta: '/manual-puestos' },
+      { t: 'Aprobar manual de puestos', i: 'param', ruta: '/manual-puestos/aprobacion', permiso: 'manual-puestos.aprobar' },
+      { t: 'Par\u00e1metros del manual', i: 'param', ruta: '/manual-puestos/parametros' },
+      { t: 'Grados acad\u00e9micos', i: 'param', ruta: '/manual-puestos/grados', permiso: 'catalogos.editar' },
+      { t: 'Reclutamiento', i: 'param', ruta: '/reclutamiento', solo: 'institucion', permiso: 'reclutamiento.gestionar' },
     ] },
     { g: 'Planillas', modulo: 'planillas', items: [
       { t: 'Planillas', i: 'rep', ruta: '/planillas', permiso: 'planilla.ver' },
@@ -95,55 +154,18 @@ export class ShellComponent {
       { t: 'Conceptos de planilla', i: 'rep', ruta: '/planillas/conceptos', permiso: 'planilla.ver' },
       { t: 'Pluses salariales', i: 'rep', ruta: '/planillas/pluses', permiso: 'planilla.ver' },
       { t: 'Escala salarial', i: 'rep', ruta: '/planillas/escalas', permiso: ['planilla.configurar', 'planilla.revisar'] },
-    ] },
-    { g: 'Autoservicio', items: [
-      { t: 'Mi portal', i: 'auto', ruta: '/portal' },
-      { t: 'Mi expediente', i: 'exp', ruta: '/mi-expediente' },
-      { t: 'Solicitar reconocimiento', i: 'exp', ruta: '/mi-expediente/carrera/solicitud', carrera: true },
-      { t: 'Mi carrera profesional', i: 'exp', ruta: '/mi-expediente/carrera', carrera: true },
-      { t: 'Simulador de carrera', i: 'exp', ruta: '/mi-expediente/carrera/simulador', carrera: true },
-      { t: 'Mis solicitudes de carrera', i: 'exp', ruta: '/mi-expediente/carrera/solicitudes', carrera: true },
-      { t: 'Constancia de carrera', i: 'exp', ruta: '/mi-expediente/carrera/constancia', carrera: true },
-      { t: 'Mis vacaciones', i: 'vac', ruta: '/mis-vacaciones' },
-      { t: 'Mis permisos', i: 'vac', ruta: '/mis-permisos' },
-      { t: 'Marcar asistencia', i: 'vac', ruta: '/marcar' },
-      { t: 'Mi asistencia', i: 'vac', ruta: '/mi-asistencia' },
-      { t: 'Mis solicitudes', i: 'vac', ruta: '/mis-solicitudes-asistencia', permiso: 'asistencia.marcar' },
       { t: 'Mi planilla', i: 'rep', ruta: '/mi-planilla', modulo: 'planillas' },
-      { t: 'Mis datos', i: 'exp', ruta: '/mis-datos' },
-      { t: 'Mis incapacidades', i: 'vac', ruta: '/mis-incapacidades' },
-      { t: 'Mis constancias', i: 'doc', ruta: '/mis-constancias' },
-      { t: 'Constancias oficiales', i: 'doc', ruta: '/mis-constancias-oficiales' },
-      { t: 'Mis notificaciones', i: 'campana', ruta: '/mis-notificaciones' },
-      { t: 'Asistente IA', i: 'ia', ruta: '/asistente', pronto: true },
+      // La custodia no es un permiso: la opcion aparece con el modulo activo y la API valida la custodia vigente.
+      { t: 'Accesos de planilla', i: 'seg', ruta: '/planillas/accesos', modulo: 'planillas' },
     ] },
     { g: 'Administraci\u00f3n', items: [
       { t: 'Parametrizaci\u00f3n', i: 'param', ruta: '/parametrizacion', solo: 'institucion' },
       { t: 'Cat\u00e1logos', i: 'param', ruta: '/catalogos', solo: 'institucion' },
-      { t: 'Organigrama', i: 'param', ruta: '/organigrama', solo: 'institucion', permiso: 'organigrama.ver' },
-      { t: 'Reclutamiento', i: 'param', ruta: '/reclutamiento', solo: 'institucion', permiso: 'reclutamiento.gestionar' },
-      { t: 'Clasificaci\u00f3n de puestos', i: 'param', ruta: '/clasificacion', permiso: 'catalogos.editar' },
-      { t: 'Manual de puestos', i: 'param', ruta: '/manual-puestos' },
-      { t: 'Par\u00e1metros del manual', i: 'param', ruta: '/manual-puestos/parametros' },
-      { t: 'Grados acad\u00e9micos', i: 'param', ruta: '/manual-puestos/grados', permiso: 'catalogos.editar' },
-      { t: 'Aprobar manual de puestos', i: 'param', ruta: '/manual-puestos/aprobacion', permiso: 'manual-puestos.aprobar' },
-      { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
-      { t: 'Normativa de planillas', i: 'param', ruta: '/planillas/normativa', solo: 'plataforma' },
-      // La custodia no es un permiso: la opcion aparece con el modulo activo y la API valida la custodia vigente.
-      { t: 'Accesos de planilla', i: 'seg', ruta: '/planillas/accesos', modulo: 'planillas' },
       { t: 'Usuarios', i: 'seg', ruta: '/usuarios', permiso: 'usuarios.ver' },
-      { t: 'Config. vacaciones', i: 'vac', ruta: '/vacaciones/configuracion', permiso: 'vacaciones.configurar' },
-      { t: 'Config. permisos', i: 'vac', ruta: '/permisos/configuracion', permiso: 'permisos.configurar' },
-      { t: 'Config. incapacidades', i: 'vac', ruta: '/incapacidades/configuracion', permiso: 'incapacidades.configurar' },
-      { t: 'Cadenas de aprobaci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/aprobacion', permiso: 'acciones-personal.configurar' },
-      { t: 'Tipos de acci\u00f3n', i: 'vac', ruta: '/acciones-personal/configuracion/tipos', permiso: 'acciones-personal.configurar' },
-      // La configuracion de carrera NO depende del modo: es desde donde se activa el modulo.
-      { t: 'Config. carrera profesional', i: 'param', ruta: '/carrera/configuracion', permiso: 'carrera.configurar' },
-      { t: 'Config. horas extra', i: 'vac', ruta: '/horas-extra/configuracion', permiso: 'horas-extra.configurar' },
-      { t: 'Jornadas y sitios', i: 'vac', ruta: '/parametrizacion/jornadas', permiso: 'asistencia.configurar' },
-      { t: 'Jornada de nombramientos', i: 'exp', ruta: '/nombramientos/jornadas', permiso: 'personas.editar' },
       { t: 'Roles', i: 'seg', ruta: '/roles', permiso: 'roles.ver' },
       { t: 'Seguridad y bit\u00e1cora', i: 'seg', ruta: '/seguridad', permiso: 'bitacora.ver' },
+      { t: 'Instituciones', i: 'param', ruta: '/instituciones', solo: 'plataforma' },
+      { t: 'Normativa de planillas', i: 'param', ruta: '/planillas/normativa', solo: 'plataforma' },
     ] },
   ];
 
@@ -159,8 +181,43 @@ export class ShellComponent {
       .filter((g) => g.items.length > 0);
   });
 
+  private readonly url = signal(this.router.url);
+  private readonly abiertos = signal<ReadonlySet<string>>(new Set(gruposGuardados()));
+
+  /** Rutas del menu que contienen a otra del menu: se marcan solo con coincidencia exacta, para no resaltar dos opciones. */
+  private readonly contenedoras = new Set(this.nav.flatMap((g) => g.items).map((i) => i.ruta)
+    .filter((r, _, todas) => todas.some((o) => o.startsWith(r + '/'))));
+
+  /** Grupo de la pantalla actual: gana la ruta mas especifica. */
+  private readonly grupoActual = computed(() => {
+    const u = this.url().split(/[?#]/)[0];
+    let mejor = { g: 'Trabajo', largo: 0 };
+    for (const g of this.navVisible()) for (const it of g.items)
+      if ((u === it.ruta || u.startsWith(it.ruta + '/')) && it.ruta.length > mejor.largo) mejor = { g: g.g, largo: it.ruta.length };
+    return mejor.g;
+  });
+
+  protected exacta(ruta: string): boolean { return this.contenedoras.has(ruta); }
+  protected abierto(g: string): boolean { return this.abiertos().has(g); }
+
+  protected alternarGrupo(g: string): void {
+    const s = new Set(this.abiertos());
+    if (!s.delete(g)) s.add(g);
+    this.abiertos.set(s);
+    try { localStorage.setItem(CLAVE_GRUPOS, JSON.stringify([...s])); } catch { /* solo se pierde el recuerdo */ }
+  }
+
   constructor() {
     this.tema.aplicar();
+    this.router.events.pipe(takeUntilDestroyed()).subscribe((e) => {
+      if (e instanceof NavigationEnd) this.url.set(e.urlAfterRedirects);
+    });
+    // Abre el grupo de la pantalla actual sin cerrar los demas; tambien al cargar permisos o modulos, que cambian lo visible.
+    effect(() => {
+      this.url();
+      const g = this.grupoActual();
+      untracked(() => { if (!this.abiertos().has(g)) this.abiertos.set(new Set(this.abiertos()).add(g)); });
+    });
     // Gating del menu de Carrera Profesional por ModoActivacion (silencioso si no hay acceso).
     void this.carrera.cargarModo();
   }

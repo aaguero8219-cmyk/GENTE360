@@ -17,6 +17,14 @@
 } @else if (cargando()) {
   <p>Cargando&hellip;</p>
 } @else if (persona(); as p) {
+  <div class="tabs" role="tablist" aria-label="Secciones de mi expediente">
+    <button type="button" role="tab" class="tab" name="vista-datos" [class.on]="vista() === 'datos'" [attr.aria-selected]="vista() === 'datos'" (click)="vista.set('datos')"><span>Mis datos</span></button>
+    <button type="button" role="tab" class="tab" name="vista-periodos" [class.on]="vista() === 'periodos'" [attr.aria-selected]="vista() === 'periodos'" (click)="vista.set('periodos')"><span>Períodos y anualidades</span></button>
+    <button type="button" role="tab" class="tab" name="vista-movimientos" [class.on]="vista() === 'movimientos'" [attr.aria-selected]="vista() === 'movimientos'" (click)="vista.set('movimientos')"><span>Movimientos</span></button>
+  </div>
+  @if (vista() === 'periodos') { <g360-periodos-anualidades /> }
+  @else if (vista() === 'movimientos') { <g360-movimientos-persona /> }
+  @else {
   <div class="card" style="margin-bottom:16px">
     <div class="card-h"><h3>Datos personales</h3></div>
     <div class="card-pad">
@@ -199,4 +207,5 @@
       </tbody>
     </table>
   </div>
+}
 }

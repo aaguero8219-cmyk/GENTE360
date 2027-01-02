@@ -211,6 +211,68 @@ public class ArmadoEscalaTests(PostgresFixture pg) : IClassFixture<PostgresFixtu
         Assert.Equal(240000m, lb.MontoBase);
     }
 
+
+    /// <summary>Agrega a una escala aprobada una linea compuesta con monto global (triggers apagados solo en esta sesion).</summary>
+    private async Task LineaConGlobal(long inst, long escala, long cat, decimal monto, decimal global)
+    {
+        await using var cn = new NpgsqlConnection(pg.CadenaAdmin);
+        await cn.OpenAsync();
+        await using (var c0 = new NpgsqlCommand("SET session_replication_role = replica", cn)) await c0.ExecuteNonQueryAsync();
+        await using var c2 = new NpgsqlCommand(@"INSERT INTO planilla.escala_salarial_linea
+            (institucion_id, escala_id, categoria_salarial_id, profesional, tipo, monto_base, monto_global, ajustada_a_mano) VALUES (@i,@e,@c,false,'BaseMasPluses',@m,@g,false)", cn);
+        c2.Parameters.AddWithValue("i", inst); c2.Parameters.AddWithValue("e", escala); c2.Parameters.AddWithValue("c", cat);
+        c2.Parameters.AddWithValue("m", monto); c2.Parameters.AddWithValue("g", global);
+        await c2.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public async Task Monto_global_de_una_categoria_compuesta_recibe_el_aumento()
+    {
+        var m = await Mundo();
+        var c = await Cat(m.Inst, "BaseMasPluses", false, 800000m, 1000000m);
+        var sin = await Cat(m.Inst, "BaseMasPluses", false, 500000m);
+        var e1 = await AprobadaConLineas(m.Inst, m.U, "2026-01-01");
+        await LineaConGlobal(m.Inst, e1, c, 800000m, 1000000m);
+        var e = await Armador(m.Inst, (s, _) => s.ArmarAsync(m.Inst, Datos(tp: TipoAumento.Porcentaje, vp: 5m, tn: TipoAumento.Porcentaje, vn: 5m), m.U, default));
+        var ls = await Lineas(m.Inst, e.Id);
+        var l = ls.Single(x => x.CategoriaSalarialId == c);
+        Assert.Equal(800000m, l.MontoBaseAnterior);
+        Assert.Equal(1000000m, l.MontoGlobalAnterior);
+        Assert.Equal(840000m, l.MontoBase);
+        Assert.Equal(1050000m, l.MontoGlobal);
+        Assert.Null(ls.Single(x => x.CategoriaSalarialId == sin).MontoGlobal);
+    }
+
+    [Fact]
+    public async Task Global_anterior_cae_al_catalogo_si_la_escala_base_no_lo_trae()
+    {
+        var m = await Mundo();
+        var c = await Cat(m.Inst, "BaseMasPluses", false, 800000m);
+        await AprobadaConLineas(m.Inst, m.U, "2026-01-01", (c, false, 800000m));
+        await Admin("UPDATE categoria_salarial SET monto_global = 1000000 WHERE id = @c", ("c", c));
+        var e = await Armador(m.Inst, (s, _) => s.ArmarAsync(m.Inst, Datos(tp: TipoAumento.Porcentaje, vp: 5m, tn: TipoAumento.Porcentaje, vn: 5m), m.U, default));
+        var l = Assert.Single(await Lineas(m.Inst, e.Id));
+        Assert.Equal(1000000m, l.MontoGlobalAnterior);
+        Assert.Equal(1050000m, l.MontoGlobal);
+    }
+
+    [Fact]
+    public async Task Reactivar_una_linea_compuesta_conserva_su_global_anterior()
+    {
+        var m = await Mundo();
+        var a = await Cat(m.Inst, "BaseMasPluses", false, 1m);
+        var b = await Cat(m.Inst, "BaseMasPluses", false, 1m, 2000000m, hasta: "2027-02-15");
+        var e1 = await AprobadaConLineas(m.Inst, m.U, "2026-01-01", (a, false, 100000m));
+        await LineaConGlobal(m.Inst, e1, b, 200000m, 2000000m);
+        var e = await Armador(m.Inst, (s, _) => s.ArmarAsync(m.Inst, Datos("2027-02-01", tn: TipoAumento.Porcentaje, vn: 10m), m.U, default));
+        await Armador(m.Inst, (s, _) => s.ActualizarEncabezadoAsync(e, Datos("2027-03-01", tn: TipoAumento.Porcentaje, vn: 10m), default).ContinueWith(_ => 0));
+        await Armador(m.Inst, (s, _) => s.ActualizarEncabezadoAsync(e, Datos("2027-02-01", tn: TipoAumento.Porcentaje, vn: 20m), default).ContinueWith(_ => 0));
+        var lb = (await Lineas(m.Inst, e.Id)).Single(l => l.CategoriaSalarialId == b);
+        Assert.Null(lb.RetiradaEn);
+        Assert.Equal(2000000m, lb.MontoGlobalAnterior);
+        Assert.Equal(2400000m, lb.MontoGlobal);
+        Assert.Equal(240000m, lb.MontoBase);
+    }
     [Fact]
     public async Task Linea_retirada_de_la_escala_base_no_aporta_monto_anterior()
     {

@@ -139,7 +139,12 @@ builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IFuenteInsumos, Ge
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IEscalaSalarial>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.IEscalasAprobadas>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.ILineasEscala>(sp => sp.GetRequiredService<Gente360.Infraestructura.Planillas.Escala.EscalaSalarialAprobada>());
 builder.Services.AddScoped<Gente360.Infraestructura.Planillas.Escala.CopiadorEscalaCatalogo>();
+// Inc 38: salario base reconocido de un nombramiento a una fecha (regla 7.1); el motor (Inc 35) toma la base de aqui.
+builder.Services.AddScoped<Gente360.Dominio.Planillas.Escala.ISalarioReconocido, Gente360.Infraestructura.Planillas.Escala.SalarioReconocidoLector>();
+// Inc 38: generador de las acciones de personal de una escala aprobada (una transaccion por accion, repetible).
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.AumentoEscala.IGeneradorAccionesEscala, Gente360.Infraestructura.Planillas.AumentoEscala.GeneradorAccionesEscala>();
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Insumos.IReporteDatosFaltantes, Gente360.Infraestructura.Planillas.ReporteDatosFaltantes>();
 // Inc 34: estructura salarial legal del puesto (lectura; costura para el Inc 35).
 builder.Services.AddScoped<Gente360.Dominio.Planillas.Pluses.IEstructuraSalarial, Gente360.Infraestructura.Planillas.EstructuraSalarial>();
@@ -208,10 +213,16 @@ builder.Services.AddScoped<Gente360.Dominio.HorasExtra.IParametrosHoraExtraRepos
 builder.Services.AddScoped<Gente360.Dominio.Seguridad.IParametrosStepUpRepositorio, Gente360.Infraestructura.Seguridad.ParametrosStepUpRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.HorasExtra.ISolicitudHoraExtraRepositorio, Gente360.Infraestructura.HorasExtra.SolicitudHoraExtraRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ITipoAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.TipoAccionPersonalRepositorio>();
+// Inc 38: aplicacion atomica de la accion de escala en los dos esquemas (dependencia opcional del repositorio de acciones).
+builder.Services.AddScoped<Gente360.Infraestructura.Planillas.AumentoEscala.IAplicacionSalarioReconocido, Gente360.Infraestructura.Planillas.AumentoEscala.AplicacionSalarioReconocido>();
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.ISolicitudAccionPersonalRepositorio, Gente360.Infraestructura.AccionesPersonal.SolicitudAccionPersonalRepositorio>();
 // Generador del PDF de la resolucion que la cadena firma via RUBRICA (Inc 14, 7.2). Puro (sin RUBRICA): siempre registrado.
 builder.Services.AddScoped<Gente360.Dominio.Expediente.AccionesPersonal.IGeneradorResolucionAccionPdf, Gente360.Infraestructura.AccionesPersonal.GeneradorResolucionAccionPdf>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IReportesConsulta, Gente360.Infraestructura.Reportes.ReportesConsulta>();
+builder.Services.AddScoped<Gente360.Dominio.Reportes.IHistorialMovimientosConsulta, Gente360.Infraestructura.Reportes.HistorialMovimientosConsulta>();
+builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorHistorialMovimientos, Gente360.Infraestructura.Reportes.GeneradorHistorialMovimientos>();
+builder.Services.AddScoped<Gente360.Api.Endpoints.AnualidadesPlanilla>();
+builder.Services.AddScoped<Gente360.Dominio.Expediente.Anualidades.IReconocimientoAnualidadRepositorio, Gente360.Infraestructura.Expediente.ReconocimientoAnualidadRepositorio>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IExpedienteHistoricoConsulta, Gente360.Infraestructura.Reportes.ExpedienteHistoricoConsulta>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoXls, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoXls>();
 builder.Services.AddScoped<Gente360.Dominio.Reportes.IGeneradorExpedienteHistoricoPdf, Gente360.Infraestructura.Reportes.GeneradorExpedienteHistoricoPdf>();
@@ -228,6 +239,7 @@ builder.Services.AddScoped<Gente360.Dominio.Firma.IAlmacenDocumentoFirmado, Gent
 // Efectos de cierre (el callback de RUBRICA despacha por TipoFirma): constancia oficial (T6) y resolucion de accion (T9).
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Constancias.CierreConstanciaOficial>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccion>();
+builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.AccionesPersonal.CierreResolucionAccionSalarial>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.ManualPuestos.CierreManualPuesto>();
 builder.Services.AddScoped<Gente360.Dominio.Firma.ICierreFirma, Gente360.Infraestructura.Firma.CierreResolucionCarrera>();
 builder.Services.AddScoped<Gente360.Dominio.Constancias.IVerificacionConstanciaRepositorio, Gente360.Infraestructura.Constancias.VerificacionConstanciaRepositorio>();
@@ -450,6 +462,8 @@ app.MapAccionesPersonal();
 app.MapPermisos();
 app.MapVacaciones();
 app.MapExpedienteHistorico();
+app.MapMovimientosPersona();
+app.MapAnualidades();
 app.MapVacacionesColectivas();
 app.MapVacacionesBackfill();
 app.MapMiExpediente();

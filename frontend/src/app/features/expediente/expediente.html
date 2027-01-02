@@ -47,6 +47,7 @@
   }
   @switch (activa()) {
     @case ('resumen') {
+      <g360-periodos-anualidades [persona]="r.persona.id" [compacto]="true" />
       <div class="grid" style="grid-template-columns:1fr 1.2fr">
         <div class="card">
           <div class="card-h"><h3>Datos personales</h3></div>
@@ -514,6 +515,8 @@
         </div>
       }
     }
+    @case ('periodos') { <g360-periodos-anualidades [persona]="r.persona.id" /> }
+    @case ('movimientos') { <g360-movimientos-persona [persona]="r.persona.id" /> }
     @case ('tiempo') {
       @if (tiempo().cargando) { <div class="card card-pad" role="status">Cargando…</div> }
       @else if (tiempo().error) {
