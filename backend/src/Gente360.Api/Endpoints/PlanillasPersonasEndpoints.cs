@@ -5,6 +5,7 @@ using Gente360.Dominio.Expediente;
 using Gente360.Dominio.Instituciones;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Parametros;
+using Gente360.Dominio.Planillas.Rebajos;
 using Gente360.Dominio.Seguridad;
 using Gente360.Infraestructura.Persistencia;
 using Gente360.Infraestructura.Seguridad;
@@ -57,6 +58,7 @@ public static class PlanillasPersonasEndpoints
         Resolucion<CuentaPago>(revisar, "cuenta", "cuenta_pago");
         Resolucion<CreditoFiscal>(revisar, "credito", "credito_fiscal");
         Resolucion<ComponentePersona>(revisar, "componente", "componente_persona");
+        Resolucion<RebajoPersona>(revisar, "rebajo", "rebajo_persona");
     }
 
     // ---------------------------------------------------------------- consulta
@@ -174,6 +176,12 @@ public static class PlanillasPersonasEndpoints
         var cuentas = await Pendientes(db.CuentasPago);
         var creditos = await Pendientes(db.CreditosFiscales);
         var componentes = await Pendientes(db.ComponentesPersona);
+        // Las rebajas de un lote se resuelven con el lote (una sola fila); las propuestas a mano, una por una.
+        var rebajos = (await Pendientes(db.RebajosPersona)).Where(x => x.LoteId is null).ToList();
+        var lotes = await db.LotesRebajos.AsNoTracking().Where(l => l.InstitucionId == inst && l.Estado == EstadoLote.Cargado).ToListAsync(ct);
+        var conceptosRebajo = rebajos.Select(x => x.ConceptoId).Distinct().ToList();
+        var codigosRebajo = conceptosRebajo.Count == 0 ? new Dictionary<long, string>() : await db.Conceptos.AsNoTracking()
+            .Where(c => c.InstitucionId == inst && conceptosRebajo.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Codigo, ct);
         var plusIds = componentes.Select(x => x.PlusId).Distinct().ToList();
         var codigosPlus = plusIds.Count == 0 ? new Dictionary<long, string>() : await db.Pluses.AsNoTracking().Where(p => p.InstitucionId == inst && plusIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.Codigo, ct);
@@ -196,7 +204,7 @@ public static class PlanillasPersonasEndpoints
                     repetidas.Add(c.Id);
         }
 
-        var todos = new IEnumerable<InsumoPropuesto>[] { perfiles, cuentas, creditos, otros, componentes }.SelectMany(x => x).Select(x => x.PersonaId).Distinct().ToList();
+        var todos = new IEnumerable<InsumoPropuesto>[] { perfiles, cuentas, creditos, otros, componentes, rebajos }.SelectMany(x => x).Select(x => x.PersonaId).Distinct().ToList();
         var nombres = (await general.Personas.AsNoTracking().Where(p => p.InstitucionId == inst && todos.Contains(p.Id)).ToListAsync(ct))
             .ToDictionary(p => p.Id, NombreCompleto);
         var dependientes = await DependientesAsync(general, inst, creditos.Select(x => x.PersonaId).Distinct().ToList(), ct);
@@ -222,7 +230,11 @@ public static class PlanillasPersonasEndpoints
                     duplicado is null ? null : $"Tambi\u00e9n lo declar\u00f3 {nombres.GetValueOrDefault(duplicado.PersonaId, "otra persona")}.");
             }))
             .Concat(componentes.Select(x => Fila("componente", x,
-                $"Plus {codigosPlus.GetValueOrDefault(x.PlusId, "")}: {Cifras(x.Cantidad)}" + (x.Monto is { } monto ? $", monto {Cifras(monto)}" : ""))));
+                $"Plus {codigosPlus.GetValueOrDefault(x.PlusId, "")}: {Cifras(x.Cantidad)}" + (x.Monto is { } monto ? $", monto {Cifras(monto)}" : ""))))
+            // Sin montos: el detalle de una rebaja nombra el concepto y la forma, nada mas.
+            .Concat(rebajos.Select(x => Fila("rebajo", x, $"Rebaja {codigosRebajo.GetValueOrDefault(x.ConceptoId, "")} ({x.Forma})")))
+            .Concat(lotes.Select(l => new PorRevisar("lote_rebajos", l.Id, 0, l.NombreArchivo, $"Lote de rebajas: {l.FilasValidas} v\u00e1lidas, {l.FilasError} con error",
+                "", DateOnly.FromDateTime(l.CargadoEn.UtcDateTime), l.CargadoEn, l.CargadoPor == actor.Id ? "Usted carg\u00f3 el lote: lo resuelve otra persona." : null, [])));
         return Results.Ok(filas.OrderBy(x => x.PropuestoEn).ToList());
     }
 
@@ -270,6 +282,9 @@ public static class PlanillasPersonasEndpoints
                 .AsTracking().ToListAsync(ct)).SingleOrDefault();
             if (fila is null) return Results.NotFound();
             x = fila;
+            // Las filas de un lote se resuelven solo con el lote.
+            if (x is RebajoPersona { LoteId: not null })
+                return Results.Conflict(new { codigo = "rebajo_de_lote", mensaje = "La rebaja pertenece a un lote: se aprueba o rechaza con todo el lote." });
             if (x.Estado != EstadoPropuesta.Propuesto) return Results.Conflict(new { mensaje = "La solicitud ya fue resuelta." });
             if (x.PropuestoPor == actor.Id)
                 return Prohibido("misma_persona", "Debe resolverla otra persona: usted la propuso.");
@@ -379,6 +394,8 @@ public static class PlanillasPersonasEndpoints
         ("credito", false) => "planilla_credito_rechazada",
         ("componente", true) => "planilla_componente_aprobada",
         ("componente", false) => "planilla_componente_rechazada",
+        ("rebajo", true) => "rebajo_aprobado",
+        ("rebajo", false) => "rebajo_rechazado",
         _ => throw new ArgumentOutOfRangeException(nameof(tipo), tipo, "Tipo de insumo sin accion de bitacora."),
     };
 

@@ -1,0 +1,76 @@
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (cargando()) {
+  <div class="muted" role="status">Cargando&hellip;</div>
+}
+@if (d(); as r) {
+  <div class="ph">
+    <div>
+      <h1>{{ r.nombre }}</h1>
+      <div class="sub">{{ r.identificacion }} &middot; corrida {{ r.corridaId }} ({{ estadoCorrida(r.estadoCorrida) }})</div>
+    </div>
+    <div class="ph-act">
+      <a class="btn btn-sec" routerLink="/planillas/precalculo" [queryParams]="{ corrida: r.corridaId }"><span>Volver al prec&aacute;lculo</span></a>
+    </div>
+  </div>
+
+  @for (a of r.alertas; track a.codigo) { <div class="nota n-av" role="status" style="margin-bottom:8px">{{ a.mensaje }}</div> }
+  @if (r.conError) {
+    <div class="nota n-er" role="alert" style="margin-bottom:14px">No se pudo calcular a esta persona: {{ r.mensajeError }}</div>
+  } @else {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-pad">
+        <table class="tbl">
+          <thead><tr><th scope="col" class="num">Bruto</th><th scope="col" class="num">Cargas de la persona</th><th scope="col" class="num">Renta</th><th scope="col" class="num">Otras rebajas</th><th scope="col" class="num">Neto</th><th scope="col" class="num">Cargas patronales</th></tr></thead>
+          <tbody><tr>
+            <td class="num">{{ c(r.bruto) }}</td><td class="num">{{ c(r.cargasPersona) }}</td><td class="num">{{ c(r.renta) }}</td>
+            <td class="num">{{ c(r.otrasRebajas) }}</td><td class="num"><b>{{ c(r.neto) }}</b></td><td class="num">{{ c(r.cargasPatronales) }}</td>
+          </tr></tbody>
+        </table>
+      </div>
+    </div>
+  }
+
+  @for (g of r.grupos; track g.clase) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-h"><h3>{{ titulo(g.clase) }}</h3><span class="muted">Total {{ c(g.total) }}</span></div>
+      <table class="tbl">
+        <caption class="muted" style="text-align:left;padding:0 12px">{{ titulo(g.clase) }} de {{ r.nombre }}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Concepto</th><th scope="col" class="num">Base</th><th scope="col" class="num">Cantidad</th><th scope="col" class="num">Tasa</th>
+            @if (g.clase === 'Rebajo') { <th scope="col" class="num">Solicitado</th> }
+            <th scope="col" class="num">{{ g.clase === 'Rebajo' ? 'Aplicado' : 'Monto' }}</th>
+            @if (r.corridaAnteriorId !== null) { <th scope="col" class="num">Diferencia</th> }
+            <th scope="col">Explicaci&oacute;n</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (l of g.lineas; track l.orden) {
+            <tr>
+              <td>{{ l.descripcion }}</td>
+              <td class="num">{{ c(l.base) }}</td><td class="num">{{ l.cantidad }}</td><td class="num">{{ tasa(l.tasa) }}</td>
+              @if (g.clase === 'Rebajo') { <td class="num">{{ c(l.montoSolicitado) }}</td> }
+              <td class="num">{{ c(l.monto) }}</td>
+              @if (r.corridaAnteriorId !== null) { <td class="num">{{ c(l.diferencia) }}</td> }
+              <td class="muted">{{ l.explicacion }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  @if (r.lineasRetiradas.length > 0) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-h"><h3>L&iacute;neas de la corrida anterior que ya no est&aacute;n</h3></div>
+      <table class="tbl">
+        <thead><tr><th scope="col">Concepto</th><th scope="col">Clase</th><th scope="col" class="num">Monto anterior</th><th scope="col" class="num">Diferencia</th></tr></thead>
+        <tbody>
+          @for (l of r.lineasRetiradas; track l.orden) {
+            <tr><td>{{ l.descripcion }}</td><td>{{ titulo(l.clase) }}</td><td class="num">{{ c(l.monto) }}</td><td class="num">{{ c(l.diferencia) }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+}

@@ -70,3 +70,14 @@ describe('Cifras de planilla (texto exacto, sin aritmetica de punto flotante)', 
     expect(colonesTexto('')).toBe('\u2014');
   });
 });
+
+describe('colones', () => {
+  it('separa_miles_y_usa_coma_decimal_sin_calcular', async () => {
+    const { colones } = await import('./cifras');
+    expect(colones('1234567.50')).toBe('\u20a11\u00a0234\u00a0567,50');
+    expect(colones('0.00')).toBe('\u20a10,00');
+    expect(colones('-5000.00')).toBe('-\u20a15\u00a0000,00');
+    expect(colones(null)).toBe('');
+    expect(colones('abc')).toBe('');
+  });
+});

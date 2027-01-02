@@ -169,6 +169,10 @@ export const rutas: Routes = [
       { path: 'planillas/periodos', loadComponent: () => import('@features/planillas/periodos').then((m) => m.PeriodosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/personas', loadComponent: () => import('@features/planillas/personas').then((m) => m.PersonasPlanillaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/novedades', loadComponent: () => import('@features/planillas/novedades').then((m) => m.NovedadesComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/precalculo', loadComponent: () => import('@features/planillas/precalculo').then((m) => m.PrecalculoComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/precalculo/resultados/:id', loadComponent: () => import('@features/planillas/resultado-persona').then((m) => m.ResultadoPersonaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/personas/:id/rebajos', loadComponent: () => import('@features/planillas/rebajos-persona').then((m) => m.RebajosPersonaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
+      { path: 'planillas/rebajos/lotes', loadComponent: () => import('@features/planillas/lotes-rebajos').then((m) => m.LotesRebajosComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/datos-faltantes', loadComponent: () => import('@features/planillas/datos-faltantes').then((m) => m.DatosFaltantesComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.ver')] },
       { path: 'planillas/revision', loadComponent: () => import('@features/planillas/revision').then((m) => m.RevisionPlanillaComponent), canActivate: [moduloGuard('planillas'), permisoGuard('planilla.revisar')] },
       // Autoservicio: cada persona ve solo lo suyo; basta el modulo activo.

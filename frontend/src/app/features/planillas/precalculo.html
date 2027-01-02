@@ -1,0 +1,118 @@
+<div class="ph">
+  <div>
+    <h1>Prec&aacute;lculo de planilla</h1>
+    <div class="sub">C&aacute;lculo de prueba por periodo, explicado l&iacute;nea por l&iacute;nea. No paga ni genera archivos de pago.</div>
+  </div>
+  @if (puedeCalcular() && periodoAbierto()) {
+    <div class="ph-act">
+      <button type="button" class="btn" [disabled]="trabajando() || enCurso()" (click)="lanzar()"><span>Lanzar prec&aacute;lculo</span></button>
+    </div>
+  }
+</div>
+
+@if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
+@if (exito()) { <div class="nota n-ok" role="status" style="margin-bottom:14px">{{ exito() }}</div> }
+
+@if (cargando()) {
+  <div class="muted" role="status">Cargando&hellip;</div>
+} @else {
+  <div class="campo" style="max-width:520px;margin-bottom:14px">
+    <label for="pc-periodo">Periodo</label>
+    <select id="pc-periodo" name="pc-periodo" class="inp" [ngModel]="periodoId()" (ngModelChange)="cambiarPeriodo($event)">
+      @for (p of periodos(); track p.id) { <option [value]="p.id">{{ textoPeriodo(p) }}</option> }
+    </select>
+  </div>
+
+  @if (corridas().length > 0) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-h"><h3>Corridas del periodo</h3></div>
+      <table class="tbl">
+        <thead><tr><th scope="col">N.&ordm;</th><th scope="col">Estado</th><th scope="col">Avance</th><th scope="col">Solicitada</th><th scope="col"><span class="muted">Acciones</span></th></tr></thead>
+        <tbody>
+          @for (k of corridas(); track k.id) {
+            <tr [class.rev]="k.id === corridaId()">
+              <td>{{ k.id }}</td>
+              <td>
+                <span [class]="'badge ' + claseEstado(k.estado)">{{ textoEstado(k.estado) }}</span>
+                @if (k.estado === 'Fallida' || k.mensajeError) { <div class="muted" style="font-size:12px">{{ k.mensajeError }}</div> }
+              </td>
+              <td>
+                @if (k.estado === 'Pendiente' || k.estado === 'EnProceso') {
+                  <progress [attr.aria-label]="'Avance de la corrida ' + k.id" [max]="k.total || 1" [value]="k.listas"></progress>
+                  <span class="muted"> {{ k.listas }} de {{ k.total }} personas</span>
+                } @else { {{ k.listas }} de {{ k.total }} personas }
+              </td>
+              <td>{{ fecha(k.solicitadaEn) }}</td>
+              <td>
+                <button type="button" class="btn btn-ghost" [attr.aria-label]="'Ver resultados de la corrida ' + k.id" (click)="elegir(k)"><span>Ver resultados</span></button>
+                @if (puedeAnular(k)) {
+                  <button type="button" class="btn btn-ghost" [attr.aria-label]="'Anular la corrida ' + k.id" [disabled]="trabajando()" (click)="anular(k)"><span>Anular</span></button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <div class="muted" role="status" style="margin-bottom:14px">Este periodo todav&iacute;a no tiene corridas.</div>
+  }
+
+  @if (datos(); as d) {
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-h"><h3>Totales de la corrida {{ d.corrida.id }}</h3></div>
+      <div class="card-pad">
+        <table class="tbl">
+          <thead><tr><th scope="col">Personas</th><th scope="col">Con error</th><th scope="col">Por revisar</th><th scope="col" class="num">Bruto</th><th scope="col" class="num">Rebajas de ley</th><th scope="col" class="num">Otras rebajas</th><th scope="col" class="num">Neto</th><th scope="col" class="num">Cargas patronales</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>{{ d.totales.personas }}</td><td>{{ d.totales.conError }}</td><td>{{ d.totales.requierenRevision }}</td>
+              <td class="num">{{ c(d.totales.bruto) }}</td><td class="num">{{ c(d.totales.rebajasLey) }}</td><td class="num">{{ c(d.totales.otrasRebajas) }}</td>
+              <td class="num">{{ c(d.totales.neto) }}</td><td class="num">{{ c(d.totales.cargasPatronales) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <h3>Resultados por persona</h3>
+        <div class="campo" style="margin:0">
+          <label for="pc-alerta" class="muted">Filtrar por alerta</label>
+          <select id="pc-alerta" name="pc-alerta" class="inp" [ngModel]="alerta()" (ngModelChange)="filtrar($event)">
+            <option value="">Todas</option>
+            @for (a of codigos(); track a.codigo) { <option [value]="a.codigo">{{ a.mensaje }}</option> }
+          </select>
+        </div>
+      </div>
+      <table class="tbl">
+        <thead><tr><th scope="col">Persona</th><th scope="col" class="num">Bruto</th><th scope="col" class="num">Rebajas de ley</th><th scope="col" class="num">Otras rebajas</th><th scope="col" class="num">Neto</th><th scope="col">Alertas</th></tr></thead>
+        <tbody>
+          @for (r of d.resultados; track r.id) {
+            <tr [class.rev]="r.requiereRevision || r.conError">
+              <td>
+                <a [routerLink]="['/planillas/precalculo/resultados', r.id]">{{ r.nombre }}</a>
+                <div class="muted" style="font-size:12px">{{ r.identificacion }}</div>
+                @if (r.requiereRevision) { <span class="badge b-av">Requiere revisi&oacute;n</span> }
+              </td>
+              @if (r.conError) {
+                <td colspan="4"><span class="badge b-er">Con error</span> {{ r.mensajeError }}</td>
+              } @else {
+                <td class="num">{{ c(r.bruto) }}</td><td class="num">{{ c(r.rebajasLey) }}</td><td class="num">{{ c(r.otrasRebajas) }}</td><td class="num">{{ c(r.neto) }}</td>
+              }
+              <td>@for (a of r.alertas; track a.codigo) { <div class="muted" style="font-size:12px">{{ a.mensaje }}</div> } @empty { &mdash; }</td>
+            </tr>
+          } @empty { <tr><td colspan="6" class="muted">{{ enCurso() ? 'La corrida a&uacute;n se est&aacute; procesando.' : 'Sin resultados para mostrar.' }}</td></tr> }
+        </tbody>
+      </table>
+      @if (paginas() > 1) {
+        <div class="row" style="gap:10px;padding:12px;align-items:center">
+          <button type="button" class="btn btn-sec" [disabled]="pagina() <= 1" (click)="ir(pagina() - 1)"><span>Anterior</span></button>
+          <span class="muted">P&aacute;gina {{ pagina() }} de {{ paginas() }}</span>
+          <button type="button" class="btn btn-sec" [disabled]="pagina() >= paginas()" (click)="ir(pagina() + 1)"><span>Siguiente</span></button>
+        </div>
+      }
+    </div>
+  }
+}

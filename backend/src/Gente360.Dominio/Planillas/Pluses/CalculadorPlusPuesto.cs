@@ -35,7 +35,12 @@ public static class CalculadorPlusPuesto
     /// <summary>Monto para una persona: MontoFijo + MontoPorUnidad × cantidad, a 2 decimales. Null si el estado no es Calculado ni SegunPersona.</summary>
     public static decimal? Calcular(TipoPlus tipo, IReadOnlyList<ValorColumna> valores, decimal? salarioBase, EsquemaSalarial? esquema, decimal cantidad)
     {
-        var r = Calcular(tipo, valores, salarioBase, esquema);
+        return MontoPara(Calcular(tipo, valores, salarioBase, esquema), cantidad);
+    }
+
+    /// <summary>Regla unica del monto de una persona sobre un resultado ya calculado: fijo + por unidad x cantidad, a 2 decimales; null si el estado no paga.</summary>
+    public static decimal? MontoPara(ResultadoPlusPuesto r, decimal cantidad)
+    {
         if (r.Estado is not (EstadoPlusPuesto.Calculado or EstadoPlusPuesto.SegunPersona)) return null;
         return Math.Round((r.MontoFijo ?? 0m) + (r.MontoPorUnidad ?? 0m) * cantidad, 2, MidpointRounding.AwayFromZero);
     }

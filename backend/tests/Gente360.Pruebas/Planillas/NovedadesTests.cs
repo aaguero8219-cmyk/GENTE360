@@ -62,6 +62,7 @@ public class NovedadesTests(PostgresFixture pg) : IClassFixture<PostgresFixture>
             ["orden"] = 20, ["norma"] = "Norma de prueba", ["vigenteDesde"] = "2020-01-01",
         };
         if (origen is not null) cuerpo["origen"] = origen;
+        if (naturaleza == "Rebajo") cuerpo["claseRebajo"] = "Voluntario";
         var r = await cfg.PostAsJsonAsync("/planillas/conceptos", cuerpo);
         Assert.True(r.StatusCode == HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
         return (await r.Content.ReadFromJsonAsync<ConceptoDto>())!.Id;

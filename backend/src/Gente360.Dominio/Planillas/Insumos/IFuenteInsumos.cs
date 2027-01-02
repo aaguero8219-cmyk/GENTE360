@@ -22,6 +22,13 @@ public sealed record NombramientoInsumo(long PersonaId, string Nombre, string Id
 public interface IFuenteInsumos
 {
     Task<IReadOnlyList<NombramientoInsumo>> NombramientosVigentesAsync(long inst, DateOnly fecha, CancellationToken ct);
+
+    /// <summary>
+    /// Todo nombramiento cuya vigencia [VigenciaDesde, VigenciaHasta) toca algun dia de [desde, hasta] (inclusivo), por rango y sin
+    /// muestreo: uno de dos dias dentro del periodo tambien sale (Inc 35). Mismos datos que <see cref="NombramientosVigentesAsync"/>;
+    /// el monto de la plaza se lee al ultimo dia del rango.
+    /// </summary>
+    Task<IReadOnlyList<NombramientoInsumo>> NombramientosEnRangoAsync(long inst, DateOnly desde, DateOnly hasta, CancellationToken ct);
 }
 
 /// <summary>Monto opcional como texto con punto decimal y dos decimales (patron de montos de planilla, Inc 28).</summary>

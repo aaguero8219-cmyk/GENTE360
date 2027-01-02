@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { PlanillasApi, PorRevisar } from '@core/api/planillas.api';
 import { ShellService } from '@shared/layout/shell.service';
 import { fechaCr, mensajePlanillas } from './cifras';
@@ -11,12 +12,12 @@ import { fechaCr, mensajePlanillas } from './cifras';
 @Component({
   selector: 'g360-planillas-revision',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   template: `
     <div class="ph">
       <div>
         <h1>Por revisar</h1>
-        <div class="sub">Esquemas salariales, cuentas de pago, cr\u00e9ditos fiscales y pluses reconocidos que otra persona propuso</div>
+        <div class="sub">Esquemas salariales, cuentas de pago, cr\u00e9ditos fiscales, pluses reconocidos, rebajas y lotes de rebajas que otra persona propuso</div>
       </div>
     </div>
     @if (error()) { <div class="nota n-er" role="alert" style="margin-bottom:14px">{{ error() }}</div> }
@@ -26,9 +27,9 @@ import { fechaCr, mensajePlanillas } from './cifras';
         <div class="card-pad">
           <div class="row" style="justify-content:space-between;gap:12px;align-items:start">
             <div>
-              <b>{{ x.persona }}</b>
+              <b>{{ x.tipo === 'lote_rebajos' ? 'Archivo ' + x.persona : x.persona }}</b>
               <div>{{ titulo(x) }}: {{ x.detalle }}</div>
-              <div class="muted" style="font-size:12.5px">Respaldo: {{ x.respaldo }}@if (x.tipo !== 'cuenta') { \u00b7 Rige desde {{ fecha(x.vigenteDesde) }} }</div>
+              <div class="muted" style="font-size:12.5px">@if (x.tipo === 'lote_rebajos') { Cargado el {{ fecha(x.vigenteDesde) }} \u00b7 <a [routerLink]="['/planillas/rebajos/lotes']" [queryParams]="{ lote: x.id }">Ver el detalle y los errores</a> } @else { Respaldo: {{ x.respaldo }}@if (x.tipo !== 'cuenta') { \u00b7 Rige desde {{ fecha(x.vigenteDesde) }} }@if (x.tipo === 'rebajo') { \u00b7 <a [routerLink]="['/planillas/personas', x.personaId, 'rebajos']">Ver monto, beneficiario y rebajas de la persona</a> } }</div>
               @for (a of x.alertas; track a) { <div class="nota n-av" style="margin-top:8px">{{ a }}</div> }
             </div>
             @if (x.impedimento) {
@@ -81,7 +82,14 @@ export class RevisionPlanillaComponent implements OnInit {
   }
 
   protected titulo(x: PorRevisar): string {
-    return x.tipo === 'perfil' ? 'Esquema salarial' : x.tipo === 'cuenta' ? 'Cuenta de pago' : x.tipo === 'componente' ? 'Plus reconocido' : 'Cr\u00e9dito fiscal';
+    switch (x.tipo) {
+      case 'perfil': return 'Esquema salarial';
+      case 'cuenta': return 'Cuenta de pago';
+      case 'componente': return 'Plus reconocido';
+      case 'rebajo': return 'Rebaja';
+      case 'lote_rebajos': return 'Lote de rebajas';
+      default: return 'Cr\u00e9dito fiscal';
+    }
   }
 
   private async cargar(): Promise<void> {
@@ -124,7 +132,7 @@ export class RevisionPlanillaComponent implements OnInit {
     this.enviando.set(true);
     try {
       await accion();
-      this.exito.set(`${this.titulo(x)} de ${x.persona}: solicitud ${resultado}.`);
+      this.exito.set(x.tipo === 'lote_rebajos' ? `Lote de rebajas ${x.persona}: ${resultado.replace('aprobada', 'aprobado').replace('rechazada', 'rechazado')} completo.` : `${this.titulo(x)} de ${x.persona}: solicitud ${resultado}.`);
       this.abierto.set(null);
       await this.cargar();
     } catch (e) {

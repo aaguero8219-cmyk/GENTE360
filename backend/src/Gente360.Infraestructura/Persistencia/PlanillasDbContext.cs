@@ -1,10 +1,12 @@
 using Gente360.Dominio.Planillas.Conceptos;
+using Gente360.Dominio.Planillas.Corridas;
 using Gente360.Dominio.Planillas.Configuracion;
 using Gente360.Dominio.Planillas.Escala;
 using Gente360.Dominio.Planillas.Insumos;
 using Gente360.Dominio.Planillas.Novedades;
 using Gente360.Dominio.Planillas.Parametros;
 using Gente360.Dominio.Planillas.Pluses;
+using Gente360.Dominio.Planillas.Rebajos;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gente360.Infraestructura.Persistencia;
@@ -37,6 +39,13 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
     public DbSet<NovedadPlanilla> Novedades => Set<NovedadPlanilla>();
     public DbSet<EscalaSalarial> EscalasSalariales => Set<EscalaSalarial>();
     public DbSet<EscalaSalarialLinea> LineasEscalaSalarial => Set<EscalaSalarialLinea>();
+    public DbSet<RebajoPersona> RebajosPersona => Set<RebajoPersona>();
+    public DbSet<LoteRebajos> LotesRebajos => Set<LoteRebajos>();
+    public DbSet<LoteRebajosError> ErroresLoteRebajos => Set<LoteRebajosError>();
+    public DbSet<Corrida> Corridas => Set<Corrida>();
+    public DbSet<ResultadoPersona> ResultadosPersona => Set<ResultadoPersona>();
+    public DbSet<ResultadoLinea> ResultadosLinea => Set<ResultadoLinea>();
+    public DbSet<ResultadoAlerta> ResultadosAlerta => Set<ResultadoAlerta>();
     public DbSet<SalarioReconocido> SalariosReconocidos => Set<SalarioReconocido>();
 
     protected override void OnModelCreating(ModelBuilder mb)
@@ -130,6 +139,7 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.Naturaleza).HasColumnName("naturaleza").HasConversion<string>().HasMaxLength(20).IsRequired();
             e.Property(x => x.Origen).HasColumnName("origen").HasConversion<string>().HasMaxLength(30).IsRequired()
                 .HasDefaultValueSql("'General'").ValueGeneratedNever();
+            e.Property(x => x.ClaseRebajo).HasColumnName("clase_rebajo").HasConversion<string>().HasMaxLength(30);
             e.Property(x => x.CreadoPor).HasColumnName("creado_por").IsRequired();
             e.Property(x => x.CreadoEn).HasColumnName("creado_en").IsRequired();
             // Un solo concepto por institucion para cada origen reservado (carrera, salario base, salario global).
@@ -426,6 +436,151 @@ public class PlanillasDbContext(DbContextOptions<PlanillasDbContext> options) : 
             e.Property(x => x.RetiradaEn).HasColumnName("retirada_en");
             e.HasIndex(x => new { x.EscalaId, x.CategoriaSalarialId }).HasDatabaseName("ux_escala_salarial_linea_categoria").IsUnique();
             e.HasIndex(x => new { x.CategoriaSalarialId, x.InstitucionId }).HasDatabaseName("ix_escala_salarial_linea_categoria");
+        });
+
+        // Inc 35: rebajas de la persona, lotes de carga, corridas y resultados. FK (a institucion, persona, concepto, periodo, usuario y
+        // entre si), CHECK, triggers, RLS y GRANT sin DELETE van por SQL en la migracion Inc35Motor.
+        mb.Entity<RebajoPersona>(e =>
+        {
+            Insumo(e, "rebajo_persona");
+            e.Property(x => x.ConceptoId).HasColumnName("concepto_id").IsRequired();
+            e.Property(x => x.Forma).HasColumnName("forma").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.Monto).HasColumnName("monto").HasColumnType("numeric(18,2)");
+            e.Property(x => x.Tasa).HasColumnName("tasa").HasColumnType("numeric(9,6)");
+            e.Property(x => x.SaldoInicial).HasColumnName("saldo_inicial").HasColumnType("numeric(18,2)");
+            e.Property(x => x.BeneficiarioNombre).HasColumnName("beneficiario_nombre").HasMaxLength(200).IsRequired();
+            e.Property(x => x.BeneficiarioIdentificacion).HasColumnName("beneficiario_identificacion").HasMaxLength(60).IsRequired();
+            e.Property(x => x.Referencia).HasColumnName("referencia").HasMaxLength(100);
+            e.Property(x => x.RecibidoEn).HasColumnName("recibido_en").IsRequired();
+            e.Property(x => x.LoteId).HasColumnName("lote_id");
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId, x.ConceptoId }).HasDatabaseName("ix_rebajo_persona_persona_concepto");
+            e.HasIndex(x => new { x.ConceptoId, x.InstitucionId }).HasDatabaseName("ix_rebajo_persona_concepto");
+            e.HasIndex(x => new { x.LoteId, x.InstitucionId }).HasDatabaseName("ix_rebajo_persona_lote");
+        });
+
+        mb.Entity<LoteRebajos>(e =>
+        {
+            e.ToTable("lote_rebajos");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.NombreArchivo).HasColumnName("nombre_archivo").HasMaxLength(260).IsRequired();
+            e.Property(x => x.Huella).HasColumnName("huella").HasColumnType("character(64)").IsRequired();
+            e.Property(x => x.FilasLeidas).HasColumnName("filas_leidas").IsRequired();
+            e.Property(x => x.FilasValidas).HasColumnName("filas_validas").IsRequired();
+            e.Property(x => x.FilasError).HasColumnName("filas_error").IsRequired();
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.CargadoPor).HasColumnName("cargado_por").IsRequired();
+            e.Property(x => x.CargadoEn).HasColumnName("cargado_en").IsRequired();
+            e.Property(x => x.ResueltoPor).HasColumnName("resuelto_por");
+            e.Property(x => x.ResueltoEn).HasColumnName("resuelto_en");
+            e.Property(x => x.MotivoRechazo).HasColumnName("motivo_rechazo").HasMaxLength(500);
+            e.HasIndex(x => new { x.InstitucionId, x.Huella }).HasDatabaseName("ux_lote_rebajos_huella").IsUnique().HasFilter("estado <> 'Rechazado'");
+        });
+
+        mb.Entity<LoteRebajosError>(e =>
+        {
+            e.ToTable("lote_rebajos_error");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.LoteId).HasColumnName("lote_id").IsRequired();
+            e.Property(x => x.Fila).HasColumnName("fila").IsRequired();
+            e.Property(x => x.Columna).HasColumnName("columna").HasMaxLength(60).IsRequired();
+            e.Property(x => x.Mensaje).HasColumnName("mensaje").HasMaxLength(500).IsRequired();
+            e.HasIndex(x => new { x.LoteId, x.InstitucionId }).HasDatabaseName("ix_lote_rebajos_error_lote");
+        });
+
+        mb.Entity<Corrida>(e =>
+        {
+            e.ToTable("corrida");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.PeriodoId).HasColumnName("periodo_id").IsRequired();
+            e.Property(x => x.Estado).HasColumnName("estado").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.Total).HasColumnName("total").IsRequired();
+            e.Property(x => x.Listas).HasColumnName("listas").IsRequired();
+            e.Property(x => x.VersionMotor).HasColumnName("version_motor").HasMaxLength(40).IsRequired();
+            e.Property(x => x.SolicitadaPor).HasColumnName("solicitada_por").IsRequired();
+            e.Property(x => x.SolicitadaEn).HasColumnName("solicitada_en").IsRequired();
+            e.Property(x => x.IniciadaEn).HasColumnName("iniciada_en");
+            e.Property(x => x.TerminadaEn).HasColumnName("terminada_en");
+            e.Property(x => x.AnuladaPor).HasColumnName("anulada_por");
+            e.Property(x => x.AnuladaEn).HasColumnName("anulada_en");
+            e.Property(x => x.Intentos).HasColumnName("intentos").IsRequired();
+            e.Property(x => x.ProximoIntentoEn).HasColumnName("proximo_intento_en");
+            e.Property(x => x.CodigoError).HasColumnName("codigo_error").HasMaxLength(60);
+            // Una sola corrida en curso por periodo y una sola terminada: el recalculo convive con la terminada hasta que termina, y en
+            // esa misma transaccion la anterior pasa a Sustituida (Task 7).
+            e.HasIndex(x => new { x.InstitucionId, x.PeriodoId }, "ux_corrida_en_curso_periodo").IsUnique()
+                .HasFilter("estado IN ('Pendiente','EnProceso')");
+            e.HasIndex(x => new { x.InstitucionId, x.PeriodoId }, "ux_corrida_terminada_periodo").IsUnique()
+                .HasFilter("estado = 'Terminada'");
+            e.HasIndex(x => new { x.PeriodoId, x.InstitucionId }).HasDatabaseName("ix_corrida_periodo");
+        });
+
+        mb.Entity<ResultadoPersona>(e =>
+        {
+            e.ToTable("resultado_persona");
+            e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.Id, x.InstitucionId });
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.CorridaId).HasColumnName("corrida_id").IsRequired();
+            e.Property(x => x.PersonaId).HasColumnName("persona_id").IsRequired();
+            e.Property(x => x.NombramientoIds).HasColumnName("nombramiento_ids").HasColumnType("text").IsRequired();
+            e.Property(x => x.InsumosJson).HasColumnName("insumos").HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.Huella).HasColumnName("huella").HasMaxLength(64).IsRequired();
+            e.Property(x => x.Bruto).HasColumnName("bruto").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.CargasPersona).HasColumnName("cargas_persona").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.Renta).HasColumnName("renta").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.OtrasRebajas).HasColumnName("otras_rebajas").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.Neto).HasColumnName("neto").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.CargasPatronales).HasColumnName("cargas_patronales").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.ConError).HasColumnName("con_error").IsRequired();
+            e.Property(x => x.CodigoError).HasColumnName("codigo_error").HasMaxLength(60);
+            e.Property(x => x.RequiereRevision).HasColumnName("requiere_revision").IsRequired();
+            e.HasIndex(x => new { x.CorridaId, x.PersonaId }).HasDatabaseName("ux_resultado_persona_corrida_persona").IsUnique();
+            e.HasIndex(x => new { x.InstitucionId, x.PersonaId }).HasDatabaseName("ix_resultado_persona_persona");
+        });
+
+        mb.Entity<ResultadoLinea>(e =>
+        {
+            e.ToTable("resultado_linea");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.ResultadoId).HasColumnName("resultado_id").IsRequired();
+            e.Property(x => x.Orden).HasColumnName("orden").IsRequired();
+            e.Property(x => x.Clase).HasColumnName("clase").HasConversion<string>().HasMaxLength(20).IsRequired();
+            e.Property(x => x.Origen).HasColumnName("origen").HasMaxLength(100).IsRequired();
+            e.Property(x => x.Descripcion).HasColumnName("descripcion").HasMaxLength(300).IsRequired();
+            e.Property(x => x.Base).HasColumnName("base").HasColumnType("numeric(18,2)");
+            e.Property(x => x.Cantidad).HasColumnName("cantidad").HasColumnType("numeric(18,6)");
+            e.Property(x => x.Tasa).HasColumnName("tasa").HasColumnType("numeric(9,6)");
+            e.Property(x => x.Monto).HasColumnName("monto").HasColumnType("numeric(18,2)").IsRequired();
+            e.Property(x => x.MontoSolicitado).HasColumnName("monto_solicitado").HasColumnType("numeric(18,2)");
+            e.Property(x => x.Explicacion).HasColumnName("explicacion").HasColumnType("text").IsRequired();
+            e.Property(x => x.Cotiza).HasColumnName("cotiza").IsRequired();
+            e.Property(x => x.GravaRenta).HasColumnName("grava_renta").IsRequired();
+            e.Property(x => x.SumaAguinaldo).HasColumnName("suma_aguinaldo").IsRequired();
+            e.Property(x => x.SumaSalarioEscolar).HasColumnName("suma_salario_escolar").IsRequired();
+            e.HasIndex(x => new { x.ResultadoId, x.InstitucionId, x.Orden }).HasDatabaseName("ix_resultado_linea_resultado");
+        });
+
+        mb.Entity<ResultadoAlerta>(e =>
+        {
+            e.ToTable("resultado_alerta");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.InstitucionId).HasColumnName("institucion_id").IsRequired();
+            e.Property(x => x.ResultadoId).HasColumnName("resultado_id").IsRequired();
+            e.Property(x => x.Codigo).HasColumnName("codigo").HasMaxLength(60).IsRequired();
+            e.Property(x => x.Mensaje).HasColumnName("mensaje").HasMaxLength(500).IsRequired();
+            e.HasIndex(x => new { x.ResultadoId, x.InstitucionId }).HasDatabaseName("ix_resultado_alerta_resultado");
         });
 
         // Salario reconocido (Inc 38): FK compuestas a public (institucion, accion, persona, categoria) y a la escala, CHECK de

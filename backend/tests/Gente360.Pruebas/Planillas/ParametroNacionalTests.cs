@@ -385,12 +385,12 @@ public class ParametroNacionalTests(PostgresFixture pg) : IClassFixture<Postgres
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         Assert.Empty(await Listar(bueno));
 
-        // El archivo inicial entregado con el plan: 17 propuestas, ninguna aprobada; reimportar no duplica.
+        // El archivo inicial entregado con el plan: 21 propuestas, ninguna aprobada; reimportar no duplica.
         var contenido = await File.ReadAllTextAsync(RutaArchivoInicial());
         using var archivo = JsonDocument.Parse(contenido);
         var pares = archivo.RootElement.EnumerateArray()
             .Select(e => (e.GetProperty("codigo").GetString()!, DateOnly.Parse(e.GetProperty("vigenteDesde").GetString()!))).ToList();
-        Assert.Equal(17, pares.Count);
+        Assert.Equal(21, pares.Count);
 
         async Task<List<ParametroDto>> DelArchivo()
         {
@@ -400,17 +400,17 @@ public class ParametroNacionalTests(PostgresFixture pg) : IClassFixture<Postgres
 
         var primera = await c.PostAsync("/plataforma/planillas/parametros/importar", new StringContent(contenido, Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.OK, primera.StatusCode);
-        Assert.Equal(new ResultadoImportacion(17, 0), await primera.Content.ReadFromJsonAsync<ResultadoImportacion>());
+        Assert.Equal(new ResultadoImportacion(21, 0), await primera.Content.ReadFromJsonAsync<ResultadoImportacion>());
         var importados = await DelArchivo();
-        Assert.Equal(17, importados.Count);
+        Assert.Equal(21, importados.Count);
         Assert.All(importados, p => Assert.Equal(("Propuesto", Proponente), (p.Estado, p.PropuestoPor)));
         Assert.Contains(importados, p => p.Codigo == "MINIMO_INEMBARGABLE");
         Assert.Equal("923000.00", importados.Single(p => p.Codigo == "RENTA_TRAMOS").Valor.GetProperty("tramos")[0].GetProperty("hasta").GetString());
 
         var segunda = await c.PostAsync("/plataforma/planillas/parametros/importar", new StringContent(contenido, Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.OK, segunda.StatusCode);
-        Assert.Equal(new ResultadoImportacion(0, 17), await segunda.Content.ReadFromJsonAsync<ResultadoImportacion>());
-        Assert.Equal(17, (await DelArchivo()).Count);
+        Assert.Equal(new ResultadoImportacion(0, 21), await segunda.Content.ReadFromJsonAsync<ResultadoImportacion>());
+        Assert.Equal(21, (await DelArchivo()).Count);
 
         await using var db = new DatosTenant(pg).Admin();
         var b = await db.Bitacora.AsNoTracking().Where(x => x.Accion == "parametros_nacionales_importados" && x.UsuarioId == Proponente).ToListAsync();

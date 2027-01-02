@@ -350,6 +350,9 @@ public class EscalasApiTests(PostgresFixture pg) : IClassFixture<PostgresFixture
             await up.ExecuteNonQueryAsync(ct);
             return [];
         }
+
+        public Task<IReadOnlyList<NombramientoInsumo>> NombramientosEnRangoAsync(long inst, DateOnly desde, DateOnly hasta, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<NombramientoInsumo>>([]);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ComponentePlus, EsquemaSalarial, PersonaPlanilla, PersonaPlanillaDetalle, PlanillasApi, Plus } from '@core/api/planillas.api';
 import { Autorizacion } from '@core/auth/autorizacion';
 import { ShellService } from '@shared/layout/shell.service';
@@ -12,7 +12,7 @@ const TAMANO = 50;
 @Component({
   selector: 'g360-planillas-personas',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   templateUrl: './personas.html',
   styles: [`.err{color:var(--error);font-size:11.5px;margin-top:6px}`],
 })

@@ -54,6 +54,12 @@ public static class PlanillasEndpoints
         // Inc 33.2: reporte de datos faltantes antes del calculo (solo informa; el Inc 35 lo reutiliza).
         g.MapPlanillasDatosFaltantes();
 
+        // Inc 35: rebajas de la persona (a mano y por archivo) con doble control.
+        g.MapPlanillasRebajos();
+
+        // Inc 35: corridas de precalculo (lanzar y anular con planilla.calcular; resultados y detalle con planilla.ver).
+        g.MapPlanillasCorridas();
+
         // Inc 34: valores de los pluses asignados a un puesto (captura y cierre con planilla.configurar).
         g.MapPlanillasValoresPuesto();
     }
