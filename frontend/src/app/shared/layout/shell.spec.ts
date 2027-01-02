@@ -395,18 +395,18 @@ describe('ShellComponent menu agrupado por tema', () => {
     const { rutas } = await render();
     expect(rutas('Vacaciones')).toEqual(['/vacaciones/bandeja', '/vacaciones/colectivas', '/vacaciones/colectivas/aprobacion', '/vacaciones/configuracion']);
     const carrera = rutas('Carrera profesional');
-    expect(carrera.length).toBe(11);
+    expect(carrera.length).toBe(10);
     expect(carrera.every((r) => r.includes('carrera'))).toBe(true);
-    for (const r of ['/mi-expediente', '/personas', '/bandeja-atestados']) expect(rutas('Expediente')).toContain(r);
+    for (const r of ['/personas', '/bandeja-atestados']) expect(rutas('Expediente')).toContain(r);
   });
 
-  it('oficina_virtual_reune_lo_que_empieza_con_mis_y_las_solicitudes_propias', async () => {
+  it('oficina_virtual_reune_lo_propio_mi_y_mis_y_las_solicitudes_propias', async () => {
     const { el, rutas } = await render();
     const grupos = [...el.querySelectorAll('button.nav-grupo')].map((b) => b.textContent?.trim());
     expect(grupos.slice(0, 2)).toEqual(['Trabajo', 'Oficina Virtual']);
     const ov = rutas('Oficina Virtual');
-    for (const r of ['/mis-notificaciones', '/mis-datos', '/mis-constancias', '/mis-constancias-oficiales', '/mi-expediente/carrera/solicitud', '/mi-expediente/carrera/solicitudes', '/mis-vacaciones', '/mis-permisos', '/mis-incapacidades', '/mis-solicitudes-asistencia', '/horas-extra/solicitar', '/horas-extra/mis-solicitudes']) expect(ov).toContain(r);
-    const mis = [...el.querySelectorAll('a.nav-i')].filter((a) => (a.textContent ?? '').trim().startsWith('Mis ')).map((a) => a.getAttribute('href')!);
+    for (const r of ['/portal', '/mi-expediente', '/mi-expediente/carrera', '/marcar', '/mi-asistencia', '/mis-notificaciones', '/mis-datos', '/mis-constancias', '/mis-constancias-oficiales', '/mi-expediente/carrera/solicitud', '/mi-expediente/carrera/solicitudes', '/mis-vacaciones', '/mis-permisos', '/mis-incapacidades', '/mis-solicitudes-asistencia', '/horas-extra/solicitar', '/horas-extra/mis-solicitudes']) expect(ov).toContain(r);
+    const mis = [...el.querySelectorAll('a.nav-i')].filter((a) => /^Mis? /.test((a.textContent ?? '').trim()) && !/^Mi (equipo|bandeja)/.test((a.textContent ?? '').trim())).map((a) => a.getAttribute('href')!);
     expect(mis.length).toBeGreaterThan(0);
     expect(mis.every((r) => ov.includes(r))).toBe(true);
   });
