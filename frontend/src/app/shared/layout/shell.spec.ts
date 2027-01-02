@@ -147,13 +147,13 @@ describe('ShellComponent menu por rol', () => {
   it('las_dos_bandejas_de_asistencia_tienen_etiquetas_distintas', async () => {
     const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['asistencia.ver', 'asistencia.marcar'] }));
     expect(tiene(t, 'Solicitudes del equipo')).toBe(true);
-    expect(t.some((x) => x.trim() === 'Mis solicitudes')).toBe(true);
+    expect(t.some((x) => x.trim() === 'Mis solicitudes de asistencia')).toBe(true);
     expect(t.some((x) => x.trim() === 'Solicitudes de asistencia')).toBe(false);
   });
 
   it('Mis_solicitudes_de_asistencia_requiere_asistencia_marcar', async () => {
     const t = await render(jwt({ sub: 'u', institucion_id: 'i1', role: 'rrhh', permisos: ['asistencia.ver'] }));
-    expect(t.some((x) => x.trim() === 'Mis solicitudes')).toBe(false);
+    expect(t.some((x) => x.trim() === 'Mis solicitudes de asistencia')).toBe(false);
     expect(tiene(t, 'Solicitudes del equipo')).toBe(true);
   });
 
@@ -313,7 +313,7 @@ describe('ShellComponent menu de planillas', () => {
 
   it('los_demas_grupos_no_dependen_de_la_lista_de_modulos', async () => {
     const r = await render(['*'], []);
-    for (const g of ['Trabajo', 'Expediente', 'Vacaciones', 'Permisos e incapacidades', 'Asistencia y horas extra', 'Acciones de personal', 'Puestos y plazas', 'Administraci\u00f3n']) expect(r.grupos).toContain(g);
+    for (const g of ['Trabajo', 'Oficina Virtual', 'Expediente', 'Vacaciones', 'Permisos e incapacidades', 'Asistencia y horas extra', 'Acciones de personal', 'Puestos y plazas', 'Administraci\u00f3n']) expect(r.grupos).toContain(g);
   });
 
   it('las_opciones_del_grupo_dependen_de_los_permisos_de_planilla', async () => {
@@ -393,11 +393,22 @@ describe('ShellComponent menu agrupado por tema', () => {
 
   it('cada_tema_reune_lo_propio_lo_del_equipo_y_su_configuracion', async () => {
     const { rutas } = await render();
-    expect(rutas('Vacaciones')).toEqual(['/mis-vacaciones', '/vacaciones/bandeja', '/vacaciones/colectivas', '/vacaciones/colectivas/aprobacion', '/vacaciones/configuracion']);
+    expect(rutas('Vacaciones')).toEqual(['/vacaciones/bandeja', '/vacaciones/colectivas', '/vacaciones/colectivas/aprobacion', '/vacaciones/configuracion']);
     const carrera = rutas('Carrera profesional');
-    expect(carrera.length).toBe(13);
+    expect(carrera.length).toBe(11);
     expect(carrera.every((r) => r.includes('carrera'))).toBe(true);
-    for (const r of ['/mi-expediente', '/mis-datos', '/personas', '/bandeja-atestados', '/mis-constancias']) expect(rutas('Expediente')).toContain(r);
+    for (const r of ['/mi-expediente', '/personas', '/bandeja-atestados']) expect(rutas('Expediente')).toContain(r);
+  });
+
+  it('oficina_virtual_reune_lo_que_empieza_con_mis_y_las_solicitudes_propias', async () => {
+    const { el, rutas } = await render();
+    const grupos = [...el.querySelectorAll('button.nav-grupo')].map((b) => b.textContent?.trim());
+    expect(grupos.slice(0, 2)).toEqual(['Trabajo', 'Oficina Virtual']);
+    const ov = rutas('Oficina Virtual');
+    for (const r of ['/mis-notificaciones', '/mis-datos', '/mis-constancias', '/mis-constancias-oficiales', '/mi-expediente/carrera/solicitud', '/mi-expediente/carrera/solicitudes', '/mis-vacaciones', '/mis-permisos', '/mis-incapacidades', '/mis-solicitudes-asistencia', '/horas-extra/solicitar', '/horas-extra/mis-solicitudes']) expect(ov).toContain(r);
+    const mis = [...el.querySelectorAll('a.nav-i')].filter((a) => (a.textContent ?? '').trim().startsWith('Mis ')).map((a) => a.getAttribute('href')!);
+    expect(mis.length).toBeGreaterThan(0);
+    expect(mis.every((r) => ov.includes(r))).toBe(true);
   });
 
   it('abre_el_grupo_de_la_pantalla_actual_y_marca_una_sola_opcion', async () => {
@@ -407,7 +418,7 @@ describe('ShellComponent menu agrupado por tema', () => {
     await router.navigateByUrl('/mis-vacaciones');
     await f.whenStable();
     f.detectChanges();
-    expect(abiertos()).toEqual(['Carrera profesional', 'Vacaciones']);
+    expect(abiertos()).toEqual(['Oficina Virtual', 'Carrera profesional']);
   });
 
   it('recuerda_los_grupos_abiertos_y_tolera_un_valor_danado', async () => {
